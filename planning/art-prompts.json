@@ -524,5 +524,138 @@
       ]
     }
   ],
-  "materials": "Use case: stylized-concept. A square flat seamless material albedo texture sampler sheet for mapping onto the 3D furniture of a restaurant simulation game. Precisely 3 columns x 3 rows of perfectly square edge-to-edge texture samples, nine flat patches, no borders, gaps, shadows, no lighting or perspective, no writing, no objects whatsoever. Hyperreal crisp natural material detail suitable for small game art. Each cell depicts only a uniform surface texture. Row 1 left to right: honey oak with horizontal wavy grain, very dark rich chocolate walnut with horizontal grain, rustic pale salvaged pine with horizontal grain and saw marks. Row 2: warm offwhite ivory marble with fine gold and grey veins, brushed satin silver stainless steel, rough golden honey-brown chipboard plywood with obvious chips. Row 3: rich deep emerald green jewel-toned malachite stone with pronounced veining, medium caramel brown pebbled distressed leather, warm light grey tight woven canvas fabric texture. All nine separate samples meet exactly on grid lines at thirds. Color-rich, matte, no borders or overlays."
+  "materials": "Use case: stylized-concept. A square flat seamless material albedo texture sampler sheet for mapping onto the 3D furniture of a restaurant simulation game. Precisely 3 columns x 3 rows of perfectly square edge-to-edge texture samples, nine flat patches, no borders, gaps, shadows, no lighting or perspective, no writing, no objects whatsoever. Hyperreal crisp natural material detail suitable for small game art. Each cell depicts only a uniform surface texture. Row 1 left to right: honey oak with horizontal wavy grain, very dark rich chocolate walnut with horizontal grain, rustic pale salvaged pine with horizontal grain and saw marks. Row 2: warm offwhite ivory marble with fine gold and grey veins, brushed satin silver stainless steel, rough golden honey-brown chipboard plywood with obvious chips. Row 3: rich deep emerald green jewel-toned malachite stone with pronounced veining, medium caramel brown pebbled distressed leather, warm light grey tight woven canvas fabric texture. All nine separate samples meet exactly on grid lines at thirds. Color-rich, matte, no borders or overlays.",
+  "auxiliary": [
+    {
+      "id": "market",
+      "prompt": "Use case: stylized-concept. A production sprite sheet for Rush & Revenue Online restaurant management game on true TRANSPARENT background. Charming polished tactile stylized pre-rendered game miniatures, clean forms with rich natural colors, jewel greens, brass, ivory, tomato and deep blue. Compact square shapes, elegant bevels, warm studio light. No shadows beyond silhouette, no panels, no grid lines, no hands or people, absolutely no writing, letters, numbers, trademarks or logos. All individual units are separated by extra wide transparent gutters, never touching any edges, each precisely centered in its own equal square cell. Observe order left to right top to bottom. Exactly 12 assets, 3 columns by 4 rows portrait sheet. View in consistent isometry at 30 degrees elevation. Row 1: miniature Victorian brick bistro building with forest green awning; minimalist modern white glazed restaurant storefront building; a retro 1950s chrome red diner building. Row 2: a timber restaurant building with lush plants and a green roof; an industrial factory loft restaurant building with exposed brick and pipes; street market fair stall with gold striped awning and balloons. Row 3: storefront map pin with a white star; red velvet ropes between 2 brass stanchions; an open ledger of restaurant floor plans with abstract shapes. Row 4: a tied bunch of birthday balloons; a small bouquet of red roses; a pinned inspection clipboard with a green tick. Exactly 12 small independent sprites.",
+      "seq": [
+        "map-heritage",
+        "map-modern",
+        "map-diner",
+        "map-natural",
+        "map-industrial",
+        "street-fair-week",
+        "map-license",
+        "map-occupied",
+        "map-found",
+        "occasion-birthday",
+        "occasion-date",
+        "inspection"
+      ],
+      "cols": 3,
+      "rows": 4,
+      "type": "props"
+    },
+    {
+      "id": "courses",
+      "prompt": "Use case: stylized-concept. Exactly twelve completely separate original transparent game asset icons for a polished restaurant simulation. Square-ish chunky rich realistic pre-rendered 3D styled miniatures with tactile edges, warm studio light, ambient occlusion, readable even at 64px. View from above at a fixed 30° isometric angle, no floor. Portrait orientation exactly THREE columns by FOUR rows. Each icon centered in its own equal square space with generous transparent gutters. No people, text, logos, lettering, numerals, borders, frames, UI or drawn grid. No shadows outside the icons. Read each row from left to right. Row 1: a pair of tall cold lemonades on one round tray; a white plate with bruschetta appetizers; a ceramic dinner plate with a grilled salmon fillet, broccoli and lemon. Row 2: a slice of chocolate layer cake topped with a berry and cream; espresso on a saucer with a small biscuit; narrow paper order ticket with abstract horizontal lines on a shiny metal clip. Row 3: a stack of messy dirty plates with crumbs and sauce; a neat stack of sparkling clean white plates; a single square blue plastic dish rack for washing, with slots. Row 4: clear rectangular steel lidded airtight food pan; a large gold location marker with small bell symbol inset; a small irregular spill puddle of orange juice with a tipped-over tumbler.",
+      "seq": [
+        "course-drinks",
+        "course-appetizers",
+        "course-mains",
+        "course-dessert",
+        "course-after-meal",
+        "service-ticket",
+        "service-dirty-dishes",
+        "service-clean-dishes",
+        "service-rack",
+        "service-container",
+        "service-work-pin",
+        "incident-spill"
+      ],
+      "cols": 3,
+      "rows": 4,
+      "type": "props"
+    },
+    {
+      "id": "serviceprops",
+      "prompt": "Use case: stylized-concept. Exactly twelve completely separate original transparent game asset icons for a polished restaurant simulation. Square-ish chunky rich realistic pre-rendered 3D styled miniatures with tactile edges, warm studio light, ambient occlusion, readable even at 64px. View from above at a fixed 30° isometric angle, no floor. Portrait orientation exactly THREE columns by FOUR rows. Each icon centered in its own equal square space with generous transparent gutters. No people, text, logos, lettering, numerals, borders, frames, UI or drawn grid. No shadows outside the icons. Read each row from left to right. Row 1: crate full of fresh market vegetables; wooden case of fresh whole fish on ice; a folded green apron with a white chef hat on top. Row 2: a red handled fuel can; spray cleaner bottle, sponge and a folded cloth together; small vintage turquoise delivery van. Row 3: small municipal water treatment facility with circular blue pools; a brass service bell; a pale receipt tucked into a leather check holder with a payment card. Row 4: a mop in a yellow bucket; ornate bronze desk clock; a canvas coin purse spilling a few golden coins.",
+      "seq": [
+        "resource-produce",
+        "resource-seafood",
+        "resource-labor",
+        "resource-fuel",
+        "resource-sanitation",
+        "map-supply-vehicle",
+        "map-sanitation-infrastructure",
+        "service-bell",
+        "service-check",
+        "incident-cleanup",
+        "shift-clock",
+        "shift-tips"
+      ],
+      "cols": 3,
+      "rows": 4,
+      "type": "props"
+    },
+    {
+      "id": "tasks",
+      "prompt": "Use case: stylized-concept. A production sprite sheet for Rush & Revenue Online restaurant management game on true TRANSPARENT background. Charming polished tactile stylized pre-rendered game miniatures, clean forms with rich natural colors, jewel greens, brass, ivory, tomato and deep blue. Compact square shapes, elegant bevels, warm studio light. No shadows beyond silhouette, no panels, no grid lines, no hands or people, absolutely no writing, letters, numbers, trademarks or logos. All individual units are separated by extra wide transparent gutters, never touching any edges, each precisely centered in its own equal square cell. Observe order left to right top to bottom. Exactly 12 different workstation icons, 3 columns by 4 rows portrait sheet. Row 1: two overlapping speech bubbles; a ticket rail with three order checks; a parcel of coins divided among three piles. Row 2: ring calendar with blank grid and highlighted date; magnifying glass on a paper; mechanical gears. Row 3: a fan of facedown playing cards; bullseye and arrow; a crate of tightly packed parcels. Row 4: rolled map with dotted path; a metal hourglass; an architectural blueprint and ruler.",
+      "seq": [
+        "task-dialogue",
+        "task-orchestration",
+        "task-allocation",
+        "task-scheduling",
+        "task-evidence",
+        "task-diagnosis",
+        "task-memory",
+        "task-precision",
+        "task-packing",
+        "task-route",
+        "task-process",
+        "task-construction"
+      ],
+      "cols": 3,
+      "rows": 4,
+      "type": "props"
+    },
+    {
+      "id": "badges1",
+      "prompt": "Use case: stylized-concept. A production sprite sheet for Rush & Revenue Online restaurant management game on true TRANSPARENT background. Charming polished tactile stylized pre-rendered game miniatures, clean forms with rich natural colors, jewel greens, brass, ivory, tomato and deep blue. Compact square shapes, elegant bevels, warm studio light. No shadows beyond silhouette, no panels, no grid lines, no hands or people, absolutely no writing, letters, numbers, trademarks or logos. All individual units are separated by extra wide transparent gutters, never touching any edges, each precisely centered in its own equal square cell. Observe order left to right top to bottom. Exactly sixteen separate sculpted enamel-and-gold badges in a 4 columns by 4 rows grid. No backing plaque. Row 1: a manager's notebook; three curved swirling arrows; two conversation bubbles; a shield with checkmark. Row 2: a golden key; a heart resting on a tray; a stack of coins; rising bar chart. Row 3: bow tie; stopwatch; a check on payment tray; a bandaged heart. Row 4: a sudsy sponge; water whirlpool; a beaker of blue foam; silver gear with a checkmark.",
+      "seq": [
+        "skill-manager",
+        "skill-flow",
+        "skill-people",
+        "skill-compliance",
+        "skill-owner",
+        "skill-hospitality",
+        "skill-capital",
+        "skill-expansion",
+        "skill-server",
+        "skill-timing",
+        "skill-sales",
+        "skill-recovery",
+        "skill-dishwasher",
+        "skill-dish-flow",
+        "skill-chemistry",
+        "skill-reliability"
+      ],
+      "cols": 4,
+      "rows": 4,
+      "type": "props"
+    },
+    {
+      "id": "badges2",
+      "prompt": "Use case: stylized-concept. A production sprite sheet for Rush & Revenue Online restaurant management game on true TRANSPARENT background. Charming polished tactile stylized pre-rendered game miniatures, clean forms with rich natural colors, jewel greens, brass, ivory, tomato and deep blue. Compact square shapes, elegant bevels, warm studio light. No shadows beyond silhouette, no panels, no grid lines, no hands or people, absolutely no writing, letters, numbers, trademarks or logos. All individual units are separated by extra wide transparent gutters, never touching any edges, each precisely centered in its own equal square cell. Observe order left to right top to bottom. Exactly 12 separate sculpted enamel-and-gold badges in 3 columns by 4 rows. No backing plaque. Row 1: chef's hat; skillet of vegetables; silver domed cloche. Row 2: laurel crown; red apron; stovetop burner. Row 3: cutting board with herbs; mechanical metronome; brass table bell. Row 4: open arched oak door; small cafe table with chairs; a pair of joined chain links.",
+      "seq": [
+        "skill-chef",
+        "skill-cuisine",
+        "skill-expo",
+        "skill-leadership",
+        "skill-cook",
+        "skill-stations",
+        "skill-mise",
+        "skill-tempo",
+        "skill-host-busser",
+        "skill-door",
+        "skill-room",
+        "skill-support"
+      ],
+      "cols": 3,
+      "rows": 4,
+      "type": "props"
+    }
+  ],
+  "floors": "Use case: stylized-concept. Square 3-column by 4-row flat albedo tile atlas for an isometric restaurant game. Exactly 12 equal edge-to-edge square floor surface texture samples on a portrait canvas ratio 3:4. Camera at zenith, seamless tiling textures, each cell one square floor tile, perfectly aligned with no intervening borders or empty space. No writing, objects, icons or diagrams. Soft, evenly lit, natural rich color, slight tactile detail. Order left to right. Row 1: industrial pale gray sealed concrete with light mottling; rich burnt terracotta square quarry tiles with narrow grey grout; small white ceramic hex tiles with pale blue grout. Row 2: charcoal slate floor tile; honey oak plank parquet; deep chocolate walnut planks. Row 3: warm ivory terrazzo with little jade and red stone chips; ornate repeating encaustic cement tile with centered navy and ivory floral star; economical beige speckled commercial vinyl sheeting. Row 4: black anti-slip rubber kitchen mat with raised round dot grid; coarse woven golden coir entrance mat; staggered grey and warm stone outdoor paving bricks. No gaps or borders."
 }
