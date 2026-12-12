@@ -1,6 +1,6 @@
 # Rush & Revenue Online implementation plan
 
-**First assignment for the coding agent** — Verify the furniture, construction, inventory and character art. Integrate both isometric furniture styles and the equipment paper doll into Godot. Keep the overhead renderer working. Preserve prices, server rules and existing saves. Start gameplay changes only after the sprite checks below pass.
+**First assignment for the coding agent** — Follow [the Blender and Godot handoff](MODEL_HANDOFF.md). Verify the 606 models, then integrate the orthographic restaurant, seating and rigged loadout preview behind a client view switch. Keep the overhead renderer working. Preserve prices, server rules and existing saves. Start new gameplay after the visual and export checks pass.
 
 This is a work order for the `rro.v1` source line. Start with the [README](../README.md), [production list](../planning/SPRITE_LIST.md) and [art specification](SPRITE_SPEC.md). The [August recovery audit](PRODUCTION_AUDIT_AND_ROADMAP.md) records the starting point. The sprite-first priority brings RRO-501 and RRO-502 forward, ahead of RRO-202. Use [next-steps.json](../planning/next-steps.json) for task IDs and [v2-backlog.json](../planning/v2-backlog.json) for the larger design program. The V2 references below identify related work. Each row covers only its stated scope.
 
@@ -10,6 +10,8 @@ Use a clean checkout of the art delivery or extract its source archive into a fr
 
 ```sh
 npm ci
+node tools/three/check.mjs
+godot --headless --path artwork/3d --script res://validate.gd
 node tools/check-sprite-art.mjs
 node tools/check-isometric.mjs
 node tools/check-characters.mjs
@@ -38,7 +40,9 @@ Review the pictures by ID, including the older 20. Compare each family side by s
 
 **Exit for source art** — Verify all 2,106 furniture and inventory PNGs. Separately reconcile the [152 construction images](../planning/construction-manifest.json) against [the construction catalog](../packages/game-data/core/construction.json), the paper doll against the [character manifest](../planning/character-manifest.json), and all [76 props and symbols](../planning/prop-manifest.json). Review representative scenes in the [offline gallery](../artwork/index.html). Record the source revision or archive hash, the reviewed sheets and the actual results per set. Resolve missing or mismatched IDs before integrating the renderer.
 
-## 2. Verify and integrate the sprites in Godot
+## 2. Integrate orthographic 3D and preserve the 2D fallback
+
+Use [the model handoff](MODEL_HANDOFF.md) for rendering, interaction, packaging and acceptance. Section 2.1 protects the live overhead client. Sections 2.2 through 2.7 document the earlier raster plan for reference only. The active restaurant renderer uses real geometry, a 3D camera and skeletal attachments. Keep the 2D icons for menus and skills.
 
 RRO-501 and RRO-502 cover this assignment. Related V2 tasks are ART-001, ART-005, ART-009 and LIVE-002. The client scripts below live in [apps/client-godot/scripts](../apps/client-godot/scripts/). The server source lives in [apps/server/src](../apps/server/src/).
 
@@ -65,6 +69,9 @@ RRO-501 and RRO-502 cover this assignment. Related V2 tasks are ART-001, ART-005
 | Item `host-reservation-book` | Flatten periods and slashes in `iconId` to hyphens, yielding `res://assets/items/role-equipment-host-tabbed-reservation-book.png` |
 
 Use `assetId` when present and the furniture definition's `id` otherwise. Persisted object instance IDs identify placements. An inventory item's `id` drives buying and equipping. Keep those identifiers separate from image paths. Retain the existing diagnostic fallbacks for missing or unknown content. Empty loadout slots may use the existing badge. Require zero fallbacks for the 274 known entries.
+
+<details>
+<summary>Earlier raster implementation plan for the fallback view, sections 2.2 to 2.7</summary>
 
 ### 2.2 Integrate the diamond grid in a separate change
 
@@ -127,6 +134,8 @@ npm run release
 Inspect `release/release-manifest.json` for a runnable native client and verify `release/SHA256SUMS.txt`. A client-source ZIP is useful for handoff but leaves Windows acceptance open. Check that the planning ZIP contains the docs and planning directories. Use the full source ZIP for pictures and the interactive preview. Keep QA sheets outside the playable assets. Keep the read-only sprite check in CI and add the native Godot binding run, preserving generated-file checks on Linux and Windows.
 
 **Exit for integration** — Attach the revision, tool versions, validation output, per-ID results, screenshots and exported-client result to the handoff. Record any unrun checks plainly. Resolve artwork and binding defects before starting the next section. Do not infer runtime acceptance from PNG counts.
+
+</details>
 
 ## 3. Make a two-player shift reliable
 

@@ -1,5 +1,7 @@
 # Rush & Revenue Online sprite specification
 
+> Use the [3D model handoff](MODEL_HANDOFF.md) for the playable restaurant and character preview. This document describes the existing overhead client, icons and offline raster reference sets. The new studio places meshes by transform and attaches equipment to bones.
+
 Open the [offline gallery](../artwork/index.html) from an extracted checkout to inspect the art. Find each deliverable in the [production list](../planning/SPRITE_LIST.md) and its game context in the [art inventory](ART_INVENTORY.md). The [implementation plan](IMPLEMENTATION_PLAN.md) assigns the next Godot work. Keep the existing overhead client usable while integrating the isometric renderer. The two projections share gameplay definitions. They have separate image paths and placement rules.
 
 ## Scope and sequence

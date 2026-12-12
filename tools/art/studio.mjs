@@ -43,6 +43,12 @@ function material(name,second){
 }
 export function scene(config={}){
   const {style="core",second=false}=config, parts=[];
+  // Optional 3D authoring channels. The sprite renderer ignores these.
+  let component = "";
+  function mark(key){ component = key; }
+  function anchor(label, x = 0, y = 0) {
+    return config.recordSeat?.(label, X+x*cos(a)-y*sin(a), Y+x*sin(a)+y*cos(a), a);
+  }
   let a=0,X=0,Y=0,Z=0;
   function group(x,y,z,rz,fn){
     const prev=[a,X,Y,Z];
@@ -56,6 +62,7 @@ export function scene(config={}){
     assert.ok([x,y,z,hx,hy,hz,rz,rx,ry,bevel].every(Number.isFinite) && hx>0&&hy>=0&&hz>0,"Invalid solid: "+[x,y,z,hx,hy,hz,col]);
     const m=material(col,second);
     parts.push({type,x:X+x*cos(a)-y*sin(a),y:Y+x*sin(a)+y*cos(a),z:Z+z,hx,hy,hz,axes,m,
+      ...(config.mesh ? {component,finish:col} : {}),
       bevel:min(hx*.98,hy*.98,hz*.98,bevel*(second?2.1:1))});
   }
   const box=(x,y,z,w,d,h,col,b=.025,rz=0,rx=0,ry=0)=>add(0,x,y,z,w/2,d/2,h/2,col,b,rz,rx,ry);
@@ -66,7 +73,7 @@ export function scene(config={}){
     cyl((x+U)/2,(y+V)/2,(z+W)/2,r,Math.hypot(dx,dy,dz),col,r2,Math.atan2(dy,dx),0,Math.atan2(Math.hypot(dx,dy),dz));
   }
   const [body,top,trim,accent,dark,cloth,metal]=palettes[style]??palettes.core;
-  return {...config,p:{body,top,trim,accent,dark,cloth,metal},box,ball,cyl,rod,group,parts};
+  return {...config,p:{body,top,trim,accent,dark,cloth,metal},box,ball,cyl,rod,group,parts,mark,anchor};
 }
 
 // Project each local basis into camera space. U points right, V down and D

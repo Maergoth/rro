@@ -467,6 +467,7 @@ export function service(s) {
         box(i * (.238 + j * (luxe ? .156 : .345)), .858, .592, .059, .059, .688, edge);
     }
     // Seat and caster base, pushed in under the desk.
+    s.mark(s.anchor("desk",0,-.526));
     cyl(0, -.526, .358, .086, .57, p.metal);
     for (let i = 0; i < 5; i++) {
       const x = .38 * Math.cos(i * 1.257), y = -.526 + .38 * Math.sin(i * 1.257);
@@ -478,6 +479,7 @@ export function service(s) {
     box(0, -.858, 1.209, .833, .156, .641, p.cloth, .075, 0, -.087);
     if (rough) patch(.095, -.933, 1.189, .396);
     else for (const i of sides) box(i * .314, -.936, 1.203, .035, .029, .455, edge, .01);
+    s.mark("");
     box(0, -.011, h + .019, 1.529, .636, .038, p.dark);
     if (live) {
       for (const i of sides) group(i * .586, .601, h, -i * .154, () => screen(0, 0, 0, 1.115));
@@ -498,8 +500,10 @@ export function service(s) {
       box(1.087, -.018, h + .217, .618, .689, .064, edge);
       for (const i of sides) {
         box(1.087 + i * .298, -.018, h + .209, .052, .683, .418, shell);
+        s.mark("Chair01");
         box(i * .414, -.556, .754, .076, .075, .382, edge);
         box(i * .414, -.609, .964, .136, .548, .103, p.cloth);
+        s.mark("");
       }
       for (let j = 0; j < 3; j++) box(1.087, .141 + .074 * j, h + .472, .462, .061, .473, j ? "cream" : p.accent, .012, 0, -.145);
     }

@@ -115,6 +115,7 @@ function shoes(s, item = 0) {
   const sole = item === 2 ? "#e0d8b8" : "#1c1f24";
   for (const side of sides) {
     const x = footX * side;
+    s.mark(side>0?"Foot_L":"Foot_R");
     const extra = item ? .046 : 0;
     box(x, -.065, .064 + extra * .5, .307 + extra, .516 + extra, .122 + extra, sole, .051);
     ball(x, -.14, .156, .155 + extra / 2, .219 + extra, .111 + extra, upper);
@@ -146,36 +147,55 @@ export function character(s) {
   shoes(s);
   for (const side of sides) {
     const x = side * footX;
+    const end=side>0?"_L":"_R";
+    s.mark("Shin"+end);
     rod(x, .049, .161, x, 0, .648, .122, pants, .144);
+    s.mark("Thigh"+end);
     rod(x, 0, .633, side * .164, 0, 1.18, .144, pants, .171);
+    if (s.mesh) ball(x,0,.64,.144,.144,.118,pants);
+    s.mark("Shin"+end);
     cyl(x, .039, .306, .138, .078, utility ? primary : "#242931");
     if (utility) {
+      s.mark("Thigh"+end);
       box(x + side * .096, -.021, .811, .147, .302, .26, "#51666b", .039);
       box(x + side * .097, -.031, .884, .168, .307, .084, primary, .028);
       ball(x + side * .178, -.038, .88, .017, .029, .029, "brass");
     }
   }
+  s.mark("Pelvis");
   box(0, .009, 1.102, .673, .425, .297, pants, .109);
+  s.mark("Spine");
   box(0, .007, 1.56, .726, .467, .805, shirt, .15);
   box(0, .009, 1.832, .834, .487, .356, shirt, .146);
   cyl(0, 0, 2.095, .185, .388, skin);
   cyl(0, 0, 2.017, .252, .113, trim, .218);
   for (const side of sides) {
     const x = side * handX;
+    const end=side>0?"_L":"_R";
+    s.mark("UpperArm"+end);
     ball(side * .404, .01, 1.797, .174, .221, .213, shirt);
     rod(side * .413, .012, 1.837, x, -.074, 1.579, .166, shirt, .133);
+    s.mark("Forearm"+end);
+    if(s.mesh) ball(x,-.074,1.59,.13,.132,.135,shirt);
     rod(x, -.072, 1.622, x, -.176, 1.36, .129, manager || chef ? shirt : skin, .092);
     const cuff = manager || chef ? 1.411 : 1.594;
     const y = manager || chef ? -.156 : -.076;
+    if(cuff>1.5)s.mark("UpperArm"+end);
     rod(x, y + .018, cuff + .034, x, y - .021, cuff - .047, cuff > 1.5 ? .146 : .119, trim);
+    s.mark("Hand"+end);
     hand(s, side);
   }
+  s.mark("Spine");
   if (apron) {
     box(0, -.25, 1.612, .548, .068, .547, primary, .027);
+    s.mark("Apron");
     box(0, -.231, 1.11, .722, .104, .637, primary, .041);
+    s.mark("Spine");
     box(0, .033, 1.372, .759, .576, .099, secondary, .041);
+    s.mark("Apron");
     box(0, -.283, 1.093, .553, .067, .255, "#543629", .029);
     box(0, -.312, 1.207, .561, .029, .041, thread, .013);
+    s.mark("Spine");
     for (const side of sides) {
       rod(side * .228, -.248, 1.841, side * .231, 0, 1.997, .044, "#77452e");
       rod(side * .226, .012, 1.997, -side * .25, .268, 1.413, .036, "#77452e");
@@ -225,6 +245,7 @@ export function character(s) {
       box(-.193, -.266, 1.726, .181, .032, .034, secondary, .014);
     }
   }
+  s.mark("Head");
   face(s, person);
 }
 
@@ -233,7 +254,11 @@ export function character(s) {
 export function wearable(s, number) {
   const { box, ball, cyl, rod, group } = s;
   const sea = "#208d88", amber = "#f0ab35", blue = "#285d8a", scarlet = "#bc4036";
-  const handMount = (side, fn) => group(side * .565, -.413, 1.145, side * .15, fn);
+  const handMount = (side, fn) => {
+    s.mark(side>0?"Hand_L":"Hand_R");
+    group(side * .565, -.413, 1.145, side * .15, fn);
+  };
+  s.mark("Spine");
   const chest = (side, fn) => group(side * .188, -.324, 1.686, side * .085, fn);
 
   function pad(w, h, color, cover = false) {
@@ -308,6 +333,7 @@ export function wearable(s, number) {
       });
       break;
     case 5:
+      s.mark("Head");
       // A radio earcup and boom stay clear of the wearer's eyes and mouth.
       for (let i = 0; i < 2; i++)
         rod(.55, -.088, 2.664, .499 - .039 * i, -.121, 2.949, .039, "iron");
@@ -423,9 +449,11 @@ export function wearable(s, number) {
     case 25:
     case 37:
       for (const side of number === 25 ? sides : [1]) {
+        s.mark(side>0?"Hand_L":"Hand_R");
         const x = side * handX, rubber = number === 25;
         hand(s, side, rubber ? "#e68a30" : "steel");
         if (rubber) {
+          s.mark(side>0?"Forearm_L":"Forearm_R");
           rod(x, -.19, 1.27, x, -.093, 1.584, .122, "#e68a30", .158);
           rod(x, -.107, 1.531, x, -.076, 1.61, .173, sea, .175);
           for (let i = 0; i < 3; i++) rod(x, -.173 + i * .012, 1.321 + .041 * i, x, -.167 + i * .012, 1.341 + .041 * i, .144, "#ffc354");

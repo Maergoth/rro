@@ -10,7 +10,7 @@
   "scripts": {
     "generate:data": "node tools/generate-production-data.mjs",
     "generate:art": "node tools/generate-art-production.mjs",
-    "validate:art": "node tools/check-sprite-art.mjs && node tools/check-isometric.mjs && node tools/check-characters.mjs && node tools/check-props.mjs && node tools/art/gallery.mjs --check && node tools/art/directory.mjs --check",
+    "validate:art": "node tools/check-sprite-art.mjs && node tools/check-isometric.mjs && node tools/check-characters.mjs && node tools/check-props.mjs && node tools/art/gallery.mjs --check && node tools/art/directory.mjs --check && node tools/three/check.mjs",
     "generate:backlog": "node tools/generate-v2-backlog.mjs",
     "dev:server": "npm run build:server && node --no-warnings dist/server/index.js",
     "build:server": "tsc -p apps/server/tsconfig.json",

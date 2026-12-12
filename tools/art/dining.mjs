@@ -51,6 +51,7 @@ export function dining(s) {
   // table. Seat height and table clearance stay fixed across the collections.
   function chair(x, y, angle, width, depth, index = 0) {
     group(x, y, 0, angle, () => {
+      s.mark(s.anchor(standalone?"chair":"loose"));
       const a = width / 2, b = depth / 2, r = Math.min(a, b);
       if (second && !imperial) {
         if (shabby) {
@@ -272,6 +273,7 @@ export function dining(s) {
   }
 
   function table(width, depth, round = false) {
+    s.mark("table");
     if (second && cafe && !shabby && !natural) round = !round;
     const rim = collection === "diner" ? "chrome" : collection === "bistro" ? "iron" :
       imperial ? "gold" : factory ? "steel" : shabby ? "plywood" : natural ? "walnut" : "brass";
@@ -445,6 +447,7 @@ export function dining(s) {
   }
 
   function setting(x, y, angle) {
+    s.mark("settings");
     group(x, y, 0, angle, () => {
       if (imperial) {
         cyl(0, 0, 1.175, .176, .026, "gold");
@@ -465,6 +468,7 @@ export function dining(s) {
   }
 
   function centerpiece() {
+    s.mark("settings");
     if (imperial) {
       if (communal) {
         box(0, 0, 1.169, 3.94, .15, .02, jade, .009);
@@ -492,6 +496,8 @@ export function dining(s) {
   }
 
   function bench(length, depth, seats, rightSide) {
+    s.mark("bench");
+    for(const u of row(seats,length*.95))s.anchor("bench",u,-.14);
     const classic = collection === "diner", lounge = collection === "lounge", garnet = collection === "garnet";
     const plush = garnet || imperial || collection === "craftsman";
     const fabric = imperial ? jade : garnet ? "#803235" : classic ? red : factory ? "#b86422" :

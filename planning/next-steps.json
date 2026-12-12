@@ -16,7 +16,11 @@
     "bodyPngs": 600,
     "equipmentOverlayPngs": 734,
     "props": 76,
-    "status": "Source and overhead bindings verified. In-game isometry, paper doll, animation and export acceptance pending."
+    "glbModels": 606,
+    "riggedBodies": 20,
+    "seatMarkers": 310,
+    "modelHandoff": "docs/MODEL_HANDOFF.md",
+    "status": "The Blender library and standalone Godot studio cover 377 physical directory entries and 229 alternate designs. Integration, seat clearance, multiplayer and Windows export acceptance are pending."
   },
   "firstAssignment": "RRO-502",
   "workOrder": "docs/IMPLEMENTATION_PLAN.md",
@@ -39,8 +43,8 @@
     {"id":"RRO-401","milestone":"M4","priority":"P1","owner":"owner-gameplay","title":"Ratify and implement hiring and scheduling","dependsOn":["RRO-303"],"acceptance":["Immediate or pending semantics are consistent","Owner and worker UI agree","Scheduling and permissions persist","Concurrency is safe"]},
     {"id":"RRO-402","milestone":"M4","priority":"P1","owner":"builder","title":"Canonicalize wall topology and expansion","dependsOn":["RRO-101","RRO-502"],"acceptance":["Shared edges have one authority","Expansion moves perimeter walls","No internal orphan perimeter remains","Doors and egress stay legal"]},
     {"id":"RRO-403","milestone":"M4","priority":"P1","owner":"builder-client","title":"Add preview, validation, commit/cancel, undo/redo, and history","dependsOn":["RRO-402"],"acceptance":["Invalid placement is visible before spend","Drag preserves anchor","Escape cancels","Undo/redo is authoritative and audited"]},
-    {"id":"RRO-501","milestone":"M5","priority":"P0","owner":"product-art-client","status":"specified","title":"Verify the two-projection art specification and package boundaries","dependsOn":["RRO-001"],"acceptance":["Projection is decided","Asset embedding is decided","Manifests, IDs, pivots, masks, scale, and fallbacks are frozen","Keep source art separate from imported runtime resources"]},
-    {"id":"RRO-502","milestone":"M5","priority":"P0","owner":"technical-art","status":"source-ready","title":"Stage and test both isometric designs, modular construction, visible loadouts and prop bindings","dependsOn":["RRO-501"],"acceptance":["Every accepted batch is remotely committed or durably attached","Pixel and binding gates pass","In-game contact sheet review passes for 1832 directional views","Two clients agree on gear and design after reload","Windows export resolves resources from embedded PCK","Coverage derives from files, not reports"]},
+    {"id":"RRO-501","milestone":"M5","priority":"P0","owner":"product-art-client","status":"specified","title":"Verify the 3D catalog, projection and package boundaries","dependsOn":["RRO-001"],"acceptance":["Use the orthographic camera and 0.5 metre cells","Validate GLB IDs, anchors, bones, animation clips and hashes","Keep the overhead fallback, icons and editable source separate from runtime models"]},
+    {"id":"RRO-502","milestone":"M5","priority":"P0","owner":"technical-art","status":"source-ready","title":"Integrate the 3D restaurant, seating, wardrobe and construction in the live client","dependsOn":["RRO-501"],"acceptance":["Source and test artifacts are durable","All 606 models load and all 310 seats align through four turns","Verify clearance, approach paths, attachment fit and cutaways in populated rooms","Two clients agree on seat, gear and design after reload","Windows export resolves resources from embedded PCK","Existing overhead bindings pass"]},
     {"id":"RRO-601","milestone":"M6","priority":"P1","owner":"data-platform","title":"Add ordered migrations, backups, restore, and compatibility preflight","dependsOn":["RRO-303"],"acceptance":["N to N+1 migration passes","Backup restores","Corruption fails safely","Incompatible content refuses startup without overwriting metadata"]},
     {"id":"RRO-602","milestone":"M6","priority":"P2","owner":"sre","title":"Add structured observability and retention","dependsOn":["RRO-601"],"acceptance":["Logs rotate","Readiness covers database and tick loop","Core metrics are exported","Diagnostic bundle excludes secrets"]},
     {"id":"RRO-603","milestone":"M6","priority":"P2","owner":"accessibility-ux","title":"Add settings, remapping, scaling, reduced motion, and non-color cues","dependsOn":["RRO-202"],"acceptance":["Keyboard and controller navigation pass","Settings persist","1280p through 4K scaling passes","Timing alternatives and non-color states pass"]},

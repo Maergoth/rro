@@ -4,6 +4,16 @@ Rush & Revenue Online is a native restaurant MMORPG in development. Choose a reg
 
 ## Start here for the art pass
 
+**[Open the Blender library](artwork/source/RRO-Model-Library.blend)** or **[launch the 3D model studio on Windows](artwork/3d/Play%20Model%20Studio.cmd)** from a local checkout. The studio uses Godot 4.4.1. You can also open [project.godot](artwork/3d/project.godot) and press F5. The [coding handoff](docs/MODEL_HANDOFF.md) covers the scene, tools, seating, equipment, tests and remaining multiplayer work.
+
+![Three guests and a server in the orthographic Godot model studio](artwork/review/model-studio.png)
+
+In **Blender**, press Space in scene 01 to see a guest bend, sit, move the chair and stand. Switch to scene 02 and press Home to see the library. In **Godot**, try F066 for a single chair, F003 for a booth and F215 for a desk. Click Replay, drag to orbit or press Q and E to inspect the four sides. Select I019 and change the uniform to see equipment follow the body.
+
+The [model catalog](artwork/3d/models/catalog.json) has **606 GLBs** covering 377 directory entries. All 229 furniture definitions have two designs. There are 47 construction pieces, 45 inventory objects, 36 props and 20 rigged staff models. The 40 activity and skill symbols and ten original 2D graphics stay in the image set. The separate studio runs offline. The live alpha still uses its overhead renderer.
+
+### Prices, effects and 2D references
+
 **[Browse the item directory](artwork/directory.html)** in a local checkout or extracted branch. Search by name, ID, role, stat, utility or activity. Select an item for artwork, prices, placement and effects. Try **F057** for both furniture designs, **I019** to equip a server, or **B010** for the proposed effects of kitchen rubber. Save favorites in your browser and compare up to three entries side by side.
 
 The directory has 397 catalog entries across furniture, inventory, construction and props. It also includes 20 staff and outfit combinations and 10 original graphics. Shared items appear once. F and I numbers match the production list. B, P, C and V numbers are directory references only. Use the underlying IDs in game code.
@@ -30,20 +40,21 @@ This branch contains **3,668 validated game PNGs**. The count excludes reference
 | 229 furniture IDs × two designs × four directions | 1,832 | [Isometric manifest](planning/isometric-manifest.json). Distinct rendered views and ground anchors. |
 | 12 floors, 6 wall materials × 5 opening types × 4 directions, 5 utilities × 4 directions | 152 | [Construction manifest](planning/construction-manifest.json). Fixed 128 × 64 diamond grid. |
 | 4 people × 5 uniforms × 6 palettes × 5 views | 600 | [Character manifest](planning/character-manifest.json). Standing bodies for the loadout and restaurant. |
-| 31 equippable items | 734 | 3,100 person, uniform, item and view combinations. Shared images cover 2,616 visible combinations. The body fully hides the other 484. All 620 front combinations are visible. The 14 consumables have inventory pictures only. |
+| 31 equippable items | 734 | 3,100 person, uniform, item and view combinations. Shared images cover 2,616 visible combinations. The body fully hides the other 484. All 620 front combinations are visible. Each of the 14 consumables has an icon and a separate GLB. |
 | Food, service, map, tasks and skills | 76 | [Prop manifest](planning/prop-manifest.json). Twelve symbols cover 89 activities and 28 group badges cover 196 skills. |
 
-**Runtime boundary.** The overhead and inventory PNGs live in `apps/client-godot/assets/`. The isometric, construction, character and prop sets live in `artwork/` and are demonstrated in the offline preview. Their Godot integration, save-compatible design selection, movement and interaction animations, arbitrary clothing tints and exported-client verification are still open. The preview is a review tool and has no access to player accounts or saves.
+The overhead and inventory PNGs live in `apps/client-godot/assets/`. The isometric PNGs in `artwork/` remain useful for comparisons and thumbnails. Use the GLBs for the new restaurant view and the rigged wardrobe preview. Neither review tool connects to player accounts or saves.
 
 ## Coding agent handoff
 
-Work from `agent/sprite-catalog` or a branch containing its assets. **Finish the sprite integration checks before starting new gameplay.** Read [the implementation plan](docs/IMPLEMENTATION_PLAN.md) sections 1–2 and [the placement contract](docs/SPRITE_SPEC.md) first. Use [next-steps.json](planning/next-steps.json) for dependency IDs. Keep the current overhead path available while the new view is tested.
+Work from `agent/sprite-catalog` or a branch containing its assets. **Read [the 3D handoff](docs/MODEL_HANDOFF.md) first.** It supersedes the earlier instructions for building the room from PNGs. Check [the implementation plan](docs/IMPLEMENTATION_PLAN.md) for sequencing and [next-steps.json](planning/next-steps.json) for dependency IDs. Keep the overhead client available and finish the art checks before new gameplay.
 
 1. **Reproduce the baseline.** Use Node 24+ and Godot 4.4.1. Run the following from the repository root. Use the absolute path of `tools/check-sprite-bindings.gd` if your launcher changes directories.
 
    ```sh
    npm ci
    npm run verify
+   godot --headless --path artwork/3d --script res://validate.gd
    godot --headless --path apps/client-godot --import
    godot --headless --path apps/client-godot --script ../../tools/check-sprite-bindings.gd
    godot --headless --path apps/client-godot --quit-after 10
@@ -51,10 +62,10 @@ Work from `agent/sprite-catalog` or a branch containing its assets. **Finish the
 
    Expect 33 project tests, 229 furniture textures, 45 equipment icons and 916 grid hit tests. The hit tests exercise the current selection code. They cannot prove how isometric images line up on screen. Investigate a failed digest before regenerating any manifest.
 
-2. **RRO-501/502 · Import and projection.** Stage the manifest-listed pictures from `artwork/` into the client before import. Include the resource index in the PCK. Keep previews and material samplers outside the game. Extend the raster allowlist and the release build together. Introduce a projection helper in `apps/client-godot/scripts/restaurant_floor.gd` for drawing, inverse picking, drag previews and camera zoom. Use the rotated grid footprint and each image's own `anchorPx`. Select the authored angle. Do not rotate isometric PNGs in 2D.
+2. **RRO-501/502 · Import and projection.** Stage catalog-listed GLBs in the client, package the resource index and verify the PCK. Reuse [library.gd](artwork/3d/library.gd) and the [studio camera](artwork/3d/studio.gd) behind a view switch in `restaurant_floor.gd`. Use one grid transform for placement, ray picking, agents and preview. Keep the Blender source, studio UI and reference sheets out of the game.
 3. **Test a room.** Start with F001, F065, F137, F229 and a door. Check the same placement in both designs through four turns, including corners and occlusion. Respect the server's 0.5 m cell and collision rules. Save a visual variant independently of the definition ID with the original design as the default for old layouts. Both designs must use the same prices and stats. Add thumbnails to `builder_palette.gd`.
-4. **Test a person.** In `inventory_panel.gd`, `main.gd` and `restaurant_floor.gd`, share one layered character view. Draw the body and compatible visible item layers around the same foot anchor. In the shop use `front`. In the room use the current facing. Bind the authoritative four-slot role loadout. Try a tray and pad together, swap shoes, change roles and relog. Empty slots, fully hidden gear and consumables must never leave a stale layer. Verify remote appearance with a second client.
-5. **Sign off visually.** Render all 1,832 furniture images in Godot with IDs outside the pictures. Check seams, depth, edges, condition tints and wearable alignment. Repeat the resource tests in a real exported Windows client without loose files. Attach the revision, test logs, screenshots and export hash. Record any missing proof in the handoff.
+4. **Test a person.** Share one rig and equipment presenter between `inventory_panel.gd`, `main.gd` and `restaurant_floor.gd`. Show an orthographic portrait in the shop. Bind the authoritative four-slot role loadout. Try a tray and pad together, swap shoes, sit, change roles and relog. Clear old attachments on unequip. Check appearance, seat claims and departures on a second client.
+5. **Sign off visually.** Inspect 458 designs from four sides. Check seams, wall cutaways, chair clearance, feet, condition tints and wearable alignment. Test a crowded table and bench with an occupied aisle. Repeat resource tests in a real exported Windows client without loose files. Attach the revision, test logs, screenshots and export hash. Record missing proof in the handoff.
 6. **Then advance the simulation.** Follow the [two-player and service milestones](docs/IMPLEMENTATION_PLAN.md#3-make-a-two-player-shift-reliable). The [shift tradeoffs](docs/SHIFT_TRADEOFFS.md) include numeric material, maintenance, equipment and staffing choices with worked tests. [Proposed tuning](planning/shift-tradeoffs.json) is disabled. Keep it outside active packs until the server tracks actual exposure and balance tests pass.
 
 For example, a twelve-cell prep strip costs $144 in concrete and $432 in kitchen rubber. The proposal gives the same cook 54.29 or 37.44 fatigue points after an hour standing. Rubber slows traffic. An owner can also keep the concrete and pay for break coverage. The [design notes](docs/SHIFT_TRADEOFFS.md#decisions-worth-testing) detail those assumptions and other choices.

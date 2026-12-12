@@ -1,0 +1,21 @@
+; RRO orthographic 3D review. Run independently of the network client.
+config_version=5
+
+[application]
+config/name="Rush & Revenue  •  Model studio"
+run/main_scene="res://studio.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+
+[display]
+window/size/viewport_width=1440
+window/size/viewport_height=900
+window/size/window_width_override=1200
+window/size/window_height_override=750
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+anti_aliasing/quality/msaa_3d=2
+environment/defaults/default_clear_color=Color(0.068,0.16,0.15,1)
