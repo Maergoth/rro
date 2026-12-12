@@ -852,7 +852,7 @@ The selected direction is an inviting adult management sim presented through tac
 - walnut, tile, steel, plaster, and scale-model material cues;
 - condensed editorial display type with compact humanist body text.
 
-Furniture artwork uses individual transparent, direct-overhead raster sprites so rotation, collision footprint and simulation identity stay aligned. The alpha-2 measured baseline is 20/229: all 16 core objects plus four production-catalog objects. The remaining 209 furniture sprites and 45 bespoke role-item icons are an explicit production queue in `planning/art-production.json`, with stable outputs and per-item prompt briefs. The validator reports coverage and forbids baked restaurant/world backgrounds; generated art does not silently turn a missing modular asset into a complete scene.
+The overhead client uses one transparent PNG per furniture definition. All 229 furniture and 45 inventory bindings are present. The [sprite specification](SPRITE_SPEC.md) defines a separate isometric set with two designs and four angles per object, modular construction and layered staff. Their in-game integration follows the [implementation plan](IMPLEMENTATION_PLAN.md). Keep gameplay dimensions independent of image cropping.
 
 ### 20.2 Strategic versus ground views
 

@@ -1,14 +1,67 @@
 # Rush & Revenue Online
 
-Rush & Revenue Online is a native top-down restaurant MMORPG foundation: players choose a country and region, join persistent public restaurant shifts as one of seven hospitality classes, visit as a paying guest, or found and physically design a restaurant.
+Rush & Revenue Online is a native restaurant MMORPG in development. Choose a region and a hospitality role, join a live shift, dine as a guest, or build and run a restaurant. This is the `rro.v1` source alpha, version `1.0.0-alpha.2`. The Godot client currently uses an overhead floor view and a TypeScript server owns the simulation.
 
-This repository is the clean `rro.v1` line. It contains a Godot 4 client, a strict TypeScript authoritative server, the launch gameplay/content definitions, local authentication and SQLite persistence, Windows server controls, tests, release tooling, the comprehensive design document, a measured art-production queue, and a 240-item V2 AAA backlog.
+## Start here for the art pass
 
-The version is `1.0.0-alpha.2`. The source baseline is functional and tested; it is not represented as a finished, operated AAA MMO. Godot 4.4.1 now imports the project and launches the main scene cleanly on Linux. The supplied release tool still emits a client **source** ZIP unless a real Godot Windows export exists; the tagged GitHub workflow installs pinned export templates and builds the native Windows client.
+**[Open the offline art preview](artwork/index.html)** from a full local checkout or an extracted source ZIP. On GitHub, download the branch ZIP first. Keep the folder structure intact. No server or account is required.
 
-Alpha 2 is the production-foundation pass: furniture is now a persistent restaurant inventory with non-linear tradeoffs, live performance effects, upkeep, wear, breakage, and repair; every role has a persistent personal-equipment shop/loadout; and local rivals can spend earned cash during a physical guest visit to apply a chosen, bounded minigame modifier with visible counterplay. The catalog has 229 furniture definitions and 45 role-equipment items. Artwork coverage is measured rather than implied: all 16 core furniture pieces and four production-catalog pieces have individual raster sprites, leaving 209 furniture sprites and 45 bespoke equipment icons in the production-art queue.
+- **Crew** lets you swap equipment across seven roles, change staff, uniforms and colors, and inspect the result from the front or four isometric directions.
+- **Room** compares six furniture collections in the same 10 × 8 layout. Try Essential on concrete, then Precision on patterned cement. Switch just the finish to see a second design at the same price. The room subtotal excludes walls.
+- **Furniture** lets you search all 229 IDs, rotate the model, swap its design and view the current overhead image. **Construction** compares floors, openings and utilities. **Props** shows service, map and progression art.
 
-> **Recovery status (2026-08-02):** this repository is the recoverable Alpha 2 source of truth. A previously reported Alpha 3/full-art checkpoint was never durably delivered and is not part of the product. Current coverage remains 20/229 furniture sprites and 0/45 bespoke equipment icons. See `docs/PRODUCTION_AUDIT_AND_ROADMAP.md` for the verified state and next steps.
+![Isometric dining room in the offline art preview](artwork/review/dining-room.png)
+
+[Compare price tiers](artwork/review/tiers.png) · [Dining and service](artwork/review/dining.png) · [Kitchen](artwork/review/kitchen.png) · [Utility and storage](artwork/review/utility.png)
+
+[Wardrobe preview](artwork/review/wardrobe.png) · [Full production list](planning/SPRITE_LIST.md) · [Object and UI inventory](docs/ART_INVENTORY.md) · [Sprite specification](docs/SPRITE_SPEC.md) · [Detailed engineering plan](docs/IMPLEMENTATION_PLAN.md)
+
+### What is delivered
+
+This branch contains **3,668 validated game PNGs**. The count excludes reference materials, screenshots and the ten existing SVGs. The [August recovery audit](docs/PRODUCTION_AUDIT_AND_ROADMAP.md) describes the historical starting point. This pass keeps its 20 furniture sprites and supplies new work for the missing entries.
+
+| Art set | PNGs | Coverage and manifest |
+|---|---:|---|
+| 229 overhead pieces and 45 inventory icons | 274 | [Client manifest](planning/sprite-manifest.json). Imported and resolved in Godot 4.4.1 with no fallback for known items. |
+| 229 furniture IDs × two designs × four directions | 1,832 | [Isometric manifest](planning/isometric-manifest.json). Distinct rendered views and ground anchors. |
+| 12 floors, 6 wall materials × 5 opening types × 4 directions, 5 utilities × 4 directions | 152 | [Construction manifest](planning/construction-manifest.json). Fixed 128 × 64 diamond grid. |
+| 4 people × 5 uniforms × 6 palettes × 5 views | 600 | [Character manifest](planning/character-manifest.json). Standing bodies for the loadout and restaurant. |
+| 31 equippable items | 734 | 3,100 person, uniform, item and view combinations. Shared images cover 2,616 visible combinations. The body fully hides the other 484. All 620 front combinations are visible. The 14 consumables have inventory pictures only. |
+| Food, service, map, tasks and skills | 76 | [Prop manifest](planning/prop-manifest.json). Twelve symbols cover 89 activities and 28 group badges cover 196 skills. |
+
+**Runtime boundary.** The overhead and inventory PNGs live in `apps/client-godot/assets/`. The isometric, construction, character and prop sets live in `artwork/` and are demonstrated in the offline preview. Their Godot integration, save-compatible design selection, movement and interaction animations, arbitrary clothing tints and exported-client verification are still open. The preview is a review tool and has no access to player accounts or saves.
+
+## Coding agent handoff
+
+Work from `agent/sprite-catalog` or a branch containing its assets. **Finish the sprite integration checks before starting new gameplay.** Read [the implementation plan](docs/IMPLEMENTATION_PLAN.md) sections 1–2 and [the placement contract](docs/SPRITE_SPEC.md) first. Use [next-steps.json](planning/next-steps.json) for dependency IDs. Keep the current overhead path available while the new view is tested.
+
+1. **Reproduce the baseline.** Use Node 24+ and Godot 4.4.1. Run the following from the repository root. Use the absolute path of `tools/check-sprite-bindings.gd` if your launcher changes directories.
+
+   ```sh
+   npm ci
+   npm run verify
+   godot --headless --path apps/client-godot --import
+   godot --headless --path apps/client-godot --script ../../tools/check-sprite-bindings.gd
+   godot --headless --path apps/client-godot --quit-after 10
+   ```
+
+   Expect 33 project tests, 229 furniture textures, 45 equipment icons and 916 grid hit tests. The hit tests exercise the current selection code. They cannot prove how isometric images line up on screen. Investigate a failed digest before regenerating any manifest.
+
+2. **RRO-501/502 · Import and projection.** Stage the manifest-listed pictures from `artwork/` into the client before import. Include the resource index in the PCK. Keep previews and material samplers outside the game. Extend the raster allowlist and the release build together. Introduce a projection helper in `apps/client-godot/scripts/restaurant_floor.gd` for drawing, inverse picking, drag previews and camera zoom. Use the rotated grid footprint and each image's own `anchorPx`. Select the authored angle. Do not rotate isometric PNGs in 2D.
+3. **Test a room.** Start with F001, F065, F137, F229 and a door. Check the same placement in both designs through four turns, including corners and occlusion. Respect the server's 0.5 m cell and collision rules. Save a visual variant independently of the definition ID with the original design as the default for old layouts. Both designs must use the same prices and stats. Add thumbnails to `builder_palette.gd`.
+4. **Test a person.** In `inventory_panel.gd`, `main.gd` and `restaurant_floor.gd`, share one layered character view. Draw the body and compatible visible item layers around the same foot anchor. In the shop use `front`. In the room use the current facing. Bind the authoritative four-slot role loadout. Try a tray and pad together, swap shoes, change roles and relog. Empty slots, fully hidden gear and consumables must never leave a stale layer. Verify remote appearance with a second client.
+5. **Sign off visually.** Render all 1,832 furniture images in Godot with IDs outside the pictures. Check seams, depth, edges, condition tints and wearable alignment. Repeat the resource tests in a real exported Windows client without loose files. Attach the revision, test logs, screenshots and export hash. Record any missing proof in the handoff.
+6. **Then advance the simulation.** Follow the [two-player and service milestones](docs/IMPLEMENTATION_PLAN.md#3-make-a-two-player-shift-reliable). The [shift tradeoffs](docs/SHIFT_TRADEOFFS.md) include numeric material, maintenance, equipment and staffing choices with worked tests. [Proposed tuning](planning/shift-tradeoffs.json) is disabled. Keep it outside active packs until the server tracks actual exposure and balance tests pass.
+
+For example, a twelve-cell prep strip costs $144 in concrete and $432 in kitchen rubber. The proposal gives the same cook 54.29 or 37.44 fatigue points after an hour standing. Rubber slows traffic. An owner can also keep the concrete and pay for break coverage. The [design notes](docs/SHIFT_TRADEOFFS.md#decisions-worth-testing) detail those assumptions and other choices.
+
+### Maintain the artwork
+
+`npm run validate:art` checks paths, IDs, dimensions, pixel coverage, anchors, hashes, equipment visibility, prop mappings, balance fixtures and gallery data. `npm run generate:art` only rebuilds the [overhead status queue](planning/art-production.json). The [prompt record](planning/art-prompts.json) lists the built-in generation sheets and row-major assignments, including replacements for the value and iconic tiers.
+
+The offline [model and render tools](tools/art/) have a separate dependency lock. Only install them to revise the source art. Run `npm ci --prefix tools/art`, then use `node tools/art/bake.mjs` for furniture, `node tools/art/construction.mjs` for the building set or `node tools/art/characters.mjs` for staff. Review new and superseded files by ID, including content-addressed gear overlays. Refresh the checklist with `node tools/art/plan.mjs` and offline index with `node tools/art/gallery.mjs`. Run verification again before publishing. The production PNGs, manifests and source models must travel together in the source archive.
+
+The server, Windows controls, content packs, comprehensive design document and 240-item V2 backlog remain on the Alpha 2 line. A tagged native release still requires a real Godot Windows export.
 
 ## What is implemented
 
@@ -24,10 +77,10 @@ Alpha 2 is the production-foundation pass: furniture is now a persistent restaur
 | Building | Persistent 24×16 floor, add-ons to 64×64, floor painting, room tags, snapped walls/doors/arches, drag/move, four-way art rotation, collision, resale, wear and repair |
 | Furniture economy | 229 persistent items with price, upkeep, repair cost, comfort, appearance, cleanability, reliability, role/service effects, duplicate tapering, wear and breakage |
 | Role inventory | 45 persistent purchasable tools/consumables, seven role catalogs, four-slot loadouts, shop/inventory screen, stable icon IDs and procedural icon fallback |
-| Art | 20 individual generated top-down raster sprites (16/16 core plus four production items), 10 modular SVG/UI assets; explicit coverage gate reports 209 furniture sprites remaining |
+| Art | All 229 overhead furniture PNGs and 45 icons bound in the native client. See the source sets and gallery above for isometric work. |
 | Extensibility | Versioned packs, stable IDs, content hash, role inheritance hooks, seasonal events/modifiers, generated typed server content |
 | Operations | Hidden Windows server start, health polling, graceful tokenized stop, exact-PID fallback, separate server/client/source artifacts |
-| Verification | Strict TypeScript, zero-error/zero-warning Godot analysis, native Godot 4.4.1 import/launch/export, data invariants, and 29 server/integration tests |
+| Verification | Strict TypeScript, zero-error/zero-warning Godot analysis, Godot 4.4.1 headless import and texture checks, data invariants, and 33 server/integration tests |
 
 ## Runtime architecture
 
@@ -122,6 +175,7 @@ Useful commands:
 apps/
   client-godot/       Native game client, modular SVG/PNG assets, export preset
   server/             Strict TypeScript API, simulation, persistence, realtime
+artwork/              Isometric sprites, character layers, props and offline preview
 packages/game-data/   Core and seasonal versioned content packs
 config/               V1 server configuration
 launchers/windows-v1/ Hidden start/stop, server controller, client launcher

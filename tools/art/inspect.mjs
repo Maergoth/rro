@@ -84,6 +84,12 @@ export function inspectPNG(bytes, { floor = false } = {}) {
     for (const index of [0, width - 1, width * (height - 1), width * height - 1]) {
       assert.equal(rgba[index * 4 + 3], 0, "floor corner is not transparent");
     }
+    // Adjacent cells translate by (+64,+32) and (-64,+32). Check all pixels
+    // against the same diamond so even mixed finishes meet at integer zoom.
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const inside = Math.abs(x + .5 - width / 2) / width + Math.abs(y + .5 - height / 2) / height < .5;
+      assert.equal(rgba[(y * width + x) * 4 + 3], inside ? 255 : 0, "floor has a gap or overlap");
+    }
   } else {
     assert.ok(x > 0 && y > 0 && right < width - 1 && bottom < height - 1, "missing clear margin");
   }

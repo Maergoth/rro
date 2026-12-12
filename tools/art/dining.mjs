@@ -388,6 +388,13 @@ export function dining(s) {
     }
     if (factory) {
       layer(1.104, .092, 0, "iron");
+      if (round) {
+        layer(1.146, .016, .023, "#e89c2b", .006);
+        layer(1.153, .012, .046, "#596469", .005);
+        for (const a of sides) for (const b of sides)
+          cyl(a * width * .275, b * width * .275, top + .013, .032, .024, "chrome");
+        return;
+      }
       layer(top, .015, .058, "#596469", .006);
       for (const a of sides) {
         box(0, a * (depth * .5 - .029), 1.152, width * .75, .052, .021, "#e89c2b", .006);
@@ -400,6 +407,10 @@ export function dining(s) {
       layer(1.136, .032, .015, rim, .014);
       layer(1.153, .014, .053, finish, .005);
       layer(1.03, .026, -.002, imperial ? "glow" : "brass", .012);
+    } else if (heritage && round) {
+      // Circular tops have an inlaid rail instead of a square corner cap.
+      cyl(0, 0, 1.148, width * .471, .016, "brass");
+      cyl(0, 0, 1.155, width * .439, .015, finish);
     } else if (heritage) {
       for (const a of sides) for (const b of sides) {
         const x = a * (width * .5 - .066), y = b * (depth * .5 - .066);

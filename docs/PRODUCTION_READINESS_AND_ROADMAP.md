@@ -59,7 +59,7 @@ The repository is intentionally honest about these boundaries. Packaging will em
 - add reconnect ownership restoration and better client prediction before wider multiplayer testing;
 - wire more skill effects into live simulation rather than presenting progression data alone;
 - connect every role-equipment modifier/consumable to live minigame behavior and add equipment condition;
-- generate/art-direct the remaining 209 furniture sprites and 45 bespoke equipment icons; current coverage is 20/229 furniture plus procedural role icons;
+- integrate the [four-way isometric and equipment art](SPRITE_SPEC.md) after verifying the current 229 overhead sprites and 45 icons. Follow the [coding handoff](../README.md#coding-agent-handoff) for the revised work order.
 - add ingredient lots, tickets, recipes, food safety, utilities, and deeper guest service causality;
 - perform a minimum accessibility/input-remapping pass and paid restaurant-role playtests;
 - produce complete licenses/SBOM, scan artifacts, and sign any build described as public 1.0.

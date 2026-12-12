@@ -1,19 +1,21 @@
 # Sprite production list
 
-This is the work order. For results, see the [README](../README.md). Review against the [projection and art specification](../docs/SPRITE_SPEC.md). Prices are catalog prices in game currency. Counts include shared items once.
+Use the [offline gallery](../artwork/index.html) to review this work order. The [README](../README.md) records delivery status. The [art specification](../docs/SPRITE_SPEC.md) defines projection and anchors, and the [inventory](../docs/ART_INVENTORY.md) connects the artwork to game systems. Prices are in game currency. Shared items count once.
 
 ## Batch order
 
-1. Inspect F001–020. Retain the existing 20 overhead PNGs and build their four isometric views.
+1. Inspect F001–020. Retain the existing 20 overhead PNGs and check four isometric views in each of two styles.
 2. Complete F021–046. Check distinctive appliances, service counters and small fixtures.
 3. Work through F047–226 in 30 six-piece families. Compare each family by price before moving to the next batch. Confirm that the cheapest and most expensive versions read differently at shop scale.
 4. Finish F227–229, the Summer Street Fair set. Test the wide cart and tall canopy for clipping.
 5. Produce I001–045 as individual transparent icons. Check shared items, each role and consumables at 66 px.
-6. Validate the two furniture sets and the inventory separately. Check anchors, dimensions, transparency, bindings and hashes. Inspect contact sheets and run native import before the renderer handoff.
+6. Review the floor, wall, opening and utility sets. Verify seams and anchors on a 0.5 m grid.
+7. Check the four people in every uniform and palette, then the 31 equipment layers, including hidden rear faces. Review props and their activity and skill mappings.
+8. Check anchors, dimensions, transparency, bindings and hashes in each manifest. Review contact sheets and run native import before the renderer handoff.
 
-## Furniture · 229 overhead PNGs and 916 isometric views
+## Furniture · 229 overhead PNGs and 1,832 isometric views
 
-The asset key in every row names the overhead file in `apps/client-godot/assets/objects/generated/<key>.png` and its four planned pictures in `artwork/isometric/<key>/{0,90,180,270}.png`. The first size applies at 0° and 180°. The second applies at 90° and 270°. A dash means the definition does not set a seat count.
+Each key names an overhead file in `apps/client-godot/assets/objects/generated/<key>.png` and an isometric folder in `artwork/isometric/<key>/`. The standard images are `0.png`, `90.png`, `180.png`, `270.png`. The alternate images add the prefix `alt-` to each filename. Use the separate anchors in the [isometric manifest](isometric-manifest.json). The first size applies at 0° and 180°. The second applies at 90° and 270°. A dash means the definition does not set a seat count.
 
 ### Retained overhead art
 
@@ -497,3 +499,248 @@ These live under `apps/client-godot/assets/items/`. Inventory icons stay upright
 | I043 | Balanced Bus-Tub Harness | `host-bus-tub-harness` | equipment | specialist | $84.00 | `role-equipment-host-balanced-bus-tub-harness.png` |
 | I044 | Reset Caddy Refill | `host-sanitizer-caddy-refill` | consumable | basic | $4.75 | `role-equipment-host-reset-caddy-refill.png` |
 | I045 | Little Guest Activity Pack | `host-guest-activity-pack` | consumable | specialist | $7.75 | `role-equipment-host-little-guest-activity-pack.png` |
+
+## Construction · 152 PNGs
+
+See the [construction manifest](construction-manifest.json) for actual images and anchors. Each floor uses one 128 × 64 diamond. Prices below come from the enabled pack. See the [shift tradeoff proposal](../docs/SHIFT_TRADEOFFS.md) for proposed service effects.
+
+### Floor diamonds
+
+| No. | Material | Price per cell | File under `artwork/construction/floors/` |
+|---|---|---:|---|
+| T001 | Sealed Concrete | $12.00 | `floor-sealed-concrete.png` |
+| T002 | Quarry Tile | $22.00 | `floor-quarry-tile.png` |
+| T003 | White Hex Tile | $31.00 | `floor-white-hex.png` |
+| T004 | Slate Tile | $42.00 | `floor-slate-tile.png` |
+| T005 | Oak Plank | $48.00 | `floor-oak-plank.png` |
+| T006 | Walnut Plank | $66.00 | `floor-walnut-plank.png` |
+| T007 | Terrazzo | $72.00 | `floor-terrazzo.png` |
+| T008 | Patterned Cement Tile | $56.00 | `floor-pattern-cement.png` |
+| T009 | Commercial Vinyl | $18.00 | `floor-commercial-vinyl.png` |
+| T010 | Kitchen Rubber Flooring | $36.00 | `floor-rubber-kitchen.png` |
+| T011 | Entry Mat System | $29.00 | `floor-entry-mat.png` |
+| T012 | Outdoor Paver | $35.00 | `floor-outdoor-paver.png` |
+
+### Walls and openings
+
+One row represents four edge views. Use `artwork/construction/<key>/<rotation>.png`. Openings share their wall material's base cost.
+
+| No. | Finish | Opening | Price per edge | Key |
+|---|---|---|---:|---|
+| W001 | Painted Plaster | solid | $35.00 | `wall-painted-plaster-solid` |
+| W002 | Painted Plaster | door | $35.00 | `wall-painted-plaster-door` |
+| W003 | Painted Plaster | service-door | $35.00 | `wall-painted-plaster-service-door` |
+| W004 | Painted Plaster | window | $35.00 | `wall-painted-plaster-window` |
+| W005 | Painted Plaster | arch | $35.00 | `wall-painted-plaster-arch` |
+| W006 | Subway Tile | solid | $65.00 | `wall-subway-tile-solid` |
+| W007 | Subway Tile | door | $65.00 | `wall-subway-tile-door` |
+| W008 | Subway Tile | service-door | $65.00 | `wall-subway-tile-service-door` |
+| W009 | Subway Tile | window | $65.00 | `wall-subway-tile-window` |
+| W010 | Subway Tile | arch | $65.00 | `wall-subway-tile-arch` |
+| W011 | Exposed Brick | solid | $82.00 | `wall-exposed-brick-solid` |
+| W012 | Exposed Brick | door | $82.00 | `wall-exposed-brick-door` |
+| W013 | Exposed Brick | service-door | $82.00 | `wall-exposed-brick-service-door` |
+| W014 | Exposed Brick | window | $82.00 | `wall-exposed-brick-window` |
+| W015 | Exposed Brick | arch | $82.00 | `wall-exposed-brick-arch` |
+| W016 | Oak Panel | solid | $115.00 | `wall-oak-panel-solid` |
+| W017 | Oak Panel | door | $115.00 | `wall-oak-panel-door` |
+| W018 | Oak Panel | service-door | $115.00 | `wall-oak-panel-service-door` |
+| W019 | Oak Panel | window | $115.00 | `wall-oak-panel-window` |
+| W020 | Oak Panel | arch | $115.00 | `wall-oak-panel-arch` |
+| W021 | Glass Partition | solid | $145.00 | `wall-glass-partition-solid` |
+| W022 | Glass Partition | door | $145.00 | `wall-glass-partition-door` |
+| W023 | Glass Partition | service-door | $145.00 | `wall-glass-partition-service-door` |
+| W024 | Glass Partition | window | $145.00 | `wall-glass-partition-window` |
+| W025 | Glass Partition | arch | $145.00 | `wall-glass-partition-arch` |
+| W026 | Stainless Kitchen Wall | solid | $125.00 | `wall-stainless-kitchen-solid` |
+| W027 | Stainless Kitchen Wall | door | $125.00 | `wall-stainless-kitchen-door` |
+| W028 | Stainless Kitchen Wall | service-door | $125.00 | `wall-stainless-kitchen-service-door` |
+| W029 | Stainless Kitchen Wall | window | $125.00 | `wall-stainless-kitchen-window` |
+| W030 | Stainless Kitchen Wall | arch | $125.00 | `wall-stainless-kitchen-arch` |
+
+### Utilities
+
+| No. | Utility | Key | Views |
+|---|---|---|---:|
+| U001 | power | `utility-power` | 4 |
+| U002 | gas | `utility-gas` | 4 |
+| U003 | water | `utility-water` | 4 |
+| U004 | drain | `utility-drain` | 4 |
+| U005 | ventilation | `utility-ventilation` | 4 |
+
+## Paper doll · 600 body images
+
+Each folder holds one person in one uniform across six palettes. For each palette check `front` and all four isometric views. Gear shares the same anchor origin. See the [character manifest](character-manifest.json) for each crop.
+
+Palettes include `house-green`, `oxblood`, `navy`, `charcoal`, `cream`, `plum`.
+
+| No. | Uniform | Person | Folder under `artwork/characters/` | Body images |
+|---|---|---:|---|---:|
+| C001 | classic | 0 | `classic-0` | 30 |
+| C002 | classic | 1 | `classic-1` | 30 |
+| C003 | classic | 2 | `classic-2` | 30 |
+| C004 | classic | 3 | `classic-3` | 30 |
+| C005 | apron | 0 | `apron-0` | 30 |
+| C006 | apron | 1 | `apron-1` | 30 |
+| C007 | apron | 2 | `apron-2` | 30 |
+| C008 | apron | 3 | `apron-3` | 30 |
+| C009 | chef-coat | 0 | `chef-coat-0` | 30 |
+| C010 | chef-coat | 1 | `chef-coat-1` | 30 |
+| C011 | chef-coat | 2 | `chef-coat-2` | 30 |
+| C012 | chef-coat | 3 | `chef-coat-3` | 30 |
+| C013 | manager-jacket | 0 | `manager-jacket-0` | 30 |
+| C014 | manager-jacket | 1 | `manager-jacket-1` | 30 |
+| C015 | manager-jacket | 2 | `manager-jacket-2` | 30 |
+| C016 | manager-jacket | 3 | `manager-jacket-3` | 30 |
+| C017 | utility | 0 | `utility-0` | 30 |
+| C018 | utility | 1 | `utility-1` | 30 |
+| C019 | utility | 2 | `utility-2` | 30 |
+| C020 | utility | 3 | `utility-3` | 30 |
+
+### Wearable layers · 31 items
+
+Verify 3,100 lookups across people, outfits and views. Shared files and fully hidden views are expected. Each item must remain visible in the front portrait. The remaining 14 consumables keep their inventory icons.
+
+| Ref. | Item | Equipment ID | Compatible slots |
+|---|---|---|---|
+| I001 | Economy Nonslip Shoes | `economy-nonslip-shoes` | `manager-attire`, `owner-attire`, `server-attire`, `dish-protective`, `chef-attire`, `cook-attire`, `host-attire` |
+| I002 | Compression Service Shoes | `compression-service-shoes` | `manager-attire`, `owner-attire`, `server-attire`, `dish-protective`, `chef-attire`, `cook-attire`, `host-attire` |
+| I003 | Magnetic Pocket Flashlight | `magnetic-pocket-flashlight` | `manager-kit`, `owner-accessory`, `server-utility`, `dish-utility`, `chef-reference`, `cook-utility`, `host-utility` |
+| I004 | Service Grid Clipboard | `manager-service-clipboard` | `manager-operations` |
+| I005 | Single-Ear Floor Radio | `manager-radio-headset` | `manager-operations` |
+| I006 | Floor Plan Folio | `manager-floor-plan-folio` | `manager-reference` |
+| I007 | Service Recovery Cards | `manager-recovery-cards` | `manager-reference` |
+| I010 | House Leather Ledger | `owner-leather-ledger` | `owner-portfolio` |
+| I011 | Operations Tablet | `owner-operations-tablet` | `owner-tech` |
+| I012 | Lease Scenario Calculator | `owner-lease-calculator` | `owner-accessory` |
+| I013 | Concept Tasting Notebook | `owner-tasting-notebook` | `owner-portfolio` |
+| I016 | Balanced Service Pen | `server-click-pen` | `server-order` |
+| I017 | Waterproof Order Pad | `server-waterproof-order-pad` | `server-order` |
+| I018 | Double-Hinge Waiter's Corkscrew | `server-waiters-corkscrew` | `server-carry` |
+| I019 | High-Grip Cork Tray | `server-cork-tray` | `server-carry` |
+| I022 | Focused Pre-Rinse Nozzle | `dish-high-pressure-nozzle` | `dish-wash` |
+| I023 | Silicone Rack Hook | `dish-silicone-rack-hook` | `dish-wash` |
+| I024 | Digital Sanitizer Test Reader | `dish-digital-test-reader` | `dish-chemistry` |
+| I025 | Steam-Shell Gauntlets | `dish-steam-gauntlets` | `dish-protective` |
+| I028 | Forged Eight-Inch Chef Knife | `chef-forged-knife` | `chef-blade` |
+| I029 | Fast-Read Folding Thermometer | `chef-folding-thermometer` | `chef-precision` |
+| I030 | Offset Plating Tweezers | `chef-plating-tweezers` | `chef-precision` |
+| I031 | Tasting Spoon Wallet | `chef-tasting-spoon-wallet` | `chef-reference` |
+| I034 | Flexible Fish Turner | `cook-fish-turner` | `cook-station` |
+| I035 | Four-Channel Station Timer | `cook-four-channel-timer` | `cook-precision` |
+| I036 | Color-Coded Bottle Holster | `cook-bottle-holster` | `cook-utility` |
+| I037 | Fine-Mesh Cut Glove | `cook-chainmail-cut-glove` | `cook-attire` |
+| I040 | Tabbed Reservation Book | `host-reservation-book` | `host-desk` |
+| I041 | Glare-Free Seating Tablet | `host-seating-tablet` | `host-desk` |
+| I042 | Brass Crumb Scraper | `host-brass-crumb-scraper` | `host-reset` |
+| I043 | Balanced Bus-Tub Harness | `host-bus-tub-harness` | `host-reset` |
+
+## Props and symbols · 76 images
+
+Use the [prop manifest](prop-manifest.json) to look up all 89 activity IDs and 196 skill IDs. Several IDs can use one picture. The last two columns count the bindings for each image.
+
+### Locations, licenses and occasions
+
+| No. | Prop ID | File | Activities | Skills |
+|---|---|---|---:|---:|
+| P001 | `map-heritage` | [map-heritage.png](../artwork/props/map-heritage.png) | 0 | 0 |
+| P002 | `map-modern` | [map-modern.png](../artwork/props/map-modern.png) | 0 | 0 |
+| P003 | `map-diner` | [map-diner.png](../artwork/props/map-diner.png) | 0 | 0 |
+| P004 | `map-natural` | [map-natural.png](../artwork/props/map-natural.png) | 0 | 0 |
+| P005 | `map-industrial` | [map-industrial.png](../artwork/props/map-industrial.png) | 0 | 0 |
+| P006 | `street-fair-week` | [street-fair-week.png](../artwork/props/street-fair-week.png) | 0 | 0 |
+| P007 | `map-license` | [map-license.png](../artwork/props/map-license.png) | 0 | 0 |
+| P008 | `map-occupied` | [map-occupied.png](../artwork/props/map-occupied.png) | 0 | 0 |
+| P009 | `map-found` | [map-found.png](../artwork/props/map-found.png) | 0 | 0 |
+| P010 | `occasion-birthday` | [occasion-birthday.png](../artwork/props/occasion-birthday.png) | 0 | 0 |
+| P011 | `occasion-date` | [occasion-date.png](../artwork/props/occasion-date.png) | 0 | 0 |
+| P012 | `inspection` | [inspection.png](../artwork/props/inspection.png) | 0 | 0 |
+
+### Courses and table service
+
+| No. | Prop ID | File | Activities | Skills |
+|---|---|---|---:|---:|
+| P013 | `course-drinks` | [course-drinks.png](../artwork/props/course-drinks.png) | 0 | 0 |
+| P014 | `course-appetizers` | [course-appetizers.png](../artwork/props/course-appetizers.png) | 0 | 0 |
+| P015 | `course-mains` | [course-mains.png](../artwork/props/course-mains.png) | 0 | 0 |
+| P016 | `course-dessert` | [course-dessert.png](../artwork/props/course-dessert.png) | 0 | 0 |
+| P017 | `course-after-meal` | [course-after-meal.png](../artwork/props/course-after-meal.png) | 0 | 0 |
+| P018 | `service-ticket` | [service-ticket.png](../artwork/props/service-ticket.png) | 0 | 0 |
+| P019 | `service-dirty-dishes` | [service-dirty-dishes.png](../artwork/props/service-dirty-dishes.png) | 0 | 0 |
+| P020 | `service-clean-dishes` | [service-clean-dishes.png](../artwork/props/service-clean-dishes.png) | 0 | 0 |
+| P021 | `service-rack` | [service-rack.png](../artwork/props/service-rack.png) | 0 | 0 |
+| P022 | `service-container` | [service-container.png](../artwork/props/service-container.png) | 0 | 0 |
+| P023 | `service-work-pin` | [service-work-pin.png](../artwork/props/service-work-pin.png) | 0 | 0 |
+| P024 | `incident-spill` | [incident-spill.png](../artwork/props/incident-spill.png) | 0 | 0 |
+
+### Resources and shift operations
+
+| No. | Prop ID | File | Activities | Skills |
+|---|---|---|---:|---:|
+| P025 | `resource-produce` | [resource-produce.png](../artwork/props/resource-produce.png) | 0 | 0 |
+| P026 | `resource-seafood` | [resource-seafood.png](../artwork/props/resource-seafood.png) | 0 | 0 |
+| P027 | `resource-labor` | [resource-labor.png](../artwork/props/resource-labor.png) | 0 | 0 |
+| P028 | `resource-fuel` | [resource-fuel.png](../artwork/props/resource-fuel.png) | 0 | 0 |
+| P029 | `resource-sanitation` | [resource-sanitation.png](../artwork/props/resource-sanitation.png) | 0 | 0 |
+| P030 | `map-supply-vehicle` | [map-supply-vehicle.png](../artwork/props/map-supply-vehicle.png) | 0 | 0 |
+| P031 | `map-sanitation-infrastructure` | [map-sanitation-infrastructure.png](../artwork/props/map-sanitation-infrastructure.png) | 0 | 0 |
+| P032 | `service-bell` | [service-bell.png](../artwork/props/service-bell.png) | 0 | 0 |
+| P033 | `service-check` | [service-check.png](../artwork/props/service-check.png) | 0 | 0 |
+| P034 | `incident-cleanup` | [incident-cleanup.png](../artwork/props/incident-cleanup.png) | 0 | 0 |
+| P035 | `shift-clock` | [shift-clock.png](../artwork/props/shift-clock.png) | 0 | 0 |
+| P036 | `shift-tips` | [shift-tips.png](../artwork/props/shift-tips.png) | 0 | 0 |
+
+### Task interactions
+
+| No. | Prop ID | File | Activities | Skills |
+|---|---|---|---:|---:|
+| P037 | `task-dialogue` | [task-dialogue.png](../artwork/props/task-dialogue.png) | 10 | 0 |
+| P038 | `task-orchestration` | [task-orchestration.png](../artwork/props/task-orchestration.png) | 9 | 0 |
+| P039 | `task-allocation` | [task-allocation.png](../artwork/props/task-allocation.png) | 7 | 0 |
+| P040 | `task-scheduling` | [task-scheduling.png](../artwork/props/task-scheduling.png) | 2 | 0 |
+| P041 | `task-evidence` | [task-evidence.png](../artwork/props/task-evidence.png) | 13 | 0 |
+| P042 | `task-diagnosis` | [task-diagnosis.png](../artwork/props/task-diagnosis.png) | 16 | 0 |
+| P043 | `task-memory` | [task-memory.png](../artwork/props/task-memory.png) | 5 | 0 |
+| P044 | `task-precision` | [task-precision.png](../artwork/props/task-precision.png) | 4 | 0 |
+| P045 | `task-packing` | [task-packing.png](../artwork/props/task-packing.png) | 3 | 0 |
+| P046 | `task-route` | [task-route.png](../artwork/props/task-route.png) | 7 | 0 |
+| P047 | `task-process` | [task-process.png](../artwork/props/task-process.png) | 9 | 0 |
+| P048 | `task-construction` | [task-construction.png](../artwork/props/task-construction.png) | 4 | 0 |
+
+### Skill groups · Manager, Owner, Server and Dishwasher
+
+| No. | Prop ID | File | Activities | Skills |
+|---|---|---|---:|---:|
+| P049 | `skill-manager` | [skill-manager.png](../artwork/props/skill-manager.png) | 0 | 4 |
+| P050 | `skill-flow` | [skill-flow.png](../artwork/props/skill-flow.png) | 0 | 8 |
+| P051 | `skill-people` | [skill-people.png](../artwork/props/skill-people.png) | 0 | 8 |
+| P052 | `skill-compliance` | [skill-compliance.png](../artwork/props/skill-compliance.png) | 0 | 8 |
+| P053 | `skill-owner` | [skill-owner.png](../artwork/props/skill-owner.png) | 0 | 4 |
+| P054 | `skill-hospitality` | [skill-hospitality.png](../artwork/props/skill-hospitality.png) | 0 | 8 |
+| P055 | `skill-capital` | [skill-capital.png](../artwork/props/skill-capital.png) | 0 | 8 |
+| P056 | `skill-expansion` | [skill-expansion.png](../artwork/props/skill-expansion.png) | 0 | 8 |
+| P057 | `skill-server` | [skill-server.png](../artwork/props/skill-server.png) | 0 | 4 |
+| P058 | `skill-timing` | [skill-timing.png](../artwork/props/skill-timing.png) | 0 | 8 |
+| P059 | `skill-sales` | [skill-sales.png](../artwork/props/skill-sales.png) | 0 | 8 |
+| P060 | `skill-recovery` | [skill-recovery.png](../artwork/props/skill-recovery.png) | 0 | 8 |
+| P061 | `skill-dishwasher` | [skill-dishwasher.png](../artwork/props/skill-dishwasher.png) | 0 | 4 |
+| P062 | `skill-dish-flow` | [skill-dish-flow.png](../artwork/props/skill-dish-flow.png) | 0 | 8 |
+| P063 | `skill-chemistry` | [skill-chemistry.png](../artwork/props/skill-chemistry.png) | 0 | 8 |
+| P064 | `skill-reliability` | [skill-reliability.png](../artwork/props/skill-reliability.png) | 0 | 8 |
+
+### Skill groups · Chef, Cook and Host/Busser
+
+| No. | Prop ID | File | Activities | Skills |
+|---|---|---|---:|---:|
+| P065 | `skill-chef` | [skill-chef.png](../artwork/props/skill-chef.png) | 0 | 4 |
+| P066 | `skill-cuisine` | [skill-cuisine.png](../artwork/props/skill-cuisine.png) | 0 | 8 |
+| P067 | `skill-expo` | [skill-expo.png](../artwork/props/skill-expo.png) | 0 | 8 |
+| P068 | `skill-leadership` | [skill-leadership.png](../artwork/props/skill-leadership.png) | 0 | 8 |
+| P069 | `skill-cook` | [skill-cook.png](../artwork/props/skill-cook.png) | 0 | 4 |
+| P070 | `skill-stations` | [skill-stations.png](../artwork/props/skill-stations.png) | 0 | 8 |
+| P071 | `skill-mise` | [skill-mise.png](../artwork/props/skill-mise.png) | 0 | 8 |
+| P072 | `skill-tempo` | [skill-tempo.png](../artwork/props/skill-tempo.png) | 0 | 8 |
+| P073 | `skill-host-busser` | [skill-host-busser.png](../artwork/props/skill-host-busser.png) | 0 | 4 |
+| P074 | `skill-door` | [skill-door.png](../artwork/props/skill-door.png) | 0 | 8 |
+| P075 | `skill-room` | [skill-room.png](../artwork/props/skill-room.png) | 0 | 8 |
+| P076 | `skill-support` | [skill-support.png](../artwork/props/skill-support.png) | 0 | 8 |

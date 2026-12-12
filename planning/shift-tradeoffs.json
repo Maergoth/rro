@@ -1,0 +1,649 @@
+{
+  "schemaVersion": 1,
+  "enabled": false,
+  "status": "proposal-only",
+  "source": "docs/SHIFT_TRADEOFFS.md",
+  "reference": "packages/game-data/core/construction.json",
+  "units": {
+    "costCents": "one cell or one edge, source value",
+    "wearPerHour": "points per 60 real minutes of reference exposure",
+    "noise": "game points relative to a neutral space",
+    "walkPct": "change to staff movement speed",
+    "walkEffortPct": "change to walking fatigue gain",
+    "standEffortPct": "change to standing fatigue gain",
+    "guestFlowPct": "change to guest route speed",
+    "wetDragPct": "additional movement penalty on a wet cell",
+    "sanitation": "catalog rating centered on 8",
+    "ambience": "catalog rating centered on 7",
+    "sanitationDelta": "wall adjustment in points",
+    "ambienceDelta": "wall adjustment in points"
+  },
+  "floors": [
+    {
+      "id": "sealed-concrete",
+      "costCents": 1200,
+      "walkPct": 2,
+      "walkEffortPct": 7,
+      "standEffortPct": 16,
+      "noise": 7,
+      "guestFlowPct": 0,
+      "sanitation": 8,
+      "ambience": 2,
+      "wetDragPct": 7,
+      "wearPerHour": 0.42,
+      "choice": "Budget service corridor. Long shifts on the pass hurt."
+    },
+    {
+      "id": "quarry-tile",
+      "costCents": 2200,
+      "walkPct": 0,
+      "walkEffortPct": 4,
+      "standEffortPct": 11,
+      "noise": 5,
+      "guestFlowPct": 1,
+      "sanitation": 10,
+      "ambience": 3,
+      "wetDragPct": 2,
+      "wearPerHour": 0.34,
+      "choice": "Wet prep routes. Hard on stationary cooks."
+    },
+    {
+      "id": "white-hex",
+      "costCents": 3100,
+      "walkPct": 1,
+      "walkEffortPct": 3,
+      "standEffortPct": 7,
+      "noise": 3,
+      "guestFlowPct": 2,
+      "sanitation": 8,
+      "ambience": 6,
+      "wetDragPct": 8,
+      "wearPerHour": 0.68,
+      "choice": "Bright open service. Wet paths slow down."
+    },
+    {
+      "id": "slate-tile",
+      "costCents": 4200,
+      "walkPct": 0,
+      "walkEffortPct": 5,
+      "standEffortPct": 12,
+      "noise": 4,
+      "guestFlowPct": 2,
+      "sanitation": 9,
+      "ambience": 8,
+      "wetDragPct": 10,
+      "wearPerHour": 0.37,
+      "choice": "Durable dining. Expensive wet detours."
+    },
+    {
+      "id": "oak-plank",
+      "costCents": 4800,
+      "walkPct": 2,
+      "walkEffortPct": -5,
+      "standEffortPct": -4,
+      "noise": -3,
+      "guestFlowPct": 4,
+      "sanitation": 5,
+      "ambience": 11,
+      "wetDragPct": 9,
+      "wearPerHour": 0.94,
+      "choice": "Quiet front of house. Quick to wear on a busy route."
+    },
+    {
+      "id": "walnut-plank",
+      "costCents": 6600,
+      "walkPct": 1,
+      "walkEffortPct": -4,
+      "standEffortPct": -6,
+      "noise": -5,
+      "guestFlowPct": 2,
+      "sanitation": 5,
+      "ambience": 14,
+      "wetDragPct": 12,
+      "wearPerHour": 1.12,
+      "choice": "Long tableside visits. Costly under spills and traffic."
+    },
+    {
+      "id": "terrazzo",
+      "costCents": 7200,
+      "walkPct": 4,
+      "walkEffortPct": 3,
+      "standEffortPct": 13,
+      "noise": 8,
+      "guestFlowPct": 6,
+      "sanitation": 10,
+      "ambience": 13,
+      "wetDragPct": 9,
+      "wearPerHour": 0.29,
+      "choice": "Fast, showy central aisle. Noise carries to tables."
+    },
+    {
+      "id": "pattern-cement",
+      "costCents": 5600,
+      "walkPct": -1,
+      "walkEffortPct": 5,
+      "standEffortPct": 10,
+      "noise": 4,
+      "guestFlowPct": 3,
+      "sanitation": 9,
+      "ambience": 12,
+      "wetDragPct": 6,
+      "wearPerHour": 0.63,
+      "choice": "Distinctive guest approach. Slower for repeated runs."
+    },
+    {
+      "id": "commercial-vinyl",
+      "costCents": 1800,
+      "walkPct": 3,
+      "walkEffortPct": -6,
+      "standEffortPct": -7,
+      "noise": -4,
+      "guestFlowPct": 1,
+      "sanitation": 8,
+      "ambience": 3,
+      "wetDragPct": 5,
+      "wearPerHour": 1.26,
+      "choice": "Affordable mixed use. Frequent resurfacing."
+    },
+    {
+      "id": "rubber-kitchen",
+      "costCents": 3600,
+      "walkPct": -3,
+      "walkEffortPct": -8,
+      "standEffortPct": -20,
+      "noise": -6,
+      "guestFlowPct": -4,
+      "sanitation": 12,
+      "ambience": 1,
+      "wetDragPct": 1,
+      "wearPerHour": 0.78,
+      "choice": "Strong for long prep shifts. Drag on guest and tray routes."
+    },
+    {
+      "id": "entry-mat",
+      "costCents": 2900,
+      "walkPct": -6,
+      "walkEffortPct": 6,
+      "standEffortPct": -10,
+      "noise": -5,
+      "guestFlowPct": -6,
+      "sanitation": 7,
+      "ambience": 2,
+      "wetDragPct": 1,
+      "wearPerHour": 1.48,
+      "choice": "Contain tracked moisture at doors. Avoid full-room coverage."
+    },
+    {
+      "id": "outdoor-paver",
+      "costCents": 3500,
+      "walkPct": -4,
+      "walkEffortPct": 8,
+      "standEffortPct": 9,
+      "noise": -1,
+      "guestFlowPct": -3,
+      "sanitation": 9,
+      "ambience": 7,
+      "wetDragPct": 2,
+      "wearPerHour": 0.31,
+      "choice": "Robust outdoor approach. Slower, more tiring service."
+    }
+  ],
+  "walls": [
+    {
+      "id": "painted-plaster",
+      "costCents": 3500,
+      "walkPct": 0,
+      "walkEffortPct": 0,
+      "standEffortPct": 0,
+      "noise": 1,
+      "guestFlowPct": 1,
+      "wearPerHour": 0.76,
+      "sanitationDelta": 0,
+      "ambienceDelta": 0,
+      "choice": "Spend less on dry partitions. Little sound control."
+    },
+    {
+      "id": "subway-tile",
+      "costCents": 6500,
+      "walkPct": 0,
+      "walkEffortPct": 0,
+      "standEffortPct": 1,
+      "noise": 4,
+      "guestFlowPct": 0,
+      "wearPerHour": 0.48,
+      "sanitationDelta": 3,
+      "ambienceDelta": 1,
+      "choice": "Easy cleaning in the pit. Sound reflects toward guests."
+    },
+    {
+      "id": "exposed-brick",
+      "costCents": 8200,
+      "walkPct": -1,
+      "walkEffortPct": 1,
+      "standEffortPct": 2,
+      "noise": 2,
+      "guestFlowPct": -1,
+      "wearPerHour": 0.34,
+      "sanitationDelta": -3,
+      "ambienceDelta": 5,
+      "choice": "Durable character. Extra cleaning and slower turns."
+    },
+    {
+      "id": "oak-panel",
+      "costCents": 11500,
+      "walkPct": 0,
+      "walkEffortPct": -1,
+      "standEffortPct": -3,
+      "noise": -6,
+      "guestFlowPct": -1,
+      "wearPerHour": 0.88,
+      "sanitationDelta": -2,
+      "ambienceDelta": 6,
+      "choice": "Quiet booths. Costly beside the wet line."
+    },
+    {
+      "id": "glass-partition",
+      "costCents": 14500,
+      "walkPct": 2,
+      "walkEffortPct": -2,
+      "standEffortPct": 1,
+      "noise": 2,
+      "guestFlowPct": 5,
+      "wearPerHour": 1.04,
+      "sanitationDelta": -2,
+      "ambienceDelta": 4,
+      "choice": "Visible destinations improve flow. Frequent cleaning and repairs."
+    },
+    {
+      "id": "stainless-kitchen",
+      "costCents": 12500,
+      "walkPct": 1,
+      "walkEffortPct": 0,
+      "standEffortPct": 3,
+      "noise": 6,
+      "guestFlowPct": -2,
+      "wearPerHour": 0.28,
+      "sanitationDelta": 4,
+      "ambienceDelta": -2,
+      "choice": "Durable wash station. Reflections and noise tax the crew."
+    }
+  ],
+  "constants": {
+    "wall": {
+      "adjacent": 1,
+      "oneCellAway": 0.5,
+      "openingWeight": {
+        "solid": 1,
+        "window": 0.8,
+        "door": 0.5,
+        "service-door": 0.5,
+        "arch": 0.25
+      }
+    },
+    "wear": {
+      "min": 0,
+      "warning": 60,
+      "max": 100,
+      "exposureCap": 2,
+      "baselineContactsPerHour": 120,
+      "repairShare": 0.25,
+      "benefitLostAtMax": 0.5,
+      "drawbackGrowthAtMax": 0.25,
+      "secondsPerStationContact": 30
+    },
+    "route": {
+      "baseSpeed": 4.5,
+      "stepLimit": 0.2,
+      "staffPct": [
+        -15,
+        8
+      ],
+      "guestPct": [
+        -12,
+        10
+      ],
+      "matProtectedCells": 2,
+      "matWetReduction": 0.5
+    },
+    "fatigue": {
+      "range": [
+        0,
+        100
+      ],
+      "walkPerMinute": 1.05,
+      "standPerMinute": 0.78,
+      "restRecoveryPerMinute": 4,
+      "staminaPivot": 55,
+      "staminaFactor": 0.003,
+      "gainFactor": [
+        0.65,
+        1.35
+      ],
+      "earliestPenalty": 45,
+      "penaltyStep": 10,
+      "maxPenalty": 5
+    },
+    "local": {
+      "noise": [
+        -12,
+        12
+      ],
+      "quietFurnitureFloor": -6,
+      "ambience": [
+        -8,
+        8
+      ],
+      "sanitation": [
+        -6,
+        6
+      ],
+      "cleanWorkPctPerPoint": -2,
+      "cleanWorkPct": [
+        -12,
+        12
+      ],
+      "arrivalDelta": [
+        -4,
+        4
+      ],
+      "reviewDelta": [
+        -0.2,
+        0.2
+      ],
+      "sanitationCloseDelta": [
+        -2,
+        0
+      ],
+      "sanitationPivot": 8,
+      "ambiencePivot": 7,
+      "acousticReach": 3,
+      "baselineResetWork": 100,
+      "guestAmbienceWeight": 0.4,
+      "guestNoiseWeight": -0.2,
+      "reviewAmbienceWeight": 0.015,
+      "reviewNoiseWeight": -0.01,
+      "noiseStep": 5,
+      "noisePenaltyCap": 2
+    },
+    "equipment": {
+      "gainPerPoint": 0.4,
+      "negativePerPoint": 0.4,
+      "scoreDelta": [
+        -4,
+        4
+      ],
+      "cooldownSeconds": 300,
+      "consumableActivePerRecipient": 1,
+      "activeUseSeconds": 120,
+      "stanceSwitchSeconds": 60
+    },
+    "score": {
+      "additionalDelta": [
+        -6,
+        5
+      ],
+      "existingFinalBounds": [
+        5,
+        100
+      ]
+    }
+  },
+  "mutuallyExclusiveExamples": [
+    {
+      "slot": "manager-operations",
+      "options": [
+        {
+          "itemId": "manager-service-clipboard",
+          "activityId": "manager-operations-board",
+          "modifier": "taskPlanning"
+        },
+        {
+          "itemId": "manager-radio-headset",
+          "activityId": "manager-incident-command",
+          "modifier": "incidentResponse"
+        }
+      ]
+    },
+    {
+      "slot": "manager-reference",
+      "options": [
+        {
+          "itemId": "manager-floor-plan-folio",
+          "activityId": "manager-seating-throttle",
+          "modifier": "seatingForecast"
+        },
+        {
+          "itemId": "manager-recovery-cards",
+          "activityId": "manager-guest-recovery",
+          "modifier": "guestDeescalation"
+        }
+      ]
+    },
+    {
+      "slot": "owner-portfolio",
+      "options": [
+        {
+          "itemId": "owner-leather-ledger",
+          "activityId": "owner-cash-runway",
+          "modifier": "cashflowVisibility"
+        },
+        {
+          "itemId": "owner-tasting-notebook",
+          "activityId": "owner-menu-engineering",
+          "modifier": "menuInsight"
+        }
+      ]
+    },
+    {
+      "slot": "server-order",
+      "options": [
+        {
+          "itemId": "server-click-pen",
+          "activityId": "server-seat-order",
+          "modifier": "orderEntrySpeed"
+        },
+        {
+          "itemId": "server-waterproof-order-pad",
+          "activityId": "server-allergy-confirmation",
+          "modifier": "orderAccuracy"
+        }
+      ]
+    },
+    {
+      "slot": "server-carry",
+      "options": [
+        {
+          "itemId": "server-waiters-corkscrew",
+          "activityId": "server-beverage-discovery",
+          "modifier": "bottleService"
+        },
+        {
+          "itemId": "server-cork-tray",
+          "activityId": "server-tray-route",
+          "modifier": "carryControl"
+        }
+      ]
+    },
+    {
+      "slot": "dish-wash",
+      "options": [
+        {
+          "itemId": "dish-high-pressure-nozzle",
+          "activityId": "dishwasher-soil-treatment",
+          "modifier": "soilRemoval"
+        },
+        {
+          "itemId": "dish-silicone-rack-hook",
+          "activityId": "dishwasher-rack-geometry",
+          "modifier": "rackRecovery"
+        }
+      ]
+    },
+    {
+      "slot": "chef-precision",
+      "options": [
+        {
+          "itemId": "chef-folding-thermometer",
+          "activityId": "chef-line-check",
+          "modifier": "temperatureAccuracy"
+        },
+        {
+          "itemId": "chef-plating-tweezers",
+          "activityId": "chef-plate-inspection",
+          "modifier": "plateAppearance"
+        }
+      ]
+    },
+    {
+      "slot": "host-desk",
+      "options": [
+        {
+          "itemId": "host-reservation-book",
+          "activityId": "host-busser-arrival-dialogue",
+          "modifier": "guestNotes"
+        },
+        {
+          "itemId": "host-seating-tablet",
+          "activityId": "host-busser-seating-graph",
+          "modifier": "tableForecast"
+        }
+      ]
+    },
+    {
+      "slot": "host-reset",
+      "options": [
+        {
+          "itemId": "host-brass-crumb-scraper",
+          "activityId": "host-busser-reset-sequence",
+          "modifier": "resetSpeed"
+        },
+        {
+          "itemId": "host-bus-tub-harness",
+          "activityId": "host-busser-stack-balance",
+          "modifier": "carryCapacity"
+        }
+      ]
+    }
+  ],
+  "optionalStances": [
+    {
+      "itemId": "manager-radio-headset",
+      "activityId": "manager-incident-command",
+      "modifierDeltas": {
+        "incidentResponse": 3,
+        "focus": -2
+      },
+      "penaltyActivityId": "manager-close-control",
+      "trigger": "next corresponding action"
+    },
+    {
+      "itemId": "owner-operations-tablet",
+      "activityId": "owner-capital-portfolio",
+      "modifierDeltas": {
+        "analysisSpeed": 3,
+        "guestPresence": -2
+      },
+      "penaltyActivityId": "owner-community-hosting",
+      "trigger": "next corresponding action"
+    },
+    {
+      "itemId": "server-cork-tray",
+      "activityId": "server-tray-route",
+      "modifierDeltas": {
+        "carryControl": 3,
+        "carryCapacity": -2
+      },
+      "penaltyActivityId": "server-tray-route",
+      "trigger": "full tray"
+    },
+    {
+      "itemId": "dish-high-pressure-nozzle",
+      "activityId": "dishwasher-soil-treatment",
+      "modifierDeltas": {
+        "soilRemoval": 3,
+        "splashControl": -2
+      },
+      "penaltyActivityId": "dishwasher-soil-treatment",
+      "trigger": "splash exposure"
+    },
+    {
+      "itemId": "chef-plating-tweezers",
+      "activityId": "chef-plate-inspection",
+      "modifierDeltas": {
+        "plateAppearance": 3,
+        "platingSpeed": -2
+      },
+      "penaltyActivityId": "chef-plate-inspection",
+      "trigger": "waiting pickup"
+    },
+    {
+      "itemId": "cook-four-channel-timer",
+      "activityId": "cook-pickup-sync",
+      "modifierDeltas": {
+        "parallelTiming": 3,
+        "focus": -2
+      },
+      "penaltyActivityId": "cook-pickup-sync",
+      "trigger": "parallel work"
+    },
+    {
+      "itemId": "host-seating-tablet",
+      "activityId": "host-busser-seating-graph",
+      "modifierDeltas": {
+        "tableForecast": 3,
+        "guestWarmth": -2
+      },
+      "penaltyActivityId": "host-busser-arrival-dialogue",
+      "trigger": "next corresponding action"
+    }
+  ],
+  "examples": [
+    {
+      "id": "prep-strip",
+      "quantity": 12,
+      "alternatives": [
+        "sealed-concrete",
+        "quarry-tile",
+        "rubber-kitchen"
+      ],
+      "minutesStanding": 60,
+      "stamina": 55
+    },
+    {
+      "id": "booth",
+      "quantity": 4,
+      "alternatives": [
+        "painted-plaster",
+        "oak-panel",
+        "glass-partition"
+      ],
+      "floor": "walnut-plank"
+    },
+    {
+      "id": "wet-route",
+      "quantity": 20,
+      "alternatives": [
+        "terrazzo",
+        "commercial-vinyl",
+        "quarry-tile"
+      ],
+      "shoes": [
+        "economy-nonslip-shoes",
+        "compression-service-shoes"
+      ]
+    }
+  ],
+  "consumablePilot": [
+    {
+      "itemId": "manager-morale-candy-tin",
+      "effect": "nearbyCrewFatigue",
+      "target": "crew",
+      "walkableRadius": 3
+    },
+    {
+      "itemId": "host-guest-activity-pack",
+      "effect": "waitingPartyPatience",
+      "target": "waiting party"
+    }
+  ]
+}

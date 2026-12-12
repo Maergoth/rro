@@ -74,6 +74,7 @@ function zipDirectory(parent, folderName, output) {
 function sourceFilter(path) {
   const rel = relative(ROOT, path).replaceAll("\\", "/");
   if (!rel) return true;
+  if (rel.split("/").includes("node_modules")) return false;
   const blockedRoots = ["node_modules", "dist", "release", "data", "run", "logs", "legacy", "recovered", "deliverables"];
   if (blockedRoots.some((root) => rel === root || rel.startsWith(`${root}/`))) return false;
   if (rel === "apps/client-godot/build" || rel.startsWith("apps/client-godot/build/") || rel === "apps/client-godot/export" || rel.startsWith("apps/client-godot/export/") || rel === "apps/client-godot/.godot" || rel.startsWith("apps/client-godot/.godot/")) return false;
@@ -120,7 +121,7 @@ try {
   const sourceName = `Rush-Revenue-Online-Source-${VERSION}`;
   const sourceRoot = resolve(sourceParent, sourceName);
   mkdirSync(sourceRoot, { recursive: true });
-  for (const name of [".github", "apps", "config", "docs", "launchers", "packages", "planning", "tests", "tools", ".gitignore", "package.json", "package-lock.json", "README.md", "THIRD_PARTY_NOTICES.md"]) {
+  for (const name of [".github", "apps", "artwork", "config", "docs", "launchers", "packages", "planning", "tests", "tools", ".gitignore", "package.json", "package-lock.json", "README.md", "THIRD_PARTY_NOTICES.md"]) {
     const path = resolve(ROOT, name);
     if (existsSync(path)) copy(path, resolve(sourceRoot, name), sourceFilter);
   }
@@ -132,10 +133,15 @@ try {
   const planningName = `RRO-V2-AAA-Production-Plan-${VERSION}`;
   const planningRoot = resolve(planningParent, planningName);
   mkdirSync(planningRoot, { recursive: true });
-  for (const name of ["docs/GAME_DESIGN_DOCUMENT.md", "docs/PRODUCTION_READINESS_AND_ROADMAP.md", "docs/PRODUCTION_AUDIT_AND_ROADMAP.md", "docs/ROLE_GAMEPLAY_OPEN_SHIFTS.md", "docs/V1_RELEASE_GATE.md", "docs/V2_AAA_ROADMAP.md", "docs/V2_TEAM_BACKLOG.md", "planning/v2-backlog.json", "planning/next-steps.json", "planning/art-production.json", "README.md"]) {
+  // Preserve relative doc links. Keep the art and its offline viewer in the
+  // source package. The planning archive contains the specifications and hashes.
+  for (const name of ["docs", "planning", "README.md"]) {
     const source = resolve(ROOT, name);
-    if (existsSync(source)) copy(source, resolve(planningRoot, basename(source)));
+    if (existsSync(source)) copy(source, resolve(planningRoot, name));
   }
+  ensureFile(resolve(planningRoot, "docs/PRODUCTION_AUDIT_AND_ROADMAP.md"), "Recovery audit");
+  ensureFile(resolve(planningRoot, "planning/next-steps.json"), "Work order");
+  ensureFile(resolve(planningRoot, "planning/isometric-manifest.json"), "Isometric sprite manifest");
   const planningZip = resolve(RELEASE, `RRO-V2-AAA-Production-Plan-${VERSION}.zip`);
   zipDirectory(planningParent, planningName, planningZip);
   artifacts.push({ kind: "production-plan", path: planningZip, runnable: false });
