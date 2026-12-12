@@ -33,6 +33,13 @@ func test() -> void:
 	var id: String=data.presences[0].characterId
 	var player: Node3D=iso.actors[id].actor
 	check(player.find_child("Equip_I016_Spine",true,false)!=null,"Missing role pen")
+	check(player.rig.get_bone_count()==15 and player.active.has("person"),"Creator rig")
+	data.presences[0].x+=1.2
+	floor_control.set_snapshot(data)
+	for step in 8:iso._process(.015)
+	check(iso.actors[id].stride>0. and iso.actors[id].weight>.5,"Distance driven walk")
+	check(iso.parked.size()==3,"Missing parking bay, display or sign")
+	check("dev" in player.active and "undercut" in player.active,"Appearance snapshot")
 	var first: Node3D=iso.placed.values()[0]
 	floor_control.set_snapshot(data)
 	check(iso.placed.values()[0]==first and iso.actors[id].actor==player,"Static layout or player recreated on identical update")
@@ -46,8 +53,10 @@ func test() -> void:
 		for j in 6:await process_frame
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(base.path_join("live-room.png"))
+	data.restaurant.frontage.erase("fleet")
 	data.presences[0].equippedItemIds=[]
 	floor_control.set_snapshot(data)
+	check(not iso.parked.has("fleet") and iso.parked.size()==2,"Dispatched vehicle still visible")
 	check(iso.actors[id].actor.find_child("Equip_I016_Spine",true,false)==null,"Stale gear")
 	data.presences=[]
 	floor_control.set_snapshot(data)

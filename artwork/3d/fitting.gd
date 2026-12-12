@@ -22,15 +22,18 @@ var pages: Array=[]
 var tabs: Array=[]
 var page:=0
 var fields:={}
-var gender: Array=[]
+
 var frames: Array=[]
-var cuts_page:=0
-var hair_pages: Array=[]
 var swatches:={}
-var size_buttons: Array=[]
-var sizer:=HSlider.new()
-var readout: Label
-var dyes: Array=[]
+var dyes:={}
+var files: HBoxContainer
+var shop:=preload("res://shop.gd").new()
+var session: Dictionary={}
+var api
+var saving:=false
+signal finished
+var gear: RefCounted
+var replay:=false
 var switches: Array=[]
 var actions: Array=[]
 var chips: Array=[]
@@ -48,7 +51,9 @@ var cells: Array[Rect2]=[]
 var setting:=false
 
 func _ready() -> void:
-	get_window().title="Rush & Revenue   •   Character creator"
+	if api:
+		look=Look.account(session.character.appearance)
+	else:get_window().title="Rush & Revenue   •   Character creator"
 	shaders()
 	add_child(lens)
 	lens.environment=Environment.new()
@@ -63,16 +68,17 @@ func _ready() -> void:
 	var table:=load_art("res://models/furniture/F048-craftsman-cafe-two-top.glb",0)
 	cafe.add_child(table)
 	table.position.x=-.51
+	gear=preload("res://outfit_gear.gd").new()
 	menu()
 	get_viewport().size_changed.connect(refresh)
 	set_mode(get_tree().get_meta("creator_view",6))
 	if get_tree().has_meta("creator_view"):get_tree().remove_meta("creator_view")
 	for arg in OS.get_cmdline_user_args():
-		if arg=="--barber":
-			look.tone=7
-			look.beard=1
-			category(1)
-			show_hair(1)
+		if arg=="--walk":
+			look.tray=false
+			animate(1)
+			set_mode(2)
+		if arg.begins_with("--walk-reel="):reel(arg.trim_prefix("--walk-reel="))
 		if arg.begins_with("--fit="):proof(arg.trim_prefix("--fit="))
 
 func make_actor() -> void:
@@ -140,20 +146,21 @@ func colors(group: Control, key: String, palette: Array, count: int) -> void:
 		swatches[key].append(b)
 
 func show_swatches(key: String, palette: Array) -> void:
+	var selected_index: int=palette.find(look.hair_primary) if key=="hair_color" else look[key]
 	for i in palette.size():
 		var b: Button=swatches[key][i]
 		var fill:=Color(palette[i])
 		var bg:=StyleBoxFlat.new()
 		bg.set_corner_radius_all(5)
 		bg.bg_color=fill
-		bg.set_border_width_all(2 if i==look[key] else 0)
+		bg.set_border_width_all(2 if i==selected_index else 0)
 		bg.border_color=TEAL
 		b.add_theme_stylebox_override("normal",bg)
 		var hover:=bg.duplicate() as StyleBoxFlat
 		hover.set_border_width_all(2)
 		hover.border_color=Color.WHITE
 		b.add_theme_stylebox_override("hover",hover)
-		b.text="•" if i==look[key] else ""
+		b.text="•" if i==selected_index else ""
 		b.add_theme_color_override("font_color",INK if fill.get_luminance()>.5 else PAPER)
 
 func menu() -> void:
@@ -169,42 +176,35 @@ func menu() -> void:
 	heading=label(rail,"Character creator",28,INK,true)
 	heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	var nav:=row(rail)
-	for i in 2:tabs.append(action_button(nav,["Character","Clothes"][i],set_page.bind(i)))
+	for i in 3:tabs.append(action_button(nav,["Character","Clothes","Shop"][i],set_page.bind(i)))
 	rail.add_child(HSeparator.new())
 	for i in 2:
 		var box:=VBoxContainer.new()
 		box.add_theme_constant_override("separation",6)
 		rail.add_child(box)
 		pages.append(box)
+	pages.append(shop)
+	rail.add_child(shop)
+	shop.setup(self,session,api)
 	var body: Control=pages[0]
 	var outfit: Control=pages[1]
-	tag(body,"FACE LIBRARY")
-	var genders:=row(body)
-	for i in 2:gender.append(action_button(genders,["Female","Male"][i],category.bind(i)))
+	tag(body,"FACE")
 	var names:=row(body)
-	field(names,"head",[])
+	var labels: Array=[]
+	for i in 20:labels.append(Look.face_label(i))
+	field(names,"head",labels)
 	action_button(names,"All faces",set_mode.bind(4))
-	tag(body,"BUILD")
+	tag(body,"BUILD SIZE")
 	var frame:=row(body)
-	for i in 2:frames.append(action_button(frame,["Tailored","Broad"][i],choose.bind(i,"broad")))
-	readout=tag(body,"HEAD SIZE")
-	sizer.min_value=1.
-	sizer.max_value=1.60
-	sizer.step=.01
-	sizer.focus_mode=Control.FOCUS_NONE
-	sizer.value_changed.connect(resize_head)
-	sizer.custom_minimum_size=Vector2(0,20)
-	body.add_child(sizer)
-	var sizes:=row(body)
-	for f in [1.,1.16,1.50]:
-		size_buttons.append(action_button(sizes,"%d%%"%roundi(100*f),resize_head.bind(f)))
+	for i in 2:frames.append(action_button(frame,["Slim","Broad"][i],choose.bind(i,"broad")))
 	tag(body,"SKIN TONE")
 	colors(body,"tone",Look.SKIN,7)
-	var books:=row(body)
-	for i in 2:hair_pages.append(action_button(books,["Salon","Barber"][i],show_hair.bind(i)))
+	tag(body,"HAIRSTYLE")
 	var cuts:=row(body)
 	field(cuts,"hair",Look.HAIR_LABELS)
-	tag(body,"HAIR COLOR")
+	action_button(cuts,"All hair",set_mode.bind(7))
+	add_pickers(body,["hair_primary","hair_secondary"],"HAIR ")
+	tag(body,"HAIR COLOR PRESETS")
 	colors(body,"hair_color",Look.HAIR,10)
 	var facial:=row(body)
 	tag(facial,"FACIAL HAIR   ")
@@ -234,24 +234,13 @@ func menu() -> void:
 	var help:=tag(outfit,"The apron uses the primary color. Remove it to use that color on the shirt.",14)
 	help.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	rail.add_child(HSeparator.new())
-	var dyes_row:=row(rail)
-	for i in 2:
-		var col:=VBoxContainer.new()
-		col.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		dyes_row.add_child(col)
-		tag(col,["PRIMARY","SECONDARY"][i])
-		var pick:=ColorPickerButton.new()
-		pick.edit_alpha=false
-		pick.custom_minimum_size=Vector2(0,32)
-		pick.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-		pick.color_changed.connect(dye.bind(["primary","secondary"][i]))
-		col.add_child(pick)
-		dyes.append(pick)
-	var files:=row(rail)
+	add_pickers(outfit,["primary","secondary"],"")
+	files=row(rail)
 	action_button(files,"Shuffle",shuffle)
-	action_button(files,"Save",save_look)
-	action_button(files,"Load",load_look)
+	action_button(files,"Save & continue" if api else "Save",save_look)
+	if not api:action_button(files,"Load",load_look)
 	status=tag(rail,"",13)
+	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	for i in 2:
 		var cover:=ColorRect.new()
 		cover.color=PAPER
@@ -264,7 +253,9 @@ func menu() -> void:
 	bottom.add_theme_constant_override("separation",6)
 	for i in [6,4,7,5,0,1,2,3]:
 		modes.append([i,action_button(top,["Both sides","Torso","Full figure","Game angle","Faces","Profile","Preview","Hair"][i],set_mode.bind(i))])
-	action_button(top,"Studio",func():get_tree().change_scene_to_file("res://studio.tscn"))
+	if api:action_button(top,"Back",func():
+		if not saving and not shop.busy:finished.emit())
+	else:action_button(top,"Studio",func():get_tree().change_scene_to_file("res://studio.tscn"))
 	for i in 3:actions.append(button(bottom,["Still","Walk","Reach"][i],animate.bind(i)))
 	freeze=button(bottom,"Pause",pause)
 	var hint:=label(bottom,"Drag to orbit    ·    Scroll to zoom    ·    Q / E",14,MUTE)
@@ -273,39 +264,41 @@ func menu() -> void:
 	ink_toggle=button(bottom,"Outlines",toggle_lines)
 	spin=button(bottom,"Turntable",turntable)
 	button(bottom,"Reset",reset)
-	for i in 10:chips.append(label(overlay,"",15,MUTE))
+	for i in 21:chips.append(label(overlay,"",15,MUTE))
 	set_page(0)
+
+func add_pickers(group: Control, keys: Array, prefix: String) -> void:
+	var dyes_row:=row(group)
+	for i in 2:
+		var col:=VBoxContainer.new()
+		col.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		dyes_row.add_child(col)
+		tag(col,prefix+["PRIMARY","SECONDARY"][i])
+		var pick:=ColorPickerButton.new()
+		pick.edit_alpha=false
+		pick.custom_minimum_size=Vector2(0,32)
+		pick.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+		pick.color_changed.connect(dye.bind(keys[i]))
+		col.add_child(pick)
+		dyes[keys[i]]=pick
 
 func set_page(i: int) -> void:
 	page=i
-	for j in 2:
+	for j in pages.size():
 		pages[j].visible=j==page
 		tint(tabs[j],j==page)
+	files.get_child(0).visible=page!=2
+	files.visible=page!=2 or api!=null
 	panel.scroll_vertical=0
-	if page==1 and mode in [4,5,7]:set_mode(6)
-
-func category(i: int) -> void:
-	if i==int(look.head>=10):return
-	look.head=int(look.head)%10+10*i
-	look.broad=i==1
-	cuts_page=i
-	if i==1 and look.hair==0:
-		look.hair=12
-		look.earrings=false
-	elif i==0 and look.hair==12:
-		look.hair=0
-		look.earrings=true
-	dress()
-
-func show_hair(index: int) -> void:
-	cuts_page=index
-	set_mode(7)
+	if page!=0 and mode in [4,5,7]:set_mode(6)
+	elif not bodies.is_empty():dress()
 
 func choose(i: int, key: String) -> void:
 	if setting:return
-	if key=="head":i+=10*int(look.head>=10)
-	if key=="hair" and i!=10:cuts_page=int(i>10)
-	look[key]=bool(i) if key=="broad" else i
+	if key=="hair_color":
+		look.hair_primary=Look.HAIR[i]
+		look.hair_secondary=Color(Look.HAIR[i]).lerp(Color("b08158"),.41).to_html(false)
+	else:look[key]=bool(i) if key=="broad" else i
 	if (key=="head" and mode==4) or (key=="hair" and mode==7):set_mode(6)
 	else:dress()
 
@@ -313,14 +306,10 @@ func toggle_extra(i: int) -> void:
 	look[EXTRAS[i]]=not look[EXTRAS[i]]
 	dress()
 
-func resize_head(value: float) -> void:
-	if setting:return
-	look["size"]=value
-	dress()
-
 func dye(color: Color,key: String) -> void:
 	if setting:return
 	look[key]=color.to_html(false)
+	if key=="hair_primary":show_swatches("hair_color",Look.HAIR)
 	for body in bodies:
 		if body.visible:body.style(look)
 
@@ -331,9 +320,9 @@ func preset(i: int) -> void:
 
 func shuffle() -> void:
 	if page==0:
-		for key in ["hair","hair_color","tone"]:look[key]=randi()%Look.LIMITS[key]
-		look.head=10*int(look.head>=10)+randi()%10
-		cuts_page=int(look.hair>10)
+		for key in ["hair","head","tone"]:look[key]=randi()%Look.LIMITS[key]
+		look.hair_primary=Look.HAIR.pick_random()
+		look.hair_secondary=Look.HAIR.pick_random()
 	else:
 		for key in FIELDS:look[key]=randi()%Look.LIMITS[key]
 		preset(randi()%Look.DYES.size())
@@ -344,6 +333,14 @@ func save_look() -> void:
 	if not Look.valid(look):
 		status.text="Check your options before saving"
 		return
+	if api:
+		if saving or shop.busy:return
+		saving=true
+		status.text="Saving…"
+		var data:=look.duplicate()
+		data.erase("tray")
+		api.patch_json("/v1/character/appearance",{"creator":data},saved)
+		return
 	var file:=FileAccess.open(FILE,FileAccess.WRITE)
 	if not file:
 		status.text="Could not save this look"
@@ -352,47 +349,43 @@ func save_look() -> void:
 	file.close()
 	status.text="Saved to this computer"
 
+func saved(ok: bool, data: Dictionary, _code: int) -> void:
+	saving=false
+	if ok:
+		session.character=data
+		finished.emit()
+	else:status.text=data.get("error",{}).get("message","Could not save the character")
+
 func load_look() -> void:
 	if not FileAccess.file_exists(FILE):
 		status.text="No saved look yet"
 		return
-	var data: Variant=JSON.parse_string(FileAccess.get_file_as_string(FILE))
-	if data is Dictionary and not data.has("beard"):data.beard=0
-	if not Look.valid(data):
+	var data:=Look.restore(JSON.parse_string(FileAccess.get_file_as_string(FILE)))
+	if data.is_empty():
 		status.text="Invalid save. Current look kept."
 		return
-	for key in Look.DEFAULT:look[key]=int(data[key]) if key in Look.LIMITS else data[key]
-	cuts_page=int(look.hair>10)
+	look=data
 	set_mode(6)
 	status.text="Saved look restored"
 
 func sync_fields() -> void:
 	setting=true
-	var sex:=int(look.head>=10)
-	for i in 2:
-		tint(gender[i],i==sex)
-		tint(frames[i],i==int(look.broad))
-		tint(hair_pages[i],i==cuts_page)
-		dyes[i].color=Color(look[["primary","secondary"][i]])
-	var names: OptionButton=fields.head
-	names.clear()
-	for i in 10:names.add_item("%02d    %s"%[i+1,Look.NAMES[10*sex+i]])
-	for key in fields:fields[key].select(int(look[key])%10 if key=="head" else int(look[key]))
-	readout.text="HEAD SIZE      %d%%"%roundi(look["size"]*100)
-	sizer.value=look["size"]
+	for i in 2:tint(frames[i],i==int(look.broad))
+	for key in dyes:dyes[key].color=Color(look[key])
+	for key in fields:fields[key].select(int(look[key]))
 	for i in 3:
-		tint(size_buttons[i],is_equal_approx(look["size"],[1.,1.16,1.5][i]))
 		var b: Button=switches[i]
+		if i==2:b.visible=not api
 		b.disabled=i==1 and look.apron==2
 		b.tooltip_text="Towels attach to aprons" if b.disabled else ""
 		tint(b,look[EXTRAS[i]] and not b.disabled)
 	show_swatches("tone",Look.SKIN)
 	show_swatches("hair_color",Look.HAIR)
-	status.text="Select a face to try it on" if mode==4 else "Select a cut to try it on" if mode==7 else "Local preview   /   "+Look.NAMES[look.head]
+	status.text="Select a face to try it on" if mode==4 else "Select a cut to try it on" if mode==7 else "Shop purchases use personal funds" if page==2 and api else Look.face_label(look.head)+"   ·   "+Look.HAIR_LABELS[look.hair]
 	setting=false
 
 func count_views() -> int:
-	return 10 if mode in [4,7] else 1 if mode in [2,3] else 2
+	return 20 if mode==4 else 21 if mode==7 else 1 if mode in [2,3] else 2
 
 func dress() -> void:
 	var count:=count_views()
@@ -402,11 +395,14 @@ func dress() -> void:
 		body.visible=i<count
 		if i>=count:continue
 		var data:=look.duplicate()
-		if mode==4:data.head=10*int(look.head>=10)+i
-		if mode==7:data.hair=i+11*cuts_page
+		if mode==4:data.head=i
+		if mode==7:data.hair=i
+		var kit: Array=shop.equipment() if mode not in [4,7] else []
+		gear.prepare(data,kit)
 		var ids:=Wardrobe.outfit(data)
 		if not body.equip(ids):return
 		body.style(data)
+		gear.fit(body,kit)
 		body.pose(motion,clock)
 	sync_fields()
 	refresh()
@@ -424,7 +420,7 @@ func pause() -> void:
 
 func set_mode(i: int) -> void:
 	mode=i
-	if mode in [4,7] and page==1:set_page(0)
+	if mode in [4,7] and page!=0:set_page(0)
 	angle=[-.38,-.22,-.38,PI*.25,-.29,-.09,-.39,-.49][mode]
 	tilt=[.057,.0,.057,PI/6,.025,.02,.037,.11][mode]
 	zoom=1.
@@ -461,12 +457,11 @@ func refresh() -> void:
 	covers[0].size=Vector2(room,76)
 	covers[1].position=Vector2(RAIL,h-78)
 	covers[1].size=Vector2(room,80)
-	var grid:=count==10
-	var cols:=5 if grid else count
-	var rows:=2 if grid else 1
+	var cols:=5 if mode==4 else 7 if mode==7 else count
+	var rows:=4 if mode==4 else 3 if mode==7 else 1
 	var cw:=room/cols
 	var ch:=(h-154.)/rows
-	var head: float=look["size"]
+	var head: float=Look.HEAD_SIZE
 	var ratio:=head/1.50
 	var cy:=1.465+.132*head
 	var full:=1.57+.302*head
@@ -480,7 +475,7 @@ func refresh() -> void:
 	root.rotation.y=-angle
 	cafe.visible=mode==3
 	cells.clear()
-	for i in 10:chips[i].visible=false
+	for chip in chips:chip.visible=false
 	for i in count:
 		var col:=i%cols
 		var r:=floori(i/float(cols))
@@ -510,20 +505,20 @@ func refresh() -> void:
 				offset.y+=fy-(cy-.026*ratio)*magnify
 			obj.scale=Vector3.ONE*magnify
 			obj.position=offset+Vector3.RIGHT*(dx-(center if mode==0 else 0.))
-			obj.rotation.y=-angle+(PI if mode in [0,1] else PI*.5 if mode==5 else .0)
+			obj.rotation.y=-angle+(PI*.5+angle if replay else PI if mode in [0,1] else PI*.5 if mode==5 else .0)
 		var caption: Label=chips[i]
 		caption.visible=true
 		caption.position=Vector2(area.position.x,area.end.y-30)
 		caption.size=Vector2(cw,25)
-		var title: String=Look.NAMES[look.head]
+		var title: String=Look.face_label(look.head)
 		var lit:=false
 		if mode==4:
-			title="%02d    %s"%[i+1,Look.NAMES[int(look.head>=10)*10+i]]
-			lit=i==int(look.head)%10
+			title=Look.face_label(i)
+			lit=i==look.head
 		elif mode==7:
-			title=Look.HAIR_LABELS[i+11*cuts_page]
-			lit=i+11*cuts_page==look.hair
-		elif mode==6:title="%s     /     %d%%"%[title,roundi(head*100)] if i==0 else Look.HAIR_LABELS[look.hair]
+			title=Look.HAIR_LABELS[i]
+			lit=i==look.hair
+		elif mode==6:title=title if i==0 else Look.HAIR_LABELS[look.hair]
 		elif i==1:title="Quarter turn" if mode==5 else "Reverse"
 		caption.text=("•   " if lit else "")+title
 		caption.add_theme_color_override("font_color",TEAL if lit else MUTE)
@@ -533,7 +528,7 @@ func _process(delta: float) -> void:
 		angle+=delta*.55
 		refresh()
 	if motion!=0 and not frozen:
-		clock+=delta*(3.91 if motion==1 else 2.78)
+		clock+=delta*(TAU*Wardrobe.CADENCE/120. if motion==1 else 2.78)
 		for body in bodies:
 			if body.visible:body.pose(motion,clock)
 
@@ -549,7 +544,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				dragging=false
 				for i in cells.size():
 					if cells[i].has_point(event.position):
-						choose(i if mode==4 else i+11*cuts_page,"head" if mode==4 else "hair")
+						choose(i,"head" if mode==4 else "hair")
 						return
 	if event is InputEventMouseMotion:
 		if dragging and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
@@ -560,27 +555,20 @@ func _unhandled_input(event: InputEvent) -> void:
 	super._unhandled_input(event)
 
 func proof(folder: String) -> void:
-	for entry in [["creator",6],["women",4],["cuts",7],["portrait",5],["profile",5],["pair",0],["torso",1],["iso",3],["small",6],["men",4],["barber",7],["sidecuts",7],["backcuts",7],["male",6],["male-profile",5],["denim",0],["reach",0]]:
+	for entry in [["creator",6],["faces",4],["cuts",7],["profile",5],["iso",3],["shop",6],["broad",6],["denim",0],["reach",0]]:
 		match entry[0]:
-			"small":look["size"]=1.16
-			"men":
-				look["size"]=1.5
-				look.head=10
-				look.broad=true
-				look.hair=12
-				cuts_page=1
-				look.earrings=false
-				look.beard=1
-				look.tone=7
-			"male":
+			"shop":set_page(2)
+			"broad":
+				set_page(0)
 				look.head=15
 				look.beard=4
+				look.broad=true
 				look.tone=10
 				look.hair=14
 				look.top=1
-				look.hair_color=0
+				look.earrings=false
+				look.hair_secondary="c38a51"
 				preset(2)
-				set_page(1)
 			"denim":
 				look.top=2
 				look.apron=2
@@ -600,11 +588,31 @@ func proof(folder: String) -> void:
 			zoom=.56
 			pan=-.022
 			refresh()
-		if entry[0] in ["sidecuts","backcuts"]:
-			angle=PI/2 if entry[0]=="sidecuts" else PI
-			refresh()
 		for n in 3:await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		var result:=get_viewport().get_texture().get_image().save_png(folder+"/fit-"+entry[0]+".png")
 		if result!=OK:get_tree().quit(1)
+	get_tree().quit()
+
+
+func reel(folder: String) -> void:
+	replay=true
+	frozen=true
+	motion=1
+	overlay.hide()
+	for tray in [false,true]:
+		look.tray=tray
+		set_mode(0)
+		angle=-.47
+		zoom=.935
+		tilt=.03
+		refresh()
+		for i in 32:
+			for body in bodies:
+				if body.visible:body.pose(1,TAU*i/32.)
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var img:=get_viewport().get_texture().get_image()
+			var frame:=img.get_region(Rect2i(344,70,1096,750))
+			frame.save_png(folder+"/%03d.png"%(i+int(tray)*32))
 	get_tree().quit()

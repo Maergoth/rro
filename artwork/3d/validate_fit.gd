@@ -41,6 +41,34 @@ func run() -> void:
 	root.add_child(actor)
 	actor.setup(raw)
 	var rig:=actor.rig
+	require(actor.grips.size()==2,"Missing hand grip morph")
+	var old: Dictionary=Look.DEFAULT.duplicate()
+	old.erase("hair_primary")
+	old.erase("hair_secondary")
+	old.hair_color=3
+	old["size"]=1.16
+	var restored:=Look.restore(old)
+	require(restored.hair_primary==Look.HAIR[3] and not restored.has("size"),"Migrate existing saves")
+	for carrying in [false,true]:
+		actor.carrying=carrying
+		actor.pose(1,0.)
+		var start: Array=[]
+		for i in rig.get_bone_count():start.append(rig.get_bone_global_pose(i))
+		for sample in 129:
+			var t:=sample/128.
+			actor.pose(1,t*TAU)
+			for suffix in ["_R","_L"]:
+				var phase:=fposmod(t+(.5 if suffix=="_L" else 0.),1.)
+				var foot:=rig.get_bone_global_pose(rig.find_bone("Foot"+suffix))
+				if phase>.107 and phase<.405:
+					require(absf(foot.origin.z-(Wardrobe.STANCE*.5-phase)*Wardrobe.STRIDE)<.0003,"Foot slides")
+					require(absf(foot.origin.y-.106)<.0003,"Foot off floor")
+			if carrying:
+				var tilt: Basis=rig.get_bone_global_pose(rig.find_bone("Hand_R")).basis*actor.rests.Hand_R.basis.inverse()
+				require(tilt.y.distance_to(Vector3.UP)<.0001,"Spilled tray")
+			require(absf(rig.get_bone_pose_scale(rig.find_bone("Head")).x*1.16-1.5)<.0001,"Head scale")
+		for i in rig.get_bone_count():require(start[i].is_equal_approx(rig.get_bone_global_pose(i)),"Walk loop")
+
 	var distinct:={}
 	var pairs:=[{},{}]
 	var swaps:=0
@@ -78,7 +106,8 @@ func run() -> void:
 			look.hair=cut
 			look.beard=combinations%5
 			look.tone=combinations%Look.SKIN.size()
-			look.hair_color=combinations%Look.HAIR.size()
+			look.hair_primary=Look.HAIR[combinations%Look.HAIR.size()]
+			look.hair_secondary="ea8577"
 			look.primary="9a4b23"
 			look.secondary="4b8fbd"
 			look.broad=bool(combinations%2)
@@ -116,12 +145,16 @@ func run() -> void:
 	for tray in [false,true]:
 		require(actor.equip(Wardrobe.resolve(0,0,0,0,true,true,true,tray)),"Tray")
 		for motion in 3:
-			var samples: Array=[[0.],[-PI/2,-PI/4,-PI/8,PI/8,PI/4,PI/2],[PI/4,PI/2,3*PI/4,PI]][motion]
+			var samples: Array=[[0.],[],[PI/4,PI/2,3*PI/4,PI]][motion]
+			if motion==1:
+				for i in 32:samples.append(i*TAU/32.)
 			for t in samples:
-				for size in [1.,1.16,1.5,1.6]:
-					actor.head_scale=size
-					actor.pose(motion,t)
-					snapshots.append({"tray":tray,"motion":motion,"time":t,"scale":size,"bones":joints(rig)})
+				actor.pose(motion,t)
+				snapshots.append({"tray":tray,"motion":motion,"time":t,"scale":Look.HEAD_SIZE,"bones":joints(rig)})
+		for w in [.25,.5,.75]:
+			for t in [0.,PI*.5,PI,PI*1.5]:
+				actor.pose(1,t,w)
+				snapshots.append({"tray":tray,"motion":1,"time":t,"weight":w,"scale":Look.HEAD_SIZE,"bones":joints(rig)})
 	require(swaps==576 and distinct.size()==480 and combinations==420,"Unexpected option count")
 	require(actor.loaded.size()+1==spec.parts.size(),"Unused garment")
 	for arg in OS.get_cmdline_user_args():

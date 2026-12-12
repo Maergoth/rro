@@ -25,6 +25,7 @@
   "player": {
     "startingCashCents": 3500000,
     "startingSkillPoints": 5,
+    "walkCellsPerSecond": 2,
     "attributeStrengthRange": [72, 86],
     "attributeWeaknessRange": [28, 45],
     "attributeMiddleRange": [44, 68],

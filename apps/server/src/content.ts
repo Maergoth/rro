@@ -11,7 +11,15 @@ function readOptional<T>(path: string, fallback: T): T {
   return existsSync(path) ? readJson<T>(path) : fallback;
 }
 
+export interface SupplierItem {
+  bay: "display" | "fleet" | "sign" | "clean" | null;
+  zone: string; motion: string; name: string; variants: Array<{key: string; priceCents: number; stats: Record<string,number>}>;
+}
+
 export interface ContentRegistry {
+  supplies: SupplierItem[];
+  startingCashCents: number;
+  walkCellsPerSecond: number;
   content: GameContent;
   roleById: Map<string, RoleDefinition>;
   activityById: Map<string, ActivityDefinition>;
@@ -159,9 +167,15 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     const equipmentCoverage = content.roleEquipment.items.filter((item) => item.allowedRoleIds.includes(role.id)).length;
     if (equipmentCoverage < 8) throw new Error(`${role.id} needs at least eight role-equipment choices; got ${equipmentCoverage}.`);
   }
-  const canonical = JSON.stringify(content);
+  const { player } = readJson<{ player: { startingCashCents: number; walkCellsPerSecond: number } }>(resolve(dataRoot, "core/world-rules.json"));
+  const {items: supplies} = readJson<{items: SupplierItem[]}>(resolve(dataRoot,"operations.json"));
+  if (!(player.walkCellsPerSecond>0 && player.walkCellsPerSecond<=10)) throw new Error("Check the walking speed in world-rules.json.");
+  const canonical = JSON.stringify({...content,supplies,player});
   return {
     content,
+    startingCashCents: player.startingCashCents,
+    walkCellsPerSecond: player.walkCellsPerSecond,
+    supplies,
     roleById: new Map(content.roles.map((item) => [item.id, item])),
     activityById: new Map(content.activities.map((item) => [item.id, item])),
     furnitureById: new Map(content.furniture.map((item) => [item.id, item])),

@@ -125,6 +125,7 @@ func build_ui() -> void:
 	rail.add_child(views)
 	button(views,"Compare tiers",func():comparison.open(selected)).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	button(views,"Game angle",func():open_creator_view(3),true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	button(rail,"Restaurant supply  ·  Fleet & equipment",func():get_tree().change_scene_to_file("res://supplier.tscn"))
 	var shortcuts:=HBoxContainer.new()
 	rail.add_child(shortcuts)
 	button(shortcuts,"Kitchen actions",demo_work,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL

@@ -1,6 +1,6 @@
 # Rush & Revenue Online implementation plan
 
-**First assignment for the coding agent** — Follow [the Fine contour handoff](MODEL_HANDOFF.md#fine-contour-wardrobe). Verify the 61 creator parts, 607 catalog models and live 3D floor switch. Retarget seating and station interactions to the creator, then share its appearance presenter with the equipment screen and live floor. Keep the overhead renderer working. Preserve prices, server rules and existing saves. Start new gameplay after the visual and export checks pass.
+**Current assignment** — Start with [the operations handoff](OPERATIONS.md) and [the opening list](../planning/OPENING_LIST.md). The shared character presenter and starting shop are live. The next steps are physical order handoff, staff contact animation and inventory usage. Treat the current character meshes as replaceable. Keep the art, slot IDs, balances, account data and overhead controls. Older staging steps below describe the earlier baseline.
 
 This is a work order for the `rro.v1` source line. Start with the [README](../README.md), [production list](../planning/SPRITE_LIST.md) and [art specification](SPRITE_SPEC.md). The [August recovery audit](PRODUCTION_AUDIT_AND_ROADMAP.md) records the starting point. The sprite-first priority brings RRO-501 and RRO-502 forward, ahead of RRO-202. Use [next-steps.json](../planning/next-steps.json) for task IDs and [v2-backlog.json](../planning/v2-backlog.json) for the larger design program. The V2 references below identify related work. Each row covers only its stated scope.
 

@@ -5,11 +5,15 @@ const HAIR:=["221f25","49342e","764936","ac613c","d19d5a","e8ca92","beb8ac","eee
 const DYES:=[["315746","f4e7d6"],["6f2838","e5c6a5"],["243d5c","d9d5c9"],["303638","d98b4b"],["e7ddc5","4d5a4e"],["5e345f","d2a24c"]]
 const HAIR_LABELS:=["Chignon","Close taper","Quiff","Coils","Bob","Pixie","Twin puffs","Side part","Waves","Twists","Shaved",
 	"Buzz cut","Crew cut","French crop","Curly fade","Slick back","Undercut","Swept waves","Short locs","High top","Topknot"]
-const NAMES:=["Inés","Mara","Cleo","Lin","Nora","Zoya","Eva","Sade","Pia","Hana","Luca","Dev","Raf","Ken","Emil","Malik","Hugo","Joel","Noel","Ash"]
-const DEFAULT:= {"head":0,"hair":0,"tone":5,"hair_color":0,"broad":false,"size":1.50,
+const HEAD_SIZE:=1.5
+
+static func face_label(i: int) -> String:
+	return "Face %02d"%(i+1)
+
+const DEFAULT:= {"head":0,"hair":0,"tone":5,"hair_primary":"221f25","hair_secondary":"5c473b","broad":false,
 	"beard":0,
 	"primary":"315746","secondary":"f4e7d6","top":0,"apron":0,"legs":0,"shoes":0,"earrings":true,"towel":true,"tray":true}
-const LIMITS:={"head":20,"hair":21,"tone":14,"hair_color":10,"top":3,"apron":3,"legs":2,"shoes":2,"beard":5}
+const LIMITS:={"head":20,"hair":21,"tone":14,"top":3,"apron":3,"legs":2,"shoes":2,"beard":5}
 
 static func valid(data: Variant) -> bool:
 	if not data is Dictionary:return false
@@ -18,16 +22,52 @@ static func valid(data: Variant) -> bool:
 		var v: Variant=data[field]
 		if field in LIMITS:
 			if typeof(v) not in [TYPE_INT,TYPE_FLOAT] or v!=int(v) or v<0 or v>=LIMITS[field]:return false
-		elif field=="size":
-			if typeof(v) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(v) or v<1. or v>1.6:return false
-		elif field in ["primary","secondary"]:
+		elif field in ["primary","secondary","hair_primary","hair_secondary"]:
 			if not v is String or v.length()!=6 or not v.is_valid_html_color():return false
 		elif not v is bool:return false
 	return true
 
+static func restore(data: Variant) -> Dictionary:
+	if not data is Dictionary:return {}
+	var migrated: Dictionary=data.duplicate()
+	if not migrated.has("beard"):migrated.beard=0
+	if not migrated.has("hair_primary") and migrated.has("hair_color"):
+		var i: Variant=migrated.hair_color
+		if typeof(i) not in [TYPE_FLOAT,TYPE_INT] or i!=int(i) or i<0 or i>=HAIR.size():return {}
+		migrated.hair_primary=HAIR[i]
+		migrated.hair_secondary=Color(HAIR[i]).lerp(Color("b08158"),.41).to_html(false)
+	if not valid(migrated):return {}
+	var result:={}
+	for k in DEFAULT:result[k]=int(migrated[k]) if k in LIMITS else migrated[k]
+	return result
+
+static func account(data: Dictionary) -> Dictionary:
+	var saved: Dictionary=data.creator.duplicate() if data.get("creator") is Dictionary else {}
+	saved.tray=false
+	var result:=restore(saved)
+	if result.is_empty():
+		result=DEFAULT.duplicate()
+		result.tray=false
+		result.primary=Color.from_string(data.get("primaryColor",""),Color(result.primary)).to_html(false)
+		result.secondary=Color.from_string(data.get("secondaryColor",""),Color(result.secondary)).to_html(false)
+		result.hair_primary=Color.from_string(data.get("hairColor",""),Color(result.hair_primary)).to_html(false)
+		result.hair_secondary=Color(result.hair_primary).lightened(.18).to_html(false)
+		var skin:=Color.from_string(data.get("skinTone",""),Color(SKIN[result.tone]))
+		var best:=INF
+		for i in SKIN.size():
+			var c:=Color(SKIN[i])
+			var d:=Vector3(skin.r-c.r,skin.g-c.g,skin.b-c.b).length()
+			if d<best:
+				best=d
+				result.tone=i
+		result.top={"chef":1,"workwear":2}.get(data.get("outfit",""),0)
+		result.hair={"short":1,"shaved":10}.get(data.get("hairStyle",""),0)
+	return result
+
 static func palette(look: Dictionary) -> Dictionary:
 	var skin:=Color(SKIN[look.tone])
-	var h:=Color(HAIR[look.hair_color])
+	var h:=Color(look.hair_primary)
+	var streak:=Color(look.hair_secondary)
 	var main:=Color(look.primary)
 	var trim:=Color(look.secondary)
 	var shirt:=main if look.apron==2 else trim
@@ -38,9 +78,9 @@ static func palette(look: Dictionary) -> Dictionary:
 		"skin":skin,"ear":skin.darkened(.23),"nose":skin.lightened(.24),"cheek":skin.darkened(.16),
 		"mouth":skin.lerp(Color("#75382e"),.46),"lowerlip":skin.lerp(Color("#ae5449"),.39),
 		"lips":skin.lerp(Color("#8e243b"),.76),"liplight":skin.lerp(Color("#e66861"),.68),
-		"hair":h,"curl":h.lightened(.086),"lock":h.lerp(Color("#b08158"),.41),
-		"fade":skin.lerp(h,.45),"temple":skin.lerp(h,.7),"short":skin.lerp(h,.89),
-		"brow":h.darkened(.23),"shine":h.lightened(.32),
+		"hair":h,"curl":h.lerp(streak,.52),"lock":streak,
+		"fade":skin.lerp(streak,.62),"temple":skin.lerp(h.lerp(streak,.58),.82),"short":skin.lerp(h,.89),
+		"brow":h.darkened(.23),"shine":streak.lightened(.16),
 		"linen":shirt,"chalk":shirt,"denim":shirt.darkened(.22),
 		"cuff":shirt.lerp(edge,.32),"navy":edge,"inkblue":edge.darkened(.17),"fold":edge,
 		"apron":main,"bistro":main,"pocket":accent,"selvedge":accent,"strap":trim.darkened(.38),

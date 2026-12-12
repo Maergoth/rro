@@ -11,8 +11,36 @@ const sha = file => createHash("sha256").update(fs.readFileSync(file)).digest("h
 fs.mkdirSync(path.join(dest,"data"), {recursive:true});
 for(const f of ["library.gd","work.gd","motion.gd"]){
   const target=path.join(dest,f);
-  if(!fs.existsSync(target)||sha(target)!==sha(path.join(from,f))) fs.copyFileSync(path.join(from,f),target);
+  const script=fs.readFileSync(path.join(from,f),"utf8").replaceAll("res://models/","res://runtime3d/data/");
+  if(!fs.existsSync(target)||script!==fs.readFileSync(target,"utf8")) fs.writeFileSync(target,script);
 }
+const wardrobe = JSON.parse(fs.readFileSync(path.join(from,"wardrobe/index.json"),"utf8"));
+for (const [id,part] of Object.entries(wardrobe.parts)) {
+  assert.match(id,/^[a-z0-9_]+$/);
+  const source=path.join(from,"wardrobe",id+".glb");
+  const target=path.join(dest,"data","wear-"+id+".bin");
+  assert.equal(sha(source),part.sha256,id);
+  if(!fs.existsSync(target)||sha(target)!==part.sha256)fs.copyFileSync(source,target);
+}
+const supply = JSON.parse(fs.readFileSync(path.join(from,"operations/index.json"),"utf8"));
+for(const item of supply.items) {
+  assert.match(item.code,/^O[0-9]{3}$/);
+  const source=path.join(from,"operations",item.code+".glb");
+  const target=path.join(dest,"data","supply-"+item.code+".bin");
+  assert.equal(sha(source),item.sha256,item.id);
+  if(!fs.existsSync(target)||sha(target)!==item.sha256)fs.copyFileSync(source,target);
+}
+fs.copyFileSync(path.join(from,"operations/index.json"),path.join(dest,"data/supply.json"));
+for (const name of ["supplier","wardrobe","appearance","look_render","atelier","outfit_gear","fitting","shop"]) {
+  const script=fs.readFileSync(path.join(from,name+".gd"),"utf8")
+    .replaceAll(/res:\/\/([a-z_]+\.gd)/g,"res://runtime3d/$1")
+    .replaceAll("res://operations/index.json","res://runtime3d/data/supply.json")
+    .replaceAll("res://operations/%s.glb","res://runtime3d/data/supply-%s.bin")
+    .replaceAll("res://wardrobe/%s.glb","res://runtime3d/data/wear-%s.bin")
+    .replaceAll("res://models/furniture/F048-craftsman-cafe-two-top.glb","res://runtime3d/data/F048.bin");
+  fs.writeFileSync(path.join(dest,name+".gd"),script);
+}
+console.log("Staged",Object.keys(wardrobe.parts).length,"wearable modules.");
 for(const m of catalog.models){
   assert.match(m.key,/^[FCIBPT]\d{3}(-alt)?$/);
   const source=path.join(from,"models",m.file);

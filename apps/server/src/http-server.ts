@@ -1,3 +1,5 @@
+import { supplier } from "./supplier.js";
+import { creatorPatch } from "./creator.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import type { ContentRegistry } from "./content.js";
@@ -61,7 +63,7 @@ function characterPayload(db: Database, registry: ContentRegistry, account: Auth
     homeCountryId: character.home_country_id,
     activeRoleId: character.active_role_id,
     homeRegionId: character.home_region_id,
-    appearance: { outfit: character.outfit, primaryColor: character.primary_color, secondaryColor: character.secondary_color, skinTone: character.skin_tone, hairStyle: character.hair_style, hairColor: character.hair_color },
+    appearance: { creator: character.creator_json ? JSON.parse(character.creator_json) : null, outfit: character.outfit, primaryColor: character.primary_color, secondaryColor: character.secondary_color, skinTone: character.skin_tone, hairStyle: character.hair_style, hairColor: character.hair_color },
     attributes,
     roleProgress,
     unlockedSkills: skills,
@@ -81,14 +83,18 @@ function characterPayload(db: Database, registry: ContentRegistry, account: Auth
 function updateAppearance(db: Database, registry: ContentRegistry, account: AuthenticatedAccount, body: Record<string, unknown>): Record<string, unknown> {
   const color = (value: unknown, fallback: string): string => /^#[0-9A-Fa-f]{6}$/.test(String(value ?? "")) ? String(value) : fallback;
   const current = db.prepare("SELECT * FROM characters WHERE id = ?").get(account.characterId) as any;
+  const update = body.creator === undefined ? null : creatorPatch(body.creator);
+  if (update) body = { ...body, ...update };
   const outfit = registry.content.appearance.outfitSilhouettes.includes(String(body.outfit)) ? String(body.outfit) : current.outfit;
   const primary = color(body.primaryColor, current.primary_color);
   const secondary = color(body.secondaryColor, current.secondary_color);
   const skinTone = color(body.skinTone, current.skin_tone);
   const hairColor = color(body.hairColor, current.hair_color);
   const hairStyle = String(body.hairStyle ?? current.hair_style).replace(/[^a-z0-9-]/gi, "").slice(0, 24) || current.hair_style;
-  db.prepare("UPDATE characters SET outfit = ?, primary_color = ?, secondary_color = ?, skin_tone = ?, hair_style = ?, hair_color = ? WHERE id = ?")
-    .run(outfit, primary, secondary, skinTone, hairStyle, hairColor, account.characterId);
+  const previous = current.creator_json && JSON.parse(current.creator_json);
+  const record = update?.record ?? (previous ? JSON.stringify({ ...previous, primary: primary.slice(1), secondary: secondary.slice(1), hair_primary: hairColor.slice(1) }) : null);
+  db.prepare("UPDATE characters SET outfit = ?, primary_color = ?, secondary_color = ?, skin_tone = ?, hair_style = ?, hair_color = ?, creator_json = ? WHERE id = ?")
+    .run(outfit, primary, secondary, skinTone, hairStyle, hairColor, record, account.characterId);
   return characterPayload(db, registry, account);
 }
 
@@ -142,6 +148,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const employment = db.prepare("SELECT e.id, e.restaurant_id AS restaurantId, e.region_id AS regionId, e.role_id AS roleId, e.status, e.hired_at AS hiredAt, r.name AS restaurantName, r.rating, r.sanitation FROM employments e JOIN restaurants r ON r.id = e.restaurant_id WHERE e.character_id = ? AND e.status = 'active'").get(account.characterId) as any ?? null;
         return send(res, 200, { protocol: "rro.v1", account, character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment, realtimePath: "/v1/realtime" });
       }
+      if (method === "POST" && url.pathname === "/v1/restaurant/supplier") return send(res, 200, supplier(db,registry,account,await readBody(req)));
       if (method === "PATCH" && url.pathname === "/v1/character/appearance") return send(res, 200, updateAppearance(db, registry, account, await readBody(req)));
       if (method === "POST" && url.pathname === "/v1/character/skills/unlock") return send(res, 200, unlockSkill(db, registry, account, await readBody(req)));
       if (method === "GET" && url.pathname === "/v1/character/inventory") return send(res, 200, getInventoryState(db, account));

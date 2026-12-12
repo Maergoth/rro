@@ -1,0 +1,352 @@
+// Opening checklist. Each line specifies a mesh recipe, largest dimension
+// in metres, base price in game dollars, and the name used in the supplier UI.
+import fs from "node:fs";
+import assert from "node:assert/strict";
+const items=[];
+function group(zone, benefit, cost, rows) {
+  for (const line of rows.trim().split("\n")) {
+    const [shape,width,dollars,...words]=line.trim().split(" ");
+    const name=words.join(" "), id=name.toLowerCase().replace(/[^a-z0-9]+/g,"-");
+    const [recipe,motion]=shape.split("/");
+    assert(id && +width>0 && +dollars>0 && motion && !items.some(i=>i.id===id),line);
+    items.push({id,name,zone,recipe,metres:+width,base:+dollars,benefit,cost,motion});
+  }
+}
+group("Fleet","deliveryCapacity","fuelUse",`
+bike/ride 1.83 155 Cargo bicycle
+scooter/ride 1.92 625 Insulated delivery scooter
+hatch/drive 3.8 1850 Courier hatchback
+van/drive 4.8 3400 Catering van
+reefer/drive 5.6 4900 Refrigerated truck
+pickup/drive 4.6 2900 Market pickup
+truck/drive 6.2 6300 Mobile food truck
+`);
+group("Parking","curbAppeal","lotSpace",`
+coupe/park 4.1 2750 Display roadster
+sedan/park 4.6 2450 Valet sedan
+wagon/park 4.5 2200 Vintage station wagon
+stripe/place 5 48 Marked parking bay
+access/place 5 85 Accessible parking bay
+curb/place 1.65 28 Wheel stop
+post/place 1.05 50 Bollard
+gate/raise 3.2 290 Parking barrier
+meter/tap 1.25 180 Parking meter
+charger/plug 1.55 590 EV charger
+rack/place 1.8 95 Bicycle rack
+lamp/glow 3.6 285 Parking lamp
+sign/place 1.95 45 Pickup zone sign
+`);
+group("Street and entry","walkIns","upkeep",`
+board/place 1.18 32 Chalkboard menu
+marquee/glow 2.6 195 Street marquee
+blade/glow 1.1 110 Projecting shop sign
+open/glow .75 38 Open sign
+sign/place 1.86 46 Direction sign
+banner/sway 2.34 58 Sidewalk flag
+awning/extend 2.85 260 Window awning
+barrier/place 1.6 60 Queue stanchion
+bench/sit 1.85 115 Waiting bench
+clock/tick .47 23 Opening hours clock
+kiosk/tap 1.42 450 Self check in kiosk
+rack/place 1.3 55 Umbrella stand
+box/open .48 35 Mailbox
+bell/press .18 12 Door chime
+`);
+group("Patio","comfort","weatherWear",`
+parasol/sway 2.5 145 Patio umbrella
+heater/glow 2.18 180 Patio heater
+fan/spin .65 60 Misting fan
+rail/place 1.9 65 Patio rail
+lantern/glow .4 34 Lantern
+lights/glow 3.1 46 Festoon lights
+bowl/pour .24 8 Pet water bowl
+ash/empty .9 48 Outdoor ash bin
+cart/roll 1.1 88 Condiment trolley
+`);
+group("Receiving","restockSpeed","storageSpace",`
+ramp/place 1.6 170 Dock ramp
+trolley/roll 1.22 68 Hand truck
+jack/roll 1.65 210 Pallet jack
+pallet/place 1.2 14 Shipping pallet
+case/open .57 7 Produce crate
+cooler/open .72 46 Cold tote
+box/open .5 3 Shipping carton
+scale/weigh .59 110 Receiving scale
+scanner/scan .23 48 Barcode scanner
+printer/print .32 70 Label printer
+clipboard/write .32 8 Receiving checklist
+`);
+group("Cold chain","freshness","powerDraw",`
+fridge/open 2.05 710 Reach in refrigerator
+freezer/open 2.1 925 Upright freezer
+chest/open 1.28 330 Chest freezer
+caseglass/glow 1.7 550 Deli display case
+ice/drop 1.2 460 Ice machine
+fridge/open 1.4 475 Wine refrigerator
+fridge/open .89 278 Undercounter chiller
+freezer/open 1.18 870 Blast chiller
+thermo/scan .18 17 Fridge thermometer
+`);
+group("Pantry","stockLife","restockTime",`
+bin/open .72 35 Ingredient hopper
+jar/open .26 5 Sealable dry jar
+bottle/pour .32 6 Cooking oil
+sack/lift .62 16 Flour sack
+sack/lift .49 12 Rice sack
+can/open .17 3 Canned tomatoes
+crate/lift .52 15 Fruit crate
+greens/lift .55 13 Leafy vegetables
+fish/lift .57 28 Fresh fish box
+meat/lift .46 30 Meat tray
+carton/pour .25 4 Milk carton
+eggs/open .31 5 Egg carton
+bread/lift .42 4 Bakery loaf
+bottle/pour .22 5 Vinegar
+jar/open .155 4 Spice shaker
+wrap/dispense .38 6 Food wrap roll
+`);
+group("Prep","prepSpeed","noise",`
+boardflat/slice .53 13 Cutting board
+mix/spin .72 145 Stand mixer
+blender/spin .48 65 Blender
+processor/spin .45 82 Food processor
+scale/weigh .26 26 Portion scale
+sealer/press .48 95 Vacuum sealer
+slice/spin .62 250 Deli slicer
+sink/wash 1.03 235 Handwashing sink
+tap/pour .51 84 Pre rinse sprayer
+press/press .35 28 Citrus press
+pin/roll .43 9 Rolling pin
+grate/scrub .26 8 Box grater
+bowl/stir .33 10 Mixing bowl
+sieve/shake .34 11 Colander
+cup/pour .18 6 Measuring cup
+whisk/stir .29 6 Balloon whisk
+brush/wipe .24 5 Pastry brush
+peeler/scrub .17 4 Vegetable peeler
+scoop/lift .24 7 Portion scoop
+timer/tick .12 12 Prep timer
+`);
+group("Hot line","cookSpeed","heat",`
+grill/glow 1.04 450 Charbroiler
+oven/open 1.33 575 Pizza oven
+oven/open .92 315 Salamander broiler
+microwave/open .53 84 Microwave
+hob/glow .36 67 Induction burner
+grill/glow .48 79 Sandwich grill
+toaster/drop .41 46 Toaster
+cooker/open .43 55 Rice cooker
+cooker/open .64 125 Countertop steamer
+bath/stir .82 125 Hot holding bath
+warm/glow .86 75 Heat lamp bridge
+hood/spin 2.16 540 Exhaust hood
+pot/stir .45 35 Stock pot
+pan/saute .53 18 Saute pan
+wok/saute .58 32 Wok
+sheet/lift .61 12 Sheet pan
+rackpan/lift .56 14 Cooling rack
+basket/shake .52 22 Fry basket
+ladle/stir .38 7 Ladle
+spoon/stir .32 5 Slotted spoon
+cloth/wipe .27 8 Oven mitt
+bottle/pour .24 3 Sauce bottle
+`);
+group("Coffee and bar","drinkSpeed","waterUse",`
+grinder/spin .51 99 Coffee grinder
+brew/pour .62 125 Batch coffee brewer
+kettle/pour .3 29 Kettle
+presspot/press .24 16 Coffee press
+fountain/pour .82 245 Soda fountain
+draft/pour .62 190 Draft tower
+dispenser/pour .57 48 Juice dispenser
+icebox/open .61 75 Bar ice well
+shaker/shake .245 12 Cocktail shaker
+bottle/pour .31 12 Wine bottle
+jug/pour .265 9 Water pitcher
+mug/lift .125 4 Coffee mug
+glass/lift .16 3 Water glass
+stem/lift .22 6 Stem glass
+jar/open .17 4 Sugar jar
+basket/lift .24 6 Tea caddy
+`);
+group("Dining room","guestComfort","turnoverTime",`
+highchair/sit .94 42 High chair
+booster/sit .44 19 Booster seat
+tree/place 1.77 49 Coat tree
+stand/place .92 25 Table number stand
+menu/read .34 6 Menu folder
+cloth/place .44 2 Linen napkin
+candle/glow .2 5 Table candle
+vase/place .27 10 Bud vase
+pair/shake .17 6 Salt and pepper set
+caddy/lift .26 11 Sauce caddy
+plate/serve .29 5 Dinner plate
+plate/serve .19 3 Side plate
+bowl/serve .225 4 Soup bowl
+fork/lift .21 2 Dinner fork
+spoon/lift .19 2 Dessert spoon
+case/open .23 8 Check presenter
+pitcher/pour .27 8 Cream jug
+cake/serve .31 24 Celebration cake
+dish/serve .31 16 Plated entree
+salad/serve .26 9 Garden salad
+`);
+group("Orders and dispatch","orderAccuracy","supplyUse",`
+screen/tap .64 185 Kitchen display
+ticket/print .31 86 Ticket printer
+rail/place 1.05 25 Order rail
+pager/glow .12 17 Guest pager
+card/tap .205 61 Card reader
+drawer/open .43 69 Cash drawer
+shelf/place 1.62 148 Pickup shelf
+bag/lift .41 2 Takeaway bag
+hotbag/open .54 30 Insulated carrier
+box/open .36 2 Pizza box
+cup/lift .17 1 Lidded drink cup
+case/open .235 1 Clamshell container
+roll/dispense .16 4 Receipt paper
+stamp/press .115 10 Loyalty stamp
+`);
+group("Warewashing","washSpeed","waterUse",`
+rackpan/lift .55 26 Dish rack
+tub/lift .56 13 Bus tub
+cart/roll 1.26 82 Dish return cart
+scraper/scrub .19 5 Plate scraper
+brush/scrub .31 5 Dish brush
+sponge/scrub .135 2 Scrub sponge
+pad/scrub .16 3 Scouring pad
+soap/dispense .34 8 Dish soap
+jug/pour .37 19 Rinse aid
+bin/open .38 19 Soaking tub
+strip/scan .14 7 Test strip vial
+rack/place .67 29 Glass drying stand
+`);
+group("Cleaning","sanitation","fatigue",`
+mop/mop 1.5 11 String mop
+flatmop/mop 1.42 19 Microfiber mop
+bucket/roll .84 32 Wringer bucket
+broom/sweep 1.52 9 Push broom
+panbrush/sweep .47 6 Dustpan
+squeegee/wipe .57 9 Window squeegee
+vacuum/vacuum 1.21 82 Upright vacuum
+canister/vacuum .94 125 Wet dry vacuum
+scrubber/spin 1.13 280 Floor scrubber
+cloth/wipe .32 3 Cleaning cloth
+spray/spray .29 4 Sanitizer spray
+spray/spray .32 6 Glass cleaner
+jug/pour .38 12 Degreaser
+bucketplain/lift .33 7 Sanitizer pail
+warning/place .68 12 Wet floor sign
+duster/wipe .89 7 Ceiling duster
+glove/lift .32 5 Rubber gloves
+`);
+group("Waste and linen","wasteControl","handlingTime",`
+dumpster/open 1.98 245 Dumpster
+wheelbin/roll 1.04 65 Recycling bin
+bin/open .69 34 Compost bin
+barrel/open .91 65 Used oil drum
+bagbin/lift .72 4 Refuse sack
+trap/open .82 180 Grease interceptor
+washer/spin .99 325 Washing machine
+dryer/spin 1.08 358 Tumble dryer
+hamper/roll .94 43 Laundry hamper
+stack/lift .52 18 Folded linen bundle
+iron/wipe .29 29 Steam iron
+`);
+group("Restrooms","hygiene","refillCost",`
+wc/flush .82 125 Toilet
+sink/wash .68 115 Vanity basin
+mirror/place .86 38 Wall mirror
+soap/dispense .26 12 Hand soap pump
+paper/dispense .37 28 Towel dispenser
+handdryer/spin .35 78 Hand dryer
+roll/dispense .135 3 Toilet paper
+changer/open .89 110 Changing station
+brush/scrub .46 9 Toilet brush
+rail/place .64 30 Grab rail
+exit/glow .42 16 Restroom sign
+`);
+group("Safety and upkeep","reliability","inspectionTime",`
+exit/glow .44 24 Exit sign
+kit/open .4 32 First aid kit
+ext/place .59 58 Fire extinguisher
+alarm/glow .18 29 Smoke alarm
+lampwall/glow .35 46 Emergency light
+panel/open .81 125 Breaker panel
+vent/spin .76 88 Ventilation fan
+unit/spin 1.42 640 Air conditioner
+boiler/glow 1.6 312 Water heater
+pump/spin .58 93 Water filter
+toolbox/open .56 39 Repair toolbox
+ladder/place 1.93 65 Step ladder
+pest/place .32 20 Pest monitor
+bulb/glow .16 4 Replacement lamp
+drain/place .26 25 Drain cover
+`);
+group("Team and office","morale","overhead",`
+locker/open 1.88 125 Staff locker
+punch/tap .36 86 Time clock
+safe/open .64 165 Deposit safe
+computer/tap .66 325 Office computer
+phone/press .25 34 Desk phone
+router/glow .28 46 Wireless router
+printer/print .53 86 Office printer
+binder/read .345 12 Training binder
+frame/place .46 24 Displayed permits
+calendar/write .74 18 Staff calendar
+radio/glow .36 45 Music player
+speaker/glow .42 52 Dining speaker
+sofa/sit 1.94 159 Break room sofa
+water/pour 1.15 95 Water cooler
+box/open .33 9 Lunch box
+`);
+const tiers=["Patchwork","Service","Signature"];
+const styles=["Line","Arc"];
+const fleet={bike:[2,3,2],scooter:[4,6,4],hatch:[6,10,7],van:[12,16,10],reefer:[18,25,14],pickup:[10,15,12],truck:[22,23,16]};
+for (const [i,item] of items.entries()) {
+  item.code="O"+String(i+1).padStart(3,"0");
+  item.bay=item.zone==="Fleet"?"fleet":item.motion==="park"?"display":
+    ["chalkboard-menu","street-marquee","projecting-shop-sign","open-sign","direction-sign","pickup-zone-sign","sidewalk-flag"].includes(item.id)?"sign":
+    ["Cleaning","Warewashing"].includes(item.zone)&&["wipe","mop","sweep","vacuum","scrub","spin"].includes(item.motion)?"clean":null;
+  item.contact=["string-mop","microfiber-mop","push-broom","upright-vacuum","scrub-sponge","scouring-pad","cleaning-cloth"].includes(item.id);
+  item.variants=[];
+  for(let t=0;t<3;t++)for(let s=0;s<2;s++) {
+    const key=item.id+"-"+t+s;
+    const stats={[item.benefit]:[1,4,8][t]+s,[item.cost]:[3,1,2][t]+s, durability:[35,72,96][t]-s*4};
+    if (fleet[item.recipe]) {
+      const [bags,km,fee]=fleet[item.recipe];
+      Object.assign(stats,{deliveryCapacity:bags+t*2+s,rangeKm:km+t*3-s,tripCostCents:Math.round(fee*(1.24-t*.16+s*.12)*100),curbAppeal:t*2+s+1,minutesPerKm:[6,4,3][t]+s, coldChain:item.recipe==="reefer"});
+    }
+    item.variants.push({key,tier:tiers[t],style:styles[s],priceCents:Math.max(25,Math.round(item.base*[1,2.55,6.7][t]*(1+s*.14)*100)),stats});
+  }
+}
+const actions={
+  ride:"Saddle anchor, alternating pedal cycle, rolling wheels",drive:"Dock to address, wheel rotation and return",park:"Curbside display, lights and wheel stop",
+  mop:"Both hands on handle, planted feet, alternating push and pull",sweep:"Wide handle arc, then gather",vacuum:"Handle push and return, rolling base",scrub:"Palm contact, short circular strokes",wipe:"Palm contact, alternating long passes",spray:"Aim at surface, pump trigger",
+  open:"Approach front, pull handle, close and release",raise:"Lift gate about hinge",roll:"Roll along work lane",spin:"Motor, drum or agitator turns",glow:"Light pulses during operation",tick:"Indicator sweep",sway:"Wind response about base",extend:"Extend canopy on front edge",place:"Snap to surface and rotate in quarter turns",sit:"Seat and foot contacts, sit, pause and stand",
+  lift:"Carry from grip to destination",pour:"Raise, tip toward vessel and return",stir:"Circular mixing stroke",press:"Downstroke and release",scan:"Sweep across label",dispense:"Dispense one portion and reset",print:"Advance paper",read:"Raise to eye line",write:"Short strokes over flat surface",tap:"Touch control and retract",shake:"Repeated wrist oscillation",saute:"Pan lift and return",slice:"Repeated board contact",serve:"Lift dish, extend and set down",wash:"Hands at basin",flush:"Press and release",drop:"Drop and return",plug:"Dock connector and release",empty:"Lift liner and reset",weigh:"Set down and read"
+};
+for(const item of items)assert(actions[item.motion],item.name);
+const result={schema:1,tiers,styles,actions,items};
+const rows=items.map(i=>[i.code,i.zone,i.name,i.metres,"$"+i.base,i.benefit,i.cost,i.motion,i.bay??"Preview"].join(" | "));
+const pages=[["packages/game-data/operations.json",JSON.stringify(result)+"\n"],["planning/OPENING_LIST.md",`# Restaurant opening list
+
+The additional supplier catalog covers ${items.length} families and ${items.length*6} models. See [operations.json](../packages/game-data/operations.json) for exact prices in cents, stat values, motion IDs and capacities. The first price is the cheapest variant. Dimensions are nominal in metres. The earlier furniture, surfaces, staff equipment and station catalogs remain in [the production inventory](SPRITE_LIST.md).
+
+Line favors efficiency and durability. Arc gains one benefit point for an extra cost point and four fewer durability points. Patchwork is cheap and maintenance heavy. Service minimizes running costs. Signature maximizes throughput or appeal. The supplier shows all six choices side by side. Costs represent burdens, so lower is better. These values are game balance proposals except where the gameplay handoff specifies an active effect.
+
+Code | Department | Item | Size | From | Benefit | Burden | Action | Active slot
+---|---|---|---:|---:|---|---|---|---
+${rows.join("\n")}
+
+## Motion targets
+
+${Object.entries(actions).map(([id,v])=>"- **"+id+"** — "+v).join("\n")}
+
+Object motion in the viewer is a rehearsal. Each staff action also needs a reach pose, contact event, interruption recovery and validation with the equipped hands before live use. Placement-only objects stay still.
+`]];
+for(const [path,bytes] of pages) {
+  if(process.argv.includes("--check"))assert.equal(fs.readFileSync(path,"utf8").replaceAll("\r",""),bytes,path);
+  else fs.writeFileSync(path,bytes);
+}
+console.log(items.length,"families,",items.length*6,"styles and tiers,",new Set(items.map(i=>i.zone)).size,"departments");

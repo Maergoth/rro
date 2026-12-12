@@ -1,9 +1,12 @@
 """Assemble the Godot frame sequence using Blender's built-in video encoder."""
 from pathlib import Path
+import sys
 import bpy
 assert bpy.app.background and not bpy.data.filepath
-frames=Path("run/models/reel").resolve()
-files=[frames/("%04d.png"%i) for i in range(504)]
+walk="--walk" in sys.argv
+frames=Path("run/models/walk" if walk else "run/models/reel").resolve()
+files=([frames/("%03d.png"%(start+i%32)) for start in (0,32) for i in range(128)]
+       if walk else [frames/("%04d.png"%i) for i in range(504)])
 assert all(p.exists() for p in files)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc=bpy.context.scene
@@ -15,9 +18,10 @@ sc.frame_start=1
 sc.frame_end=len(files)
 sc.view_settings.view_transform="Standard"
 r=sc.render
-r.fps=24
-r.resolution_x=1280
-r.resolution_y=800
+r.fps=30 if walk else 24
+r.fps_base=30/(32*110/120) if walk else 1
+r.resolution_x=1096 if walk else 1280
+r.resolution_y=750 if walk else 800
 r.resolution_percentage=100
 r.use_sequencer=True
 r.image_settings.media_type="VIDEO"
@@ -28,5 +32,5 @@ r.ffmpeg.constant_rate_factor="HIGH"
 r.ffmpeg.ffmpeg_preset="REALTIME"
 r.ffmpeg.audio_codec="NONE"
 r.use_file_extension=False
-r.filepath=str(Path("release/RRO-Seating.mp4").resolve())
+r.filepath=str(Path("artwork/review/walk.mp4" if walk else "release/RRO-Seating.mp4").resolve())
 bpy.ops.render.render(animation=True)

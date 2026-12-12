@@ -197,7 +197,7 @@
     },
     "person": {
       "meshes": 5,
-      "sha256": "43298df76dfde0d7023917d50abeda962694104554b6193009d3c375cefcb0b9"
+      "sha256": "b924124cab921b05819291b1b97d26b7adc44b7bbe588d9bd0d31c406ed09ae7"
     },
     "tray": {
       "meshes": 1,
@@ -253,7 +253,7 @@
     },
     "slacks": {
       "meshes": 2,
-      "sha256": "c56219c5f0edb2bd19391e35f6794f989021af32a02b9848893592b9c7a58c58"
+      "sha256": "0f8a310dd5e437d0754552fa1b75e95002b1c8c51caafc6a33c14732c68b8c34"
     },
     "slacks_upper": {
       "meshes": 2,
@@ -261,7 +261,7 @@
     },
     "chinos": {
       "meshes": 2,
-      "sha256": "763d1ece931f5d04048c4eebe0c8e572ed7fb2f58a8b9b492a6e70b0a9c4f7d7"
+      "sha256": "495430bf60a16a6d0288ca5364bf4ffe57a74e203328fa2c6d3fbd762a9885ac"
     },
     "chinos_upper": {
       "meshes": 2,

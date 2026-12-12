@@ -149,6 +149,20 @@ CREATE TABLE IF NOT EXISTS restaurants (
   closed_at INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS restaurant_supplies (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  sku TEXT NOT NULL,
+  bay TEXT,
+  PRIMARY KEY (restaurant_id, sku),
+  UNIQUE (restaurant_id, bay)
+);
+
+CREATE TABLE IF NOT EXISTS restaurant_dispatch (
+  restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
+  vehicle TEXT, route TEXT, returns_at INTEGER, payout_cents INTEGER,
+  clean_after INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS floor_cells (
   restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
   grid_x INTEGER NOT NULL,
@@ -371,6 +385,9 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('characters') WHERE name='creator_json'").get()) {
+    db.exec("ALTER TABLE characters ADD COLUMN creator_json TEXT");
+  }
   try {
     db.exec("PRAGMA journal_mode = WAL;");
     db.exec("PRAGMA synchronous = NORMAL;");

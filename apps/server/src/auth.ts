@@ -49,9 +49,9 @@ export function signup(db: Database, registry: ContentRegistry, body: Record<str
     db.prepare("INSERT INTO accounts (id, username, email, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(accountId, username, email, salt, passwordHash(password, salt), now);
     db.prepare(`INSERT INTO characters
-      (id, account_id, name, primary_color, secondary_color, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(characterId, accountId, name, registry.content.appearance.defaultPrimary, registry.content.appearance.defaultSecondary, now);
+      (id, account_id, name, primary_color, secondary_color, cash_cents, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(characterId, accountId, name, registry.content.appearance.defaultPrimary, registry.content.appearance.defaultSecondary, registry.startingCashCents, now);
     const attributes = [...registry.content.attributes].sort(() => randomInt(-1, 2));
     const insertAttribute = db.prepare("INSERT INTO character_attributes (character_id, attribute_id, value, potential) VALUES (?, ?, ?, 100)");
     attributes.forEach((attribute: any, index) => {

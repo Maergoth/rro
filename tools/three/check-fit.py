@@ -42,7 +42,8 @@ class Part:
                 v=read(a["POSITION"])
                 f=read(p["indices"]).astype(int).reshape((-1,3))
                 vertices.append(v)
-                shifts.append(read(p["targets"][0]["POSITION"]) if p.get("targets") else np.zeros_like(v))
+                targets=mesh.get("extras",{}).get("targetNames",[])
+                shifts.append(read(p["targets"][targets.index("Broad")]["POSITION"]) if "Broad" in targets else np.zeros_like(v))
                 faces.append(f+count)
                 joints.append(read(a["JOINTS_0"]))
                 weights.append(read(a["WEIGHTS_0"]))
@@ -123,4 +124,4 @@ for number,sample in enumerate(suite["poses"]):
 for key,(count,frames,pos) in errors.items():
     print("Intersection",key,"triangles",count,"poses",sorted(frames)[:5],"first point",pos)
 print("Checked",tested,"module pairs in",len(suite["poses"]),"poses.",len(errors),"intersecting material pairs.")
-assert tested>0 and len(suite["poses"])==88 and not errors, "Review clothing contacts"
+assert tested>0 and len(suite["poses"])==98 and not errors, "Review clothing contacts"

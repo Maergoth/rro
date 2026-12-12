@@ -16,9 +16,14 @@ var load_part: Callable
 var loaded := {}
 var carrying := false
 var bind := {}
-var head_scale:=1.5
+const STRIDE:=1.08 # metres per full right-to-right cycle
+const CADENCE:=110. # steps per minute
+const STANCE:=.61
+const HEAD_SCALE:=Appearance.HEAD_SIZE/1.16
+var rests:={}
 var surfaces:={}
 var ink_palette: ImageTexture
+var grips: Array=[]
 
 static func resolve(top: int, apron: int, legs: int, shoes: int, hair: bool, earrings: bool, towel: bool, tray: bool, head:=0, cut:=0) -> PackedStringArray:
 	var shirt: String=TOPS[top]
@@ -40,7 +45,6 @@ static func outfit(data: Dictionary) -> PackedStringArray:
 	return resolve(data.top,data.apron,data.legs,data.shoes,data.hair!=10,data.earrings,data.towel,data.tray,data.head,cut)
 
 func style(data: Dictionary) -> void:
-	head_scale=data["size"]
 	var dyes:=Appearance.palette(data)
 	var palette:=Appearance.portrait_colors(dyes,data.get("beard",0))
 	if ink_palette:ink_palette.update(palette)
@@ -68,7 +72,7 @@ func style(data: Dictionary) -> void:
 			var c:=Appearance.pigment(id,entry[1],entry[2],dyes)
 			if entry[0] is ShaderMaterial:entry[0].set_shader_parameter("pigment",c)
 			else:entry[0].albedo_color=c
-	rig.set_bone_pose_scale(bind["Head"][0],Vector3.ONE*head_scale/1.16)
+	rig.set_bone_pose_scale(bind["Head"][0],Vector3.ONE*HEAD_SCALE)
 
 func setup(loader: Callable) -> void:
 	load_part=loader
@@ -78,8 +82,15 @@ func setup(loader: Callable) -> void:
 	assert(rig!=null and rig.get_bone_count()==15)
 	for i in rig.get_bone_count():
 		var joint:=rig.get_bone_name(i)
+		rests[joint]=rig.get_bone_global_rest(i)
 		bind[joint]=[i,rig.get_bone_global_rest(i).basis,rig.get_bone_rest(i).basis]
 	active["person"]=skin
+	for m in skin.find_children("*","MeshInstance3D",true,false):
+		var idx: int=m.find_blend_shape_by_name("Grip")
+		if idx>=0:grips.append([m,idx])
+
+func hold(amount: float) -> void:
+	for pair in grips:pair[0].set_blend_shape_value(pair[1],amount)
 
 func cache_part(id: String) -> bool:
 	if loaded.has(id):return true
@@ -131,26 +142,109 @@ func bend(joint: StringName, axis: Vector3, radians: float) -> void:
 	var spin:=Basis((basis.inverse()*axis).normalized(),radians)
 	rig.set_bone_pose_rotation(b[0],(local*spin).get_rotation_quaternion())
 
-func pose(action: int, t: float) -> void:
+func swing_joint(joint: String, spin: Basis) -> void:
+	# Apply the rotation in the original model axes, after the parent motion.
+	var b: Array=bind[joint]
+	rig.set_bone_pose_rotation(b[0],(b[2]*b[1].inverse()*spin*b[1]).get_rotation_quaternion())
+
+func orient(joint: String, spin: Basis) -> void:
+	# Cancel the ancestor rotations for world-space targets like the tray.
+	var i: int=bind[joint][0]
+	var parent:=rig.get_bone_global_pose(rig.get_bone_parent(i)).basis
+	rig.set_bone_pose_rotation(i,(parent.inverse()*spin*rests[joint].basis).get_rotation_quaternion())
+
+func leg(side: String, s: float, phase: float, weight: float) -> void:
+	var thigh: String="Thigh"+side
+	var shin: String="Shin"+side
+	var foot: String="Foot"+side
+	var hip: Vector3=rig.get_bone_global_pose(bind[thigh][0]).origin
+	var ankle: Vector3=rests[foot].origin
+	var first: Vector3=rests[shin].origin-rests[thigh].origin
+	var second: Vector3=ankle-rests[shin].origin
+	# Positive Z is forward. A planted foot moves backward at exactly the
+	# ground speed. During recovery the cubic meets that speed at both ends.
+	var swing:=clampf((phase-STANCE)/(1.-STANCE),0.,1.)
+	var advance:=STRIDE*(STANCE*.5-phase+smoothstep(0.,1.,swing))
+	var pitch:=-.225*(1.-smoothstep(0.,.105,phase))+.48*smoothstep(.405,.64,phase)
+	pitch-=.705*smoothstep(.66,.965,phase)
+	var toe:=.181 if pitch>=0 else -.099
+	var height:=.103*cos(pitch)+toe*sin(pitch)+.003
+	var arc:=sin(PI*swing)
+	var target:=Vector3(s*(.078+.015*arc),height+arc*arc*(.069+.038*cos(PI*swing)),advance)
+	target=ankle.lerp(target,weight)
+	# Two-link IK. Keep an anatomical knee pole even when the leg extends.
+	var delta:=target-hip
+	var d:=minf(delta.length(),first.length()+second.length()-.00016)
+	var along:=(first.length_squared()-second.length_squared()+d*d)/(2.*d)
+	var axis:=delta.normalized()
+	var pole:=Vector3(.055*s,0,1).slide(axis).normalized()
+	var knee:=hip+axis*along+pole*sqrt(maxf(0.,first.length_squared()-along*along))
+	orient(thigh,Basis(Quaternion(first.normalized(),(knee-hip).normalized())))
+	orient(shin,Basis(Quaternion(second.normalized(),(hip+axis*d-knee).normalized())))
+	orient(foot,Basis(Vector3.RIGHT,pitch*weight))
+
+func pose(action: int, t: float, weight:=1., breath:=0.) -> void:
 	rig.reset_bone_poses()
-	rig.set_bone_pose_scale(bind["Head"][0],Vector3.ONE*head_scale/1.16)
-	var step:=sin(t) if action==1 else 0.
+	var w:=clampf(weight,0.,1.) if action==1 else 0.
 	var reach:=.5-.5*cos(t) if action==2 else 0.
-	var turn:=.08*step-.19*reach
-	bend("Spine",Vector3.UP,turn)
-	bend("Head",Vector3.UP,-turn*.55+.29*reach)
-	for s in [-1,1]:
+	var wave:=cos(t)*w
+	var support:=sin(t-.33)*w
+	var sway:=-.029*support
+	var bob:=(-.043-.017*cos(2.*t-.92))*w
+	var yaw:=.116*cos(t+.19)*w
+	var roll:=.052*support
+	var pelvis:=Basis(Vector3.UP,yaw)*Basis(Vector3.BACK,roll)
+	var hip_id: int=bind.Pelvis[0]
+	rig.set_bone_pose_position(hip_id,rests.Pelvis.origin+Vector3(sway,bob,.005*sin(2*t)*w))
+	swing_joint("Pelvis",pelvis)
+	if w>0.:
+		leg("_R",-1.,fposmod(t/TAU,1.),w)
+		leg("_L",1.,fposmod(t/TAU+.5,1.),w)
+	# A delayed counter-turn through the rib cage and a quieter eye line.
+	var turn:=-.133*cos(t-.17)*w*(.60 if carrying else 1.)-.19*reach
+	var lean:=(.052+.011*sin(2.*t-.45))*w+.009*breath
+	var chest:=Basis(Vector3.UP,turn)*Basis(Vector3.BACK,-.034*sin(t-.56)*w)*Basis(Vector3.RIGHT,lean)
+	orient("Spine",chest)
+	orient("Head",Basis(Vector3.UP,.10*reach-.027*wave)*Basis(Vector3.RIGHT,.013*w*sin(2.*t-1.1)-.005*breath)*Basis(Vector3.BACK,-.013*support))
+	rig.set_bone_pose_scale(bind.Head[0],Vector3.ONE*HEAD_SCALE)
+	for s in [-1.,1.]:
 		var side: String="_R" if s<0 else "_L"
-		var swing: float=step*s
-		bend("Thigh"+side,Vector3.RIGHT,-swing*.26)
-		bend("Shin"+side,Vector3.RIGHT,.31*maxf(0.,-swing))
-		bend("Foot"+side,Vector3.RIGHT,-.05*maxf(0.,-swing))
-	bend("UpperArm_L",Vector3.RIGHT,.22*step-.77*reach)
-	bend("Forearm_L",Vector3.RIGHT,-.7*reach)
-	bend("Hand_L",Vector3.RIGHT,.2*reach)
-	if not carrying:
-		bend("UpperArm_R",Vector3.RIGHT,-.23*step)
-		var lowered:=Basis(Vector3.BACK,.424)*Basis(Vector3.RIGHT,2.07)
-		var q:=lowered.get_rotation_quaternion()
-		bend("Forearm_R",q.get_axis(),q.get_angle())
-		bend("Hand_R",Vector3.UP,.66)
+		if s<0 and carrying:
+			orient("UpperArm_R",Basis(Vector3.RIGHT,.034*wave+.037*sin(2*t-.9)*w))
+			orient("Forearm_R",Basis(Vector3.RIGHT,-.026*wave+.026*sin(2*t-.82)*w))
+			orient("Hand_R",Basis(Vector3.UP,turn*.33))
+			continue
+		var swing: float=-s*.311*cos(t-.12)*w
+		var elbow: float=(-.121-s*.096*cos(t-.55))*w
+		var trailing: float=s*.092*sin(t-.43)*w
+		var abduction: float=s*(.029+.031*cos(2*t-.2))*w
+		var lifted: float=reach if s>0 else 0.
+		swing_joint("UpperArm"+side,Basis(Vector3.BACK,abduction)*Basis(Vector3.RIGHT,swing-.77*lifted))
+		var lowered:=Basis(Vector3.BACK,.424)*Basis(Vector3.RIGHT,2.07) if s<0 else Basis.IDENTITY
+		swing_joint("Forearm"+side,Basis(Vector3.RIGHT,elbow-.7*lifted)*lowered)
+		swing_joint("Hand"+side,Basis(Vector3.RIGHT,trailing+.2*lifted)*Basis(Vector3.UP,.66 if s<0 else 0.))
+
+
+## Place the palm centre on the grip. Keep an outward elbow pole, allowing
+## the chest to turn independently of the implement.
+func grip(side: String, target: Vector3, direction: Vector3) -> float:
+	var upper: String="UpperArm"+side
+	var lower: String="Forearm"+side
+	var hand: String="Hand"+side
+	var sign_x:=1. if side=="_L" else -1.
+	var palm:=Vector3(.312,.757,.046) if sign_x>0 else Vector3(-.473,1.307,.247)
+	var offset: Vector3=palm-rests[hand].origin
+	var spin:=Basis(Quaternion(offset.normalized(),direction.normalized()))
+	var shoulder:=rig.get_bone_global_pose(bind[upper][0]).origin
+	var a: Vector3=rests[lower].origin-rests[upper].origin
+	var b: Vector3=rests[hand].origin-rests[lower].origin
+	var reach:=target-spin*offset-shoulder
+	var axis:=reach.normalized()
+	var dist:=clampf(reach.length(),absf(a.length()-b.length())+.001,a.length()+b.length()-.001)
+	var along:=(a.length_squared()-b.length_squared()+dist*dist)/(2.*dist)
+	var pole:=Vector3(sign_x*.67,-.82,-.55).slide(axis).normalized()
+	var bend_point:=axis*along+pole*sqrt(maxf(0.,a.length_squared()-along*along))
+	orient(upper,Basis(Quaternion(a.normalized(),bend_point.normalized())))
+	orient(lower,Basis(Quaternion(b.normalized(),(axis*dist-bend_point).normalized())))
+	orient(hand,spin)
+	return (rig.get_bone_global_pose(bind[hand][0]).origin+spin*offset).distance_to(target)

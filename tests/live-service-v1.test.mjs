@@ -133,7 +133,7 @@ test("joining chooses a walkable spawn outside furniture and zero input stops mo
     live.applyMovement(0.1);
     const moved = db.prepare("SELECT position_x AS x, position_y AS y FROM shift_presences WHERE service_shift_id = ? AND character_id = ?")
       .get(shift.id, account.characterId);
-    assert.ok(moved.x > presence.x, "a normal movement tick should leave the safe spawn");
+    assert.ok(Math.abs(moved.x - presence.x - 0.2) < 1e-6, "walk one metre per second on half-metre cells");
     live.handleCommand(account, { id: "move-stop", type: "move", shiftId: shift.id, payload: { x: 0, y: 0 } });
     live.applyMovement(0.1);
     const stopped = db.prepare("SELECT position_x AS x, position_y AS y, direction_x AS directionX, direction_y AS directionY FROM shift_presences WHERE service_shift_id = ? AND character_id = ?")

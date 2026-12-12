@@ -3,12 +3,19 @@ extends SubViewportContainer
 const MODEL_ROOT := "res://runtime3d/data/"
 const LIBRARY := "res://runtime3d/library.gd"
 var library
+var renderer
+var wardrobe
+var gear
+var appearance
 var room := Node3D.new()
 var dressing := Node3D.new()
 var lens := Camera3D.new()
 var viewport_3d := SubViewport.new()
 var ids: Dictionary = {}
 var walls: Array = []
+var lot:=Node3D.new()
+var parked:={}
+var frontage_hash:=-1
 var placed: Dictionary = {}
 var actors: Dictionary = {}
 var alerts: Dictionary = {}
@@ -22,7 +29,7 @@ var elapsed := 0.0
 var is_panning := false
 
 static func available() -> bool:
-	return FileAccess.file_exists(MODEL_ROOT+"catalog.json") and ResourceLoader.exists(LIBRARY)
+	return FileAccess.file_exists(MODEL_ROOT+"catalog.json") and ResourceLoader.exists(LIBRARY) and ResourceLoader.exists("res://runtime3d/wardrobe.gd") and FileAccess.file_exists(MODEL_ROOT+"wear-person.bin")
 
 func _ready() -> void:
 	stretch=true
@@ -33,6 +40,7 @@ func _ready() -> void:
 	add_child(viewport_3d)
 	viewport_3d.add_child(room)
 	room.add_child(dressing)
+	room.add_child(lot)
 	room.add_child(lens)
 	lens.projection=Camera3D.PROJECTION_ORTHOGONAL
 	lens.keep_aspect=Camera3D.KEEP_WIDTH
@@ -55,6 +63,13 @@ func _ready() -> void:
 		sun.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL
 		room.add_child(sun)
 	library=load(LIBRARY).new(MODEL_ROOT)
+	wardrobe=load("res://runtime3d/wardrobe.gd")
+	appearance=load("res://runtime3d/appearance.gd")
+	gear=load("res://runtime3d/outfit_gear.gd").new(library)
+	renderer=load("res://runtime3d/look_render.gd").new()
+	room.add_child(renderer)
+	renderer.shaders()
+	renderer.strokes.set_shader_parameter("enabled",true)
 	for m in library.data.models:
 		if m.key==m.code:ids[m.id]=m.key
 	resized.connect(refresh_camera)
@@ -111,8 +126,8 @@ func refresh_camera() -> void:
 	if not is_inside_tree() or map_size==Vector2.ZERO:return
 	var w:=maxf(size.x,1)
 	var h:=maxf(size.y,1)
-	var width:=absf(cos(angle))*map_size.x+absf(sin(angle))*map_size.y
-	var depth:=absf(sin(angle))*map_size.x+absf(cos(angle))*map_size.y
+	var width:=absf(cos(angle))*map_size.x+absf(sin(angle))*(map_size.y+lot_depth())
+	var depth:=absf(sin(angle))*map_size.x+absf(cos(angle))*(map_size.y+lot_depth())
 	lens.size=maxf(width+1.25,(depth*.5+3.24)*w/h)*zoom
 	var back:=Vector3(sin(angle)*cos(PI/6),.5,cos(angle)*cos(PI/6))
 	lens.position=focus+pan+back*55
@@ -166,36 +181,90 @@ func badge(parent: Node3D, text: String, height: float, color: Color) -> Label3D
 	return tag
 
 func staff(p: Dictionary, kit: Array) -> Node3D:
-	var style:=str(p.get("outfit","classic"))
-	var look:=absi(str(p.characterId).hash())%4
-	var code: String=ids.get(style+"-"+str(look),"C%03d"%(1+look))
-	var actor:=place(room,code,Vector3(p.x,0,p.y)*.5)
-	library.dye(actor,Color.from_string(str(p.primaryColor),Color("#27776d")),Color.from_string(str(p.secondaryColor),Color("#f6c363")))
-	for item_id in kit:
-		var key: String=ids.get(item_id,"")
-		if not key.is_empty() and library.index[key].get("wearable",false) and not library.index[key].get("stationTool",false):
-			library.attach(actor,key)
-	badge(actor,str(p.name),1.88,Color("#fff4ca"))
+	var actor=wardrobe.new()
+	room.add_child(actor)
+	actor.position=Vector3(p.x,0,p.y)*.5
+	actor.setup(renderer.load_art)
+	var data: Dictionary=appearance.account(p)
+	gear.prepare(data,kit)
+	actor.equip(wardrobe.outfit(data))
+	actor.style(data)
+	gear.fit(actor,kit)
+	actor.pose(0,0.)
+	renderer.contours.clear()
+	badge(actor,str(p.name),2.04,Color("#fff4ca"))
 	return actor
+
+func set_frontage(items: Dictionary) -> void:
+	var signature:=hash([map_size,items])
+	if signature==frontage_hash:return
+	frontage_hash=signature
+	for previous in lot.get_children():previous.free()
+	parked.clear()
+	if not items.is_empty():
+		var cfg: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(MODEL_ROOT+"supply.json"))
+		var pad:=MeshInstance3D.new()
+		var asphalt:=BoxMesh.new()
+		asphalt.size=Vector3(map_size.x,.1,3.55)
+		var tarmac:=StandardMaterial3D.new()
+		tarmac.albedo_color=Color("59616a")
+		asphalt.material=tarmac
+		pad.mesh=asphalt
+		pad.position=Vector3(map_size.x*.5,-.056,map_size.y+1.78)
+		lot.add_child(pad)
+		for i in [0.,.55,1.]:
+			var stripe:=MeshInstance3D.new()
+			var paint:=BoxMesh.new()
+			paint.size=Vector3(.065,.014,3.41)
+			stripe.mesh=paint
+			stripe.position=Vector3(map_size.x*i,-.004,map_size.y+1.78)
+			lot.add_child(stripe)
+		for item in cfg.items:
+			for v in item.variants.size():
+				var slot: Variant=items.find_key(item.variants[v].key)
+				if slot==null:continue
+				var model: Node3D=renderer.load_art(MODEL_ROOT+"supply-"+item.code+".bin",0)
+				lot.add_child(model)
+				for n in 6:
+					if n!=v:model.get_node("V"+str(n)).free()
+				model.position=Vector3(map_size.x*(.275 if slot=="fleet" else .775),0,map_size.y+1.86)
+				if slot=="sign":
+					model.position=Vector3(map_size.x*.56,0,map_size.y+.32)
+					if item.recipe in ["open","blade"]:
+						model.position.y=1.38
+						var support:=MeshInstance3D.new()
+						var pole:=BoxMesh.new()
+						pole.size=Vector3(.06,1.46,.06)
+						support.mesh=pole
+						support.position=Vector3(0,-.67,-.03)
+						model.add_child(support)
+				parked[slot]=model
+		renderer.contours.clear()
+	focus.z=(map_size.y+lot_depth())*.5
+	refresh_camera()
+
+func lot_depth() -> float:
+	return 3.55 if lot.get_child_count() else 0.
 
 func update_snapshot(data: Dictionary) -> void:
 	if data.get("layout",{}).is_empty():return
 	stage(data.layout)
+	set_frontage(data.get("restaurant",{}).get("frontage",{}))
 	var seen: Dictionary={}
 	for p in data.get("presences",[]):
 		var id: String=p.characterId
 		seen[id]=true
 		var kit: Array=p.get("equippedItemIds",[])
-		var signature:=hash([p.outfit,p.primaryColor,p.secondaryColor,p.name,kit])
+		var signature:=hash([p.get("creator"),p.outfit,p.primaryColor,p.secondaryColor,p.name,kit,p.get("skinTone"),p.get("hairColor"),p.get("hairStyle")])
 		if actors.has(id) and signature!=actors[id].signature:
 			actors[id].actor.free()
 			actors.erase(id)
 		var point:=Vector3(p.x,0,p.y)*.5
 		if not actors.has(id):
-			actors[id]={"actor":staff(p,kit),"signature":signature,"goal":point,"stride":0.0}
+			actors[id]={"actor":staff(p,kit),"signature":signature,"goal":point,"stride":0.0,"weight":0.,"coast":0.,"yaw":atan2(p.directionX,p.directionY)}
 		actors[id].goal=point
 		if Vector2(p.directionX,p.directionY).length()>.05:
-			actors[id].actor.rotation.y=atan2(p.directionX,p.directionY)
+			actors[id].yaw=atan2(p.directionX,p.directionY)
 	for id in actors.keys():
 		if not seen.has(id):
 			actors[id].actor.free()
@@ -218,13 +287,15 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():return
 	elapsed+=delta
 	for entry in actors.values():
-		var actor: Node3D=entry.actor
-		var dist:=actor.position.distance_to(entry.goal)
-		if dist>.002:
-			var next:=actor.position.move_toward(entry.goal,maxf(1.7,dist*8)*delta)
-			entry.stride=fposmod(entry.stride+next.distance_to(actor.position)/.916,1.0)
+		var actor=entry.actor
+		var dist: float=actor.position.distance_to(entry.goal)
+		var moving:=dist>.002
+		actor.rotation.y=lerp_angle(actor.rotation.y,entry.yaw,1.-exp(-delta*17.))
+		entry.coast=.075 if moving else maxf(0.,entry.coast-delta)
+		entry.weight=move_toward(entry.weight,1. if entry.coast>0. else 0.,delta*(8. if moving else 5.))
+		if moving:
+			var next: Vector3=actor.position.move_toward(entry.goal,maxf(1.,dist*4.5)*delta)
+			entry.stride=fposmod(entry.stride+next.distance_to(actor.position)/wardrobe.STRIDE,1.0)
 			actor.position=next
-			library.sample(actor,"Walk",entry.stride)
-		else:
-			actor.position=entry.goal
-			library.sample(actor,"Idle",fposmod(elapsed,2.0))
+		else:actor.position=entry.goal
+		actor.pose(1,entry.stride*TAU,smoothstep(0.,1.,entry.weight),sin(elapsed*2.6))

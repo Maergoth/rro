@@ -1,3 +1,4 @@
+import { frontage } from "./supplier.js";
 import { EventEmitter } from "node:events";
 import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
@@ -505,14 +506,14 @@ export class LiveService extends EventEmitter {
     return {
       protocol: "rro.v1",
       shift: { id: shift.id, restaurantId: shift.restaurant_id, state: shift.state, serviceMode: shift.service_mode, openedAt: shift.opened_at, closesAt: shift.closes_at, version: shift.version },
-      restaurant: publicRestaurantRow(restaurant, furnitureEffects),
+      restaurant: { ...publicRestaurantRow(restaurant, furnitureEffects), frontage: frontage(this.db,shift.restaurant_id) },
       layout,
       dutySlots: this.liveDutySlots(shiftId, furnitureEffects),
       presences: (this.db.prepare(`SELECT p.character_id AS characterId, c.name, p.kind, p.role_id AS roleId, p.duty_slot_id AS dutySlotId,
         p.position_x AS x, p.position_y AS y, p.direction_x AS directionX, p.direction_y AS directionY,
-        c.primary_color AS primaryColor, c.secondary_color AS secondaryColor, c.outfit
+        c.primary_color AS primaryColor, c.secondary_color AS secondaryColor, c.outfit, c.creator_json, c.skin_tone AS skinTone, c.hair_color AS hairColor, c.hair_style AS hairStyle
         FROM shift_presences p JOIN characters c ON c.id = p.character_id WHERE p.service_shift_id = ? AND p.left_at IS NULL`).all(shiftId) as any[])
-        .map(row => ({ ...row, equippedItemIds: worn.get(row.characterId) ?? [] })),
+        .map(({creator_json,...row}) => ({ ...row, creator: json(creator_json,null), equippedItemIds: worn.get(row.characterId) ?? [] })),
       parties: (this.db.prepare("SELECT * FROM parties WHERE service_shift_id = ? AND departed_at IS NULL ORDER BY created_at").all(shiftId) as any[]).map((row) => ({ id: row.id, guestCharacterId: row.guest_character_id, kind: row.party_kind, size: row.size, state: row.state, servicePhase: row.service_phase, tableLabel: row.table_label, satisfaction: row.satisfaction, patience: row.patience, occasion: row.occasion, traits: json(row.traits_json, []) })),
       tasks: (this.db.prepare("SELECT * FROM service_tasks WHERE service_shift_id = ? AND state IN ('open','claimed') ORDER BY priority DESC, due_at").all(shiftId) as any[]).map((row) => this.publicTask(row)),
       incidents: (this.db.prepare("SELECT * FROM incidents WHERE service_shift_id = ? AND state <> 'resolved' ORDER BY severity DESC, created_at").all(shiftId) as any[]).map((row) => ({ id: row.id, partyId: row.party_id, type: row.incident_type, state: row.state, severity: row.severity, x: row.position_x, y: row.position_y, cause: json(row.cause_json, {}), createdAt: row.created_at })),
@@ -1107,7 +1108,8 @@ export class LiveService extends EventEmitter {
         FROM shift_presences p JOIN service_shifts s ON s.id = p.service_shift_id JOIN restaurants r ON r.id = s.restaurant_id
         WHERE p.service_shift_id = ? AND p.character_id = ? AND p.left_at IS NULL`).get(intent.shiftId, intent.characterId) as any;
       if (!row) { this.moveIntents.delete(key); continue; }
-      const speed = 4.5;
+      // A 1.08 m stride at roughly 111 steps/min on a 0.5 m grid.
+      const speed = this.registry.walkCellsPerSecond;
       const nextX = Math.max(0.35, Math.min(row.build_width - 0.35, row.position_x + intent.x * speed * deltaSeconds));
       const nextY = Math.max(0.35, Math.min(row.build_height - 0.35, row.position_y + intent.y * speed * deltaSeconds));
       const distance = Math.hypot(nextX - row.position_x, nextY - row.position_y);

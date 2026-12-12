@@ -189,7 +189,9 @@ func show_login() -> void:
 	var do_signup := func() -> void:
 		show_status("Creating account…")
 		api.post_json("/v1/auth/signup", {"username": signup_username.text, "email": email.text, "displayName": display_name.text, "password": signup_password.text}, func(ok: bool, data: Dictionary, _code: int) -> void:
-			if ok: accept_session(data)
+			if ok:
+				first_character=true
+				accept_session(data)
 		)
 	login_button.pressed.connect(do_login)
 	username.text_submitted.connect(func(_t: String) -> void: do_login.call())
@@ -207,6 +209,9 @@ func accept_session(data: Dictionary) -> void:
 	api.session_token = str(data.get("sessionToken", "")); store.save_token(api.session_token); load_bootstrap()
 
 var nav_stack: Array[Callable] = []
+var first_character:=false
+const SUPPLY_PATH="res://runtime3d/supplier.gd"
+const CREATOR_PATH="res://runtime3d/fitting.gd"
 
 func load_bootstrap() -> void:
 	api.get_json("/v1/bootstrap", func(ok: bool, data: Dictionary, code: int) -> void:
@@ -218,7 +223,10 @@ func load_bootstrap() -> void:
 			return
 		bootstrap = data
 		var character: Dictionary = bootstrap.get("character", {})
-		if str(character.get("homeRegionId", "")).is_empty():
+		if first_character and ResourceLoader.exists(CREATOR_PATH):
+			first_character=false
+			show_creator()
+		elif not character.get("homeRegionId"):
 			show_region_select()
 		else:
 			show_home()
@@ -321,6 +329,18 @@ func show_home() -> void:
 		var found_rest := Button.new(); found_rest.text = "Found a Restaurant"; found_rest.custom_minimum_size.y = 56; found_rest.add_theme_font_size_override("font_size", 18)
 		found_rest.pressed.connect(func() -> void: navigate_to(show_found_restaurant))
 		actions.add_child(found_rest)
+	if ResourceLoader.exists(CREATOR_PATH):
+		var create:=Button.new()
+		create.text="Character creator & starting shop"
+		create.custom_minimum_size.y=52
+		create.pressed.connect(show_creator)
+		actions.add_child(create)
+	if ResourceLoader.exists(SUPPLY_PATH):
+		var supply:=Button.new()
+		supply.text="Restaurant supply & deliveries"
+		supply.custom_minimum_size.y=52
+		supply.pressed.connect(show_supplier)
+		actions.add_child(supply)
 	var char_btn := Button.new(); char_btn.text = "Character & Skills"; char_btn.custom_minimum_size.y = 56; char_btn.add_theme_font_size_override("font_size", 18)
 	char_btn.pressed.connect(func() -> void: navigate_to(show_character))
 	actions.add_child(char_btn)
@@ -464,13 +484,14 @@ func show_shift() -> void:
 	var state := Label.new(); state.text = "%s  ·  %s  ·  %s" % [presence_kind.to_upper(), current_role_id.to_upper(), shift_clock()]; state.size_flags_horizontal = Control.SIZE_EXPAND_FILL; state.add_theme_color_override("font_color", Color("80cdb1")); strip.add_child(state)
 	if RestaurantFloor.IsoRoom.available():
 		var switch_view:=Button.new()
-		switch_view.text="3D floor"
+		switch_view.text="Overhead floor"
 		switch_view.pressed.connect(func() -> void:
 			switch_view.text="Overhead floor" if current_floor.toggle_iso() else "3D floor")
 		strip.add_child(switch_view)
 	var leave := Button.new(); leave.text = "Leave shift"; leave.pressed.connect(request_leave_shift); strip.add_child(leave)
 	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(split)
 	current_floor = RestaurantFloor.new(); current_floor.custom_minimum_size = Vector2(900, 620); current_floor.size_flags_horizontal = Control.SIZE_EXPAND_FILL; current_floor.set_content(bootstrap.get("content", {})); current_floor.set_snapshot(latest_snapshot); current_floor.movement_input.connect(send_movement); split.add_child(current_floor)
+	if RestaurantFloor.IsoRoom.available():current_floor.toggle_iso()
 	var panel := PanelContainer.new(); panel.custom_minimum_size.x = 390; split.add_child(panel)
 	if presence_kind == "employee":
 		current_task_panel = TaskPanel.new(); current_task_panel.task_claim_requested.connect(func(task_id: String) -> void: realtime.send_command("task.claim", current_shift_id, {"taskId": task_id})); current_task_panel.task_action_requested.connect(func(task_id: String, action: String) -> void: realtime.send_command("task.action", current_shift_id, {"taskId": task_id, "action": action})); panel.add_child(current_task_panel); current_task_panel.set_state(latest_snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
@@ -671,6 +692,29 @@ func repair_selected_builder_object() -> void:
 func expand_builder(add_width: int, add_height: int) -> void:
 	api.post_json("/v1/restaurants/%s/layout/expand" % current_restaurant_id, {"addWidth": add_width, "addHeight": add_height}, build_response)
 
+func show_creator() -> void:
+	open_studio(CREATOR_PATH)
+
+func show_supplier() -> void:
+	open_studio(SUPPLY_PATH)
+
+func open_studio(path: String) -> void:
+	clear_screen()
+	var canvas:=SubViewportContainer.new()
+	canvas.stretch=true
+	add_child(canvas)
+	canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var view:=SubViewport.new()
+	view.own_world_3d=true
+	view.msaa_3d=Viewport.MSAA_4X
+	view.gui_embed_subwindows=true
+	canvas.add_child(view)
+	var editor=load(path).new()
+	editor.api=api
+	editor.session=bootstrap
+	editor.finished.connect(load_bootstrap)
+	view.add_child(editor)
+
 func show_inventory() -> void:
 	var root := make_shell("Role Inventory")
 	current_inventory_panel = InventoryPanel.new()
@@ -693,6 +737,7 @@ func accept_inventory_catalog(ok: bool, data: Dictionary, _code: int) -> void:
 func accept_inventory_state(ok: bool, data: Dictionary, _code: int) -> void:
 	if not ok or not is_instance_valid(current_inventory_panel): return
 	bootstrap["inventory"] = data
+	bootstrap.character.cashCents=data.cashCents
 	var preferred_role: String = current_inventory_panel.selected_role_id
 	if preferred_role.is_empty(): preferred_role = str(bootstrap.get("character", {}).get("activeRoleId", "host-busser"))
 	current_inventory_panel.set_data(pending_inventory_catalog, data, preferred_role)
@@ -730,6 +775,12 @@ func show_character() -> void:
 	var fit_parts: Array[String] = []
 	for fit in character.get("recommendedRoles", []).slice(0, 3): fit_parts.append("%s %d" % [fit.get("roleId", ""), int(fit.get("fit", 0))])
 	var fits := Label.new(); fits.text = "ROLE FIT  ·  " + "  ·  ".join(fit_parts); fits.add_theme_color_override("font_color", Color("efbc54")); stats.add_child(fits)
+	if ResourceLoader.exists(CREATOR_PATH):
+		var open:=Button.new()
+		open.text="Edit appearance & shop"
+		open.pressed.connect(show_creator)
+		nav.add_child(open)
+		return
 	var appearance_panel := PanelContainer.new(); appearance_panel.custom_minimum_size.x = 430; split.add_child(appearance_panel); var appearance := VBoxContainer.new(); appearance_panel.add_child(appearance); var appearance_heading := Label.new(); appearance_heading.text = "OUTFIT DESIGN"; appearance_heading.add_theme_font_size_override("font_size", 21); appearance.add_child(appearance_heading)
 	var outfit := OptionButton.new()
 	for value in bootstrap.get("content", {}).get("appearance", {}).get("outfitSilhouettes", []):

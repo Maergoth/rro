@@ -38,7 +38,9 @@ def leg(p):
     s="_R" if p.x<0 else "_L"
     b=scaled(p.z,.404,.545)
     a=scaled(p.z,.736,.844)
-    return {"Pelvis":a,"Thigh"+s:b*(1-a),"Shin"+s:(1-b)}
+    # Keep the hem and cuff clear of the shoe during heel strike and toe off.
+    ankle=1-scaled(p.z,.163,.3)
+    return {"Pelvis":a,"Thigh"+s:b*(1-a),"Shin"+s:1-b-ankle,"Foot"+s:ankle}
 def drape(p):
     # Move the skirt and its pocket together clear of each passing thigh.
     a=.66*(1-scaled(p.z,.68,.917))*scaled(abs(p.x),0,.085)
@@ -123,6 +125,19 @@ for ob in list(g.coll.objects):
             direction=(wrist-V((-.267,-.047,1.089) if side=="_R" else (.267,.018,1.089))).normalized()
             hand=scaled((p-wrist).dot(direction),-.024,.029)
             return {"Hand"+side:hand,"Forearm"+side:1-hand}
+        # A separate finger curl keeps the palm open under a serving tray.
+        ob.shape_key_add(name="Basis")
+        curled=ob.shape_key_add(name="Grip")
+        wrist=V((-.424,-.222,1.293)) if suffix=="_R" else V((.313,-.036,.81))
+        palm=V((-.946,-.321,.259) if suffix=="_R" else (-.032,-.182,-.983)).normalized()
+        flex=V((.25,.05,.97) if suffix=="_R" else (-1.,0.,0.))
+        flex=(flex-palm*palm.dot(flex)).normalized()
+        for v in curled.data:
+            distance=(v.co-wrist).dot(palm)
+            arc=max(0,distance-.069)
+            if arc>0:
+                angle=min(3.5,arc/.024)
+                v.co+=palm*(.024*sin(angle)-arc)+flex*(.024*(1-cos(angle)))
         module("person",ob,weight)
     if ob.name.startswith("08"):module("tray",ob,"Hand_R")
 
@@ -244,7 +259,7 @@ for key,col,border in [("slacks","pants","press"),("chinos","tea","selvedge")]:
         x=.102*s
         y=.047 if s<0 else -.046
         h=.068 if key=="slacks" else .058
-        profile=[(.113,x,y,h,.082),(.13,x,y,h+.001,.081),(.195,x,y,h-.005,.073),
+        profile=[(.113,x,y,h,.082),(.13,x,y,h+.001,.081),(.16,x,y,h-.002,.078),(.219,x,y,h-.005,.073),
                  (.34,.098*s,y*.57,.063,.077),(.435,.093*s,y*.48+.023,.06,.074),
                  (.462,.093*s,y*.45+.026,.064,.078),(.513,.091*s,y*.45+.022,.061,.077),
                  (.608,.09*s,y*.16,.068,.082),(.699,.088*s,0,.074,.085)]
@@ -388,7 +403,7 @@ for screen in bpy.data.screens:
             view.shading.show_cavity=True
 g.scene.frame_set(1)
 rig.pose.bones["Head"].scale=(1.50/portraits.HEAD_SCALE,)*3
-g.scene["Head scale"]="Default 150%. Head bone scale equals desired ratio divided by 1.16."
+g.scene["Head scale"]="Locked to 150% in the creator and during play."
 g.scene["Build"]="Use Broad on the neck, shirt, sleeve, chest insert and bib together."
 Path("release").mkdir(exist_ok=True)
 bpy.context.preferences.filepaths.save_version=0
