@@ -1,0 +1,1854 @@
+{
+  "schemaVersion": 1,
+  "models": [
+    {
+      "id": "wall-painted-plaster-solid",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-painted-plaster-solid/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "6438a3bf9e111a8014cb552ce43bf2f5a7b033b0315b1aea3cb95f1518edd13b"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-painted-plaster-solid/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "4aa62249bd0b6f2abaf8acdf68291cf49351d5a42287791b7ef1efdb23bddaef"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-painted-plaster-solid/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "6438a3bf9e111a8014cb552ce43bf2f5a7b033b0315b1aea3cb95f1518edd13b"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-painted-plaster-solid/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "4aa62249bd0b6f2abaf8acdf68291cf49351d5a42287791b7ef1efdb23bddaef"
+        }
+      ]
+    },
+    {
+      "id": "wall-painted-plaster-door",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-painted-plaster-door/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "4c0232cd64c8a174f9c1d505073d688505bb9c4bced6d7ccd9d4fcd173329fd2"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-painted-plaster-door/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "2b0877dd7400c71b35f2f5d583bffbfe7721bed35ce8435011f8d9587e7d9535"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-painted-plaster-door/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "7701c6be8214e7b89761e685285907f7ffb38c4fb601f9cfa753886d19c8c58d"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-painted-plaster-door/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "e77d1bc5ca6ffb87fc4cab4798ac6834672fd67981173830be516fad2323bc35"
+        }
+      ]
+    },
+    {
+      "id": "wall-painted-plaster-service-door",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-painted-plaster-service-door/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "96842a17e5dab5c27def2362b7e69e4ed05c0c16f5a7a5f440ef33016ccb1e24"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-painted-plaster-service-door/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "05fc2cae9ec1dd63289db13a8ecd0579800950c32b90cc79a157687325d704da"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-painted-plaster-service-door/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "96842a17e5dab5c27def2362b7e69e4ed05c0c16f5a7a5f440ef33016ccb1e24"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-painted-plaster-service-door/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "05fc2cae9ec1dd63289db13a8ecd0579800950c32b90cc79a157687325d704da"
+        }
+      ]
+    },
+    {
+      "id": "wall-painted-plaster-window",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-painted-plaster-window/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "85f4df3198c23ff406f61fca5b0404c5a4c9043aee25d657f351fbbd6b9221c1"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-painted-plaster-window/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "da1aced5eaf6e58b7a669cea51eb2c8dc960e2f50b32ba3cc7037edd9bdbdaae"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-painted-plaster-window/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "85f4df3198c23ff406f61fca5b0404c5a4c9043aee25d657f351fbbd6b9221c1"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-painted-plaster-window/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "da1aced5eaf6e58b7a669cea51eb2c8dc960e2f50b32ba3cc7037edd9bdbdaae"
+        }
+      ]
+    },
+    {
+      "id": "wall-painted-plaster-arch",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-painted-plaster-arch/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "e652628fcc46109d9ccefd03efc52fdd63f088a1bb08bddf5dd5f17590f9c7a5"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-painted-plaster-arch/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "f0555bba963aada8dfd0d61b60e402370237a646fba7b2774bb9a8a2507482bc"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-painted-plaster-arch/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "e05140be576992522e566e99fa53db888ac83ab289b8e0bdb488155253a27810"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-painted-plaster-arch/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "a737ee89ff0f786bbd8ce6d8eecaf073486eded51a7de40163ee717de307da62"
+        }
+      ]
+    },
+    {
+      "id": "wall-subway-tile-solid",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-subway-tile-solid/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "ef53803a09f289381e1b225c7314bec56f5e739d8534d477aa664d444dd06633"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-subway-tile-solid/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "d5c61e639be7717ac149287cc1f1ca6ab733572c1158e356ae83ebb6d9593621"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-subway-tile-solid/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "99841a9f3889bd30ad45ad957f5a06862fb9eeff3f3b76abf1e97f856cf6abe4"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-subway-tile-solid/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "d9df0703979c279bf77a3a06b05680a7c1b67a7b38783ec51e82b44f85eb2dbc"
+        }
+      ]
+    },
+    {
+      "id": "wall-subway-tile-door",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-subway-tile-door/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "90393e806bf52498468f33460114d3d5d29d39cc84a9936ac8be24499886a015"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-subway-tile-door/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "5380fc343e836d580e5f34c63fda557c0fc1585e5a134d9a84cd7fd2574711fa"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-subway-tile-door/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "3de991b0220433d106ef0b0fe6a1d9019f0e2d7dc1df644db342a0a15b98bee2"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-subway-tile-door/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "20baf4389b6ab7f9551dca8df7373c7c76adc10f8a34d34ddd3ba2ebfa98fa6c"
+        }
+      ]
+    },
+    {
+      "id": "wall-subway-tile-service-door",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-subway-tile-service-door/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "9bf309b024cedd0523a6908b6662746b1c789b48eee594b7fc63f3e3091d4c50"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-subway-tile-service-door/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "50cb3b2c5408ad103559ea213f0aefd40c7378aa261d68829be311e3f82387ee"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-subway-tile-service-door/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "f3f54f26ed8e8d7a0124266d964b61363e3596c4b23bf04f08de34683883c75b"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-subway-tile-service-door/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "187bf97b74d4d951fb7d264b92a4bbaff59be2311fc9defc13487739eb933750"
+        }
+      ]
+    },
+    {
+      "id": "wall-subway-tile-window",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-subway-tile-window/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "89aa60b13b82030bfa8afd24fd17f861b4577352e4d9a88c959d16233812fcc0"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-subway-tile-window/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "a64742f3d10a712fa482ccfd3cba92ebf27aefac98139b8c18265e7385d15df3"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-subway-tile-window/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "3a06f5c857df7c7a33132e66b2255f79ee37cf0191e7abb7275f00b7cce5aaf9"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-subway-tile-window/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "e628495633e0266a5c01c2c82027d66fe33b9a2885a28f9ca30dc0d257062884"
+        }
+      ]
+    },
+    {
+      "id": "wall-subway-tile-arch",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-subway-tile-arch/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "72116988ff95e438e03adfcbc95ea8918c00a49439d44b443bc35a0f9a293e78"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-subway-tile-arch/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "55a1fe396774b7cd694ebf088ae24b3588e04bb13a1d19852c298bf28bbdae96"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-subway-tile-arch/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "a64c721af253afbd73025a84e7ae3c6f48c51be962eaa8d9058ab8dd4491d236"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-subway-tile-arch/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "7d8cdd7f28aa0339b5567d6540b984369985fed399e741703bd14391fe033fa7"
+        }
+      ]
+    },
+    {
+      "id": "wall-exposed-brick-solid",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-exposed-brick-solid/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "e27d1a26bff0583e89de6f2e47f592d509d1066b25bf028b7e92b4837bd51753"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-exposed-brick-solid/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "c486c2d7d4067023a810ad5d375373f819300f16681f920136598dceae64df2e"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-exposed-brick-solid/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "fe3c9bd7a646caa893c242226998ff61676db90d0b5f17a3fa5e56f180c98a8d"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-exposed-brick-solid/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "6d6061964f582ec03640e8dd579b6511c21335b6210cb5274f4f7f7af3ba27e2"
+        }
+      ]
+    },
+    {
+      "id": "wall-exposed-brick-door",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-exposed-brick-door/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "e4b4980c61ca04bdf5d2e4712b0dc3b2b146f2429c3954c52e7d6e700eda117b"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-exposed-brick-door/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "a4b5be962dc7a32ca384470a86f3fc81294f76c21fe9692eb0ec1cfeb913c584"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-exposed-brick-door/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "a23c3451f681b1acb7970a77ff6d112c16c93ca5fc964f1dbaba046776ed68ee"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-exposed-brick-door/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "9607edb68fbbfa0dccfbae58274e482d63ceb981984ec1ba9b2a17ab3a0f2e6e"
+        }
+      ]
+    },
+    {
+      "id": "wall-exposed-brick-service-door",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-exposed-brick-service-door/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "2b22a34a2c18ec80d00105923f763eecc5456524db340cbf74571f84ead3a50c"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-exposed-brick-service-door/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "c8969afd1169e5aa89940193cfbc2f2dd7ebb3c2d240b301f498fab20f330063"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-exposed-brick-service-door/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "1a6b9c5cb0ffbdbf13219f77c980786d6486eab7207b16914209b11a07983d37"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-exposed-brick-service-door/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "47baf36cc800353eb409e16e8c121a01fae04400fa36b895780463fa94dbc841"
+        }
+      ]
+    },
+    {
+      "id": "wall-exposed-brick-window",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-exposed-brick-window/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "0f2bba7857c6e22b0b3a6826f46adc19d0364e42ce63f6399e10067019a125aa"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-exposed-brick-window/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "e31503ee2c8023e49fa56b0239fcc86196ab1f018fdbad23cc7dc5ff43bea22f"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-exposed-brick-window/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "a429d19472c7ee01cd87e33f8a10c56d5a3bfe7b273b5c253cd5f9c1440a3e66"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-exposed-brick-window/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "43d51f1c34e2303ad4ea5e26b558657a4a97cbffbf15a225b2dd31cc58cd63a5"
+        }
+      ]
+    },
+    {
+      "id": "wall-exposed-brick-arch",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-exposed-brick-arch/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "bb3cdc72022d466a8ab835911cfd98c22d21c8a26d91a2ada3482a07385578b5"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-exposed-brick-arch/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "f0637efa45208ceb08b244c9de6b804004f92f46e49134a1b0dae8671d5e4202"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-exposed-brick-arch/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "3a2bfdeaad0c48d221215434f3d17cde841d271ee44663c321a8742259edac78"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-exposed-brick-arch/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "bd2b70b7b7a9043f3a708bdbdadcaafea8d60fce48db766ed09fa700a7afc1d6"
+        }
+      ]
+    },
+    {
+      "id": "wall-oak-panel-solid",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-oak-panel-solid/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "8b9efb03987f17600683bc89d32bc864a03ede174811d33ff458ff6d966a99e7"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-oak-panel-solid/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "7e966cbfe2a27456f412ae9dd38efd4c41ca37ec08a9732e339ea3455d9a4c00"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-oak-panel-solid/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "8b9efb03987f17600683bc89d32bc864a03ede174811d33ff458ff6d966a99e7"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-oak-panel-solid/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "7e966cbfe2a27456f412ae9dd38efd4c41ca37ec08a9732e339ea3455d9a4c00"
+        }
+      ]
+    },
+    {
+      "id": "wall-oak-panel-door",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-oak-panel-door/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "44d13dc3890c56a09dbc85acc11a19fb7a8737c17958e01283331817dad0f340"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-oak-panel-door/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "9ea2f25b795c2008fa580572959764a8616d50cbd06a9fba278e7b6bb0f0025f"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-oak-panel-door/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "0279e4db16a93fb180a2dedf3697efe72ffcef905622ec7e1eef5511f506200e"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-oak-panel-door/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "a793aac9992c9098a7ae2c5dde37b1a2c89ef1a6a55dc8f4a264b9c7c9e512fa"
+        }
+      ]
+    },
+    {
+      "id": "wall-oak-panel-service-door",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-oak-panel-service-door/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "64546345a67c965cb58734971976233d18316938b31dedf14f6c1c8393452fe6"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-oak-panel-service-door/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "ffbb24f3fd0eb3528997cf0bc9b93a8c049cfc586e0831b5227b9f24a5553e03"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-oak-panel-service-door/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "64546345a67c965cb58734971976233d18316938b31dedf14f6c1c8393452fe6"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-oak-panel-service-door/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "ffbb24f3fd0eb3528997cf0bc9b93a8c049cfc586e0831b5227b9f24a5553e03"
+        }
+      ]
+    },
+    {
+      "id": "wall-oak-panel-window",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-oak-panel-window/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "7df46efaddcc5ce4314ca6dc6b6f8cbda41f51cfcc174b2d282a84c3df9137fe"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-oak-panel-window/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "4d1c9547973d7fdca545b3620dcc6dbe1563ccbc0f4d3eeab55af6530460eafb"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-oak-panel-window/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "7df46efaddcc5ce4314ca6dc6b6f8cbda41f51cfcc174b2d282a84c3df9137fe"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-oak-panel-window/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "4d1c9547973d7fdca545b3620dcc6dbe1563ccbc0f4d3eeab55af6530460eafb"
+        }
+      ]
+    },
+    {
+      "id": "wall-oak-panel-arch",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-oak-panel-arch/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "9d1f562e25b7a93842015063cecae2dfb0d42214f288badf23a8d3e1ea340d69"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-oak-panel-arch/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "a01faee480aa431c933460669cefdeac6cb36164d83d5b8421543d5a4cd09c85"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-oak-panel-arch/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "b82bc82fef84c35e6a3c671d87015b50d0e1c05bc5c227fee603a25500fe0098"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-oak-panel-arch/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "3edfb0d23ce3f7d0f141ba941391d85aae40f983236513da63a334a9d71374f3"
+        }
+      ]
+    },
+    {
+      "id": "wall-glass-partition-solid",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-glass-partition-solid/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "2461a3bb85584f0f36484278f67a5d3faf21c2236f5578b0c385c83c858d7caa"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-glass-partition-solid/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "b15b213163a17c3b5210fd9adeeb0af6b0b7cd94c79a688cee184a38970e5a40"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-glass-partition-solid/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "6402b836d3b18678ec250b658ad3e3dce12ccc8bc7becbeade3fac015aa38330"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-glass-partition-solid/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "d8445f465790a900398888835bf83adcc18089ff8e2aae5225136fcd37354796"
+        }
+      ]
+    },
+    {
+      "id": "wall-glass-partition-door",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-glass-partition-door/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "5dc860c45037283fbf4e48e3d468fd996760973361df271713a49a23171cbe12"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-glass-partition-door/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "61da63d849feb493f6d53cb7e5aaecf96c7ba2ce366ff8d26ddcc50f52af78d1"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-glass-partition-door/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "b6ad9bf6bbe78f9f25ccceaddbbc3990c40fce2940a00e71a1d1d98b693992b3"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-glass-partition-door/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "f7711a6d9119b0389f061d4ccd13eaba1b3ed78b8e18e91731e7111704fbe01b"
+        }
+      ]
+    },
+    {
+      "id": "wall-glass-partition-service-door",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-glass-partition-service-door/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "b784d7c039dbdf448361798ae97cf7792068374b9050eda54dda1b04384638ef"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-glass-partition-service-door/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "7bd41dfd59ad6d6612cd9ad33a5c8bca38743f106ad99396f8c54985680b43d9"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-glass-partition-service-door/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "b784d7c039dbdf448361798ae97cf7792068374b9050eda54dda1b04384638ef"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-glass-partition-service-door/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "7bd41dfd59ad6d6612cd9ad33a5c8bca38743f106ad99396f8c54985680b43d9"
+        }
+      ]
+    },
+    {
+      "id": "wall-glass-partition-window",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-glass-partition-window/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "4e40c663d8f9eba5d44480d22253944211da7d3fee8019a3abda4f11e198fd4c"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-glass-partition-window/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "9c1097f2879eff5bdb4606747ae66ac087eabc0484ed3af3390cc4c4ad6d34ea"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-glass-partition-window/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "4e40c663d8f9eba5d44480d22253944211da7d3fee8019a3abda4f11e198fd4c"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-glass-partition-window/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "9c1097f2879eff5bdb4606747ae66ac087eabc0484ed3af3390cc4c4ad6d34ea"
+        }
+      ]
+    },
+    {
+      "id": "wall-glass-partition-arch",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-glass-partition-arch/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "675faada91ddaefffea7c8e9b6d5962195c3d5534965264120fe465c9be25a44"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-glass-partition-arch/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "cf8da012d8ed5476b6d687bafc399812fde8e23127174ec65b47424470eaed88"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-glass-partition-arch/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "438726c53bd8c90c5a3bca75cc35e7ad1df74ee528076c85b75d1921bddd307b"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-glass-partition-arch/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "cabe14f374405388793684a9c72597125a31fe22f7606cdbe3424adb9c773f3d"
+        }
+      ]
+    },
+    {
+      "id": "wall-stainless-kitchen-solid",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-stainless-kitchen-solid/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "15d076c17579914b4ce3e92b85aa6845d0dbcd545d3636382b8656d04a67e6d8"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-stainless-kitchen-solid/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "f120157dff6909391e4cf35ac78b9b82b4b2ab7d23f559578bef66b50888a5b9"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-stainless-kitchen-solid/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "15d076c17579914b4ce3e92b85aa6845d0dbcd545d3636382b8656d04a67e6d8"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-stainless-kitchen-solid/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "f120157dff6909391e4cf35ac78b9b82b4b2ab7d23f559578bef66b50888a5b9"
+        }
+      ]
+    },
+    {
+      "id": "wall-stainless-kitchen-door",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-stainless-kitchen-door/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "90eb4ec32ced50b07e811740dc6d26250902fba863a3b249589ee855995335e3"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-stainless-kitchen-door/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "ced0242c14d235497bf4fbbfd469379c1845380b1f3792fb42d6ee9caafd6f38"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-stainless-kitchen-door/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "5564c85bfa501341b3afd6f99da5955d8697c506b5e6a0ddbe42c85b71165e8c"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-stainless-kitchen-door/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "a1d6bec759c224e84ef0722efde7166e4ce2e23726a0b9c0753f286a985fe04d"
+        }
+      ]
+    },
+    {
+      "id": "wall-stainless-kitchen-service-door",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-stainless-kitchen-service-door/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "8577b6d933f78b38580b5a6e5dcd78f10d427f98cb1da3cfe29bc9073b29fb66"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-stainless-kitchen-service-door/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "a5a8793049bb4af6c828d8d9747f9f3fe3442049e123ed649d986acb6eaff556"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-stainless-kitchen-service-door/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "8577b6d933f78b38580b5a6e5dcd78f10d427f98cb1da3cfe29bc9073b29fb66"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-stainless-kitchen-service-door/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "a5a8793049bb4af6c828d8d9747f9f3fe3442049e123ed649d986acb6eaff556"
+        }
+      ]
+    },
+    {
+      "id": "wall-stainless-kitchen-window",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-stainless-kitchen-window/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "1504915755b67dc2ee4da02937df76cbd4d1e712ef58954fb26aed9147e7a765"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-stainless-kitchen-window/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "135b64d68e5c734009749fa0c4f74890bca5576c31a3095072bce8c565001cd7"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-stainless-kitchen-window/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "1504915755b67dc2ee4da02937df76cbd4d1e712ef58954fb26aed9147e7a765"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-stainless-kitchen-window/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "135b64d68e5c734009749fa0c4f74890bca5576c31a3095072bce8c565001cd7"
+        }
+      ]
+    },
+    {
+      "id": "wall-stainless-kitchen-arch",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/wall-stainless-kitchen-arch/0.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "a23006bc085b6738ea10dfeeefa1e86930e3a918f827372b5d45277d834b9bda"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/wall-stainless-kitchen-arch/90.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "6e8f59ad9596d5d947154d8dd554e725668fdb6c5f632af65d8180752ee98026"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/wall-stainless-kitchen-arch/180.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "cee829561516b0c5914fcc1748fa1b4b7809186b2ddb573322f0c9f360abdfbf"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/wall-stainless-kitchen-arch/270.png",
+          "anchorPx": {
+            "x": 42,
+            "y": 356
+          },
+          "width": 84,
+          "height": 379,
+          "sha256": "d509c10741dc364a05a6c9eb7f2503ff4d41cdf276318cc486aaf3bc03e0d2b0"
+        }
+      ]
+    },
+    {
+      "id": "utility-power",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/utility-power/0.png",
+          "anchorPx": {
+            "x": 51,
+            "y": 117
+          },
+          "width": 102,
+          "height": 144,
+          "sha256": "d01aa139f27c747dd8bf71ed9fd2a3eed8849f406f5c09e53e007be966af72b3"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/utility-power/90.png",
+          "anchorPx": {
+            "x": 51,
+            "y": 115
+          },
+          "width": 102,
+          "height": 142,
+          "sha256": "451ef39920466e4fca7ef838075f8a7b87fa0fd0fd461cbafaa5465b8957b43f"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/utility-power/180.png",
+          "anchorPx": {
+            "x": 51,
+            "y": 115
+          },
+          "width": 102,
+          "height": 142,
+          "sha256": "4a30b2e336fa0abc739276bf657f35588552047421478f15463a3a8c50a6f240"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/utility-power/270.png",
+          "anchorPx": {
+            "x": 51,
+            "y": 117
+          },
+          "width": 102,
+          "height": 144,
+          "sha256": "e8c06ff82767a0f0faf026c541ccff09344fdf7970db9b70e22d886f513878d1"
+        }
+      ]
+    },
+    {
+      "id": "utility-gas",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/utility-gas/0.png",
+          "anchorPx": {
+            "x": 56,
+            "y": 96
+          },
+          "width": 112,
+          "height": 125,
+          "sha256": "7db387b0288c545aacdc2472d6a5c2f2fa9af0b817b8359c188eae8ef19640e2"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/utility-gas/90.png",
+          "anchorPx": {
+            "x": 56,
+            "y": 100
+          },
+          "width": 112,
+          "height": 129,
+          "sha256": "a74fbb0e2bcd068336530eb330583796e2a819c30bdf1588a9d10839f1720488"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/utility-gas/180.png",
+          "anchorPx": {
+            "x": 56,
+            "y": 96
+          },
+          "width": 112,
+          "height": 125,
+          "sha256": "484e9189df5722da666fbae8564f26bcb341014af35b51a549cb88715fc9d8d7"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/utility-gas/270.png",
+          "anchorPx": {
+            "x": 56,
+            "y": 100
+          },
+          "width": 112,
+          "height": 129,
+          "sha256": "47bd0785a609c42714b052005731c0a7b1701dc231270d4c21706ba4bde0ad43"
+        }
+      ]
+    },
+    {
+      "id": "utility-water",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/utility-water/0.png",
+          "anchorPx": {
+            "x": 61,
+            "y": 104
+          },
+          "width": 122,
+          "height": 135,
+          "sha256": "78658a8cd14f30ddbb1a3eed533fdc6933eecaf84eeadae495c590e8eb72d323"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/utility-water/90.png",
+          "anchorPx": {
+            "x": 61,
+            "y": 102
+          },
+          "width": 122,
+          "height": 133,
+          "sha256": "c63b7293be3d9c5fbea2265cc6e7653e3792351a366343a5c7ca46c2b810d9d5"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/utility-water/180.png",
+          "anchorPx": {
+            "x": 61,
+            "y": 102
+          },
+          "width": 122,
+          "height": 133,
+          "sha256": "6481ca4a0da7d748cf2746b721efebbc188feeecb7a061b727a64b96efc77b47"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/utility-water/270.png",
+          "anchorPx": {
+            "x": 61,
+            "y": 104
+          },
+          "width": 122,
+          "height": 135,
+          "sha256": "6267ace05916c4161614e09adc830ceb71259253b6a0f8b9cf7a9c1ffe0c84a8"
+        }
+      ]
+    },
+    {
+      "id": "utility-drain",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/utility-drain/0.png",
+          "anchorPx": {
+            "x": 64,
+            "y": 43
+          },
+          "width": 128,
+          "height": 76,
+          "sha256": "83afd9957300c176adf45371b35a8e10d63e50a87935ed67cdc2125b874805db"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/utility-drain/90.png",
+          "anchorPx": {
+            "x": 64,
+            "y": 43
+          },
+          "width": 128,
+          "height": 76,
+          "sha256": "8530b01e4cac05750ac315b8abd1eeb0c5c6279b8a5c9c7cbc2e447af0f6740e"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/utility-drain/180.png",
+          "anchorPx": {
+            "x": 64,
+            "y": 43
+          },
+          "width": 128,
+          "height": 76,
+          "sha256": "83afd9957300c176adf45371b35a8e10d63e50a87935ed67cdc2125b874805db"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/utility-drain/270.png",
+          "anchorPx": {
+            "x": 64,
+            "y": 43
+          },
+          "width": 128,
+          "height": 76,
+          "sha256": "8530b01e4cac05750ac315b8abd1eeb0c5c6279b8a5c9c7cbc2e447af0f6740e"
+        }
+      ]
+    },
+    {
+      "id": "utility-ventilation",
+      "views": [
+        {
+          "rotation": 0,
+          "path": "artwork/construction/utility-ventilation/0.png",
+          "anchorPx": {
+            "x": 60,
+            "y": 107
+          },
+          "width": 120,
+          "height": 138,
+          "sha256": "84b9aff3388486e0a174f81e8a2a7181462a6a644dc59750c55ac562a3861090"
+        },
+        {
+          "rotation": 90,
+          "path": "artwork/construction/utility-ventilation/90.png",
+          "anchorPx": {
+            "x": 60,
+            "y": 107
+          },
+          "width": 120,
+          "height": 138,
+          "sha256": "924b85272f74de2ee87a857f77a9582ed1f9d506e9b371307e1e6df112f87770"
+        },
+        {
+          "rotation": 180,
+          "path": "artwork/construction/utility-ventilation/180.png",
+          "anchorPx": {
+            "x": 60,
+            "y": 107
+          },
+          "width": 120,
+          "height": 138,
+          "sha256": "fff89536a36b93bada7364c3f56d3279d41f656b4ca37a306d75433df9fd2a72"
+        },
+        {
+          "rotation": 270,
+          "path": "artwork/construction/utility-ventilation/270.png",
+          "anchorPx": {
+            "x": 60,
+            "y": 107
+          },
+          "width": 120,
+          "height": 138,
+          "sha256": "6e53f752b49776c6b65f0b6480cf2df4545230a73f8c99e0ae8dbabd69bad571"
+        }
+      ]
+    }
+  ],
+  "floors": [
+    {
+      "id": "floor-sealed-concrete",
+      "path": "artwork/construction/floors/floor-sealed-concrete.png",
+      "width": 128,
+      "height": 64,
+      "anchorPx": {
+        "x": 64,
+        "y": 32
+      },
+      "sha256": "d0c02bfbc3aeb4f293206b9b89605290f0234c0ff175f9ff4976292d826d76af"
+    },
+    {
+      "id": "floor-quarry-tile",
+      "path": "artwork/construction/floors/floor-quarry-tile.png",
+      "width": 128,
+      "height": 64,
+      "anchorPx": {
+        "x": 64,
+        "y": 32
+      },
+      "sha256": "3797d6c1576af476b01e8f01adf2d4833877e84c6b2320c0ab056df42b06b12e"
+    },
+    {
+      "id": "floor-white-hex",
+      "path": "artwork/construction/floors/floor-white-hex.png",
+      "width": 128,
+      "height": 64,
+      "anchorPx": {
+        "x": 64,
+        "y": 32
+      },
+      "sha256": "d105f39b7fe651d5bd32c34c7d753c477f36c170ec1cfebddeacce9827546a26"
+    },
+    {
+      "id": "floor-slate-tile",
+      "path": "artwork/construction/floors/floor-slate-tile.png",
+      "width": 128,
+      "height": 64,
+      "anchorPx": {
+        "x": 64,
+        "y": 32
+      },
+      "sha256": "e30d502d0d003f84aeaf579877e9ba1f1cf3a7c9d5d8f9f8a82f754ce6cd938b"
+    },
+    {
+      "id": "floor-oak-plank",
+      "path": "artwork/construction/floors/floor-oak-plank.png",
+      "width": 128,
+      "height": 64,
+      "anchorPx": {
+        "x": 64,
+        "y": 32
+      },
+      "sha256": "5ad2f153f81182d2b1a72c25a77ac4bd8f6a31b8e16e1c37afd66b5f631d6da3"
+    },
+    {
+      "id": "floor-walnut-plank",
+      "path": "artwork/construction/floors/floor-walnut-plank.png",
+      "width": 128,
+      "height": 64,
+      "anchorPx": {
+        "x": 64,
+        "y": 32
+      },
+      "sha256": "c35e588c22846e2ca8320df81921d9a7cacc8a2871993eef04f435c988e684c7"
+    },
+    {
+      "id": "floor-terrazzo",
+      "path": "artwork/construction/floors/floor-terrazzo.png",
+      "width": 128,
+      "height": 64,
+      "anchorPx": {
+        "x": 64,
+        "y": 32
+      },
+      "sha256": "ba5b1f99a52ca7de61b69b892b642819307fafa83bc6b9d49518f01dc3615c65"
+    },
+    {
+      "id": "floor-pattern-cement",
+      "path": "artwork/construction/floors/floor-pattern-cement.png",
+      "width": 128,
+      "height": 64,
+      "anchorPx": {
+        "x": 64,
+        "y": 32
+      },
+      "sha256": "fa36c9aab2d6f5e0aeeeec41eab536d5baaca7347e20aa007d5354ebb5c0c910"
+    },
+    {
+      "id": "floor-commercial-vinyl",
+      "path": "artwork/construction/floors/floor-commercial-vinyl.png",
+      "width": 128,
+      "height": 64,
+      "anchorPx": {
+        "x": 64,
+        "y": 32
+      },
+      "sha256": "fde5bc5ce341c1a479ed9b1ab70456f27bd5d92553f1e25caa611593d5d80ac4"
+    },
+    {
+      "id": "floor-rubber-kitchen",
+      "path": "artwork/construction/floors/floor-rubber-kitchen.png",
+      "width": 128,
+      "height": 64,
+      "anchorPx": {
+        "x": 64,
+        "y": 32
+      },
+      "sha256": "fd98e1dd248b093c43197b693562971b3d02197b56566d681cce368022620287"
+    },
+    {
+      "id": "floor-entry-mat",
+      "path": "artwork/construction/floors/floor-entry-mat.png",
+      "width": 128,
+      "height": 64,
+      "anchorPx": {
+        "x": 64,
+        "y": 32
+      },
+      "sha256": "7d43d9ea9beb09549f459df5ac10e04ac3e5cf181671c286024b4fd82bf68955"
+    },
+    {
+      "id": "floor-outdoor-paver",
+      "path": "artwork/construction/floors/floor-outdoor-paver.png",
+      "width": 128,
+      "height": 64,
+      "anchorPx": {
+        "x": 64,
+        "y": 32
+      },
+      "sha256": "e7f947a377732070d50dcc677b68a6e3800d73accba0c244803d2ebaa241700d"
+    }
+  ]
+}
