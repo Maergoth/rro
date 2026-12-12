@@ -72,6 +72,7 @@ export interface FurnitureDefinition {
   assetId?: string;
   legacyAssetId?: string;
   inventoryScope?: "restaurant";
+  ratings?: { form:number; function:number };
   upkeepCents?: number;
   durability?: number;
   breakageHorizonShifts?: number;
@@ -101,6 +102,7 @@ export interface RoleEquipmentDefinition {
   kind: RoleEquipmentKind;
   qualityTier: RoleEquipmentTier;
   priceCents: number;
+  upkeepCents?: number;
   stackLimit: number;
   allowedRoleIds: string[];
   requiredRoleLevel: number;

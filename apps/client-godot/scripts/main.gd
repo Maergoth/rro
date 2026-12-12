@@ -14,6 +14,12 @@ var latest_snapshot: Dictionary = {}
 var current_floor: RestaurantFloor
 var current_task_panel: TaskPanel
 var current_builder: BuilderPalette
+var treasury_label: Label
+var current_site
+var grid_toggle: Button
+var repay: Button
+var owner_shift: Button
+var open_new_site:=false
 var current_inventory_panel: InventoryPanel
 var pending_inventory_catalog: Dictionary = {}
 var selected_builder_object: Dictionary = {}
@@ -36,7 +42,7 @@ func _ready() -> void:
 	realtime.snapshot_received.connect(on_realtime_snapshot)
 	realtime.command_acknowledged.connect(on_command_ack)
 	realtime.realtime_error.connect(func(msg: String) -> void: show_status(msg); log_debug("[WS] " + msg))
-	realtime.shift_closed.connect(func(_id: String) -> void: show_status("The restaurant closed for the day."); leave_shift_ui())
+	realtime.shift_closed.connect(shift_ended)
 	theme = make_theme()
 	api.server_url = load_server_url()
 	api.session_token = store.load_token()
@@ -151,6 +157,7 @@ func clear_screen() -> void:
 	current_floor = null
 	current_task_panel = null
 	current_builder = null
+	current_site=null
 	current_inventory_panel = null
 
 func add_background() -> void:
@@ -226,6 +233,10 @@ func load_bootstrap() -> void:
 		if first_character and ResourceLoader.exists(CREATOR_PATH):
 			first_character=false
 			show_creator()
+		elif open_new_site:
+			open_new_site=false
+			show_home()
+			navigate_to(show_my_restaurant)
 		elif not character.get("homeRegionId"):
 			show_region_select()
 		else:
@@ -311,12 +322,17 @@ func show_home() -> void:
 		var no_job := Label.new(); no_job.text = "No current employment"; no_job.add_theme_color_override("font_color", Color("687b7d")); card_box.add_child(no_job)
 		var hint := Label.new(); hint.text = "Use Find Work to get hired at a restaurant."; hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; hint.add_theme_color_override("font_color", Color("819193")); card_box.add_child(hint)
 	# Right: action buttons
-	var actions := VBoxContainer.new(); actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL; actions.add_theme_constant_override("separation", 16); body.add_child(actions)
+	var actions := VBoxContainer.new(); actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL; actions.add_theme_constant_override("separation", 9); body.add_child(actions)
 	var spacer := Control.new(); spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL; actions.add_child(spacer)
 	if employment != null and employment is Dictionary:
 		var clock_in := Button.new(); clock_in.text = "CLOCK IN — %s" % str(employment.get("restaurantName", "Work")); clock_in.custom_minimum_size.y = 72; clock_in.add_theme_font_size_override("font_size", 22)
 		clock_in.pressed.connect(func() -> void: clock_in_to_job(employment))
-		actions.add_child(clock_in)
+		var team:=HBoxContainer.new()
+		actions.add_child(team)
+		clock_in.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		clock_in.clip_text=true
+		team.add_child(clock_in)
+		team.add_child(crew_button(employment.restaurantId))
 	var find_work := Button.new(); find_work.text = "Find Work"; find_work.custom_minimum_size.y = 56; find_work.add_theme_font_size_override("font_size", 18)
 	find_work.pressed.connect(func() -> void: navigate_to(show_find_work))
 	actions.add_child(find_work)
@@ -326,7 +342,7 @@ func show_home() -> void:
 		my_rest.pressed.connect(func() -> void: navigate_to(show_my_restaurant))
 		actions.add_child(my_rest)
 	else:
-		var found_rest := Button.new(); found_rest.text = "Found a Restaurant"; found_rest.custom_minimum_size.y = 56; found_rest.add_theme_font_size_override("font_size", 18)
+		var found_rest := Button.new(); found_rest.text = "Become an owner   ·   Explore properties"; found_rest.custom_minimum_size.y = 56; found_rest.add_theme_font_size_override("font_size", 18)
 		found_rest.pressed.connect(func() -> void: navigate_to(show_found_restaurant))
 		actions.add_child(found_rest)
 	if ResourceLoader.exists(CREATOR_PATH):
@@ -340,7 +356,16 @@ func show_home() -> void:
 		supply.text="Restaurant supply & deliveries"
 		supply.custom_minimum_size.y=52
 		supply.pressed.connect(show_supplier)
-		actions.add_child(supply)
+		var transport:=HBoxContainer.new()
+		actions.add_child(transport)
+		supply.text="Restaurant supply"
+		supply.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		transport.add_child(supply)
+		var garage:=Button.new()
+		garage.text="Personal garage"
+		garage.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		garage.pressed.connect(open_studio.bind(SUPPLY_PATH,true))
+		transport.add_child(garage)
 	var char_btn := Button.new(); char_btn.text = "Character & Skills"; char_btn.custom_minimum_size.y = 56; char_btn.add_theme_font_size_override("font_size", 18)
 	char_btn.pressed.connect(func() -> void: navigate_to(show_character))
 	actions.add_child(char_btn)
@@ -350,6 +375,15 @@ func show_home() -> void:
 	var spacer2 := Control.new(); spacer2.size_flags_vertical = Control.SIZE_EXPAND_FILL; actions.add_child(spacer2)
 	status_label = Label.new(); status_label.add_theme_color_override("font_color", Color("e78874")); root.add_child(status_label)
 	var build_label := Label.new(); build_label.text = "v%s · rro.v1" % CLIENT_VERSION; build_label.add_theme_color_override("font_color", Color("687b7d")); root.add_child(build_label)
+
+func crew_button(restaurant_id: String) -> Button:
+	var button:=Button.new()
+	button.text="Crew & guests"
+	button.pressed.connect(func():
+		var board:=preload("res://scripts/crew_board.gd").new()
+		add_child(board)
+		board.open_board(api,restaurant_id))
+	return button
 
 func clock_in_to_job(employment: Dictionary) -> void:
 	var restaurant_id := str(employment.get("restaurantId", ""))
@@ -432,6 +466,11 @@ func add_restaurant_card(parent: VBoxContainer, restaurant: Dictionary) -> void:
 	var restaurant_name := Label.new(); restaurant_name.text = str(restaurant.get("name", "Restaurant")); restaurant_name.add_theme_font_size_override("font_size", 22); restaurant_name.add_theme_color_override("font_color", Color("efbc54")); info.add_child(restaurant_name)
 	var details := Label.new(); details.text = "%s  ·  %s  ·  ★ %.2f  ·  sanitation %d" % [restaurant.get("concept", ""), restaurant.get("style", ""), float(restaurant.get("rating", 0)), int(restaurant.get("sanitation", 0))]; info.add_child(details)
 	var permanence := Label.new(); permanence.text = "NPC business" if restaurant.get("isNpc", false) else "Player-owned"; permanence.add_theme_color_override("font_color", Color("8e9e9f")); info.add_child(permanence)
+	if restaurant.has("market"):
+		var share:=Label.new()
+		share.text="%d of %d regional guests left   ·   %d here   ·   %.1f%% draw"%[restaurant.market.remaining,restaurant.market.budget,restaurant.market.covers,restaurant.market.share]
+		share.add_theme_color_override("font_color",Color("87ddb7"))
+		info.add_child(share)
 	var controls := VBoxContainer.new(); controls.custom_minimum_size.x = 300; row.add_child(controls)
 	var role := OptionButton.new(); populate_roles(role, false); controls.add_child(role)
 	var apply_btn := Button.new(); apply_btn.text = "Accept this job"; apply_btn.tooltip_text = "Alpha hiring is immediate; quitting is required before accepting another job."; apply_btn.custom_minimum_size.y = 44
@@ -477,24 +516,30 @@ func join_shift(shift_id: String, kind: String, role_id: String) -> void:
 		realtime.connect_world(api.server_url, api.session_token); realtime.subscribe(shift_id); show_shift()
 	)
 
+func task_input(task_id: String,action: String) -> void:
+	var payload: Dictionary={"taskId":task_id,"action":action}
+	if current_task_panel.rehearsal:payload.phase=current_task_panel.selected_task.phaseIndex
+	realtime.send_command("task.action",current_shift_id,payload)
+
 func show_shift() -> void:
 	var title := str(latest_snapshot.get("restaurant", {}).get("name", "Live restaurant"))
 	var root := make_shell(title)
-	var strip := HBoxContainer.new(); root.add_child(strip)
-	var state := Label.new(); state.text = "%s  ·  %s  ·  %s" % [presence_kind.to_upper(), current_role_id.to_upper(), shift_clock()]; state.size_flags_horizontal = Control.SIZE_EXPAND_FILL; state.add_theme_color_override("font_color", Color("80cdb1")); strip.add_child(state)
+	var strip := HBoxContainer.new(); strip.name="ServiceStrip"; root.add_child(strip)
+	var state := Label.new(); state.name="Clock"; state.text = "%s  ·  %s  ·  %s" % [presence_kind.to_upper(), current_role_id.to_upper(), shift_clock()]; state.size_flags_horizontal = Control.SIZE_EXPAND_FILL; state.add_theme_color_override("font_color", Color("80cdb1")); strip.add_child(state)
 	if RestaurantFloor.IsoRoom.available():
 		var switch_view:=Button.new()
 		switch_view.text="Overhead floor"
 		switch_view.pressed.connect(func() -> void:
 			switch_view.text="Overhead floor" if current_floor.toggle_iso() else "3D floor")
 		strip.add_child(switch_view)
+	if presence_kind=="employee":strip.add_child(crew_button(current_restaurant_id))
 	var leave := Button.new(); leave.text = "Leave shift"; leave.pressed.connect(request_leave_shift); strip.add_child(leave)
 	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(split)
-	current_floor = RestaurantFloor.new(); current_floor.custom_minimum_size = Vector2(900, 620); current_floor.size_flags_horizontal = Control.SIZE_EXPAND_FILL; current_floor.set_content(bootstrap.get("content", {})); current_floor.set_snapshot(latest_snapshot); current_floor.movement_input.connect(send_movement); split.add_child(current_floor)
+	current_floor = RestaurantFloor.new(); current_floor.custom_minimum_size = Vector2(600, 480); current_floor.size_flags_horizontal = Control.SIZE_EXPAND_FILL; current_floor.set_content(bootstrap.get("content", {})); current_floor.set_snapshot(latest_snapshot); current_floor.movement_input.connect(send_movement); split.add_child(current_floor)
 	if RestaurantFloor.IsoRoom.available():current_floor.toggle_iso()
 	var panel := PanelContainer.new(); panel.custom_minimum_size.x = 390; split.add_child(panel)
 	if presence_kind == "employee":
-		current_task_panel = TaskPanel.new(); current_task_panel.task_claim_requested.connect(func(task_id: String) -> void: realtime.send_command("task.claim", current_shift_id, {"taskId": task_id})); current_task_panel.task_action_requested.connect(func(task_id: String, action: String) -> void: realtime.send_command("task.action", current_shift_id, {"taskId": task_id, "action": action})); panel.add_child(current_task_panel); current_task_panel.set_state(latest_snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
+		current_task_panel = TaskPanel.new(); current_task_panel.task_claim_requested.connect(func(task_id: String) -> void: realtime.send_command("task.claim", current_shift_id, {"taskId": task_id})); current_task_panel.task_action_requested.connect(task_input); panel.add_child(current_task_panel); current_task_panel.set_state(latest_snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
 	else:
 		panel.add_child(make_guest_panel())
 
@@ -604,6 +649,10 @@ func show_shift_summary() -> void:
 	center.add_child(cont)
 	status_label = Label.new(); status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; status_label.add_theme_color_override("font_color", Color("9eacab")); center.add_child(status_label)
 
+func shift_ended(_id: String) -> void:
+	show_status("The restaurant closed for the day.")
+	leave_shift_ui()
+
 func leave_shift_ui() -> void:
 	realtime.close(); current_shift_id = ""; current_restaurant_id = ""; latest_snapshot = {}; load_bootstrap()
 
@@ -613,71 +662,103 @@ func show_my_restaurant() -> void:
 	var restaurant: Dictionary = owned[0]; current_restaurant_id = str(restaurant.get("id", ""))
 	var root := make_shell("Restaurant studio")
 	var finances := Label.new(); finances.text = "%s  ·  ★ %.2f  ·  sanitation %d  ·  treasury $%.2f" % [restaurant.get("name", "My restaurant"), float(restaurant.get("rating", 0)), int(restaurant.get("sanitation", 0)), float(restaurant.get("treasuryCents", 0))/100.0]; finances.add_theme_color_override("font_color", Color("80cdb1")); root.add_child(finances)
+	treasury_label=finances
 	var service_actions := HBoxContainer.new(); root.add_child(service_actions)
-	var owner_shift := Button.new(); owner_shift.text = "Open shift and work as Owner"; owner_shift.custom_minimum_size.y = 48
+	owner_shift = Button.new(); owner_shift.text = "Open owner shift"; owner_shift.custom_minimum_size.y = 48
 	owner_shift.pressed.connect(func() -> void:
 		api.post_json("/v1/restaurants/%s/shifts" % current_restaurant_id, {}, func(ok: bool, data: Dictionary, _code: int) -> void:
 			if ok: join_shift(str(data.get("id", "")), "employee", "owner")
 		)
 	)
 	service_actions.add_child(owner_shift)
+	service_actions.add_child(crew_button(current_restaurant_id))
 	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(split)
-	current_floor = RestaurantFloor.new(); current_floor.custom_minimum_size = Vector2(900, 620); current_floor.size_flags_horizontal = Control.SIZE_EXPAND_FILL; current_floor.set_content(bootstrap.get("content", {})); current_floor.set_build_mode(true); current_floor.build_action_requested.connect(handle_build_action)
+	current_floor = RestaurantFloor.new(); current_floor.custom_minimum_size = Vector2(580, 440); current_floor.size_flags_horizontal = Control.SIZE_EXPAND_FILL; current_floor.set_content(bootstrap.get("content", {})); current_floor.set_build_mode(true); current_floor.build_action_requested.connect(handle_build_action)
 	current_floor.object_selected.connect(func(object: Dictionary) -> void:
 		selected_builder_object = object
 		if is_instance_valid(current_builder): current_builder.set_selected_object(object)
 	)
 	split.add_child(current_floor)
 	var panel := PanelContainer.new(); panel.custom_minimum_size.x = 390; split.add_child(panel); current_builder = BuilderPalette.new(); current_builder.set_content(bootstrap.get("content", {})); current_builder.tool_selected.connect(func(tool: String, id: String) -> void: current_floor.select_tool(tool, id)); current_builder.repair_selected_requested.connect(repair_selected_builder_object); current_builder.sell_selected_requested.connect(sell_selected_builder_object); current_builder.expand_requested.connect(expand_builder); panel.add_child(current_builder)
+	current_site=preload("res://scripts/site_editor.gd").new()
+	current_site.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	current_site.custom_minimum_size=Vector2(670,420)
+	current_site.edit.connect(handle_build_action)
+	root.add_child(current_site)
+	split.visible=false
+	grid_toggle=Button.new()
+	grid_toggle.text="Floor plan & furniture"
+	grid_toggle.pressed.connect(func():
+		current_site.visible=not current_site.visible
+		split.visible=not current_site.visible
+		grid_toggle.text="Floor plan & furniture" if current_site.visible else "3D property"
+		if current_site.visible:current_site.frame.call_deferred())
+	service_actions.add_child(grid_toggle)
+	var borrow:=Button.new()
+	borrow.text="Borrow $1,000"
+	borrow.pressed.connect(func():current_site.apply_edit("lot",{"action":"borrow"}))
+	service_actions.add_child(borrow)
+	repay=Button.new()
+	repay.pressed.connect(func():current_site.apply_edit("lot",{"action":"repay"}))
+	service_actions.add_child(repay)
 	api.get_json("/v1/restaurants/%s/layout" % current_restaurant_id, func(ok: bool, data: Dictionary, _code: int) -> void:
-		if ok and is_instance_valid(current_floor): current_floor.set_layout(data)
+		if ok and is_instance_valid(current_floor): update_plan(data)
 	)
 
+var property_market
+
 func show_found_restaurant() -> void:
-	var root := make_shell("Found a restaurant")
-	var panel := PanelContainer.new(); panel.custom_minimum_size = Vector2(680, 520); panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER; root.add_child(panel)
-	var box := VBoxContainer.new(); panel.add_child(box)
-	var heading := Label.new(); heading.text = "TURN $10,000 INTO A WORKING HOUSE"; heading.add_theme_font_size_override("font_size", 24); heading.add_theme_color_override("font_color", Color("efbc54")); box.add_child(heading)
-	var text := Label.new(); text.text = "Choose a region with a free license. You receive a fully editable 24×16 modular shell and $8,000 restaurant treasury. Floor, kitchen flow, storage, utilities, seating, office, and decoration placement are your design—not a background picture."; text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; box.add_child(text)
-	var restaurant_name := make_field("Restaurant name", "", false); box.add_child(restaurant_name)
-	var region := OptionButton.new(); box.add_child(region)
-	for country in bootstrap.get("world", {}).get("countries", []):
-		for value in country.get("regions", []):
-			if int(value.get("restaurantCount", 0)) < int(value.get("capacity", 0)): region.add_item("%s / %s  ·  %d licenses left" % [country.get("name", ""), value.get("name", ""), int(value.get("capacity", 0))-int(value.get("restaurantCount", 0))]); region.set_item_metadata(region.item_count-1, value.get("id", ""))
-	if region.item_count == 0:
-		region.add_item("No restaurant licenses are currently available")
-		region.disabled = true
-	var concept := OptionButton.new()
-	for value in bootstrap.get("content", {}).get("concepts", []): concept.add_item(str(value))
-	box.add_child(concept)
-	var style := OptionButton.new()
-	for value in bootstrap.get("content", {}).get("styles", []): style.add_item(str(value))
-	box.add_child(style)
-	var found := Button.new(); found.text = "Purchase license and open design studio"; found.custom_minimum_size.y = 52; box.add_child(found)
-	found.disabled = region.disabled
-	found.pressed.connect(func() -> void:
-		if region.disabled: return
-		api.post_json("/v1/restaurants", {"name": restaurant_name.text, "regionId": region.get_item_metadata(region.selected), "concept": concept.get_item_text(concept.selected), "style": style.get_item_text(style.selected)}, func(ok: bool, _data: Dictionary, _code: int) -> void:
-			if ok: load_bootstrap()
-		)
-	)
+	var root:=make_shell("Become an owner")
+	property_market=preload("res://scripts/property_market.gd").new()
+	property_market.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	root.add_child(property_market)
+	property_market.prepare(bootstrap)
+	property_market.purchase.connect(func(payload: Dictionary):
+		api.post_json("/v1/restaurants",payload,func(ok: bool,_data: Dictionary,_code: int):
+			if ok:
+				open_new_site=true
+				load_bootstrap()
+			elif is_instance_valid(property_market):property_market.quote()))
 
 func handle_build_action(action: String, payload: Dictionary) -> void:
 	if current_restaurant_id.is_empty(): return
 	match action:
+		"parking","lot","expand":api.post_json("/v1/restaurants/%s/layout/%s"%[current_restaurant_id,action],payload,build_response)
+		"fitting":api.post_json("/v1/restaurants/%s/layout/objects/%s/fitting"%[current_restaurant_id,payload.id],payload,build_response)
+		"sell":api.delete_json("/v1/restaurants/%s/layout/objects/%s"%[current_restaurant_id,payload.id],build_response)
 		"floor": api.patch_json("/v1/restaurants/%s/layout/floor" % current_restaurant_id, payload, build_response)
 		"wall": api.put_json("/v1/restaurants/%s/layout/walls" % current_restaurant_id, payload, build_response)
 		"place": api.post_json("/v1/restaurants/%s/layout/objects" % current_restaurant_id, payload, build_response)
 		"move":
 			var id := str(payload.get("id", "")); payload.erase("id"); api.patch_json("/v1/restaurants/%s/layout/objects/%s" % [current_restaurant_id, id], payload, build_response)
 
+func update_plan(data: Dictionary) -> void:
+	if not is_instance_valid(current_builder):return
+	current_floor.set_layout(data)
+	current_builder.set_layout(data)
+	if is_instance_valid(current_site):
+		current_site.apply_layout(data,bootstrap.content.furniture)
+		owner_shift.disabled=data.width==0
+		grid_toggle.disabled=data.width==0
+		repay.disabled=data.debtCents==0
+		repay.text="Repay $%.2f"%(minf(100000.,data.debtCents)/100.)
+		treasury_label.text="%s    ·    %s    ·    Form %d    Function %d    ·    Treasury $%.2f    ·    Owner debt $%.2f"%[bootstrap.ownedRestaurants[0].name,data.lot.area,data.lot.form,data.lot.function,data.treasuryCents/100.,data.debtCents/100.]
+
 func build_response(ok: bool, data: Dictionary, _code: int) -> void:
-	if ok and is_instance_valid(current_floor): current_floor.set_layout(data.get("layout", data)); show_status("Layout committed to the authoritative restaurant database.")
+	if ok and is_instance_valid(current_floor):
+		update_plan(data.get("layout", data))
+		show_status("Layout saved.")
+	elif not ok:
+		var msg: String=data.get("error",{}).get("message","Could not save layout.")
+		show_status(msg)
+		if is_instance_valid(current_site):
+			current_site.pending=false
+			current_site.say(msg)
 
 func sell_selected_builder_object() -> void:
 	if selected_builder_object.is_empty(): show_status("Select a placed object first."); return
 	api.delete_json("/v1/restaurants/%s/layout/objects/%s" % [current_restaurant_id, selected_builder_object.get("id", "")], func(ok: bool, data: Dictionary, _code: int) -> void:
-		if ok: selected_builder_object = {}; current_floor.set_layout(data.get("layout", {})); show_status("Object sold back at its wear-adjusted recovery value.")
+		if ok: selected_builder_object = {}; update_plan(data.get("layout", {})); show_status("Object sold back at its wear-adjusted recovery value.")
 	)
 
 func repair_selected_builder_object() -> void:
@@ -685,7 +766,7 @@ func repair_selected_builder_object() -> void:
 	api.post_json("/v1/restaurants/%s/layout/objects/%s/repair" % [current_restaurant_id, selected_builder_object.get("id", "")], {}, func(ok: bool, data: Dictionary, _code: int) -> void:
 		if ok:
 			selected_builder_object = {}
-			current_floor.set_layout(data.get("layout", {}))
+			update_plan(data.get("layout", {}))
 			show_status("Furniture restored for $%.2f from restaurant treasury." % (float(data.get("costCents", 0)) / 100.0))
 	)
 
@@ -698,7 +779,7 @@ func show_creator() -> void:
 func show_supplier() -> void:
 	open_studio(SUPPLY_PATH)
 
-func open_studio(path: String) -> void:
+func open_studio(path: String, garage:=false) -> void:
 	clear_screen()
 	var canvas:=SubViewportContainer.new()
 	canvas.stretch=true
@@ -710,6 +791,7 @@ func open_studio(path: String) -> void:
 	view.gui_embed_subwindows=true
 	canvas.add_child(view)
 	var editor=load(path).new()
+	if garage:editor.garage=true
 	editor.api=api
 	editor.session=bootstrap
 	editor.finished.connect(load_bootstrap)

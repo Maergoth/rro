@@ -3,7 +3,7 @@ import test from "node:test";
 import { signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
-import { expandRestaurant, foundRestaurant, getFurnitureEffects, getLayout, moveObject, paintFloor, placeObject, repairObject, sellObject, upsertWall } from "../dist/server/layout-service.js";
+import { editObjectFitting, expandRestaurant, foundRestaurant, getFurnitureEffects, getLayout, moveObject, paintFloor, placeObject, repairObject, sellObject, upsertWall } from "../dist/server/layout-service.js";
 
 test("an owner can found, tile, wall, furnish, rotate, sell, and expand a modular restaurant", () => {
   const registry = loadContent();
@@ -122,4 +122,73 @@ test("only an owner can repair worn and broken furniture with audited treasury s
   } finally {
     db.close();
   }
+});
+
+
+test("section seams preserve an open passage, reserve both approaches and roll back blocked extensions",t=>{
+  const registry=loadContent(), db=createDatabase(":memory:",registry);
+  t.after(()=>db.close());
+  const {account}=signup(db,registry,{username:"expert_builder",displayName:"Builder",password:"Production!234",email:"builder@example.invalid"});
+  const {id}=foundRestaurant(db,registry,account,{name:"The Annex",regionId:"us-mid-atlantic"});
+  const view=()=>getLayout(db,registry,id);
+  db.prepare("UPDATE restaurants SET treasury_cents=50000000 WHERE id=?").run(id);
+  const extend=body=>expandRestaurant(db,registry,account,id,body).layout;
+  db.prepare("UPDATE floor_cells SET walkable=0 WHERE restaurant_id=? AND grid_y=15").run(id);
+  const before=view();
+  assert.throws(()=>extend({addHeight:2}),/Clear one cell/);
+  assert.deepEqual(view(),before);
+  db.prepare("UPDATE floor_cells SET walkable=1 WHERE restaurant_id=?").run(id);
+  const layout=extend({addWidth:2,addHeight:3});
+  assert.equal(layout.connections.length,2);
+  assert.equal(layout.connections.find(c=>c.edge==="east").y,2);
+  for(const c of layout.connections){
+    const seam=layout.walls.find(w=>w.x===c.x&&w.y===c.y&&w.edge===c.edge);
+    assert.ok(["door","service-door"].includes(seam.openingType));
+    const block=(x,y,edge)=>upsertWall(db,registry,account,id,{x,y,edge,openingType:"window",wallStyleId:"painted-plaster"});
+    assert.throws(()=>block(c.x,c.y,c.edge),/open/);
+    assert.throws(()=>block(c.nx,c.ny,c.edge==="east"?"west":"north"),/original side/);
+    for(const [x,y] of [[c.x,c.y],[c.nx,c.ny]]) {
+      assert.throws(()=>placeObject(db,registry,account,id,{definitionId:"essential-dining-chair",x,y,rotation:90}),/door clear/);
+      assert.throws(()=>moveObject(db,registry,account,id,layout.objects[0].id,{x,y,rotation:0}),/door clear/);
+    }
+  }
+  for(const [edge,length] of [["south",26],["east",19],["north",26],["west",19]]) {
+    const outside=layout.walls.filter(w=>w.edge===edge && (edge==="south"?w.y===18:edge==="east"?w.x===25:true));
+    assert.equal(outside.length,length);
+  }
+  assert.equal(extend({addWidth:6}).parking.length,4);
+});
+
+
+test("a tabletop fitting follows its parent and applies its ratings and upkeep only while mounted",t=>{
+  const reg=loadContent(),db=createDatabase(":memory:",reg);
+  t.after(()=>db.close());
+  const {account}=signup(db,reg,{username:"place_setting",displayName:"Setting",password:"Production!234",email:"setting@example.invalid"});
+  const {id}=foundRestaurant(db,reg,account,{name:"Place Setting",regionId:"us-mid-atlantic"});
+  const view=()=>getLayout(db,reg,id);
+  const original=view();
+  assert.equal(original.tableOptions.length,24);
+  const table=original.objects.find(o=>o.definitionId==="table-four");
+  const fit=(sku,remove=false,host=table.id)=>editObjectFitting(db,reg,account,id,host,{slot:"tabletop",sku,remove}).layout;
+  const sku="bud-vase-10";
+  assert.throws(()=>fit("wheel-stop-00"),/compatible/);
+  assert.throws(()=>fit(sku,false,original.objects.find(o=>o.definitionId==="range").id),/clear tabletop/);
+  const next=fit(sku);
+  const effect=next.furnitureEffects,base=original.furnitureEffects;
+  const v=next.tableOptions.find(opt=>opt.sku===sku);
+  assert.equal(next.treasuryCents,original.treasuryCents-v.priceCents);
+  assert.equal(effect.inventory.upkeepCentsPerShift,base.inventory.upkeepCentsPerShift+v.upkeepCents);
+  assert(effect.dimensions.appearance>base.dimensions.appearance);
+  assert(effect.serviceModifiers.frontOfHouse>base.serviceModifiers.frontOfHouse);
+  assert.throws(()=>fit("table-candle-00"),/existing centerpiece/);
+  for(const rotation of [90,180,270,0]){
+    const result=moveObject(db,reg,account,id,table.id,{x:10,y:4,rotation});
+    const obj=result.layout.objects.find(o=>o.id===table.id);
+    assert.equal(obj.rotation,rotation);
+    assert.deepEqual(obj.tabletop,{height:.749,sku});
+  }
+  assert.deepEqual(fit("",true).furnitureEffects,base);
+  fit("salt-and-pepper-set-00");
+  sellObject(db,reg,account,id,table.id);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM object_fittings").get().n,0);
 });

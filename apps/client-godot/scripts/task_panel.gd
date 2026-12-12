@@ -17,6 +17,10 @@ var prompt_label: Label
 var consequence_label: Label
 var stage: MinigameStage
 var action_box: HBoxContainer
+var rehearsal:=false
+var table_names: Dictionary={}
+var last_queue:=""
+var last_detail:=""
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 10)
@@ -65,6 +69,12 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 	character_id = own_character_id
 	current_role_id = role_id
 	tasks = snapshot.get("tasks", [])
+	table_names={}
+	for party in snapshot.get("parties",[]):table_names[party.id]=party.tableLabel
+	if rehearsal:
+		stage.clock_offset=float(snapshot.serverTime)-Time.get_unix_time_from_system()*1000.
+		tasks=tasks.duplicate()
+		tasks.sort_custom(func(a,b):return priority(a)>priority(b))
 	refresh_workload(snapshot)
 	refresh_queue()
 	if not selected_task.is_empty():
@@ -74,6 +84,12 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 				return
 		selected_task = {}
 		show_empty_detail()
+	if rehearsal and tasks and selected_task.is_empty():select_task(tasks[0])
+
+func priority(task: Dictionary) -> int:
+	if task.claimedByCharacterId==character_id:return 10000
+	if task.claimedByCharacterId!=null:return -10000
+	return (2000 if task.ownerRoleId==current_role_id else 0)+(800 if task.rivalry else 0)+(400 if task.partyId else 0)+int(task.priority)
 
 func refresh_workload(snapshot: Dictionary) -> void:
 	var selected_slot: Dictionary = {}
@@ -95,12 +111,16 @@ func refresh_workload(snapshot: Dictionary) -> void:
 	workload_label.add_theme_color_override("font_color", Color("80cdb1") if workload < 70 else (Color("efbc54") if workload < 90 else Color("e68b7e")))
 
 func refresh_queue() -> void:
+	var key:=str(floori(Time.get_unix_time_from_system()))
+	for t in tasks:key+=str(t.id,t.get("claimedByCharacterId"),t.get("phaseIndex"),t.get("dueAt"))
+	if key==last_queue:return
+	last_queue=key
 	for child in queue_box.get_children(): child.queue_free()
 	var owned_count := 0
 	for task in tasks:
 		var task_role := str(task.get("ownerRoleId", ""))
 		var off_role := task_role != current_role_id
-		var claimed_by := str(task.get("claimedByCharacterId", ""))
+		var claimed_by := str(task.get("claimedByCharacterId") if task.get("claimedByCharacterId")!=null else "")
 		var unavailable := not claimed_by.is_empty() and claimed_by != character_id
 		if not off_role: owned_count += 1
 		var button := Button.new()
@@ -108,6 +128,13 @@ func refresh_queue() -> void:
 		var marker := "YOUR ROLE" if not off_role else "OFF ROLE −18"
 		button.text = "%s  ·  %s\n%s  ·  %ds" % [str(task.get("label", "Work")), marker, str(task.get("lane", "now")).to_upper(), due_seconds]
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		if rehearsal:
+			var prefix: String=("RIVAL  " if task.rivalry else "")+str(table_names.get(task.partyId,"House"))
+			button.text="%s   /   %s\n%s   ·   %ds"%[prefix,task.label,"YOURS" if claimed_by==character_id else marker,due_seconds]
+			button.clip_text=true
+			button.add_theme_font_size_override("font_size",14)
+			if task.rivalry:button.add_theme_color_override("font_color",Color("ffaf77"))
+			elif off_role:button.add_theme_color_override("font_color",Color("89a19e"))
 		button.custom_minimum_size = Vector2(315, 52)
 		button.disabled = unavailable
 		button.tooltip_text = "This interaction belongs to %s." % task_role if off_role else "Owned responsibility."
@@ -122,9 +149,13 @@ func refresh_queue() -> void:
 
 func select_task(task: Dictionary) -> void:
 	selected_task = task
+	var key:=str(task.id,task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("rivalry"))
+	if last_detail==key:return
+	last_detail=key
+	stage.band=task.get("timing",{})
 	var owner_role := str(task.get("ownerRoleId", ""))
 	var off_role := owner_role != current_role_id
-	var claimed_by := str(task.get("claimedByCharacterId", ""))
+	var claimed_by := str(task.get("claimedByCharacterId") if task.get("claimedByCharacterId")!=null else "")
 	role_label.text = "%s RESPONSIBILITY%s" % [owner_role.to_upper(), "  ·  OFF-ROLE PENALTY" if off_role else ""]
 	role_label.add_theme_color_override("font_color", Color("d65b4c") if off_role else Color("7fd0b2"))
 	var phase: Dictionary = task.get("phase", {})
@@ -136,6 +167,10 @@ func select_task(task: Dictionary) -> void:
 	prompt_label.text += "\nPhase %s" % phase_dots.strip_edges()
 	stage.configure(str(task.get("grammar", "process")), phase_index)
 	consequence_label.text = grammar_help(str(task.get("grammar", "process")))
+	if rehearsal:
+		role_label.text=str(table_names.get(task.partyId,"HOUSE"))+"   /   "+role_label.text
+		consequence_label.text="Space to claim. Then hit the box three times. Tab changes tickets."
+		if task.rivalry:consequence_label.text="Rival  ·  "+str(task.rivalry.challengeLabel)+"   /   "+str(task.rivalry.intensity)+"\n"+str(task.rivalry.counterplay.strategy)
 	for child in action_box.get_children(): child.queue_free()
 	if claimed_by.is_empty():
 		var claim := Button.new()
@@ -151,6 +186,11 @@ func select_task(task: Dictionary) -> void:
 			var action := str(actions[index])
 			var button := Button.new()
 			button.text = humanize(action)
+			if rehearsal:
+				button.text=("Space  ·  " if index==0 else "Risk  ·  ")+button.text
+				button.custom_minimum_size.y=44
+				button.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+				button.add_theme_font_size_override("font_size",14)
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			button.add_theme_color_override("font_color", Color("f3e8c8") if index == 0 else Color("e68b7e"))
 			button.tooltip_text = "Controlled response" if index == 0 else "Faster/riskier response; failure can create incidents and review evidence."
@@ -168,11 +208,22 @@ func request_action(task_id: String, action: String) -> void:
 	task_action_requested.emit(task_id, action)
 
 func show_empty_detail() -> void:
+	last_detail=""
+	stage.band={}
 	role_label.text = "SELECT OWNED WORK"
 	prompt_label.text = "Every interaction is multi-step and fallible. Choose a queue item to begin."
 	consequence_label.text = "Late work drains patience. Risky decisions can create spills, refires, sanitation loss, comps, and evidence-backed reviews."
 	stage.configure("process", 0)
 	for child in action_box.get_children(): child.queue_free()
+
+func play_key(key: int) -> void:
+	if tasks.is_empty():return
+	if key==KEY_TAB:
+		var index:=tasks.find_custom(func(t):return t.id==selected_task.get("id"))
+		select_task(tasks[(index+1)%tasks.size()])
+	elif not selected_task.is_empty() and key==KEY_SPACE:
+		if selected_task.claimedByCharacterId==null:request_claim(selected_task.id)
+		elif selected_task.claimedByCharacterId==character_id:request_action(selected_task.id,selected_task.phase.actions[0])
 
 func humanize(value: String) -> String:
 	return value.replace("-", " ").capitalize()

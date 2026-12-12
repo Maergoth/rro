@@ -10,4 +10,8 @@ if not defined BLENDER (
   pause
   exit /b 1
 )
+if /i "%~1"=="garage" (
+  start "" "%BLENDER%" --factory-startup "artwork\source\RRO-Garage.blend" --python "tools\three\blender_review.py"
+  exit /b
+)
 start "" "%BLENDER%" --factory-startup "artwork\source\RRO-Operations.blend" --python "tools\three\blender_review.py"

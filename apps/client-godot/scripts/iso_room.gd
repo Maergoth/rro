@@ -15,6 +15,14 @@ var ids: Dictionary = {}
 var walls: Array = []
 var lot:=Node3D.new()
 var parked:={}
+var mounts:={}
+var supply_index:={}
+var site_width:=0.
+var site_depth:=0.
+var street:=0.
+var outside:={}
+var obstacles:={}
+var supply_goods:={}
 var frontage_hash:=-1
 var placed: Dictionary = {}
 var actors: Dictionary = {}
@@ -91,6 +99,7 @@ func stage(layout: Dictionary) -> void:
 	for old in dressing.get_children():old.free()
 	map_size=Vector2(layout.width,layout.height)*.5
 	focus=Vector3(map_size.x*.5,1.27,map_size.y*.5)
+	if map_size==Vector2.ZERO:return
 	var base:=MeshInstance3D.new()
 	var box:=BoxMesh.new()
 	box.size=Vector3(map_size.x+.035,.158,map_size.y+.035)
@@ -119,15 +128,20 @@ func stage(layout: Dictionary) -> void:
 		var center:=Vector3(obj.x+size_cells.x*.5,0,obj.y+size_cells.y*.5)*.5
 		var model:=place(dressing,key,center,-deg_to_rad(obj.rotation))
 		placed[obj.id]=model
+		if obj.has("tabletop"):
+			var socket: Dictionary=obj.tabletop
+			if socket.sku and supply_index.has(socket.sku):
+				var part:=mounted_art(model,socket.sku,Vector3.UP*float(socket.height))
+				part.name="Tabletop"
 		if obj.get("state","operational")!="operational":badge(model,"Repair",library.index[key].max[2]+.21,Color("#ffcc6e"))
 	refresh_camera()
 
 func refresh_camera() -> void:
-	if not is_inside_tree() or map_size==Vector2.ZERO:return
+	if not is_inside_tree() or (map_size==Vector2.ZERO and site_width==0.):return
 	var w:=maxf(size.x,1)
 	var h:=maxf(size.y,1)
-	var width:=absf(cos(angle))*map_size.x+absf(sin(angle))*(map_size.y+lot_depth())
-	var depth:=absf(sin(angle))*map_size.x+absf(cos(angle))*(map_size.y+lot_depth())
+	var width:=absf(cos(angle))*maxf(map_size.x,site_width)+absf(sin(angle))*(map_size.y+lot_depth())
+	var depth:=absf(sin(angle))*maxf(map_size.x,site_width)+absf(cos(angle))*(map_size.y+lot_depth())
 	lens.size=maxf(width+1.25,(depth*.5+3.24)*w/h)*zoom
 	var back:=Vector3(sin(angle)*cos(PI/6),.5,cos(angle)*cos(PI/6))
 	lens.position=focus+pan+back*55
@@ -195,61 +209,106 @@ func staff(p: Dictionary, kit: Array) -> Node3D:
 	badge(actor,str(p.name),2.04,Color("#fff4ca"))
 	return actor
 
-func set_frontage(items: Dictionary) -> void:
-	var signature:=hash([map_size,items])
-	if signature==frontage_hash:return
+func lot_block(span: Vector3,origin: Vector3,tone: Color) -> void:
+	var piece:=MeshInstance3D.new()
+	var box:=BoxMesh.new()
+	box.size=span
+	var mat:=StandardMaterial3D.new()
+	mat.albedo_color=tone
+	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	box.material=mat
+	piece.mesh=box
+	piece.position=origin
+	lot.add_child(piece)
+
+func mounted_art(parent: Node3D,sku: String,origin: Vector3,turn:=false) -> Node3D:
+	var entry: Dictionary=supply_index[sku]
+	var model: Node3D=renderer.load_art(MODEL_ROOT+"supply-"+entry.code+".bin",0)
+	parent.add_child(model)
+	for n in 6:
+		if n!=entry.index:model.get_node("V"+str(n)).free()
+	model.position=origin
+	if turn:model.rotation.y=PI*.5
+	return model
+
+func load_supplies() -> void:
+	if supply_index.is_empty():
+		var cfg: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(MODEL_ROOT+"supply.json"))
+		for item in cfg.items:
+			supply_goods[item.code]=item
+			for v in item.variants.size():
+				supply_index[item.variants[v].key]={"code":item.code,"index":v,"size":item.variants[v].size,"recipe":item.recipe}
+
+func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary) -> void:
+	var signature:=hash([map_size,items,bays,props,site])
+	site_width=float(site.get("width",map_size.x*2))*.5
+	site_depth=float(site.get("height",map_size.y*2))*.5
+	street=float(site.get("street",map_size.y))
+	focus.x=maxf(map_size.x,site_width)*.5
+	if signature==frontage_hash:
+		focus.z=(map_size.y+lot_depth())*.5
+		return
 	frontage_hash=signature
 	for previous in lot.get_children():previous.free()
 	parked.clear()
-	if not items.is_empty():
-		var cfg: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(MODEL_ROOT+"supply.json"))
-		var pad:=MeshInstance3D.new()
-		var asphalt:=BoxMesh.new()
-		asphalt.size=Vector3(map_size.x,.1,3.55)
-		var tarmac:=StandardMaterial3D.new()
-		tarmac.albedo_color=Color("59616a")
-		asphalt.material=tarmac
-		pad.mesh=asphalt
-		pad.position=Vector3(map_size.x*.5,-.056,map_size.y+1.78)
-		lot.add_child(pad)
-		for i in [0.,.55,1.]:
-			var stripe:=MeshInstance3D.new()
-			var paint:=BoxMesh.new()
-			paint.size=Vector3(.065,.014,3.41)
-			stripe.mesh=paint
-			stripe.position=Vector3(map_size.x*i,-.004,map_size.y+1.78)
-			lot.add_child(stripe)
-		for item in cfg.items:
-			for v in item.variants.size():
-				var slot: Variant=items.find_key(item.variants[v].key)
-				if slot==null:continue
-				var model: Node3D=renderer.load_art(MODEL_ROOT+"supply-"+item.code+".bin",0)
-				lot.add_child(model)
-				for n in 6:
-					if n!=v:model.get_node("V"+str(n)).free()
-				model.position=Vector3(map_size.x*(.275 if slot=="fleet" else .775),0,map_size.y+1.86)
-				if slot=="sign":
-					model.position=Vector3(map_size.x*.56,0,map_size.y+.32)
-					if item.recipe in ["open","blade"]:
-						model.position.y=1.38
-						var support:=MeshInstance3D.new()
-						var pole:=BoxMesh.new()
-						pole.size=Vector3(.06,1.46,.06)
-						support.mesh=pole
-						support.position=Vector3(0,-.67,-.03)
-						model.add_child(support)
-				parked[slot]=model
+	mounts.clear()
+	outside.clear()
+	obstacles.clear()
+	if not bays.is_empty():
+		lot_block(Vector3(site_width,.15,site_depth),Vector3(site_width*.5,-.112,site_depth*.5),Color("897864"))
+		for ob in site.get("obstacles",[]):
+			var obstacle: Node3D=renderer.load_art(MODEL_ROOT+"land-"+ob.kind+".bin",0)
+			lot.add_child(obstacle)
+			obstacle.get_node("V"+str(int(ob.x*2+ob.z*2)%2)).free()
+			obstacle.position=Vector3(ob.x,-.028,ob.z)
+			obstacles[ob.id]=obstacle
+		for i in ceili(site_width):
+			lot_block(Vector3(.018,.008,site_depth),Vector3(i,-.034,site_depth*.5),Color("746354"))
+		for i in ceili(site_depth):
+			lot_block(Vector3(site_width,.008,.018),Vector3(site_width*.5,-.034,i),Color("746354"))
+		lot_block(Vector3(site_width,.08,.38),Vector3(site_width*.5,-.049,site_depth+.19),Color("ccbf9e"))
+		if map_size.x>0:lot_block(Vector3(map_size.x,.09,.91),Vector3(map_size.x*.5,.017,map_size.y+.46),Color("b6b2a7"))
+		for p in props:
+			if not supply_index.has(p.sku):continue
+			var prop:=mounted_art(lot,p.sku,Vector3(p.x,-.029,p.z))
+			prop.rotation.y=-deg_to_rad(p.rotation)
+			outside[p.id]=prop
+		for bay in bays:
+			var x:=float(bay.x)
+			var z:=street
+			var idx:=int(bay.index)
+			var key:=str(idx)+"/"
+			if not supply_index.has(bay.space):continue
+			lot_block(Vector3(3.985,.07,8.6),Vector3(x,-.046,z+4.3),Color("59616a"))
+			var marking:=mounted_art(lot,bay.space,Vector3(x,0,z+4.65),true)
+			marking.scale=Vector3(1.40,.1,1.36)
+			mounts[key+"space"]=marking
+			if supply_index.has(bay.front):
+				mounts[key+"front"]=mounted_art(lot,bay.front,Vector3(x,.01,z+bay.frontZ))
+			if supply_index.has(bay.side):
+				mounts[key+"side"]=mounted_art(lot,bay.side,Vector3(bay.sideX,.01,z+bay.frontZ),true)
+			var sku: String=items.get(bay.vehicle,"")
+			if supply_index.has(sku):
+				var front: float=z+bay.noseZ+supply_index[sku].size[0]*.5
+				parked[bay.vehicle]=mounted_art(lot,sku,Vector3(x,.015,front),true)
+		if map_size.x>0 and items.has("sign") and supply_index.has(items.sign):
+			var sign_node:=mounted_art(lot,items.sign,Vector3(minf(map_size.x,site_width)*.5,.075,map_size.y+.46))
+			if supply_index[items.sign].recipe in ["open","blade"]:
+				sign_node.position.y+=1.38
+				lot_block(Vector3(.06,1.40,.06),sign_node.position-Vector3(0,.69,.03),Color("41484f"))
+			parked.sign=sign_node
 		renderer.contours.clear()
 	focus.z=(map_size.y+lot_depth())*.5
 	refresh_camera()
 
 func lot_depth() -> float:
-	return 3.55 if lot.get_child_count() else 0.
+	return maxf(0.,site_depth-map_size.y)
 
 func update_snapshot(data: Dictionary) -> void:
 	if data.get("layout",{}).is_empty():return
+	load_supplies()
 	stage(data.layout)
-	set_frontage(data.get("restaurant",{}).get("frontage",{}))
+	set_frontage(data.get("restaurant",{}).get("frontage",{}),data.layout.get("parking",[]),data.layout.get("outside",[]),data.layout.get("lot",{}))
 	var seen: Dictionary={}
 	for p in data.get("presences",[]):
 		var id: String=p.characterId

@@ -18,6 +18,8 @@ var pending_commands: Array[Dictionary] = []
 
 func connect_world(base_url: String, session_token: String) -> void:
 	close()
+	# Full snapshots include layout cells, party tasks and role equipment.
+	socket.inbound_buffer_size=4*1024*1024
 	server_url = base_url
 	token = session_token
 	var ws_url := base_url.replace("https://", "wss://").replace("http://", "ws://").trim_suffix("/") + "/v1/realtime"

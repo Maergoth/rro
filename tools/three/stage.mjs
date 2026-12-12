@@ -22,8 +22,16 @@ for (const [id,part] of Object.entries(wardrobe.parts)) {
   assert.equal(sha(source),part.sha256,id);
   if(!fs.existsSync(target)||sha(target)!==part.sha256)fs.copyFileSync(source,target);
 }
+for(const item of JSON.parse(fs.readFileSync(path.join(from,"land/index.json"),"utf8"))){
+  const source=path.join(from,"land",item.code+".glb");
+  assert.equal(sha(source),item.sha256,item.code);
+  fs.copyFileSync(source,path.join(dest,"data","land-"+item.code+".bin"));
+}
 const supply = JSON.parse(fs.readFileSync(path.join(from,"operations/index.json"),"utf8"));
 for(const item of supply.items) {
+  if(item.ground||item.socket) {
+    fs.copyFileSync(path.join("artwork/review/supplies",item.code+".webp"),path.join(dest,"data","thumb-"+item.code+".bin"));
+  }
   assert.match(item.code,/^O[0-9]{3}$/);
   const source=path.join(from,"operations",item.code+".glb");
   const target=path.join(dest,"data","supply-"+item.code+".bin");

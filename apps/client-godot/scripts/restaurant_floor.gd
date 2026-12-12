@@ -96,6 +96,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func set_layout(value: Dictionary) -> void:
 	layout = value
+	if is_instance_valid(iso) and iso.visible:refresh_3d()
 	queue_redraw()
 
 func set_build_mode(enabled: bool) -> void:
@@ -250,6 +251,12 @@ func _draw() -> void:
 		for value in paint_cells.values():
 			var rect := Rect2(grid_to_screen(Vector2(value.x, value.y)), Vector2.ONE * cell_pixels)
 			draw_rect(rect.grow(-2), Color("efbc54", 0.55), true)
+	if build_mode:
+		for seam in layout.get("connections",[]):
+			var here:=grid_to_screen(Vector2(seam.x+.5,seam.y+.5))
+			var there:=grid_to_screen(Vector2(seam.nx+.5,seam.ny+.5))
+			draw_line(here,there,Color("9af8cd"),cell_pixels*.23,true)
+			for p in [here,there]:draw_circle(p,cell_pixels*.14,Color("9af8cd"))
 	for wall in layout.get("walls", []):
 		draw_wall(wall)
 	for object in layout.get("objects", []):

@@ -1,11 +1,13 @@
-import { supplier } from "./supplier.js";
+import { generatePlots } from "./plots.js";
+import { depart } from "./parking.js";
+import { garage, supplier } from "./supplier.js";
 import { creatorPatch } from "./creator.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import type { ContentRegistry } from "./content.js";
 import { authenticateRequest, login, logout, signup } from "./auth.js";
 import { transaction } from "./database.js";
-import { expandRestaurant, foundRestaurant, getLayout, moveObject, paintFloor, placeObject, repairObject, sellObject, upsertWall } from "./layout-service.js";
+import { editLot, editObjectFitting, editParking, expandRestaurant, foundRestaurant, getLayout, moveObject, paintFloor, placeObject, repairObject, sellObject, upsertWall } from "./layout-service.js";
 import { equipInventoryItem, getInventoryCatalog, getInventoryState, purchaseInventoryItem, unequipInventoryItem, useInventoryItem } from "./inventory-service.js";
 import type { LiveService } from "./live-service.js";
 import { ApiError, type AuthenticatedAccount, type Database } from "./types.js";
@@ -120,7 +122,8 @@ function unlockSkill(db: Database, registry: ContentRegistry, account: Authentic
   return { roleId, skillId, remainingSkillPoints: character.skill_points - skill.cost };
 }
 
-export function createHttpServer(db: Database, registry: ContentRegistry, live: LiveService, localControl?: { token: string; shutdown: () => void }) {
+export function createHttpServer(db: Database, registry: ContentRegistry, live: LiveService, localControl?: { token: string; shutdown: () => void },
+  rehearsal?: (account:AuthenticatedAccount,body:Record<string,unknown>)=>unknown) {
   return createServer(async (req, res) => {
     const requestId = randomUUID();
     res.setHeader("x-rro-request-id", requestId);
@@ -143,11 +146,14 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "GET" && url.pathname === "/v1/content/manifest") return send(res, 200, registry.manifest);
 
       const account = authenticateRequest(db, req);
+      if(rehearsal && method==="POST" && url.pathname==="/v1/rehearsal")
+        return send(res,200,rehearsal(account,await readBody(req)));
       if (method === "GET" && url.pathname === "/v1/bootstrap") {
         const ownedRestaurants = db.prepare("SELECT id, name, region_id AS regionId, rating, sanitation, treasury_cents AS treasuryCents FROM restaurants WHERE owner_character_id = ? AND status = 'active'").all(account.characterId);
         const employment = db.prepare("SELECT e.id, e.restaurant_id AS restaurantId, e.region_id AS regionId, e.role_id AS roleId, e.status, e.hired_at AS hiredAt, r.name AS restaurantName, r.rating, r.sanitation FROM employments e JOIN restaurants r ON r.id = e.restaurant_id WHERE e.character_id = ? AND e.status = 'active'").get(account.characterId) as any ?? null;
-        return send(res, 200, { protocol: "rro.v1", account, character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment, realtimePath: "/v1/realtime" });
+        return send(res, 200, { protocol: "rro.v1", account, character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, plots:generatePlots(account.characterId), contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment, realtimePath: "/v1/realtime" });
       }
+      if (method === "POST" && url.pathname === "/v1/character/garage") return send(res, 200, garage(db,registry,account,await readBody(req)));
       if (method === "POST" && url.pathname === "/v1/restaurant/supplier") return send(res, 200, supplier(db,registry,account,await readBody(req)));
       if (method === "PATCH" && url.pathname === "/v1/character/appearance") return send(res, 200, updateAppearance(db, registry, account, await readBody(req)));
       if (method === "POST" && url.pathname === "/v1/character/skills/unlock") return send(res, 200, unlockSkill(db, registry, account, await readBody(req)));
@@ -172,19 +178,30 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res, 200, { employment });
       }
       if (method === "POST" && url.pathname === "/v1/character/quit-job") {
-        const active = db.prepare("SELECT id FROM employments WHERE character_id = ? AND status = 'active'").get(account.characterId) as any;
+        const active = db.prepare("SELECT id,restaurant_id FROM employments WHERE character_id = ? AND status = 'active'").get(account.characterId) as any;
         if (!active) throw new ApiError(404, "No active employment.");
-        db.prepare("UPDATE employments SET status = 'quit', quit_at = ? WHERE id = ?").run(Date.now(), active.id);
+        transaction(db,()=>{
+          db.prepare("UPDATE employments SET status = 'quit', quit_at = ? WHERE id = ?").run(Date.now(), active.id);
+          if(db.prepare(`SELECT 1 FROM personal_vehicles v WHERE character_id=? AND parked_at=?
+            AND NOT EXISTS(SELECT 1 FROM personal_trips WHERE character_id=v.character_id)`).get(account.characterId,active.restaurant_id))
+            depart(db,account.characterId);
+        });
         return send(res, 200, { ok: true });
       }
       if (method === "GET" && url.pathname === "/v1/world") return send(res, 200, live.listWorld());
       if (method === "GET" && url.pathname === "/v1/shifts") return send(res, 200, { shifts: live.listShifts(url.searchParams.get("regionId") ?? undefined) });
-      if (method === "POST" && url.pathname === "/v1/restaurants") return send(res, 201, foundRestaurant(db, registry, account, await readBody(req)));
+      if (method === "POST" && url.pathname === "/v1/restaurants") {
+        const input=await readBody(req);
+        if(input.ownerOptIn!==true || typeof input.plotId!=="string")throw new ApiError(400,"Choose a property and opt into ownership.");
+        return send(res,201,foundRestaurant(db,registry,account,input));
+      }
 
       let match = url.pathname.match(/^\/v1\/regions\/([^/]+)\/restaurants$/);
       if (method === "GET" && match) return send(res, 200, { restaurants: live.listRestaurants(decodeURIComponent(match[1]!)) });
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)$/);
       if (method === "GET" && match) return send(res, 200, live.getRestaurant(decodeURIComponent(match[1]!)));
+      match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/crew$/);
+      if (method === "GET" && match) return send(res, 200, live.crewBoard(account,decodeURIComponent(match[1]!)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/apply$/);
       if (method === "POST" && match) {
         const restaurantId = decodeURIComponent(match[1]!);
@@ -213,10 +230,16 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout$/);
       if (method === "GET" && match) return send(res, 200, getLayout(db, registry, decodeURIComponent(match[1]!)));
+      match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout\/lot$/);
+      if(method==="POST"&&match)return send(res,200,editLot(db,registry,account,decodeURIComponent(match[1]!),await readBody(req)));
+      match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout\/parking$/);
+      if (method === "POST" && match) return send(res, 200, editParking(db,registry,account,decodeURIComponent(match[1]!),await readBody(req)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout\/floor$/);
       if (method === "PATCH" && match) return send(res, 200, paintFloor(db, registry, account, decodeURIComponent(match[1]!), await readBody(req)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout\/walls$/);
       if (method === "PUT" && match) return send(res, 200, upsertWall(db, registry, account, decodeURIComponent(match[1]!), await readBody(req)));
+      match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout\/objects\/([^/]+)\/fitting$/);
+      if (method === "POST" && match) return send(res, 200, editObjectFitting(db,registry,account,decodeURIComponent(match[1]!),decodeURIComponent(match[2]!),await readBody(req)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout\/objects$/);
       if (method === "POST" && match) return send(res, 201, placeObject(db, registry, account, decodeURIComponent(match[1]!), await readBody(req)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout\/objects\/([^/]+)$/);

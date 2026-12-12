@@ -1,0 +1,101 @@
+[
+  {
+    "name": "Tree",
+    "recipe": "Tree",
+    "code": "Tree",
+    "bay": null,
+    "motion": "clear",
+    "metres": 2.88,
+    "variants": [
+      {
+        "key": "Tree-0",
+        "size": [
+          1.5625,
+          1.5414,
+          2.88
+        ],
+        "pivots": [
+          "body"
+        ]
+      },
+      {
+        "key": "Tree-1",
+        "size": [
+          1.4549,
+          1.5689,
+          2.88
+        ],
+        "pivots": [
+          "body"
+        ]
+      }
+    ],
+    "sha256": "323f344024aeff00a867d539cb1def1ac50d64a132e76b87175bde501be021e2"
+  },
+  {
+    "name": "Rock",
+    "recipe": "Rock",
+    "code": "Rock",
+    "bay": null,
+    "motion": "clear",
+    "metres": 1.45,
+    "variants": [
+      {
+        "key": "Rock-0",
+        "size": [
+          1.45,
+          1.1971,
+          0.7924
+        ],
+        "pivots": [
+          "body"
+        ]
+      },
+      {
+        "key": "Rock-1",
+        "size": [
+          1.45,
+          1.2713,
+          0.844
+        ],
+        "pivots": [
+          "body"
+        ]
+      }
+    ],
+    "sha256": "32401c53fd2dbfe5040e3978cf3b9902ae1f305e8c6661ac5b905e2168d2daa7"
+  },
+  {
+    "name": "Debris",
+    "recipe": "Debris",
+    "code": "Debris",
+    "bay": null,
+    "motion": "clear",
+    "metres": 1.16,
+    "variants": [
+      {
+        "key": "Debris-0",
+        "size": [
+          1.1578,
+          1.16,
+          0.5986
+        ],
+        "pivots": [
+          "body"
+        ]
+      },
+      {
+        "key": "Debris-1",
+        "size": [
+          1.0902,
+          1.16,
+          0.6003
+        ],
+        "pivots": [
+          "body"
+        ]
+      }
+    ],
+    "sha256": "f6e79844769704331af9d50fe90ea24492cf31c5821991ffb4cc2a89539ad315"
+  }
+]

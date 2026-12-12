@@ -6,6 +6,8 @@ const PATH="res://operations/%s.glb"
 const RAIL=358.
 signal finished
 var api
+var garage:=false
+var travel: Button
 var session: Dictionary={}
 var catalog: Dictionary
 var zone:=OptionButton.new()
@@ -29,6 +31,7 @@ var branches:=OptionButton.new()
 var ledger: Dictionary={}
 var received:=0
 var pending:=false
+var restored:=false
 var current_id: String
 var pivot: Node3D
 var actors: Array=[]
@@ -52,7 +55,8 @@ func line(group: Node,txt: String,pt:=14,tone:=MUTE) -> Label:
 	return l
 
 func _ready() -> void:
-	if not api:get_window().title="Rush & Revenue   •   Restaurant suppliers"
+	garage=garage or "--garage" in OS.get_cmdline_user_args()
+	if not api:get_window().title="Rush & Revenue   •   Personal garage" if garage else "Rush & Revenue   •   Restaurant suppliers"
 	catalog=JSON.parse_string(FileAccess.get_file_as_string(INDEX))
 	shaders()
 	strokes.set_shader_parameter("enabled",true)
@@ -83,10 +87,13 @@ func _ready() -> void:
 	rail.custom_minimum_size.x=RAIL-45
 	rail.add_theme_constant_override("separation",7)
 	scroll.add_child(rail)
-	line(rail,"R U S H   &   R E V E N U E     /     %d"%catalog.items.size(),13,TEAL)
-	heading=label(rail,"Restaurant supply",28,INK,true)
+	line(rail,"R U S H   &   R E V E N U E",13,TEAL)
+	heading=label(rail,"Personal garage" if garage else "Restaurant supply",28,INK,true)
 	heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
-	if api:
+	if api and garage:
+		branches.add_item("Looking up workplaces…")
+		branches.set_item_metadata(0,"")
+	elif api:
 		for item in session.ownedRestaurants:
 			branches.add_item(item.name)
 			branches.set_item_metadata(branches.item_count-1,item.id)
@@ -97,9 +104,12 @@ func _ready() -> void:
 	else:branches.free()
 	funds=line(rail,"Design preview   ·   Prices in game dollars",14,TEAL)
 	for item in catalog.items:
+		if garage and item.bay!="personal":continue
+		if api and not garage and item.bay=="personal":continue
 		if item.zone not in by_zone:by_zone.append(item.zone)
 	for region in by_zone:zone.add_item(region)
 	rail.add_child(zone)
+	zone.visible=not garage
 	tint(zone,false)
 	zone.item_selected.connect(func(_i):filter())
 	search.placeholder_text="Find a tool, vehicle or code"
@@ -109,7 +119,7 @@ func _ready() -> void:
 	search.add_theme_color_override("caret_color",PAPER)
 	search.text_changed.connect(func(_text):filter())
 	rail.add_child(search)
-	names.custom_minimum_size.y=242
+	names.custom_minimum_size.y=164 if garage else 224
 	names.add_theme_font_size_override("font_size",15)
 	names.add_theme_constant_override("v_separation",5)
 	names.add_theme_stylebox_override("panel",color_style(INK))
@@ -121,6 +131,7 @@ func _ready() -> void:
 	price=line(rail,"",19,INK)
 	info=line(rail,"",14)
 	buy=button(rail,"Buy",purchase)
+	travel=button(rail,"Drive to work",travel_to)
 	routes.item_selected.connect(func(_i):describe())
 	tint(routes,false)
 	rail.add_child(routes)
@@ -174,8 +185,9 @@ func _ready() -> void:
 		counter.add_child(edge)
 		edge.position.y=y
 	filter()
-	names.select(3)
-	pick(3)
+	if not garage:
+		names.select(3)
+		pick(3)
 	if api and is_instance_valid(branches):branch(0)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--supplier="):proof(arg.trim_prefix("--supplier="))
@@ -190,6 +202,8 @@ func filter() -> void:
 	matches=[]
 	names.clear()
 	for item in catalog.items:
+		if garage and item.bay!="personal":continue
+		if api and not garage and item.bay=="personal":continue
 		if zone.selected>0 and item.zone!=by_zone[zone.selected]:continue
 		if not query.is_empty() and not query in (item.code+" "+item.name+" "+item.zone+" "+item.motion).to_lower():continue
 		names.add_item(item.code+"    "+item.name)
@@ -234,11 +248,14 @@ func describe() -> void:
 	var stats: Dictionary=v.stats
 	var active:=false
 	var owned:=false
+	var car: Dictionary={}
 	for item in ledger.get("items",[]):
 		if item.sku==v.key:
 			owned=true
+			car=item
 			active=item.bay!=null
-	var fleet: bool=chosen.bay=="fleet"
+	var personal: bool=chosen.bay=="personal"
+	var fleet: bool=chosen.bay=="fleet" or personal
 	var clean: bool=chosen.bay=="clean"
 	var sign: bool=chosen.bay=="sign"
 	var display: bool=chosen.bay=="display"
@@ -246,28 +263,58 @@ func describe() -> void:
 	var delivery: Variant=ledger.get("order")
 	var away: bool=delivery is Dictionary and delivery.vehicle!=null
 	price.text=chosen.name+"   ·   "+Store.money(v.priceCents)
-	info.text="%s   /   %s    ·    %.2f m\n%s  +%d    ·    %s  +%d\nDurability  %d"%[v.tier,v.style,chosen.metres,str(chosen.benefit).capitalize(),stats[chosen.benefit],str(chosen.cost).capitalize(),stats[chosen.cost],stats.durability]
-	if fleet:info.text+="   ·   %d km   ·   %s / trip\n%d min / km   ·   %s"%[stats.rangeKm,Store.money(stats.tripCostCents),stats.minutesPerKm,"Refrigerated" if stats.coldChain else "Standard cargo"]
-	if display or sign:info.text+="\n+%d%% on deliveries while displayed"%stats[chosen.benefit]
+	if stats.has("form"):
+		info.text="Form  %d / 10     ·     Function  %d / 10\nUpkeep  %s / %s"%[stats.form,stats.function,Store.money(stats.upkeepCents),"shift" if display or chosen.get("socket")=="tabletop" or chosen.has("ground") else "trip"]
+		var access: String="Chilled, weddings, office & lunch" if stats.function==10 else "Weddings, office & lunch" if stats.function>=7 else "Office & lunch" if stats.function>=4 else "Lunch" if stats.function else "Display only"
+		if chosen.has("ground"):info.text+="\nOutdoor ambience and service"
+		elif chosen.get("socket")=="tabletop":info.text+="\nAmbience and service at one four-top"
+		else:info.text+="\n+%d%% while parked   ·   "%stats.form+access
+	elif chosen.has("socket"):
+		info.text="%s   /   %s    ·    %.2f m\nOne per marked space   ·   %s"%[v.tier,v.style,chosen.metres,str(chosen.socket).capitalize()]
+	else:
+		info.text="%s   /   %s    ·    %.2f m\n%s  +%d    ·    %s  +%d\nDurability  %d"%[v.tier,v.style,chosen.metres,str(chosen.benefit).capitalize(),stats[chosen.benefit],str(chosen.cost).capitalize(),stats[chosen.cost],stats.durability]
+	if sign:info.text+="\n+%d%% on deliveries while displayed"%stats[chosen.benefit]
 	if clean:info.text+="\n+%d sanitation per pass"%stats[chosen.benefit]
-	info.text+="\n"+str(catalog.actions[chosen.motion])
+	if not stats.has("form"):info.text+="\n"+str(catalog.actions[chosen.motion])
 	note.text="Owner equipment   ·   Changes save immediately" if live else "Owner equipment   ·   Buy in game" if chosen.bay!=null else "Preview only   ·   Proposed game stats"
+	if chosen.has("socket"):
+		note.text="Select a four-top in Restaurant studio" if chosen.socket=="tabletop" else "Select a parking anchor in Restaurant studio"
+	if chosen.has("ground"):note.text="Drag from the outdoor tray in Restaurant studio"
+	if personal:note.text="Driver keeps 70% less upkeep. The restaurant receives 30%." if live else "Buy in Personal garage. Drive to work and take a route without a fleet vehicle."
 	if chosen.contact and not single:note.text+="\nInspect selection to see the grip."
 	buy.visible=live and not active and not (away and fleet)
 	buy.text="Set active" if owned else "Buy for "+Store.money(v.priceCents)
 	buy.disabled=pending or (not owned and v.priceCents>ledger.get("cash",0))
-	task.visible=live and ((active and (fleet or clean)) or away)
+	var here: bool=personal and active and current_id!="" and car.get("parkedAt")==current_id
+	travel.visible=live and active and (not away or display) and (personal or display or fleet)
+	travel.disabled=pending or (personal and current_id=="" and not car.get("parkedAt"))
+	travel.text=("Take home" if here or current_id=="" else "Drive to work") if personal else "Store vehicle  ·  Free this bay"
+	task.visible=live and ((active and (fleet or clean) and (not personal or here)) or away)
 	routes.visible=live and active and fleet and not away
 	task.disabled=pending
 	if away:
 		task.text="Collect "+Store.money(delivery.payoutCents)
 	elif fleet and routes.item_count:
 		var route: Dictionary=ledger.routes[routes.selected]
-		var valid: bool=route.bags<=stats.deliveryCapacity and route.km<=stats.rangeKm and (not route.cold or stats.coldChain)
-		task.text="Send   ·   "+Store.money(route.fee)+" base" if valid else "Needs refrigeration" if route.cold and not stats.coldChain else "Check range and capacity"
+		var valid: bool=stats.function>=route.required
 		task.disabled=pending or not valid
+		var seconds:=roundi(route.seconds*(105.-stats.function*5.)/100.)
+		task.text="Send  ·  %s net  ·  %d s"%[Store.money(route.payout-stats.upkeepCents),seconds] if valid else "Requires Function %d"%route.required
 	else:task.text="Clean   ·   $2"
 	order.text="" if not active else "Active   ·   "+v.tier+" "+v.style
+
+	if personal and active:
+		order.text=("At work" if here else "At another restaurant" if car.parkedAt else "At home")
+		if current_id=="":note.text="Found a restaurant or get hired to drive to work."
+
+func travel_to() -> void:
+	if not garage:
+		request("store")
+		return
+	for item in ledger.items:
+		if item.bay=="personal":
+			request("home" if item.parkedAt==current_id or current_id=="" else "park")
+			return
 
 func branch(i: int) -> void:
 	current_id=branches.get_item_metadata(i)
@@ -280,7 +327,7 @@ func purchase() -> void:
 
 func work() -> void:
 	var o: Variant=ledger.get("order")
-	request("collect" if o is Dictionary and o.vehicle!=null else "send" if chosen.zone=="Fleet" else "clean")
+	request("collect" if o is Dictionary and o.vehicle!=null else "send" if garage or chosen.zone=="Fleet" else "clean")
 
 func request(action: String) -> void:
 	if pending:return
@@ -289,7 +336,7 @@ func request(action: String) -> void:
 	describe()
 	var body:={"action":action,"restaurantId":current_id,"sku":chosen.variants[variation].key}
 	if action=="send":body.route=ledger.routes[routes.selected].id
-	api.post_json("/v1/restaurant/supplier",body,reply)
+	api.post_json("/v1/character/garage" if garage else "/v1/restaurant/supplier",body,reply)
 
 func reply(ok: bool,data: Dictionary,_code: int) -> void:
 	pending=false
@@ -297,9 +344,34 @@ func reply(ok: bool,data: Dictionary,_code: int) -> void:
 	if ok:
 		received=Time.get_ticks_msec()
 		ledger=data
-		funds.text="%s   ·   Sanitation %d"%[Store.money(data.cash),data.sanitation]
+		if garage:
+			funds.text="Personal cash   ·   "+Store.money(data.cash)
+			branches.clear()
+			if data.workplaces.is_empty():
+				current_id=""
+				branches.add_item("No current workplace")
+				branches.set_item_metadata(0,"")
+			else:
+				if current_id=="":current_id=data.workplaces[0].id
+				for w in data.workplaces:
+					branches.add_item(w.name)
+					branches.set_item_metadata(branches.item_count-1,w.id)
+					if current_id==w.id:branches.select(branches.item_count-1)
+				current_id=branches.get_item_metadata(branches.selected)
+		else:funds.text="%s   ·   Sanitation %d"%[Store.money(data.cash),data.sanitation]
 		if not routes.item_count:
-			for r in data.routes:routes.add_item("%s  ·  %d bags  ·  %d km"%[r.name,r.bags,r.km])
+			for r in data.routes:routes.add_item("%s   ·   Function %d"%[r.name,r.required])
+		if not restored:
+			restored=true
+			for entry in ledger.items:
+				if entry.bay!=("personal" if garage else "fleet"):continue
+				for i in matches.size():
+					for j in 6:
+						if matches[i].variants[j].key==entry.sku:
+							variation=j
+							names.select(i)
+							names.ensure_current_is_visible()
+							pick(i)
 	describe()
 	if not ok:note.text=data.get("error",{}).get("message","Check connection and try again")
 
@@ -353,7 +425,14 @@ func refresh() -> void:
 			contact(model)
 		var b: Button=card_buttons[i]
 		b.visible=shown
-		b.text=v.style+"     "+Store.money(v.priceCents)+"     +%d"%v.stats[chosen.benefit]
+		b.text=v.style+"     "+Store.money(v.priceCents)
+		b.add_theme_font_size_override("font_size",14)
+		b.tooltip_text=""
+		if v.stats.has("form"):
+			b.text+="\nForm %d  ·  Function %d  ·  Upkeep %s"%[v.stats.form,v.stats.function,Store.money(v.stats.upkeepCents)]
+			b.add_theme_font_size_override("font_size",12)
+			b.tooltip_text="Upkeep per shift" if chosen.bay=="display" or chosen.get("socket")=="tabletop" or chosen.has("ground") else "Upkeep per trip"
+		elif not chosen.has("socket"):b.text+="     +%d"%v.stats[chosen.benefit]
 		tint(b,i==variation)
 		b.size=Vector2(minf(cw-32,247),40)
 		b.position=Vector2(cx-b.size.x*.5,cy+ch*.5-19)
@@ -453,7 +532,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func proof(folder: String) -> void:
 	paused=true
-	for id in ["catering-van","string-mop","scrub-sponge","upright-vacuum","street-marquee","insulated-delivery-scooter","display-roadster","open-sign","mobile-food-truck","reach-in-refrigerator","stand-mixer","produce-crate","use-string-mop","use-upright-vacuum","use-scrub-sponge"]:
+	for id in ["vesper-wedge-supercar","riviera-open-speedster","zenith-track-special","boardwalk-surf-wagon","catering-van","string-mop","scrub-sponge","upright-vacuum","street-marquee","insulated-delivery-scooter","display-roadster","open-sign","mobile-food-truck","reach-in-refrigerator","stand-mixer","produce-crate","use-string-mop","use-upright-vacuum","use-scrub-sponge"]:
 		for i in matches.size():
 			if matches[i].id==id.trim_prefix("use-"):
 				single=id.begins_with("use-")

@@ -15,8 +15,8 @@ function add(label,prefix,numbers,main=[]) {
     const r=entries.get(key);
     const f = r.fields ?? {}, title = f.Placement?.Collection;
     return {key, title: main.includes(n) ? title : r.name, tier:r.tier || "", price:r.price,
-      line:main.includes(n), style:r.tag, stats:f["Restaurant stats"] ?? f["Equipment modifiers"] ?? {},
-      upkeep: f.Maintenance?.Upkeep, durability:f.Maintenance?.Durability};
+      line:main.includes(n), style:r.tag, stats:f.Ratings ?? f["Restaurant stats"] ?? f["Equipment modifiers"] ?? {},
+      upkeep: f.Ratings?.Upkeep ?? f.Inventory?.Upkeep, durability:f.Maintenance?.Durability};
   });
   items.sort((a,b)=>(a.price??Infinity)-(b.price??Infinity)||a.key.localeCompare(b.key));
   groups.push({label,kind:prefix,items});

@@ -1,7 +1,8 @@
 // Build a transient snapshot using the same service and SQLite schema as a real shift.
 import fs from "node:fs";
 import {randomUUID} from "node:crypto";
-import {supplier} from "../../dist/server/supplier.js";
+import {editParking,expandRestaurant} from "../../dist/server/layout-service.js";
+import {garage,supplier} from "../../dist/server/supplier.js";
 import {creatorPatch} from "../../dist/server/creator.js";
 import {signup} from "../../dist/server/auth.js";
 import {createDatabase} from "../../dist/server/database.js";
@@ -27,6 +28,11 @@ try {
     if(available.treasury_cents<1000000)db.prepare("UPDATE restaurants SET treasury_cents=1500000 WHERE id=?").run(r.id);
     supplier(db,content,owner,{action:"buy",restaurantId:r.id,sku});
   }
+  db.prepare("UPDATE restaurants SET treasury_cents=1500000 WHERE id=?").run(r.id);
+  expandRestaurant(db,content,owner,r.id,{addHeight:1});
+  for (const [bay,slot,sku] of [[0,"front","wheel-stop-10"],[1,"side","bollard-11"],[2,"space","marked-parking-bay-10"],[2,"front","wheel-stop-20"],[2,"side","ev-charger-10"]])
+    editParking(db,content,owner,r.id,{bay,slot,sku});
+  garage(db,content,account,{action:"buy",sku:"vesper-wedge-supercar-10"});
   const look=creatorPatch({head:11,hair:16,beard:1,tone:8,top:0,apron:0,legs:1,shoes:0,broad:true,earrings:false,towel:true,hair_primary:"281e1c",hair_secondary:"db9452",primary:"30534c",secondary:"ecd39d"});
   db.prepare("UPDATE characters SET creator_json=? WHERE id=?").run(look.record,account.characterId);
   const {snapshot}=live.join(account,shift.id,{kind:"employee",roleId:"server"});

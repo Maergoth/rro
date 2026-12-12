@@ -10,6 +10,10 @@ echo Open this folder's project.godot with Godot 4.4.1 and press F5.
 pause
 exit /b 1
 :play
+if /i "%~1"=="garage" (
+    start "" "%ENGINE%" --path . --log-file "%TEMP%\RRO-Garage.log" res://supplier.tscn -- --garage
+    exit /b
+)
 if /i "%~1"=="supply" (
     start "" "%ENGINE%" --path . --log-file "%TEMP%\RRO-Suppliers.log" res://supplier.tscn
     exit /b

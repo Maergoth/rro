@@ -5,8 +5,16 @@ var grammar := "process"
 var phase_index := 0
 var elapsed := 0.0
 var pulse := 0.0
+var band: Dictionary={}
+var clock_offset:=0.
+
+func marker() -> float:
+	if band.is_empty():return 0.
+	var ms:=Time.get_unix_time_from_system()*1000.+clock_offset-float(band.start)
+	return 1.-absf(fposmod(ms,float(band.period))*2./float(band.period)-1.)
 
 func configure(new_grammar: String, new_phase: int) -> void:
+	if grammar==new_grammar and phase_index==new_phase:return
 	grammar = new_grammar
 	phase_index = new_phase
 	elapsed = 0.0
@@ -20,6 +28,18 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	draw_style_box(make_box(Color("111a1d"), Color("2b4147"), 1), Rect2(Vector2.ZERO, size))
 	var area := Rect2(18, 18, maxf(10, size.x - 36), maxf(10, size.y - 36))
+	if not band.is_empty():
+		var level:=marker()
+		var hit:=absf(level-float(band.center))<=float(band.radius)
+		var x:=area.position.x+level*area.size.x
+		label("TIME YOUR ACTION",Vector2(18,25),Color("abcac0"),13)
+		draw_rect(Rect2(18,48,area.size.x,40),Color("344447"))
+		var bounds:=Rect2(18+(band.center-band.radius)*area.size.x,48,band.radius*2*area.size.x,40)
+		draw_rect(bounds,Color("86ddb4") if hit else Color("33765d"))
+		draw_rect(bounds,Color("adf7d5"),false,2.)
+		draw_line(Vector2(x,39),Vector2(x,98),Color("faca69"),6.)
+		label("NOW   /   SPACE" if hit else "Press SPACE inside the box",Vector2(18,122),Color("faca69") if hit else Color("e6eade"),16)
+		return
 	match grammar:
 		"dialogue": draw_dialogue(area)
 		"orchestration": draw_orchestration(area)

@@ -6,13 +6,14 @@ import blf
 from mathutils import Vector
 
 path=Path(bpy.data.filepath)
-assert path.name=="RRO-Operations.blend"
+assert path.name in ("RRO-Operations.blend","RRO-Garage.blend")
 items=json.loads((path.parents[2]/"packages/game-data/operations.json").read_text())["items"]
 groups={c.name[:4]:c for c in bpy.context.scene.collection.children}
+items=[i for i in items if i["code"] in groups]
 assert len(groups)==len(items) and all(x["code"] in groups for x in items)
 choices=[(x["code"],x["code"]+"   "+x["name"],x["zone"]) for x in items]
 keys=[]
-index=3
+index=0 if path.name=="RRO-Garage.blend" else 3
 
 def focus():
     item=items[index]

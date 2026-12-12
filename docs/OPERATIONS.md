@@ -1,62 +1,91 @@
-# Opening a restaurant
+# Crew, property and supplier handoff
+
+Read the [design book](../output/pdf/RRO-Game-Design.pdf) before planning the next feature. Its [31 stories](design/SERVICE.md) explain the rules from the player's perspective. The [crew drills](design/DRILLS.md) exercise handoffs across roles. The source alpha is a native Godot client, TypeScript simulation and SQLite database.
 
 ## Play the first loop
 
-Use Node 24+, Godot 4.4.1 and two terminals at the repository root. Run `npm ci` for a clean checkout. Run `npm run build`, then `npm run dev:server`. Start the client with `godot --headless --path apps/client-godot --import` followed by `godot --path apps/client-godot`. The development server defaults to loopback. Use an isolated database for playtests.
+The repository has four distinct entry points. Use Node 24+ and Godot 4.4.1. Windows launchers use the local Godot binary if available, then the `GODOT` environment variable or `godot` on PATH. Start from an extracted, writable checkout. The launchers can install missing Node packages.
 
-1. Create an account. Try Face 12, Undercut and two hair colors. Try both builds. In **Shop**, select Server, buy Balanced Service Pen and equip it. The $9 purchase leaves $34,991 from the initial $35,000. Role inventory purchases are immediate. Save the look, choose a region and log in again.
-2. Take a server job and clock in. Use the movement keys, turn the camera with Q and E, and switch to the overhead grid. Compare the selected character with the creator. State and gear come from the active shift role. Changing the role filter in the shop only previews that kit.
-3. Found a restaurant and return home. Choose **Restaurant supply & deliveries**. Buy a cargo bicycle and a chalkboard menu from the restaurant treasury. Each acquisition becomes active in its own slot. Choose another owned option with **Set active**.
-4. Send a neighbourhood lunch. The server charges the trip cost and marks the fleet vehicle away. The base bicycle carries two bags and has three kilometres of range. The two kilometre trip takes twelve game minutes, or three real minutes at 4×. Collect once after the timer ends. A display vehicle stays parked while a delivery runs. Only a refrigerated truck can take the chilled route.
-5. Try a string mop or scrub sponge. Select **Inspect selection** for the hand contact rehearsal. **Clean** costs $2 per pass, raises sanitation to a maximum of 100 and starts a shared recovery interval. The preview can play without committing a purchase.
-
-![A live owner delivery](../artwork/review/dispatch.png)
-
-## Coverage and decisions
-
-| Inventory | Current use | Next check |
+| Entry point | What to test | Lifetime |
 | --- | --- | --- |
-| 607 base models and 3,668 game PNGs | 229 furniture definitions with paired designs, construction, inventory, staff, props, floor and UI assets. The 40 activity and skill symbols remain 2D. | Inspect packed exports, wall visibility and crowded movement on a second machine. |
-| 61 wardrobe parts | Creator and live staff share one skeleton. Twenty numbered faces, 21 hair selections, four color channels and a fixed head ratio. | Character geometry is provisional. Preserve painted features, palette keys, silhouettes, role IDs and equipment contacts during replacement. |
-| 252 supplier families | 18 departments, six options per family. All 1,512 models load in the studio. Each family has a Blender collection, contact sheet, nominal dimensions, prices and motion target. | Review the [opening list](../planning/OPENING_LIST.md) against a specific menu and premises. Ingredients are representative. Individual regional recipes, regulation-specific equipment and every brand or consumable size remain open. |
-| 31 owner families | Seven delivery vehicles, three display cars, seven sign choices and fourteen cleaning tools. One active item per slot and restaurant. | Test multiple venues per owner and verify economic tuning before expanding capacity. |
-| 221 review families | These appear in the book and supplier viewer. Their effect numbers are proposed. Each item uses a shared shape recipe with tier details. Some options differ mainly in trim, proportions and material. | Give each family an actual use event, resource cost and collision treatment before enabling purchase. |
-| Seven staff previews | String mop, microfiber mop, push broom, upright vacuum, scrub sponge, scouring pad and cleaning cloth. | Verify full-body clearance. The actor previews are local. Cleaning currently applies through a server command. |
-| Other action targets | Wheels, hinges, rotors and portable items use shared object motion. Placement and some action IDs are static or schematic. | Author staff contacts, ingredient state changes, delivery handoffs and seated transitions for the chosen replacement actor. |
+| [Play alpha](../Play%20alpha.cmd) | Dinner Rush, role selection, map, ready check, guests, timing, results and retry | One host process and a fresh in-memory world |
+| [Join alpha](../Join%20alpha.cmd) | A second account for another worker or a visiting rival on the same PC | Open in the lobby. Closing the host ends the session |
+| [Try ownership](../Try%20ownership.cmd) | Start with a $35,000 wallet, pick a property, build and open | Disposable |
+| [Try restaurant](../Try%20restaurant.cmd) | A furnished house, a sports car, commercial vehicle, anchors and deliveries with extra practice money | Disposable |
 
-The recipes and balance numbers are design choices for this branch. An owner can activate one fleet vehicle, display, sign and cleaning implement at once. The parking strip is visual space outside the playable grid. No player path crosses it. A displayed car contributes its curb appeal and a sign contributes its walk-in value as percentage points on the delivery fee at dispatch. The fleet's bag capacity, range, cold storage, trip fee and time affect routes. Durability, fuel-use scores, lot space and other secondary stats are proposals. There is no wear simulation yet. The four fixed delivery offers do not consume cooked dishes yet.
+For the persistent game, run `npm ci` and `npm run build` at the root, then `npm run dev:server`. In a second terminal run `godot --headless --path apps/client-godot --import` and `godot --path apps/client-godot`. Default host is loopback. Create a character, save appearance, choose a home region, then use Find Work or Become an owner. Job applications currently hire immediately. Employees clock back into the same restaurant. To challenge another house, join its live shift as a guest while employed in the region.
+
+A full account shift currently runs four real hours. The long-term crew booking is a separate 60-minute design. Dinner Rush shares the actual server's task and review logic with a three-minute cutoff. The [rehearsal controller](../apps/server/src/rehearsal.ts) is injected only by [alpha.mjs](../tools/three/alpha.mjs) into its temporary local database. It sets jobs and grants a furnished house for the round. Never wire it into the persistent launcher. `run/alpha-port.txt` contains only a local port. Tokens stay in the child environment.
+
+## Crew and competition
+
+- Each human takes one duty. Two slots each for Server, Cook and Host / Busser and one each for Dishwasher, Manager, Chef and Owner give ten working seats. The rehearsal can seat two visiting players too. Vacant roles use NPC service. A second open seat in a human-run role does not add another autonomous operator.
+- The host seats a party. Server greeting, drinks, interview and seat order lead to cook heat control and chef inspection. Delivery, follow-up, dessert and split payment return to the server. A host reset closes the visit. Other role queues can add work alongside this chain. Do not advance it for an extra guest request.
+- Use `GET /v1/restaurants/:id/crew` for the private team and public competitors. Only employees and the owner can see this roster. `GET /v1/regions/:id/restaurants` exposes aggregate market figures. [market.ts](../apps/server/src/market.ts) counts NPC party sizes across shifts by region and five-minute window. A departure frees capacity and leaves the arrival spent. A shift reopening cannot refill the pool. [S13 and S14](design/SERVICE.md#s13--reviews-become-demand--source) cover the arithmetic.
+- `guest.challenge` accepts one of five requests, one of five dimensions, an intensity and an optional untouched task from that party. [rivalry.ts](../apps/server/src/rivalry.ts) owns the price rounded to 50 cents, 45-second cooldown, visit/party/shift caps and counterplay. Costs come from the guest's wallet. Only completed work contributes evidence. The same restaurant cannot purchase its own challenges.
+- In the rehearsal the server computes a moving target from the task timestamp and phase. Controlled actions inside the band add eight points. Outside, the action loses at least 22 and at most 58. Risk starts at 43. Off-role assistance costs 18. Repeated or stale phase submissions fail. The twelve existing work presentations are a foundation for specialist games. The rehearsal uses one timed control for all seven roles.
+- The crew needs three completed human tasks per working player in aggregate, rounded mean quality at least 70 and one reviewed party. Guests separately see whether pressure landed. Ending early scores actual work to that point. Rehearsal progress survives round changes while the host stays open. A new region has its own house and demand history.
+
+## Form, Function and Upkeep
+
+| Category | Form | Function | Cost unit |
+| --- | --- | --- | --- |
+| Plot | Relative customer draw | Access, arrival satisfaction and furniture wear | Land upkeep each settled shift |
+| Indoor furnishing | Ambience, comfort and community | Cleanability, reliability and service strength | Authored rate or 0.4% of price each shift, plus separate cleaning and repair costs |
+| Floor | Ambience projection | Sanitation projection | Distinct painted cells. Fatigue, wet traffic and local wear remain [proposals](SHIFT_TRADEOFFS.md) |
+| Tabletop and outdoor items | Ambience | Service support | Per shift |
+| Vehicles | Bonus on other offers while parked | Jobs and travel time | Delivery proceeds or per shift for display |
+| Worn gear | Appearance is separate | Role-dependent modifiers | Replacement cost spread over completed tasks. Consumables spend units |
+
+[ratings.ts](../apps/server/src/ratings.ts) is shared with the catalog tools. Keep the zero-to-ten comparison fields simple. Read underlying values at the appropriate gameplay event. The $9 click pen costs nine cents per task. Charge upkeep against that task's reward at most, write the inventory event and retain the item.
+
+A personal driver keeps 70% of the quoted gross less vehicle upkeep. The venue keeps the rest of the gross split. Active signs and other cars add up to 35% at dispatch. The moving vehicle loses its bonus while away but holds its bay. A base Vesper has Form 7 and Function 2. A $27 lunch takes 114 seconds and clears $9.70 for the driver and $8.10 for the venue. The base catering van has Form 2 and Function 7. Function gates lunch, office, wedding and chilled trips at 1, 4, 7 and 10. Each point over one saves five percent of base duration. Only a qualifying refrigerated model meets the last gate. These are fixed jobs. Recipe stock, physical transfers and road simulation remain open.
 
 ## Data and save contracts
 
+- [plots.ts](../apps/server/src/plots.ts) issues nine deterministic offers in `GET /v1/bootstrap`. Send `POST /v1/restaurants` with `name`, `regionId`, `concept`, `style`, `plotId`, `ownerOptIn: true` and optional `finance: true`. Recompute the offer using the authenticated character. Save a copy to `restaurant_plots`. Cash pays the full price or the deposit rounded up to 20%. The house starts with $8,000. Credit is interest-free up to $50,000. Closeout pays up to $250 of principal from available treasury. Employees cannot draw the loan, clear land or accept the debt.
+- [layout-service.ts](../apps/server/src/layout-service.ts) owns indoor cells and connections. `POST /v1/restaurants/:id/layout/expand` takes initial `width,height` in half-metre cells on vacant land, then `addWidth,addHeight`. The minimum first room is 8 by 8. Charge $18 per cell. Reserve both sides of the new door. The first shell currently starts at the northwest corner. East and south strips are implemented.
+- [parking.ts](../apps/server/src/parking.ts) validates `/layout/lot` actions `place`, `move`, `swap`, `remove`, `clear`, `borrow` and `repay`. Use metre coordinates `x,z` on a quarter-metre grid and rotations 0, 90, 180 or 270. `/layout/parking` takes a zero-based bay and `space`, `front` or `side`. The street occupies the south edge. Available bays cost land. Marking, front stop and one side accessory have independent slots. Include `replaceSku` for a replacement. `/layout/objects/:objectId/fitting` accepts a compatible tabletop on F002 or F018. Swaps charge the full replacement cost. Removing a fitting gives no refund.
+- [supplier.ts](../apps/server/src/supplier.ts) handles `POST /v1/restaurant/supplier` with `restaurantId` and `action` set to `view`, `buy`, `select`, `store`, `send`, `collect` or `clean`. Send `sku` and `route` where appropriate. `POST /v1/character/garage` handles personal vehicles with `park` and `home` for commuting. Validate eligibility, ownership and money inside the transaction. One outstanding order per fleet and one per driver. The quoted payout and return time survive restarts. The current cleaning action costs $2 and has a common recovery interval.
 - [creator.ts](../apps/server/src/creator.ts) validates the creator record for `PATCH /v1/character/appearance`. Send a `creator` object containing zero-based `head`, `hair`, `tone`, `beard`, `top`, `apron`, `legs` and `shoes`, booleans `broad`, `earrings` and `towel`, and six-digit RGB strings without a leading hash for `primary`, `secondary`, `hair_primary` and `hair_secondary`. The server rejects extra fields. Keep public appearance independent of balances and ownership. Online trays and tools come from equipped item IDs. The studio saves a separate practice wallet. The older local hair swatch is converted on load.
 - [world-rules.json](../packages/game-data/core/world-rules.json) sets personal starting cash and walk speed. The new pace is two half-metre cells per second, down from 4.5 cells per second. The studio loops at 110 steps per minute. A live stride advances by distance travelled divided by 1.08 m. The loaded foot is stationary relative to the ground during flat stance. Keep the hand level while serving. Recheck task deadlines after movement changes.
-- [supplier.ts](../apps/server/src/supplier.ts) accepts `POST /v1/restaurant/supplier` with `restaurantId` and one of `view`, `buy`, `select`, `send`, `collect` or `clean` as `action`. Include `sku` for item actions and `route` for dispatch. Resolve each SKU from [operations.json](../packages/game-data/operations.json) on the server. Route data, payout and availability come from the server. A restaurant can have one outstanding delivery. Repeated collects, duplicate purchases and insufficient funds roll back. The dispatch row persists across restarts. The active selections appear in `restaurant.frontage` in snapshots.
-- Existing databases receive `creator_json` on characters and tables `restaurant_supplies` and `restaurant_dispatch` at startup. The original character color columns remain usable. The established role shop and inventory endpoints still own gear and cash. Current shoe purchases select one of two fitted footwear meshes and the serving tray uses the rigged tray. Check handheld, apron, headset and glove placement visually, especially in simultaneous loadouts.
 
-## Rebuild the art and run checks
+## Art coverage and rebuild
 
-The art lives in editable Blender files and code. The generator emits Blender objects and GLB buffers from the same mesh arrays. Direct manual changes to a .blend file are not imported by the generator. Save manual variations separately. Run the following from a clean checkout after changing the recipes.
+[Opening list](../planning/OPENING_LIST.md) and [illustrated catalog](../artwork/supplies.html) cover 264 supplier families in 19 departments. Each offers three grades and two styles. The 59 working families comprise seven fleet, three display, seven signs, fourteen cleaning, twelve personal vehicles, six parking fittings, four tabletop and six outdoor families. The other 205 use proposed effects. The shapes share recipes. Some variants differ mainly in trim or materials. Seven cleaning contacts are rehearsed. A motion ID alone does not mean a worker animation is integrated.
+
+The six [editable Blender projects](../artwork/source) contain the rebuilt library, Fine contour, studies, 252 operations collections, 12 vehicle collections and six land obstacles. Blender 5.3.1 reopened them successfully. The audit checks missing dependencies and geometry fingerprints. The Godot walk and game gestures also need their scripts. Back up manual changes before running generators. Generated GLBs and native objects share input arrays. Regenerating does not import manual edits.
 
 ```sh
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/three/check-sources.py
 node tools/three/operations.mjs
-blender --background --factory-startup --python-exit-code 1 --python tools/three/operations.py
+blender -b --factory-startup --python-exit-code 1 -P tools/three/operations.py
+blender -b --factory-startup --python-exit-code 1 -P tools/three/operations.py -- --garage
+blender -b --factory-startup --python-exit-code 1 -P tools/three/operations.py -- --land
 godot --path artwork/3d --disable-vsync --script ../../tools/three/supply-sheets.gd
 node tools/three/supply-book.mjs
 node tools/three/shop.mjs
 npm run verify
+npm run smoke:server
 godot --headless --path apps/client-godot --import
-godot --headless --path apps/client-godot --script ../../tools/three/check-supplier.gd
+node tools/three/alpha.mjs --test
+node tools/three/alpha.mjs --test --full
+node tools/three/try-restaurant.mjs --test --market
 node tools/three/owner-fixture.mjs
 node tools/three/live-fixture.mjs
 godot --headless --path apps/client-godot --script ../../tools/three/check-live.gd
+godot --headless --path apps/client-godot --script ../../tools/three/check-supplier.gd
 ```
 
-Set `GODOT` to the console executable if `godot` is missing from PATH. Add `--render` to the owner fixture for screenshots. The fixture uses an in-memory database and loopback. The [wardrobe checks](MODEL_HANDOFF.md#checking-the-fit) cover 576 swaps, 420 face and hair pairings and 175,126 compatible garment pairs across 98 poses. The supplier test loads every variant and samples 1,344 palm targets within 3 mm. Neither test proves that every tool misses every garment in every frame. The source alpha has no newly verified Windows export.
+Use `--render` on the single-client fixture to capture real views. The full rehearsal opens two headless clients and takes three real minutes. [Wardrobe checks](MODEL_HANDOFF.md#checking-the-fit) cover 576 swaps, 420 face and hair pairings and 175,126 compatible garment pairs across 98 poses. Supplier checks load 1,584 choices and sample 1,344 palm targets. They cannot certify every contact or cloth transition.
 
 ## Next playable work
 
-1. **Fulfil an order from stock.** Connect one office lunch to a recipe, sealed container, shelf and courier. Reserve stock, recheck it on dispatch and release it on cancellation. Debit once. Test two clients competing for the same order, timeout and a restart before collection.
-2. **Walk to the work.** Use the existing server collision rules and the RRO-101 layout cache plan. Define an approach cell and service direction on each enabled station. Keep a blocked path from consuming stock. Validate aisle occupancy and turning clearance on all four axes.
-3. **Make contact matter.** Start with one spill. Claim a mop, play the handle stroke and fire the sanitation event at contact. Check the claim on the server. Recover cleanly if the tool is removed or a worker disconnects. Reuse this structure for the dish station and sponge.
-4. **Expand purchases by department.** Receiving, cold storage and pantry come first, followed by prep, hot line, drinks and service. Require a measured cost, capability, failure state and effect for each new item. Compare demand, food waste, staff effort and margin for Patchwork, Service and Signature before promoting more preview stats.
-5. **Verify the destination build.** Package GLBs as raw buffers, load the staged supply index in a clean export, repeat the owner and employee flows with two clients, then check server restart, camera turns, departures and failed purchases.
+1. Take one party from a physical seat through reset. Use stable IDs in the workboard, table label, kitchen rail and bill. Keep the approach and exit clear. Replace random table labels and represent the waiting party in 3D. Build a real seat-memory game and a heat window before adding more activities.
+2. Give each shift booking its own captain, invite list, UTC deadline and acknowledged relief. Test a second machine on an explicitly provisioned secure server before promising remote play. Current demo credentials and role assignment belong only in a throwaway world.
+3. Bind one office lunch to stock, a pickup shelf and one driver. Interrupt twice during transfer. Follow [S27 and S28](design/SERVICE.md#s27--make-the-order-physical--target) for stock, incident recovery and contact checks. Keep settlement idempotent.
+4. Promote new supplies only after a successful use, refusal, cost, effect and animation check. Extend failure warnings and define debt settlement on closure. Test an exported client on a clean machine. This handoff ships a source alpha.
+
+## Maintain the book
+
+Edit [SERVICE.md](design/SERVICE.md) and [DRILLS.md](design/DRILLS.md), the seven duty tables in [ROLE_GAMEPLAY_OPEN_SHIFTS.md](ROLE_GAMEPLAY_OPEN_SHIFTS.md) and the world and role packs. Run `python tools/design/book.py` with ReportLab, Calibri and Georgia installed. Set `RRO_BOOK_FONTS` to the font folder if needed. It checks activity alignment, counts and page overflow. Verify the contents links and review the rendered book before committing.

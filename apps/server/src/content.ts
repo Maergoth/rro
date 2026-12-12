@@ -1,3 +1,4 @@
+import { equipmentUpkeep, furnitureUpkeep, furnitureRatings, floorRatings } from "./ratings.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -12,8 +13,8 @@ function readOptional<T>(path: string, fallback: T): T {
 }
 
 export interface SupplierItem {
-  bay: "display" | "fleet" | "sign" | "clean" | null;
-  zone: string; motion: string; name: string; variants: Array<{key: string; priceCents: number; stats: Record<string,number>}>;
+  bay: "display" | "fleet" | "sign" | "clean" | "personal" | null;
+  id: string; ground?:[number,number]; socket?:"bay"|"front"|"side"|"tabletop"; recipe: string; zone: string; motion: string; name: string; variants: Array<{key: string; tier:string; style:string; priceCents: number; stats: Record<string,number>}>;
 }
 
 export interface ContentRegistry {
@@ -115,6 +116,11 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     roleSlots: Object.fromEntries([...roleEquipmentRoleSlots.entries()].map(([roleId, slots]) => [roleId, [...slots]])),
     items: [...roleEquipment.values()],
   };
+  for(const item of roleEquipmentCatalog.items)item.upkeepCents=equipmentUpkeep(item);
+  for(const item of furniture.values()){
+    item.ratings=furnitureRatings(item.stats);
+    item.upkeepCents=furnitureUpkeep(item);
+  }
   const iconIds = new Set<string>();
   for (const [roleId, slotIds] of Object.entries(roleEquipmentCatalog.roleSlots)) {
     if (!resolved.has(roleId)) throw new Error(`Role-equipment loadout references unknown role ${roleId}.`);
@@ -161,6 +167,7 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     contentPacks: manifest.packs.map((pack) => ({ id: pack.id, enabled: pack.enabled, directory: pack.directory })),
   };
 
+  for(const surface of content.construction.surfaces)Object.assign(surface,{ratings:floorRatings(surface.stats)});
   for (const role of content.roles.filter((item) => item.kind === "base")) {
     if (role.skills.length !== 28) throw new Error(`${role.id} must compile to exactly 28 V1 skills; got ${role.skills.length}.`);
     if (role.activityIds.length < 10) throw new Error(`${role.id} needs at least ten continuous-work activities.`);

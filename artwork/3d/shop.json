@@ -84,7 +84,8 @@
         "shared",
         "footwear",
         "budget"
-      ]
+      ],
+      "upkeepCents": 1
     },
     {
       "id": "compression-service-shoes",
@@ -126,7 +127,8 @@
         "shared",
         "footwear",
         "endurance"
-      ]
+      ],
+      "upkeepCents": 3
     },
     {
       "id": "magnetic-pocket-flashlight",
@@ -167,7 +169,8 @@
         "shared",
         "inspection",
         "utility"
-      ]
+      ],
+      "upkeepCents": 1
     },
     {
       "id": "manager-service-clipboard",
@@ -196,7 +199,8 @@
         "manager",
         "planning",
         "analog"
-      ]
+      ],
+      "upkeepCents": 1
     },
     {
       "id": "manager-radio-headset",
@@ -225,7 +229,8 @@
         "manager",
         "communication",
         "electronic"
-      ]
+      ],
+      "upkeepCents": 3
     },
     {
       "id": "manager-floor-plan-folio",
@@ -254,7 +259,8 @@
         "manager",
         "layout",
         "reference"
-      ]
+      ],
+      "upkeepCents": 1
     },
     {
       "id": "manager-recovery-cards",
@@ -283,7 +289,8 @@
         "manager",
         "recovery",
         "guest"
-      ]
+      ],
+      "upkeepCents": 8
     },
     {
       "id": "manager-morale-candy-tin",
@@ -309,7 +316,8 @@
         "manager",
         "consumable",
         "morale"
-      ]
+      ],
+      "upkeepCents": 0
     },
     {
       "id": "manager-incident-seal-kit",
@@ -335,7 +343,8 @@
         "manager",
         "consumable",
         "compliance"
-      ]
+      ],
+      "upkeepCents": 0
     },
     {
       "id": "owner-leather-ledger",
@@ -364,7 +373,8 @@
         "owner",
         "finance",
         "analog"
-      ]
+      ],
+      "upkeepCents": 1
     },
     {
       "id": "owner-operations-tablet",
@@ -393,7 +403,8 @@
         "owner",
         "technology",
         "analytics"
-      ]
+      ],
+      "upkeepCents": 15
     },
     {
       "id": "owner-lease-calculator",
@@ -422,7 +433,8 @@
         "owner",
         "finance",
         "planning"
-      ]
+      ],
+      "upkeepCents": 2
     },
     {
       "id": "owner-tasting-notebook",
@@ -451,7 +463,8 @@
         "owner",
         "concept",
         "menu"
-      ]
+      ],
+      "upkeepCents": 12
     },
     {
       "id": "owner-networking-cards",
@@ -477,7 +490,8 @@
         "owner",
         "consumable",
         "networking"
-      ]
+      ],
+      "upkeepCents": 0
     },
     {
       "id": "owner-market-scout-pass",
@@ -503,7 +517,8 @@
         "owner",
         "consumable",
         "research"
-      ]
+      ],
+      "upkeepCents": 0
     },
     {
       "id": "server-click-pen",
@@ -532,7 +547,8 @@
         "server",
         "pen",
         "orders"
-      ]
+      ],
+      "upkeepCents": 9
     },
     {
       "id": "server-waterproof-order-pad",
@@ -561,7 +577,8 @@
         "server",
         "orders",
         "allergy"
-      ]
+      ],
+      "upkeepCents": 5
     },
     {
       "id": "server-waiters-corkscrew",
@@ -590,7 +607,8 @@
         "server",
         "wine",
         "tableside"
-      ]
+      ],
+      "upkeepCents": 1
     },
     {
       "id": "server-cork-tray",
@@ -619,7 +637,8 @@
         "server",
         "tray",
         "control"
-      ]
+      ],
+      "upkeepCents": 2
     },
     {
       "id": "server-palate-mints",
@@ -645,7 +664,8 @@
         "server",
         "consumable",
         "presentation"
-      ]
+      ],
+      "upkeepCents": 0
     },
     {
       "id": "server-stain-rescue-pen",
@@ -671,7 +691,8 @@
         "server",
         "consumable",
         "cleaning"
-      ]
+      ],
+      "upkeepCents": 0
     },
     {
       "id": "dish-high-pressure-nozzle",
@@ -700,7 +721,8 @@
         "dishwasher",
         "sprayer",
         "throughput"
-      ]
+      ],
+      "upkeepCents": 2
     },
     {
       "id": "dish-silicone-rack-hook",
@@ -729,7 +751,8 @@
         "dishwasher",
         "rack",
         "safety"
-      ]
+      ],
+      "upkeepCents": 1
     },
     {
       "id": "dish-digital-test-reader",
@@ -758,7 +781,8 @@
         "dishwasher",
         "chemistry",
         "sanitation"
-      ]
+      ],
+      "upkeepCents": 5
     },
     {
       "id": "dish-steam-gauntlets",
@@ -787,7 +811,8 @@
         "dishwasher",
         "protective",
         "heat"
-      ]
+      ],
+      "upkeepCents": 3
     },
     {
       "id": "dish-enzymatic-detergent",
@@ -813,7 +838,8 @@
         "dishwasher",
         "consumable",
         "detergent"
-      ]
+      ],
+      "upkeepCents": 0
     },
     {
       "id": "dish-deliming-pouch",
@@ -839,7 +865,8 @@
         "dishwasher",
         "consumable",
         "maintenance"
-      ]
+      ],
+      "upkeepCents": 0
     },
     {
       "id": "chef-forged-knife",
@@ -868,7 +895,8 @@
         "chef",
         "knife",
         "prep"
-      ]
+      ],
+      "upkeepCents": 5
     },
     {
       "id": "chef-folding-thermometer",
@@ -897,7 +925,8 @@
         "chef",
         "thermometer",
         "safety"
-      ]
+      ],
+      "upkeepCents": 3
     },
     {
       "id": "chef-plating-tweezers",
@@ -926,7 +955,8 @@
         "chef",
         "plating",
         "precision"
-      ]
+      ],
+      "upkeepCents": 2
     },
     {
       "id": "chef-tasting-spoon-wallet",
@@ -955,7 +985,8 @@
         "chef",
         "palate",
         "sanitation"
-      ]
+      ],
+      "upkeepCents": 3
     },
     {
       "id": "chef-diamond-sharpening-strip",
@@ -981,7 +1012,8 @@
         "chef",
         "consumable",
         "blade-care"
-      ]
+      ],
+      "upkeepCents": 0
     },
     {
       "id": "chef-palate-rinse",
@@ -1007,7 +1039,8 @@
         "chef",
         "consumable",
         "palate"
-      ]
+      ],
+      "upkeepCents": 0
     },
     {
       "id": "cook-fish-turner",
@@ -1036,7 +1069,8 @@
         "cook",
         "turner",
         "saute"
-      ]
+      ],
+      "upkeepCents": 1
     },
     {
       "id": "cook-four-channel-timer",
@@ -1065,7 +1099,8 @@
         "cook",
         "timer",
         "multitask"
-      ]
+      ],
+      "upkeepCents": 2
     },
     {
       "id": "cook-bottle-holster",
@@ -1094,7 +1129,8 @@
         "cook",
         "organization",
         "sauce"
-      ]
+      ],
+      "upkeepCents": 2
     },
     {
       "id": "cook-chainmail-cut-glove",
@@ -1123,7 +1159,8 @@
         "cook",
         "protective",
         "prep"
-      ]
+      ],
+      "upkeepCents": 3
     },
     {
       "id": "cook-pan-seasoning-wipe",
@@ -1149,7 +1186,8 @@
         "cook",
         "consumable",
         "station-care"
-      ]
+      ],
+      "upkeepCents": 0
     },
     {
       "id": "cook-burn-gel-sachet",
@@ -1175,7 +1213,8 @@
         "cook",
         "consumable",
         "safety"
-      ]
+      ],
+      "upkeepCents": 0
     },
     {
       "id": "host-reservation-book",
@@ -1204,7 +1243,8 @@
         "host-busser",
         "reservations",
         "analog"
-      ]
+      ],
+      "upkeepCents": 6
     },
     {
       "id": "host-seating-tablet",
@@ -1233,7 +1273,8 @@
         "host-busser",
         "seating",
         "technology"
-      ]
+      ],
+      "upkeepCents": 12
     },
     {
       "id": "host-brass-crumb-scraper",
@@ -1262,7 +1303,8 @@
         "host-busser",
         "reset",
         "appearance"
-      ]
+      ],
+      "upkeepCents": 1
     },
     {
       "id": "host-bus-tub-harness",
@@ -1291,7 +1333,8 @@
         "host-busser",
         "bussing",
         "carrying"
-      ]
+      ],
+      "upkeepCents": 2
     },
     {
       "id": "host-sanitizer-caddy-refill",
@@ -1317,7 +1360,8 @@
         "host-busser",
         "consumable",
         "cleaning"
-      ]
+      ],
+      "upkeepCents": 0
     },
     {
       "id": "host-guest-activity-pack",
@@ -1343,7 +1387,8 @@
         "host-busser",
         "consumable",
         "guest-care"
-      ]
+      ],
+      "upkeepCents": 0
     }
   ]
 }

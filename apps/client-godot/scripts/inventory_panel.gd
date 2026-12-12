@@ -76,7 +76,7 @@ func build_interface() -> void:
 	catalog_heading.add_theme_color_override("font_color", Color("efbc54"))
 	catalog_box.add_child(catalog_heading)
 	var hint := Label.new()
-	hint.text = "Tools are persistent character equipment. Consumables are purchased in stacks and spent deliberately. Prices buy options and tradeoffs—not a single best ladder."
+	hint.text = "Equipped tools take upkeep from completed task rewards. Consumables cost money only when purchased."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_color_override("font_color", Color("8fa1a1"))
 	catalog_box.add_child(hint)
@@ -215,6 +215,7 @@ func add_item_card(item: Dictionary) -> void:
 	description.add_theme_color_override("font_color", Color("9eacab"))
 	card.add_child(description)
 	var stats: Array[String] = []
+	if item.get("upkeepCents",0)>0:stats.append("Upkeep $%.2f / task"%(item.upkeepCents/100.))
 	for key in item.get("modifiers", {}).keys():
 		var value := int(item.get("modifiers", {})[key])
 		stats.append("%s %s%d" % [str(key).capitalize(), "+" if value >= 0 else "", value])

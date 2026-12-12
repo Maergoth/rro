@@ -1,3 +1,4 @@
+import {equipmentUpkeep,furnitureUpkeep,furnitureRatings,floorRatings} from "../../apps/server/src/ratings.ts";
 // Run from the project root. Refresh library.js first when catalog definitions change.
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -23,9 +24,10 @@ const views=arr=>arr.map(v=>v[0]);
 for(const o of objects){
   const f=pack.find(x=>x.id===o.id);
   const collection=f.tags.find(t=>t.startsWith("collection:"))?.split(":")[1];
-  const fields={"Placement":{Footprint:o.w+" × "+o.d+" cells",Style:o.style,Utilities:join(f.utilities||[])||"None listed",Collection:collection?words(collection):f.packLabel||"Launch"},"Restaurant stats":nice(o.stats)};
+  const ratings=furnitureRatings(f.stats);
+  const fields={"Ratings":{Form:ratings.form,Function:ratings.function,Upkeep:money(furnitureUpkeep(f))+" / shift"},"Placement":{Footprint:o.w+" × "+o.d+" cells",Style:o.style,Utilities:join(f.utilities||[])||"None listed",Collection:collection?words(collection):f.packLabel||"Launch"},"Restaurant stats":nice(o.stats)};
   if(f.roleEffects)fields["Role effects"]=nice(f.roleEffects);
-  if(f.upkeepCents!=null)fields["Maintenance"]={Upkeep:money(f.upkeepCents),Repair:money(f.repairCostCents),Durability:f.durability,"Wear per shift":f.wearPerShift,"Breakage horizon":f.breakageHorizonShifts+" shifts"};
+  if(f.upkeepCents!=null)fields["Maintenance"]={Repair:money(f.repairCostCents),Durability:f.durability,"Wear per shift":f.wearPerShift,"Breakage horizon":f.breakageHorizonShifts+" shifts"};
   add({code:code("F",o.n),name:o.name,id:o.id,kind:"Furniture",group:o.category,price:o.costCents,tier:words(o.tier),tag:o.style,roles:Object.keys(f.roleEffects||{}),
     family:collection?o.name.split(" ").slice(1).join(" "):null,
     img:o.standard[0][0],views:views(o.standard),alt:views(o.alternate),top:o.top,fields,
@@ -34,7 +36,7 @@ for(const o of objects){
 for(const i of items){
   const consumable=i.kind==="consumable",ss=i.equipSlots.map(x=>slots.find(s=>s.id===x).label);
   const fields={Inventory:{"Used by":i.allowedRoleIds.length===7?"All seven roles":join(i.allowedRoleIds),"Role level":i.requiredRoleLevel,Category:words(i.category),
-    ...(consumable?{"Stack limit":i.stackLimit}:{Slot:[...new Set(ss)].join(", "),...(i.durability!=null?{Durability:i.durability}:{})})},
+    ...(consumable?{"Stack limit":i.stackLimit}:{Upkeep:money(equipmentUpkeep(i))+" / task",Slot:[...new Set(ss)].join(", "),...(i.durability!=null?{Durability:i.durability}:{})})},
     [consumable?"Use effects":"Equipment modifiers"]:nice(i.useEffects??i.modifiers)};
   add({code:code("I",i.n),id:i.id,name:i.name,kind:"Inventory",group:consumable?"Consumables":"Equipment",price:i.priceCents,tier:words(i.qualityTier),
     tag:words(i.category),roles:i.allowedRoleIds,img:i.icon,wear:!consumable,note:i.description,fields,keys:[i.iconId,...i.tags,...i.equipSlots].join(" ")});
@@ -42,7 +44,7 @@ for(const i of items){
 function material(r,wall=false){
   const pct=v=>(v>0?"+":"")+v+"%";
   return {price:r.costCents,unit:wall?"edge":"cell",note:r.choice,fields:{
-    ...(wall?{}:{"Surface ratings":{Ambience:r.ambience,Sanitation:r.sanitation}}),
+    ...(wall?{}:{"Ratings":nice(floorRatings(r)),"Surface ratings":{Ambience:r.ambience,Sanitation:r.sanitation}}),
     "Proposed shift effects":{"Staff speed":pct(r.walkPct),"Walking effort":pct(r.walkEffortPct),"Standing effort":pct(r.standEffortPct),
       "Guest flow":pct(r.guestFlowPct),Noise:r.noise,"Wear per hour":r.wearPerHour,...(wall?{"Ambience change":r.ambienceDelta,"Sanitation change":r.sanitationDelta}:{"Wet slowdown":r.wetDragPct+"%"})}}};
 }

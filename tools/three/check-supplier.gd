@@ -35,7 +35,7 @@ func run() -> void:
 					check(directory.error_metres<.003,v.key+" palm drift "+str(directory.error_metres))
 					contacts+=1
 				directory.single=false
-	check(variants==1512,"Supplier options")
+	check(variants==1584,"Supplier options")
 	directory.free()
 	print("Supplier variants ",variants,", grip checks ",contacts,", max palm error ",worst," m, errors ",errors)
 	quit(int(errors!=0))

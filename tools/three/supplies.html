@@ -24,6 +24,7 @@ h2{font:600 25px Georgia}h3{text-align:center;font:600 20px Georgia}
 .tile .between{padding:9px 14px;background:#e9e4d9;font-size:14px;gap:3px}
 .tile[aria-pressed=true]{box-shadow:0 0 0 2.5px #236753}
 .tile[aria-pressed=true] .between{background:#215749;color:#fff7d9}
+.ratings{padding:6px 4px 9px;font-size:clamp(10px,1vw,14px);line-height:1.4;color:#194b43;font-variant-numeric:tabular-nums}
 .tile:hover{box-shadow:0 0 0 2px #dc994a}
 #details{margin-top:24px;padding-top:17px;border-top:1px solid #dbd1be}
 .pill{border-radius:7px;padding:6px 10px;background:#e3ecda;color:#1d5742;letter-spacing:.7px}
@@ -43,7 +44,7 @@ footer{font-size:12px;color:#576b68;padding-top:18px}#play{display:none}.mobile{
 <aside>
 <input type="search" placeholder="Search items or stats" aria-label="Search items or stats" id="query">
 <select id="dept" aria-label="Department"><option value="">All departments</option></select>
-<select id="filter" aria-label="Gameplay status"><option value="">All items</option><option value="active">Active in game</option><option value="contact">Staff animation preview</option><option value="preview">Art preview only</option></select>
+<select id="filter" aria-label="Gameplay status"><option value="">All items</option><option value="active">Active in game</option><option value="vehicle">All vehicles</option><option value="personal">Personal garage</option><option value="lot">Parking fittings</option><option value="tabletop">Tabletop fittings</option><option value="ground">Outdoor furniture</option><option value="contact">Staff animation preview</option><option value="preview">Art preview only</option></select>
 <button class="mobile" id="browse">Browse items</button>
 <div id="count" aria-live="polite"></div>
 <nav id="results" aria-label="Item list"></nav>
@@ -57,7 +58,7 @@ footer{font-size:12px;color:#576b68;padding-top:18px}#play{display:none}.mobile{
 <div class="between"><h2 id="variant"></h2><div class="pill" id="pill"></div></div>
 <div id="facts"></div>
 <p id="effect"></p><p id="motion"></p></section>
-<footer>Select a design for its stats. Line favors durability. Arc trades some durability for a higher benefit and a higher running cost. Use the arrow keys to browse items.</footer>
+<footer>Choose a design for details. Higher Form and Function help. Lower Upkeep saves money. Use the arrow keys to browse items.</footer>
 </div><h2 id="empty" hidden>No matches. Try another department or a shorter search.</h2></article>
 </main>
 <script>
@@ -68,7 +69,7 @@ let list=[], current=0, variant=2;
 for(const zone of new Set(db.items.map(i=>i.zone)))$("dept").add(new Option(zone,zone));
 function update(){
  const f=$("filter").value,q=$("query").value.trim().toLowerCase(),d=$("dept").value;
- list=db.items.filter(i=>(!d||d===i.zone)&&(!f||(f==="contact"?i.contact:f==="active"?i.bay:!i.bay))&&[i.code,i.name,i.zone,words(i.benefit),words(i.cost),i.motion,i.id,i.bay,...Object.keys(i.variants[0].stats).map(words)].join(" ").toLowerCase().includes(q));
+ list=db.items.filter(i=>(!d||d===i.zone)&&(!f||(f==="contact"?i.contact:f==="active"?i.bay||i.socket||i.ground:f==="ground"?i.ground:f==="vehicle"?["display","fleet","personal"].includes(i.bay):f==="personal"?i.bay==="personal":f==="lot"?i.socket&&i.socket!=="tabletop":f==="tabletop"?i.socket==="tabletop":!i.bay&&!i.socket&&!i.ground))&&[i.code,i.name,i.zone,words(i.benefit),words(i.cost),i.motion,i.id,i.bay,i.socket,...Object.keys(i.variants[0].stats).map(words)].join(" ").toLowerCase().includes(q));
  $("count").textContent=list.length+(list.length===1?" family   ·   ":" families   ·   ")+list.length*6+" models";
  $("browse").textContent="Browse "+list.length+(list.length===1?" item":" items");
  $("results").replaceChildren();$("sheet").hidden=!list.length;$("empty").hidden=!!list.length;
@@ -90,6 +91,7 @@ function pick(index){
  for(const j of [0,2,4,1,3,5]){
   const v=i.variants[j],b=document.createElement("button");b.className="tile";b.dataset.index=j;
   b.innerHTML='<i></i><div class="between"><span>'+v.style+'</span><b>'+money(v.priceCents)+'</b></div>';
+  if(v.stats.form!=null)b.innerHTML+="<div class='ratings'>Form "+v.stats.form+" &nbsp; Function "+v.stats.function+" &nbsp; Upkeep "+money(v.stats.upkeepCents)+"</div>";
   b.firstChild.style.backgroundImage="url("+i.src+")";b.firstChild.style.backgroundPosition=(Math.floor(j/2)*50)+"% "+((j%2)*100)+"%";
   b.setAttribute("aria-label",v.tier+" "+v.style+" "+money(v.priceCents));b.onclick=()=>choose(j);$("choices").append(b);
  }
@@ -100,12 +102,15 @@ function choose(j){
  const i=list[current],v=i.variants[j],a=v.stats;
  for(const tile of $("choices").children)tile.setAttribute("aria-pressed",String(+tile.dataset.index===j));
  $("variant").textContent=v.tier+"  ·  "+v.style+"     "+money(v.priceCents);
- $("pill").textContent=i.bay?"In game   /   "+i.bay:"Art preview";$("pill").classList.toggle("future",!i.bay);
- const f=[[words(i.benefit),"+"+a[i.benefit]],[words(i.cost),"+"+a[i.cost]],["Durability",a.durability+" / 100"]];
- if(i.bay==="fleet")f.push(["Range",a.rangeKm+" km"],["Trip cost",money(a.tripCostCents)],["Game time",a.minutesPerKm+" min/km"]);
+ $("pill").textContent=i.bay?"In game   /   "+i.bay:i.ground?"Studio   /   Grounds":i.socket==="tabletop"?"Studio   /   Tables":i.socket?"Studio   /   Lot":"Art preview";$("pill").classList.toggle("future",!i.bay&&!i.socket&&!i.ground);
+ const f=a.form!=null?[["Form",a.form+" / 10"],["Function",a.function+" / 10"],["Upkeep",money(a.upkeepCents)+(i.bay==="display"||i.socket==="tabletop"||i.ground?" / shift":" / trip")]]:i.socket?[["Fits",i.socket==="bay"?"Marking":words(i.socket)],["Limit","1 per space"]]:[[words(i.benefit),"+"+a[i.benefit]],[words(i.cost),"+"+a[i.cost]],["Durability",a.durability+" / 100"]];
+ if(i.bay==="clean")f.push(["Upkeep","$2 / pass"]);
  $("facts").innerHTML=f.map(([name,value])=>"<div class='fact'><small>"+name+"</small><b>"+value+"</b></div>").join("");
- const boost=a[i.benefit],effects={fleet:"Carries "+boost+" sealed bags per delivery. "+(a.coldChain?"Refrigeration unlocks chilled orders.":"Choose a refrigerated truck for chilled orders."),display:"Park this vehicle for a "+boost+"% delivery bonus. It stays on display during trips.",sign:"Display at the entrance for a "+boost+"% delivery bonus.",clean:"A $2 cleaning pass restores "+boost+" sanitation. The crew needs "+(15*(1+a[i.cost]))+" seconds to recover."};
- $("effect").textContent=effects[i.bay]||"The model is ready for inspection. Its stats are proposed and it is unavailable for purchase.";
+ const boost=a[i.benefit],jobs=a.function===10?"All jobs including chilled desserts":a.function>=7?"Lunch, office and wedding jobs":a.function>=4?"Lunch and office jobs":"Lunch jobs only";
+ const vehicle=jobs+". Form adds "+a.form+"% to other deliveries while parked. Higher Function shortens trips. ";
+ const effects={fleet:vehicle+"The restaurant keeps the proceeds after upkeep.",personal:vehicle+"Drive your own car to work. Keep 70% less upkeep, with 30% going to the restaurant.",display:"Display only. Adds "+a.form+"% to deliveries while parked.",clean:"A $2 cleaning pass restores "+boost+" sanitation. The crew needs "+(15*(1+a[i.cost]))+" seconds to recover.",sign:"Display at the entrance for a "+boost+"% delivery bonus."};
+ const fitting={tabletop:"One per Oak or Walnut Four-Top. Form adds ambience. Function helps service.",bay:"Mark one bay to unlock its vehicle, wheel stop and side socket.",front:"Locks across the front of a marked bay. Click a fitted stop to swap it.",side:"A post, meter or charger shares this socket. Choose one per marked bay."};
+ $("effect").textContent=i.ground?"Drag onto open land in Restaurant studio. Adds ambience and service. Leave room for doors and parking.":effects[i.bay]||fitting[i.socket]||"The model is ready for inspection. Its stats are proposed and it is unavailable for purchase.";
  $("motion").textContent=(i.contact?"Character preview":"Motion target")+"   ·   "+db.actions[i.motion];
  history.replaceState(null,"","#"+i.code+"-"+j);
 }

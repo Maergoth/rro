@@ -10,7 +10,8 @@ var content: Dictionary = {}
 var category_tabs: TabContainer
 var rotation_label: Label
 var selected_label: Label
-
+var sections: VBoxContainer
+var layout: Dictionary={}
 func _ready() -> void:
 	add_theme_constant_override("separation", 8)
 	var title := Label.new()
@@ -39,7 +40,6 @@ func _ready() -> void:
 	var actions := HBoxContainer.new()
 	var repair := Button.new(); repair.text = "Repair selected"; repair.pressed.connect(func() -> void: repair_selected_requested.emit()); actions.add_child(repair)
 	var sell := Button.new(); sell.text = "Sell selected (40%)"; sell.pressed.connect(func() -> void: sell_selected_requested.emit()); actions.add_child(sell)
-	var expand := Button.new(); expand.text = "Add 4×4 area"; expand.pressed.connect(func() -> void: expand_requested.emit(4, 4)); actions.add_child(expand)
 	add_child(actions)
 	if not content.is_empty(): rebuild()
 
@@ -50,13 +50,14 @@ func set_content(value: Dictionary) -> void:
 
 func rebuild() -> void:
 	for child in category_tabs.get_children(): child.queue_free()
-	var floors := make_catalog("Floor tiles")
+	var floors := make_catalog("Floor")
+	sections=make_catalog("Sections")
 	for surface in content.get("construction", {}).get("surfaces", []):
 		var surface_id := str(surface.get("id", ""))
 		var surface_label := str(surface.get("label", "Floor"))
-		var stats: Dictionary = surface.get("stats", {})
-		add_catalog_button(floors, "%s\n$%.2f/cell  ·  sanitation %+d  ·  ambience %+d" % [surface_label, float(surface.get("costCents", 0))/100.0, int(stats.get("sanitation", 0)), int(stats.get("ambience", 0))], select_catalog.bind("floor", surface_id, "%s floor brush" % surface_label))
-	var walls := make_catalog("Walls & doors")
+		var ratings: Dictionary = surface.get("ratings", {})
+		add_catalog_button(floors, "%s\n$%.2f/cell  ·  Form %d  ·  Function %d" % [surface_label, float(surface.get("costCents", 0))/100.0, ratings.get("form",0), ratings.get("function",0)], select_catalog.bind("floor", surface_id, "%s floor brush" % surface_label))
+	var walls := make_catalog("Walls")
 	for wall in content.get("construction", {}).get("wallStyles", []):
 		var wall_id := str(wall.get("id", ""))
 		var wall_label := str(wall.get("label", "Wall"))
@@ -73,9 +74,31 @@ func rebuild() -> void:
 		for item in by_category[category]:
 			var item_id := str(item.get("id", ""))
 			var item_name := str(item.get("name", "Object"))
-			var modifier_text := ""
-			for key in item.get("stats", {}).keys(): modifier_text += "%s %+d  " % [key, int(item.stats[key])]
-			add_catalog_button(catalog, "%s\n$%.2f  ·  %s  ·  %s" % [item_name, float(item.get("costCents", 0))/100.0, str(item.get("tier", item.get("style", "standard"))).capitalize(), modifier_text], select_catalog.bind("object", item_id, "%s · right-click to rotate" % item_name))
+			var scores: Dictionary=item.get("ratings",{})
+			var details: String="Form %d    ·    Function %d"%[scores.get("form",0),scores.get("function",0)]
+			add_catalog_button(catalog, "%s\n%s\n$%.2f   ·   Upkeep $%.2f / shift" % [item_name,details,float(item.get("costCents",0))/100.,float(item.get("upkeepCents",0))/100.],select_catalog.bind("object", item_id, "%s · right-click to rotate" % item_name))
+
+func set_layout(data: Dictionary) -> void:
+	layout=data
+	for child in sections.get_children():
+		sections.remove_child(child)
+		child.queue_free()
+	explain(sections,"%d × %d cells   ·   Connections %d"%[data.width,data.height,data.get("connections",[]).size()])
+	explain(sections,"A new wing shares a wall with the existing room. Mint dots mark the two approach cells. Both must stay clear.")
+	for direction in ["East","South"]:
+		var east: bool=direction=="East"
+		for n in [1,2,4,8]:
+			var cells: int=n*(data.height if east else data.width)
+			var b:=add_catalog_button(sections,"%s   +%.1f m   ·   %d cells\n$%d   ·   Door included"%[direction,n*.5,cells,18*cells],expand_requested.emit.bind(n if east else 0,0 if east else n))
+			b.disabled=data.width==0 or cells*1800>data.get("treasuryCents",0) or (data.width if east else data.height)+n>64
+
+func explain(group: VBoxContainer,txt: String) -> void:
+	var hint:=Label.new()
+	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	hint.custom_minimum_size.x=292
+	hint.text=txt
+	hint.add_theme_color_override("font_color",Color("b7d5ca"))
+	group.add_child(hint)
 
 func select_catalog(tool: String, catalog_id: String, label: String) -> void:
 	selected_label.text = label
@@ -90,13 +113,14 @@ func make_catalog(label: String) -> VBoxContainer:
 	category_tabs.add_child(scroll)
 	return box
 
-func add_catalog_button(parent: VBoxContainer, text: String, callback: Callable) -> void:
+func add_catalog_button(parent: VBoxContainer, text: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	button.custom_minimum_size = Vector2(305, 54)
 	button.pressed.connect(callback)
 	parent.add_child(button)
+	return button
 
 func set_selected_object(object: Dictionary) -> void:
 	selected_label.text = "Selected: %s · %s · %.1f%% wear\nDrag to move · right-click to rotate" % [object.get("definitionId", "object"), str(object.get("state", "operational")).capitalize(), float(object.get("wear", 0))]

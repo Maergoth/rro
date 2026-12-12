@@ -268,9 +268,9 @@ func hover(idx: int) -> void:
 		var r: Dictionary=tile.row
 		var attributes: Array=[tile.data.name]
 		if r.get("style","")!="":attributes.append(r.style)
-		for k in ["Comfort","Ambience","Reliability","Cleanability","Seats","Slip Resistance"]:
+		for k in ["Form","Function","Slip Resistance"]:
 			if r.stats.has(k):attributes.append(k+" "+str(int(r.stats[k])))
-		if r.has("upkeep"):attributes.append(r.upkeep+" upkeep")
+		if r.has("upkeep"):attributes.append("Upkeep "+r.upkeep)
 		detail.text="   ·   ".join(attributes)
 
 func turn(by: float) -> void:

@@ -38,7 +38,13 @@ func test() -> void:
 	floor_control.set_snapshot(data)
 	for step in 8:iso._process(.015)
 	check(iso.actors[id].stride>0. and iso.actors[id].weight>.5,"Distance driven walk")
-	check(iso.parked.size()==3,"Missing parking bay, display or sign")
+	check(iso.mounts.size()==7 and iso.mounts.has("2/front") and iso.mounts.has("2/side"),"Missing parking fittings")
+	check(iso.parked.has("driver2"),"Missing personal vehicle")
+	if iso.parked.has("driver2") and iso.mounts.has("2/front"):
+		var stop: Node3D=iso.mounts["2/front"]
+		var car: Node3D=iso.parked.driver2
+		check(absf(stop.position.x-car.position.x)<.01 and stop.position.z<car.position.z and car.basis.x.z<-.99,"Misaligned stop")
+	check(iso.parked.size()==4,"Missing parking bay, display or sign")
 	check("dev" in player.active and "undercut" in player.active,"Appearance snapshot")
 	var first: Node3D=iso.placed.values()[0]
 	floor_control.set_snapshot(data)
@@ -56,7 +62,7 @@ func test() -> void:
 	data.restaurant.frontage.erase("fleet")
 	data.presences[0].equippedItemIds=[]
 	floor_control.set_snapshot(data)
-	check(not iso.parked.has("fleet") and iso.parked.size()==2,"Dispatched vehicle still visible")
+	check(not iso.parked.has("fleet") and iso.parked.size()==3,"Dispatched vehicle still visible")
 	check(iso.actors[id].actor.find_child("Equip_I016_Spine",true,false)==null,"Stale gear")
 	data.presences=[]
 	floor_control.set_snapshot(data)

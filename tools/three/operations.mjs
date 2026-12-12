@@ -300,24 +300,62 @@ sofa/sit 1.94 159 Break room sofa
 water/pour 1.15 95 Water cooler
 box/open .33 9 Lunch box
 `);
+group("Personal garage","curbAppeal","wearPerTrip",`
+wedge/drive 4.45 16900 Vesper wedge supercar
+gt/drive 4.62 13300 Meridian grand tourer
+speedster/drive 3.91 9200 Riviera open speedster
+muscle/drive 4.84 8450 Redline muscle coupe
+hyper/drive 4.69 24500 Zenith track special
+rally/drive 4.08 7600 Switchback rally hatch
+tuner/drive 4.37 6800 Nightshift street coupe
+comet/drive 4.72 11500 Comet electric fastback
+mini/drive 3.26 1650 Puddlejumper city car
+woody/drive 4.83 4950 Boardwalk surf wagon
+trail/drive 4.52 8650 Highpass trail SUV
+tailfin/drive 5.19 10750 Stardust finned cruiser
+`);
+// The only vehicle ratings are Form while parked and Function on a job.
+const cars={
+  wedge:[7,2],gt:[6,3],speedster:[7,1],muscle:[5,3],hyper:[8,1],rally:[4,4],
+  tuner:[5,2],comet:[5,4],mini:[1,3],woody:[4,5],trail:[3,6],tailfin:[6,2]
+};
+// One cost per delivery, or per shift for display pieces.
+const upkeep={wedge:920,gt:640,speedster:750,muscle:820,hyper:1120,rally:445,tuner:525,comet:225,
+  mini:170,woody:480,trail:645,tailfin:760,bike:65,scooter:155,hatch:285,van:485,reefer:820,
+  pickup:460,truck:695,coupe:430,sedan:245,wagon:310};
+// Free-placement lots use conservative X/Z extents in metres for all six styles.
+const outdoor={"bicycle-rack":[1.9,.35,1,4,18],"parking-lamp":[1.35,1.35,3,3,46],
+  "waiting-bench":[1.95,1.1,2,4,25],"patio-umbrella":[2.6,2.6,4,2,34],
+  "patio-heater":[.85,.85,2,5,76],"outdoor-ash-bin":[.85,.85,1,4,22]};
+const centerpieces={"table-candle":[4,1,45],"bud-vase":[5,1,70],"salt-and-pepper-set":[1,4,12],"sauce-caddy":[2,5,36]};
 const tiers=["Patchwork","Service","Signature"];
 const styles=["Line","Arc"];
-const fleet={bike:[2,3,2],scooter:[4,6,4],hatch:[6,10,7],van:[12,16,10],reefer:[18,25,14],pickup:[10,15,12],truck:[22,23,16]};
+const fleet={bike:[1,2],scooter:[2,3],hatch:[2,5],van:[2,7],reefer:[1,10],pickup:[3,6],truck:[4,7]};
+const display={coupe:[6,0],sedan:[4,0],wagon:[5,0]};
+const mounts={stripe:"Bay",access:"Bay",curb:"Front",post:"Side",charger:"Side",meter:"Side"};
 for (const [i,item] of items.entries()) {
   item.code="O"+String(i+1).padStart(3,"0");
-  item.bay=item.zone==="Fleet"?"fleet":item.motion==="park"?"display":
+  item.bay=cars[item.recipe]?"personal":item.zone==="Fleet"?"fleet":item.motion==="park"?"display":
     ["chalkboard-menu","street-marquee","projecting-shop-sign","open-sign","direction-sign","pickup-zone-sign","sidewalk-flag"].includes(item.id)?"sign":
     ["Cleaning","Warewashing"].includes(item.zone)&&["wipe","mop","sweep","vacuum","scrub","spin"].includes(item.motion)?"clean":null;
+  const ratings=item.bay==="personal"?cars[item.recipe]:item.bay==="fleet"?fleet[item.recipe]:item.bay==="display"?display[item.recipe]:null;
+  const outside=outdoor[item.id];
+  const top=outside?outside.slice(2):centerpieces[item.id];
+  if(outside)item.ground=outside.slice(0,2);
+  else if(top)item.socket="tabletop";
+  if (ratings||top){item.benefit="form";item.cost="function";}
+  if(item.zone==="Parking"&&mounts[item.recipe])item.socket=mounts[item.recipe].toLowerCase();
   item.contact=["string-mop","microfiber-mop","push-broom","upright-vacuum","scrub-sponge","scouring-pad","cleaning-cloth"].includes(item.id);
   item.variants=[];
   for(let t=0;t<3;t++)for(let s=0;s<2;s++) {
     const key=item.id+"-"+t+s;
-    const stats={[item.benefit]:[1,4,8][t]+s,[item.cost]:[3,1,2][t]+s, durability:[35,72,96][t]-s*4};
-    if (fleet[item.recipe]) {
-      const [bags,km,fee]=fleet[item.recipe];
-      Object.assign(stats,{deliveryCapacity:bags+t*2+s,rangeKm:km+t*3-s,tripCostCents:Math.round(fee*(1.24-t*.16+s*.12)*100),curbAppeal:t*2+s+1,minutesPerKm:[6,4,3][t]+s, coldChain:item.recipe==="reefer"});
-    }
-    item.variants.push({key,tier:tiers[t],style:styles[s],priceCents:Math.max(25,Math.round(item.base*[1,2.55,6.7][t]*(1+s*.14)*100)),stats});
+    const stats=top?{form:top[0]+2*t+s,function:top[1]+2*t,upkeepCents:Math.round(top[2]*([1,.85,1.15][t]+s*.12))}:ratings?{
+      form:Math.min(10,ratings[0]+t+s),
+      upkeepCents:Math.round(upkeep[item.recipe]*([1,.82,1.06][t]+s*.12)),
+      function:ratings[1]===0?0:ratings[1]===10?10:Math.max(1,Math.min(9,ratings[1]+t-s))
+    }:{[item.benefit]:[1,4,8][t]+s,[item.cost]:[3,1,2][t]+s, durability:[35,72,96][t]-s*4};
+    const mult=cars[item.recipe]?[1,1.85,3.8]:[1,2.55,6.7];
+    item.variants.push({key,tier:tiers[t],style:styles[s],priceCents:Math.max(25,Math.round(item.base*mult[t]*(1+s*.14)*100)),stats});
   }
 }
 const actions={
@@ -328,15 +366,15 @@ const actions={
 };
 for(const item of items)assert(actions[item.motion],item.name);
 const result={schema:1,tiers,styles,actions,items};
-const rows=items.map(i=>[i.code,i.zone,i.name,i.metres,"$"+i.base,i.benefit,i.cost,i.motion,i.bay??"Preview"].join(" | "));
+const rows=items.map(i=>[i.code,i.zone,i.name,i.metres,"$"+i.base,i.benefit==="form"?"Form "+i.variants[0].stats.form:i.benefit,i.benefit==="form"?"Function "+i.variants[0].stats.function:i.cost,i.variants[0].stats.upkeepCents?("$"+(i.variants[0].stats.upkeepCents/100).toFixed(2)+(i.bay==="display"||i.socket==="tabletop"||i.ground?"/shift":"/trip")):i.bay==="clean"?"$2/pass":"—",i.motion,i.socket??i.bay??(i.ground?"Free placement":"Preview")].join(" | "));
 const pages=[["packages/game-data/operations.json",JSON.stringify(result)+"\n"],["planning/OPENING_LIST.md",`# Restaurant opening list
 
 The additional supplier catalog covers ${items.length} families and ${items.length*6} models. See [operations.json](../packages/game-data/operations.json) for exact prices in cents, stat values, motion IDs and capacities. The first price is the cheapest variant. Dimensions are nominal in metres. The earlier furniture, surfaces, staff equipment and station catalogs remain in [the production inventory](SPRITE_LIST.md).
 
-Line favors efficiency and durability. Arc gains one benefit point for an extra cost point and four fewer durability points. Patchwork is cheap and maintenance heavy. Service minimizes running costs. Signature maximizes throughput or appeal. The supplier shows all six choices side by side. Costs represent burdens, so lower is better. These values are game balance proposals except where the gameplay handoff specifies an active effect.
+Vehicles have two ratings out of ten and a single Upkeep cost. It comes out of delivery proceeds, or out of the shift budget for display pieces. Form adds a percentage point per level to other deliveries while parked. Function determines which work a vehicle can handle and how quickly it returns. Neighbourhood jobs require 1, offices 4, weddings 7 and chilled orders 10. Display cars have Function 0. The table lists base ratings. On most vehicles Arc favors Form and Line favors Function. The supplier shows all six choices side by side. Tabletop pieces use Form for ambience and Function for service. On tools, the second rating describes a burden. Both vehicle ratings are benefits. These values are game balance proposals except where the gameplay handoff specifies an active effect.
 
-Code | Department | Item | Size | From | Benefit | Burden | Action | Active slot
----|---|---|---:|---:|---|---|---|---
+Code | Department | Item | Size | From | First rating | Second rating | Upkeep | Action | Active slot
+---|---|---|---:|---:|---|---|---|---|---
 ${rows.join("\n")}
 
 ## Motion targets
@@ -348,5 +386,22 @@ Object motion in the viewer is a rehearsal. Each staff action also needs a reach
 for(const [path,bytes] of pages) {
   if(process.argv.includes("--check"))assert.equal(fs.readFileSync(path,"utf8").replaceAll("\r",""),bytes,path);
   else fs.writeFileSync(path,bytes);
+}
+// A balance edit must not rebuild geometry or overwrite artist work.
+if(process.argv.includes("--sync-prices")){
+  const path="artwork/3d/operations/index.json";
+  const index=JSON.parse(fs.readFileSync(path,"utf8"));
+  for(const [n,asset] of index.items.entries()){
+    const item=items[n];
+    for(const key of ["code","recipe","id","metres","motion"])assert.equal(asset[key],item[key]);
+    if(item.socket)asset.socket=item.socket;
+    if(item.ground)asset.ground=item.ground;
+    Object.assign(asset,{benefit:item.benefit,cost:item.cost,base:item.base});
+    for(const [j,v] of asset.variants.entries()){
+      assert.equal(v.key,item.variants[j].key);
+      Object.assign(v,item.variants[j]);
+    }
+  }
+  fs.writeFileSync(path,JSON.stringify(index)+"\n");
 }
 console.log(items.length,"families,",items.length*6,"styles and tiers,",new Set(items.map(i=>i.zone)).size,"departments");

@@ -15,7 +15,7 @@ http.listen(0,"127.0.0.1");
 await once(http,"listening");
 try {
   const {account,sessionToken}=signup(db,reg,{username:"testowner",displayName:"River",email:"river@example.invalid",password:randomUUID()});
-  db.prepare("UPDATE restaurants SET owner_character_id=? WHERE id=(SELECT id FROM restaurants LIMIT 1)").run(account.characterId);
+  db.prepare("UPDATE restaurants SET owner_character_id=?,treasury_cents=2000000 WHERE id=(SELECT id FROM restaurants LIMIT 1)").run(account.characterId);
   mkdirSync("run/models",{recursive:true});
   const game=spawn(process.env.GODOT||"godot",[
     "--path","apps/client-godot",...(process.argv.includes("--render")?["--resolution","1600x900","--disable-vsync"]:["--headless"]),

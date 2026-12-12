@@ -10,6 +10,10 @@
 
 ## 1. The crew model
 
+Start with the [service stories](design/SERVICE.md) and [station drills](design/DRILLS.md). The [design book](../output/pdf/RRO-Game-Design.pdf) pairs every target activity below with its current three phases and risky choices. [The implementation handoff](OPERATIONS.md) separates working local grouping from future scheduled invitations.
+
+Every table draws on a finite regional audience. People who work elsewhere in the same region can choose to spend personal earnings on a tougher service encounter. The serving crew can overcome the request. Its performance changes the review evidence and therefore the next draw. The owner carries the property debt. Employees retain their own earnings and kit.
+
 A restaurant shift should feel like operating a multi-person vessel. The restaurant is one shared machine, each player has a distinct station and information set, and the crew succeeds through reliable handoffs rather than everyone chasing the same generic alert.
 
 The intended group fantasy is:

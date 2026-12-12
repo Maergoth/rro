@@ -2,6 +2,8 @@
 
 ## Production Game Design Document
 
+**Current design and acceptance criteria** appear in the [100-page design book](../output/pdf/RRO-Game-Design.pdf), [system stories](design/SERVICE.md) and [crew drills](design/DRILLS.md). Read [the implementation handoff](OPERATIONS.md) for what is playable now. Those decisions take precedence over earlier targets below. The rehearsal takes three minutes, the persistent server currently uses four hours and the 60-minute session below is the planned booking model.
+
 **Document version:** 2.0  
 **Implementation baseline:** Clean `rro.v1` Godot/TypeScript alpha foundation  
 **Product target:** V2 AAA restaurant MMORPG  
@@ -13,7 +15,9 @@
 
 ## 1. Executive vision
 
-Rush & Revenue Online is a persistent top-down restaurant MMORPG in which hospitality jobs are full character classes, restaurants are player-built economic entities, and countries and regions form competitive shared markets.
+A regular crew meets for a defined shift and takes distinct hospitality roles in a persistent isometric restaurant. The role minigames serve one shared table. A cook's late pickup changes what a server can promise and how a host should seat the next party. Players may build a career as employees or explicitly choose the cost and risk of ownership.
+
+NPCs and visiting players enter service together. A rival pays personal earnings to increase the difficulty of legitimate requests. Staff can earn a stronger review by handling them well. Reviews, the room, sanitation and site compete for a finite regional population. Once a guest arrives at one house, no other house gets that guest in the same wave.
 
 The strategic layer begins on an XCOM-style globe. Players select a country, inspect its regions, compare restaurant licenses, shared resource pressure, public performance, and job openings, then enter a region to work or open a business. The ground game combines the social autonomy and readable needs of The Sims with the deliberate top-down movement, spatial awareness, and systems-driven interaction of Project Zomboid—without survival horror.
 

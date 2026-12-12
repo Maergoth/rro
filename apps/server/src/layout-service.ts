@@ -1,3 +1,6 @@
+import { buildRate, debt, property, purchaseSpec } from "./plots.js";
+import { frontage } from "./supplier.js";
+import { bayOptions, checkBuilding, changeLot, changeMount, lotProps, lotSize, parking } from "./parking.js";
 import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
 import { aggregateFurnitureEffects, type FurnitureEffectsSummary } from "./furniture-effects.js";
@@ -57,6 +60,11 @@ function occupiedCells(db: Database, registry: ContentRegistry, restaurantId: st
 
 function assertClear(db: Database, registry: ContentRegistry, restaurantId: string, x: number, y: number, width: number, height: number, exceptId?: string): void {
   const occupied = occupiedCells(db, registry, restaurantId, exceptId);
+  for(const c of connections(db,restaurantId)){
+    for (const [cx,cy] of [[c.x,c.y],[c.nx,c.ny]] as const){
+      if(cx>=x && cx<x+width && cy>=y && cy<y+height)throw new ApiError(409,"Keep both sides of a section door clear.");
+    }
+  }
   for (let cy = y; cy < y + height; cy += 1) {
     for (let cx = x; cx < x + width; cx += 1) {
       if (occupied.has(`${cx}:${cy}`)) throw new ApiError(409, "That footprint overlaps another object.");
@@ -64,15 +72,16 @@ function assertClear(db: Database, registry: ContentRegistry, restaurantId: stri
   }
 }
 
-export function ensureLayout(db: Database, registry: ContentRegistry, restaurantId: string): void {
+export function ensureLayout(db: Database, registry: ContentRegistry, restaurantId: string, nested=false): void {
   const row = restaurantRow(db, restaurantId);
+  if(!row.build_width||!row.build_height)return;
   const existing = db.prepare("SELECT 1 FROM floor_cells WHERE restaurant_id = ? LIMIT 1").get(restaurantId);
   if (existing) return;
   const now = Date.now();
   const floor = db.prepare("INSERT INTO floor_cells (restaurant_id, grid_x, grid_y, surface_id, room_tag, walkable, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?)");
   const wall = db.prepare("INSERT INTO wall_edges (id, restaurant_id, grid_x, grid_y, edge, wall_style_id, opening_type, rotation, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
   const object = db.prepare("INSERT INTO object_instances (id, restaurant_id, definition_id, grid_x, grid_y, rotation, placed_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-  transaction(db, () => {
+  const seed=()=>{
     for (let y = 0; y < row.build_height; y += 1) {
       for (let x = 0; x < row.build_width; x += 1) {
         const kitchen = x >= Math.floor(row.build_width * 0.62);
@@ -88,6 +97,7 @@ export function ensureLayout(db: Database, registry: ContentRegistry, restaurant
       wall.run(newId("wall"), restaurantId, 0, y, "west", "painted-plaster", "solid", 270, now);
       wall.run(newId("wall"), restaurantId, row.build_width - 1, y, "east", "painted-plaster", y === 2 ? "service-door" : "solid", 90, now);
     }
+    if(property(db,restaurantId).structure!=="Furnished")return;
     const starter: Array<[string, number, number, number]> = [
       ["host-stand", 2, 2, 0], ["table-two", 3, 6, 0], ["table-four", 8, 5, 0], ["table-two", 4, 11, 0],
       ["service-station", 11, 10, 0], ["range", row.build_width - 8, 3, 0], ["prep", row.build_width - 8, 8, 0],
@@ -97,27 +107,122 @@ export function ensureLayout(db: Database, registry: ContentRegistry, restaurant
       if (!registry.furnitureById.has(definitionId)) continue;
       object.run(newId("object"), restaurantId, definitionId, x, y, rotation, now, now);
     }
-  });
+  };
+  if(nested)seed();else transaction(db,seed);
 }
 
-export function getLayout(db: Database, registry: ContentRegistry, restaurantId: string): Record<string, unknown> {
+function connections(db:Database,id:string) {
+  return db.prepare("SELECT x,y,edge,nx,ny FROM section_connections WHERE restaurant_id=? ORDER BY y,x,edge")
+    .all(id) as Array<{x:number;y:number;nx:number;ny:number;edge:string}>;
+}
+
+export function editLot(db:Database,registry:ContentRegistry,account:AuthenticatedAccount,id:string,body:Record<string,unknown>){
+  const costCents=transaction(db,()=>{
+    assertOwner(db,id,account);
+    const {costCents:cost,ref}=changeLot(db,registry,id,body);
+    if(cost){
+      if(!db.prepare("UPDATE restaurants SET treasury_cents=treasury_cents-? WHERE id=? AND treasury_cents>=?").run(cost,id,cost).changes)
+        throw new ApiError(409,"Insufficient restaurant funds.");
+      db.prepare(`INSERT INTO ledger_entries (id,restaurant_id,character_id,category,amount_cents,reference_type,reference_id,created_at)
+        VALUES(?,?,?,?,?,'lot',?,?)`).run(newId("ledger"),id,account.characterId,
+          body.action==="borrow"?"loan-draw":body.action==="repay"?"loan-payment":"construction",-cost,ref,Date.now());
+    }
+    return cost;
+  });
+  return {costCents,layout:getLayout(db,registry,id)};
+}
+
+export function editParking(db:Database,registry:ContentRegistry,account:AuthenticatedAccount,id:string,body:Record<string,unknown>){
+  const costCents=transaction(db,()=>{
+    assertOwner(db,id,account);
+    const cost=changeMount(db,registry,id,body);
+    if(cost)db.prepare(`INSERT INTO ledger_entries (id, restaurant_id, character_id, category, amount_cents, reference_type, reference_id, created_at)
+      VALUES (?, ?, ?, 'construction', ?, 'parking', ?, ?)`).run(newId("ledger"),id,account.characterId,-cost,String(body.sku),Date.now());
+    return cost;
+  });
+  return {costCents,layout:getLayout(db,registry,id)};
+}
+
+// Local metres, relative to the parent model. Only clear tabletops are eligible.
+// A child inherits the parent's quarter turn and translation in the client.
+const tabletopHeights=new Map([["table-four",.749],["walnut-four-top",.758]]);
+function tableOptions(reg:ContentRegistry) {
+  return reg.supplies.filter(i=>i.socket==="tabletop").flatMap(i=>i.variants.map(v=>({
+    sku:v.key,name:`${i.name} · ${v.tier} ${v.style}`,priceCents:v.priceCents,
+    form:v.stats.form!,function:v.stats.function!,upkeepCents:v.stats.upkeepCents!
+  })));
+}
+export function editObjectFitting(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,id:string,objectId:string,body:Record<string,unknown>){
+  const costCents=transaction(db,()=>{
+    assertOwner(db,id,account);
+    const obj=db.prepare("SELECT definition_id FROM object_instances WHERE restaurant_id=? AND id=?").get(id,objectId);
+    if(!obj)throw new ApiError(404,"Object not found.");
+    if(body.slot!=="tabletop"||!tabletopHeights.has(String(obj.definition_id)))throw new ApiError(400,"No clear tabletop socket on that object.");
+    const current=db.prepare("SELECT sku FROM object_fittings WHERE object_id=? AND slot='tabletop'").get(objectId);
+    if(body.replaceSku!==undefined && (current?.sku??"")!==body.replaceSku)throw new ApiError(409,"This table has changed.");
+    if(body.remove===true){
+      if(!db.prepare("DELETE FROM object_fittings WHERE object_id=? AND slot='tabletop'").run(objectId).changes)
+        throw new ApiError(409,"This socket is already empty.");
+      return 0;
+    }
+    const chosen=tableOptions(reg).find(item=>item.sku===body.sku);
+    if(!chosen)throw new ApiError(400,"Choose a compatible table accessory.");
+    if(current && (body.replaceSku!==current.sku||current.sku===chosen.sku))
+      throw new ApiError(409,"Remove the existing centerpiece first.");
+    if(!db.prepare("UPDATE restaurants SET treasury_cents=treasury_cents-? WHERE id=? AND treasury_cents>=?").run(chosen.priceCents,id,chosen.priceCents).changes)
+      throw new ApiError(409,"Insufficient restaurant funds.");
+    db.prepare("INSERT INTO object_fittings VALUES(?,'tabletop',?) ON CONFLICT(object_id,slot) DO UPDATE SET sku=excluded.sku").run(objectId,chosen.sku);
+    db.prepare(`INSERT INTO ledger_entries (id,restaurant_id,character_id,category,amount_cents,reference_type,reference_id,created_at)
+      VALUES(?,?,?,'furniture',?,'fitting',?,?)`).run(newId("ledger"),id,account.characterId,-chosen.priceCents,chosen.sku,Date.now());
+    return chosen.priceCents;
+  });
+  return {costCents,layout:getLayout(db,reg,id)};
+}
+
+export function getLayout(db: Database, registry: ContentRegistry, restaurantId: string, builder=true): Record<string, unknown> {
   ensureLayout(db, registry, restaurantId);
   const restaurant = restaurantRow(db, restaurantId);
   return {
+    parking:parking(db,restaurantId),
+    lot:lotSize(db,restaurantId),outside:lotProps(db,restaurantId),
+    connections:connections(db,restaurantId),
+    ...(builder?{debtCents:debt(db,restaurantId),tableOptions:tableOptions(registry),frontage:frontage(db,restaurantId),parkingOptions:bayOptions(registry),treasuryCents:restaurant.treasury_cents}:{}),
     width: restaurant.build_width,
     height: restaurant.build_height,
     cellMeters: registry.content.construction.grid.cellMeters,
     cells: db.prepare("SELECT grid_x AS x, grid_y AS y, surface_id AS surfaceId, room_tag AS roomTag, walkable FROM floor_cells WHERE restaurant_id = ? ORDER BY grid_y, grid_x").all(restaurantId),
     walls: db.prepare("SELECT id, grid_x AS x, grid_y AS y, edge, wall_style_id AS wallStyleId, opening_type AS openingType, rotation FROM wall_edges WHERE restaurant_id = ? ORDER BY grid_y, grid_x").all(restaurantId),
-    objects: db.prepare("SELECT id, definition_id AS definitionId, grid_x AS x, grid_y AS y, rotation, state, wear, primary_color AS primaryColor, secondary_color AS secondaryColor FROM object_instances WHERE restaurant_id = ? ORDER BY placed_at").all(restaurantId),
+    objects: db.prepare(`SELECT id, definition_id AS definitionId, grid_x AS x, grid_y AS y, rotation, state, wear,
+      primary_color AS primaryColor, secondary_color AS secondaryColor,f.sku AS fitting FROM object_instances o
+      LEFT JOIN object_fittings f ON o.id=f.object_id AND f.slot='tabletop' WHERE restaurant_id=? ORDER BY placed_at`)
+      .all(restaurantId).map(({fitting,...obj})=>{
+        const height=tabletopHeights.get(String(obj.definitionId));
+        return height?{...obj,tabletop:{height,sku:fitting??""}}:obj;
+      }),
     furnitureEffects: getFurnitureEffects(db, registry, restaurantId),
   };
 }
 
 export function getFurnitureEffects(db: Database, registry: ContentRegistry, restaurantId: string): FurnitureEffectsSummary {
   restaurantRow(db, restaurantId);
-  const instances = db.prepare("SELECT definition_id AS definitionId, wear, state FROM object_instances WHERE restaurant_id = ? ORDER BY placed_at").all(restaurantId) as Array<{ definitionId: string; wear: number; state: string }>;
-  return aggregateFurnitureEffects(registry.content.furniture, instances);
+  const rows=db.prepare(`SELECT definition_id AS definitionId,wear,state,f.sku FROM object_instances o
+    LEFT JOIN object_fittings f ON o.id=f.object_id AND f.slot='tabletop' WHERE restaurant_id=? ORDER BY placed_at`)
+    .all(restaurantId) as Array<{definitionId:string;wear:number;state:string;sku:string|null}>;
+  const options=rows.some(row=>row.sku)?tableOptions(registry):[];
+  const instances=rows.map(row=>{
+    const fitting=options.find(v=>v.sku===row.sku);
+    return fitting?{...row,fitting}:row;
+  });
+  const outside=lotProps(db,restaurantId);
+  if(!outside.length)return aggregateFurnitureEffects(registry.content.furniture,instances);
+  for(const prop of outside){
+    instances.push({definitionId:prop.sku,sku:null,state:"operational",wear:0});
+  }
+  const ground=registry.supplies.filter(i=>i.ground).flatMap(i=>i.variants.map(v=>({
+    id:v.key,costCents:v.priceCents,width:0,height:0,upkeepCents:v.stats.upkeepCents!,
+    stats:{ambience:v.stats.form!*.5,service:v.stats.function!*.5}
+  })));
+  return aggregateFurnitureEffects([...registry.content.furniture,...ground],instances);
 }
 
 export function foundRestaurant(db: Database, registry: ContentRegistry, account: AuthenticatedAccount, body: Record<string, unknown>): Record<string, unknown> {
@@ -131,9 +236,12 @@ export function foundRestaurant(db: Database, registry: ContentRegistry, account
   if (name.length < 3) throw new ApiError(400, "Restaurant name must be at least three characters.");
   const concept = registry.content.concepts.includes(String(body.concept)) ? String(body.concept) : (registry.content.concepts[0] ?? "Independent Restaurant");
   const style = registry.content.styles.includes(String(body.style)) ? String(body.style) : (registry.content.styles[0] ?? "Modern");
-  const cost = 1_000_000;
+  const plot=purchaseSpec(body.plotId,account.characterId);
+  if(body.plotId!==undefined && body.ownerOptIn!==true)throw new ApiError(400,"Confirm ownership first.");
+  const cost=body.finance===true?Math.ceil(plot.priceCents/5):plot.priceCents;
+  const borrowed=plot.priceCents-cost;
   const character = db.prepare("SELECT cash_cents FROM characters WHERE id = ?").get(account.characterId) as any;
-  if (character.cash_cents < cost) throw new ApiError(409, "You need $10,000 to found a restaurant.");
+  if (character.cash_cents < cost) throw new ApiError(409, "Your personal wallet cannot cover this property.");
   const id = newId("restaurant");
   const now = Date.now();
   transaction(db, () => {
@@ -141,10 +249,12 @@ export function foundRestaurant(db: Database, registry: ContentRegistry, account
     db.prepare(`INSERT INTO restaurants
       (id, region_id, owner_character_id, name, concept, style, rating, sanitation, treasury_cents, build_width, build_height, generation, is_npc, opened_at)
       VALUES (?, ?, ?, ?, ?, ?, 3.5, 100, 800000, ?, ?, 1, 0, ?)`)
-      .run(id, regionId, account.characterId, name, concept, style, registry.content.construction.grid.defaultWidth, registry.content.construction.grid.defaultHeight, now);
+      .run(id, regionId, account.characterId, name, concept, style, plot.building[0]!,plot.building[1]!,now);
+    db.prepare("INSERT INTO restaurant_plots VALUES(?,?,?)").run(id,JSON.stringify(plot),borrowed);
+    db.prepare("UPDATE characters SET active_role_id='owner' WHERE id=?").run(account.characterId);
+    ensureLayout(db,registry,id,true);
   });
-  ensureLayout(db, registry, id);
-  return { id, name, regionId, concept, style, foundingCostCents: cost };
+  return { id, name, regionId, concept, style, plotId:plot.id, debtCents:borrowed, foundingCostCents: cost };
 }
 
 export function paintFloor(db: Database, registry: ContentRegistry, account: AuthenticatedAccount, restaurantId: string, body: Record<string, unknown>): Record<string, unknown> {
@@ -185,6 +295,12 @@ export function upsertWall(db: Database, registry: ContentRegistry, account: Aut
   if (!style) throw new ApiError(400, "Unknown wall style.");
   const opening = String(body.openingType ?? "solid");
   if (!["solid", "door", "service-door", "window", "arch"].includes(opening)) throw new ApiError(400, "Unknown wall opening.");
+  for (const c of connections(db,restaurantId)){
+    const back=c.edge==="east"?"west":"north";
+    if(x===c.nx && y===c.ny && edge===back) throw new ApiError(409,"Edit this section door from its original side.");
+    if(x===c.x && y===c.y && edge===c.edge && !["door","service-door","arch"].includes(opening))
+      throw new ApiError(409,"A section connection must stay open.");
+  }
   if (restaurant.treasury_cents < style.costCents) throw new ApiError(409, "Restaurant treasury cannot cover this wall purchase.");
   const now = Date.now();
   transaction(db, () => {
@@ -276,6 +392,19 @@ export function sellObject(db: Database, registry: ContentRegistry, account: Aut
 
 export function expandRestaurant(db: Database, registry: ContentRegistry, account: AuthenticatedAccount, restaurantId: string, body: Record<string, unknown>): Record<string, unknown> {
   const restaurant = assertOwner(db, restaurantId, account);
+  ensureLayout(db,registry,restaurantId);
+  if(restaurant.build_width===0){
+    const w=integer(body.width,"width"), h=integer(body.height,"height");
+    if(w<8||h<8)throw new ApiError(400,"A starter room needs at least 4 × 4 metres.");
+    const costCents=w*h*buildRate;
+    transaction(db,()=>{
+      checkBuilding(db,registry,restaurantId,w,h);
+      if(!db.prepare("UPDATE restaurants SET build_width=?,build_height=?,treasury_cents=treasury_cents-? WHERE id=? AND treasury_cents>=? AND build_width=0").run(w,h,costCents,restaurantId,costCents).changes)
+        throw new ApiError(409,"Choose a smaller or more affordable first room.");
+      ensureLayout(db,registry,restaurantId,true);
+    });
+    return {costCents,layout:getLayout(db,registry,restaurantId)};
+  }
   const addWidth = integer(body.addWidth ?? 0, "addWidth");
   const addHeight = integer(body.addHeight ?? 0, "addHeight");
   if (addWidth < 0 || addHeight < 0 || addWidth + addHeight < 1 || addWidth > 12 || addHeight > 12) throw new ApiError(400, "An add-on may extend width and/or height by 1–12 cells.");
@@ -283,7 +412,8 @@ export function expandRestaurant(db: Database, registry: ContentRegistry, accoun
   const height = restaurant.build_height + addHeight;
   if (width > 64 || height > 64) throw new ApiError(400, "V1 restaurants are limited to a 64×64 footprint.");
   const newCells = width * height - restaurant.build_width * restaurant.build_height;
-  const cost = newCells * 25_000;
+  checkBuilding(db,registry,restaurantId,width,height);
+  const cost = newCells * buildRate;
   if (restaurant.treasury_cents < cost) throw new ApiError(409, "Restaurant treasury cannot cover this add-on.");
   const now = Date.now();
   transaction(db, () => {
@@ -292,6 +422,48 @@ export function expandRestaurant(db: Database, registry: ContentRegistry, accoun
     for (let y = 0; y < height; y += 1) {
       for (let x = 0; x < width; x += 1) {
         if (x >= restaurant.build_width || y >= restaurant.build_height) insert.run(restaurantId, x, y, now);
+      }
+    }
+    // Extend east first. The south strip then spans the whole new width.
+    const blocked=occupiedCells(db,registry,restaurantId);
+    for(const p of db.prepare("SELECT grid_x AS x,grid_y AS y FROM floor_cells WHERE restaurant_id=? AND walkable=0").all(restaurantId))
+      blocked.add(`${p.x}:${p.y}`);
+    const put=db.prepare(`INSERT INTO wall_edges(id,restaurant_id,grid_x,grid_y,edge,wall_style_id,opening_type,rotation,updated_at)
+      VALUES(?,?,?,?,?,'painted-plaster',?,?,?) ON CONFLICT(restaurant_id,grid_x,grid_y,edge) DO NOTHING`);
+    const edge=(x:number,y:number,direction:string,opening="solid")=>
+      put.run(newId("wall"),restaurantId,x,y,direction,opening,["north","east","south","west"].indexOf(direction)*90,now);
+    function connect(side:"east"|"south",length:number){
+      const east=side==="east";
+      const candidates=[];
+      const read=db.prepare("SELECT opening_type FROM wall_edges WHERE restaurant_id=? AND grid_x=? AND grid_y=? AND edge=?");
+      for(let i=0;i<length;i++){
+        const x=east?restaurant.build_width-1:i, y=east?i:restaurant.build_height-1;
+        edge(x,y,side);
+        const kind=String(read.get(restaurantId,x,y,side)?.opening_type);
+        const passable=["door","arch","service-door"].includes(kind);
+        const nx=x+Number(east), ny=y+Number(!east);
+        if(!blocked.has(`${x}:${y}`)&&!blocked.has(`${nx}:${ny}`)){
+          const score=(passable?0:length)+(kind==="window"?length:0)+Math.abs(i-(length-1)/2);
+          candidates.push({x,y,nx,ny,score,passable});
+        }
+        edge(east?width-1:x,east?y:height-1,side,passable?kind:"solid");
+      }
+      const best=candidates.sort((a,b)=>a.score-b.score)[0];
+      if(!best)throw new ApiError(409,`Clear one cell along the ${side} wall for a connecting door.`);
+      if(!best.passable)db.prepare(`UPDATE wall_edges SET opening_type='door',updated_at=?
+        WHERE restaurant_id=? AND grid_x=? AND grid_y=? AND edge=?`).run(now,restaurantId,best.x,best.y,side);
+      db.prepare("INSERT INTO section_connections VALUES(?,?,?,?,?,?)").run(restaurantId,best.x,best.y,side,best.nx,best.ny);
+    }
+    if(addWidth){
+      connect("east",restaurant.build_height);
+      for(let x=restaurant.build_width;x<width;x++){
+        edge(x,0,"north"); edge(x,restaurant.build_height-1,"south");
+      }
+    }
+    if(addHeight){
+      connect("south",width);
+      for(let y=restaurant.build_height;y<height;y++){
+        edge(0,y,"west"); edge(width-1,y,"east");
       }
     }
   });

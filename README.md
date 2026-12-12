@@ -1,16 +1,46 @@
 # Rush & Revenue Online
 
-Rush & Revenue Online is a native restaurant MMORPG in development. Choose a region and a hospitality role, join a live shift, dine as a guest, or build and run a restaurant. This is the `rro.v1` source alpha, version `1.0.0-alpha.2`. The TypeScript server owns the simulation. The staged Godot client opens shifts in 3D. Choose **Overhead floor** to return to the grid.
+**Get the same crew together, take a station and run a dinner service.** The host's promise becomes the server's ticket, the cook's deadline and the chef's pickup. Another restaurant's employee can visit as a paying guest, choose a harder challenge and try to hurt the house's review. If the team recovers, that visit can earn extra credit. Reviews, the room, sanitation and the property decide how many people walk in next. Every open restaurant in the region competes for the same finite crowd.
 
-## Restaurant operations
+**[Read the 100-page design book](output/pdf/RRO-Game-Design.pdf)** · [31 system stories](docs/design/SERVICE.md) · [47 crew drills](docs/design/DRILLS.md) · [Alpha contracts and next work](docs/OPERATIONS.md)
 
-**[Browse the illustrated supply book](artwork/supplies.html)** from the checkout or extracted source. There are **252 new families, 18 departments and 1,512 variants**. Search by name, code or stat and choose one of the six designs. Filter **Active in game** for 31 purchasable families or **Staff animation preview** for seven cleaning interactions. The other 221 families have review models and proposed effects. See the [opening checklist](planning/OPENING_LIST.md) and [existing furniture and equipment](artwork/directory.html) together.
+## Play Dinner Rush
 
-![Catering vans by price and style](artwork/review/van-tiers.png)
+On Windows, extract the source, install Node 24+ and Godot 4.4.1 and open **[Play alpha.cmd](Play%20alpha.cmd)**. If needed, set `GODOT` to the Godot executable path. First launch installs missing dependencies, compiles the server and stages the game. Keep the host running. The rehearsal only uses a temporary world on this PC. Closing the host ends it for everyone.
 
-- [Open the 3D supplier viewer on Windows](artwork/3d/Restaurant%20supply.cmd). Select an item and a price, then **Inspect selection**. Rotate with Q or E or drag to orbit. Try O004 for vans, O177 for sponges, O184 for string mops and O190 for upright vacuums. The studio uses Godot 4.4.1.
-- [Inspect the same meshes in Blender](artwork/3d/Inspect%20suppliers%20in%20Blender.cmd). Hover over the viewport. **Ctrl Shift F** finds a family. **Page Up** and **Page Down** change collections. Or open [RRO-Operations.blend](artwork/source/RRO-Operations.blend) and toggle collections in the Outliner. Save artist changes in a separate working file before regenerating the catalog.
-- [Try the opening shift](docs/OPERATIONS.md). The game uses the player's wallet for role gear and the restaurant treasury for the fleet, display vehicles, signs and cleaning tools. The offline supplier viewer never spends live funds.
+![Dinner Rush market, duties and ready check](artwork/review/alpha-lobby.png)
+
+1. Pick a country and region. Check demand, cost and competition. **Customize & shop** edits the worker. Try **Server** first. Solo players get NPC coverage. For another local client, open **[Join alpha.cmd](Join%20alpha.cmd)** on this PC while the lobby is open. Take a second duty or **Rival guest**.
+2. Everyone chooses **Ready up**. The captain starts the three-minute shift. Use **Tab** or click to choose a ticket. **Space** claims it. Press **Space** inside the marked band for each of three timed stages. Click a risk action to take a lower-scoring shortcut. Work on the numbered tables to advance a review. House tasks alone cannot settle a party.
+3. Aim for **three completed human tickets per working player in aggregate, at least 70 average quality and one reviewed party**. Roles include Host / Busser, Server, Cook, Chef, Dishwasher, Manager and Owner. **Crew & guests** shows duty coverage, arrivals already spent, current draw and the regional reset. An NPC visitor named Scout demonstrates a paid challenge when no player visits and its cooldown permits.
+4. A rival spends their own cash on harder service. Choose an untouched task at your table or create an extra request. Defenders can overcome it. The result shows which requests landed, the house rating and personal earnings. The captain can end early or wait for last call, then return the crew to the lobby. Switch roles and try again.
+
+![Live service with a timed rival request](artwork/review/alpha-live.png)
+
+**Scope.** This is a source alpha. The short session uses the real service queue, server clock, wallets, guest challenges, NPCs and WebSockets. It shares one timing mechanic across activities. Most work still happens at the workboard. The regular server has persistent jobs, layouts and shifts. Scheduled invitations, internet hosting, handoffs at physical stations and a unique playable minigame for every activity remain planned. See [how the two modes differ](docs/OPERATIONS.md#play-the-first-loop).
+
+## Open and build a restaurant
+
+- **[Try ownership](Try%20ownership.cmd)** opens a disposable property market. City favors attraction, Suburbs favor access, and Rural favors space. Choose vacant land, a shell or a furnished property. Inspect the actual obstacles, personal deposit, upkeep, opening treasury and debt before opting in. Workers never inherit the owner's loan.
+- **[Try a furnished restaurant](Try%20restaurant.cmd)** opens Olive & Oak with practice funds, a Vesper and a catering van. Select pulsing anchors for a radial picker. Mint installs an item, gold replaces it, red quotes removal and blue builds a room or a wing. Drag loose pieces from the tray and move placed furniture. **R** rotates the preview. **Esc** cancels it. **Q / E**, wheel and **Home** control the camera.
+- Mark a bay, add one front wheel stop and choose a side fitting. Fit a centerpiece on an Oak or Walnut Four-Top. Expand east or south to open a connecting door. Keep both sides clear. Use **Floor plan & furniture** for interior purchases and floor painting.
+- Return home for the **Personal garage** or **Restaurant supply**. Use a sports car to deliver lunch even if the restaurant has no fleet. The driver gets 70% less upkeep and the house receives 30%. Choose a sign, display piece, commercial vehicle or cleaning tool with the treasury. [Start a persistent game](docs/OPERATIONS.md#play-the-first-loop) to keep progress.
+
+![Three generated properties in the Suburbs](artwork/review/market.png)
+
+[Vacant parcel](artwork/review/plot.png) · [Furnished lot](artwork/review/lot.png) · [Radial picker](artwork/review/radial.png) · [Placement](artwork/review/placement.png) · [Tabletop](artwork/review/tabletop.png) · [Connected rooms](artwork/review/sections.png) · [Crew and draw](artwork/review/crew.png)
+
+### Compare designs
+
+**[Browse the illustrated supply book](artwork/supplies.html)** from the extracted source. The book covers **264 families, 19 departments and 1,584 models**. Filter by personal cars, all vehicles, parking fittings, tabletop fittings, outdoor furniture or staff animation. **Active in game** includes 59 families. The remaining 205 are art previews with proposed effects. Use [the opening list](planning/OPENING_LIST.md) with [the earlier furniture and equipment directory](artwork/directory.html).
+
+![Vesper designs, prices and ratings in the garage](artwork/review/garage.png)
+
+**Form** and **Function** run from 0 to 10. Higher is better. **Upkeep** is the cost of use. A base Vesper has Form 7, Function 2 and $9.20 upkeep per trip. A base catering van has Form 2, Function 7 and $4.85 upkeep per trip. Compare the restaurant bonus while parked, jobs the vehicle can handle and net income after upkeep. Furniture uses the same headings for appearance, practical benefits and per-shift costs. A pen spreads replacement over completed tasks. See [how the numbers work](docs/OPERATIONS.md#form-function-and-upkeep).
+
+- [Open the 3D garage](artwork/3d/Personal%20garage.cmd) or [open all suppliers](artwork/3d/Restaurant%20supply.cmd). Select a price and **Inspect selection**. Drag to orbit. Try O004 for vans, O144 for a candle, O177 for sponges, O184 for string mops, O190 for upright vacuums or O257 for the track car. Offline viewing never spends game funds.
+- Inspect [cars](artwork/3d/Inspect%20garage%20in%20Blender.cmd) or [supplies](artwork/3d/Inspect%20suppliers%20in%20Blender.cmd) in Blender. Hover over the viewport. **Ctrl Shift F** finds a family. **Page Up** and **Page Down** change collections. The editable sources are [RRO-Garage.blend](artwork/source/RRO-Garage.blend) and [RRO-Operations.blend](artwork/source/RRO-Operations.blend). Save manual edits separately before regenerating.
+- **Coding handoff** — Start with [data, save contracts and checks](docs/OPERATIONS.md#data-and-save-contracts). Follow [the gameplay checklist](docs/OPERATIONS.md#next-playable-work) for the next real order, interactions and packaging. Keep the three comparison fields visible. Give each class its own effect in the simulation.
 
 ## Character creator
 
@@ -24,6 +54,10 @@ Rush & Revenue Online is a native restaurant MMORPG in development. Choose a reg
 4. The [61 parts](artwork/3d/wardrobe/index.json) share one skeleton per character. Follow [the wardrobe handoff](docs/MODEL_HANDOFF.md#fine-contour-wardrobe) for the UV paint, garment boundaries, verification and next client steps.
 
 [Walk cycle with and without a tray](artwork/review/walk.mp4) · [All faces](artwork/review/faces.png) · [Hair](artwork/review/hairstyles.png) · [Profile](artwork/review/profile-detail.png) · [Two hair colors](artwork/review/hair-color.png) · [Shop](artwork/review/starting-shop.png) · [Mop grip](artwork/review/mopping.png)
+
+### Editable Blender sources
+
+The [six Blender projects](artwork/source) preserve the rebuilt model library, Fine contour rig and clothes, style studies, operations catalog, personal garage and land obstacles. The [source audit](tools/three/check-sources.py) opens each with auto-execution disabled and checks its dependencies. Procedural runtime poses and exports need the companion scripts. Keep manual edits in a separate file before rebuilding from recipes.
 
 ### Compare furniture and test interactions
 
@@ -74,7 +108,7 @@ The overhead and inventory PNGs live in `apps/client-godot/assets/`. The isometr
 
 ## Coding agent handoff
 
-Work from `agent/sprite-catalog` or a branch containing its assets. **Read [the 3D handoff](docs/MODEL_HANDOFF.md) first.** It supersedes the earlier instructions for building the room from PNGs. Check [the implementation plan](docs/IMPLEMENTATION_PLAN.md) for sequencing and [next-steps.json](planning/next-steps.json) for dependency IDs. Read the [operations handoff](docs/OPERATIONS.md) for the server contract, build order, technical limits and next playable features. The current character meshes can be replaced. Preserve the authored paint, colors, item IDs, measurements and worker contact tests.
+Work from `agent/sprite-catalog` or a branch containing its assets. **Read [the service stories](docs/design/SERVICE.md) and [alpha handoff](docs/OPERATIONS.md) first.** Check [the 3D handoff](docs/MODEL_HANDOFF.md) for visual contracts. It supersedes the earlier instructions for building the room from PNGs. Check [the implementation plan](docs/IMPLEMENTATION_PLAN.md) for sequencing and [next-steps.json](planning/next-steps.json) for dependency IDs. Read the [operations handoff](docs/OPERATIONS.md) for the server contract, build order, technical limits and next playable features. The current character meshes can be replaced. Preserve the authored paint, colors, item IDs, measurements and worker contact tests.
 
 1. **Reproduce the baseline.** Use Node 24+ and Godot 4.4.1. Run the following from the repository root. Use the absolute path of `tools/check-sprite-bindings.gd` if your launcher changes directories.
 
@@ -90,11 +124,14 @@ Work from `agent/sprite-catalog` or a branch containing its assets. **Read [the 
    godot --headless --path apps/client-godot --script ../../tools/three/check-live.gd
    godot --headless --path apps/client-godot --script ../../tools/three/check-supplier.gd
    node tools/three/owner-fixture.mjs
+   node tools/three/alpha.mjs --test
+   node tools/three/try-restaurant.mjs --test --market
+   blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/three/check-sources.py
    ```
 
-   Expect 37 project tests, 229 furniture textures, 45 equipment icons, 916 overhead grid hit tests, 1,536 3D projection samples, 576 wardrobe swaps and 420 face and hair pairings. Run the [Blender intersection test](docs/MODEL_HANDOFF.md#checking-the-fit) for geometry changes. Investigate a failed digest before regenerating any manifest.
+   Expect 47 project tests, 229 furniture textures, 45 equipment icons, 916 overhead grid hit tests, 1,632 3D projection samples, 576 wardrobe swaps and 420 face and hair pairings. Run the [Blender intersection test](docs/MODEL_HANDOFF.md#checking-the-fit) for geometry changes. Investigate a failed digest before regenerating any manifest.
 
-2. **RRO-501/502 · Import and projection.** Run `npm run stage:models` after catalog changes. The normal build already does this. Join a shift. Check the sign and both parking spaces before and after dispatch. Try Q, E, middle-drag, scroll and Home. Verify the packaged resources on a machine without the checkout. Extend [iso_room.gd](apps/client-godot/scripts/iso_room.gd) for placement, ray picking and construction previews. Keep studio files outside the game.
+2. **RRO-501/502 · Import and projection.** Run `npm run stage:models` after catalog changes. The normal build already does this. Join a shift. Check the sign, reserved bays and snap points before and after dispatch. Try Q, E, middle-drag, scroll and Home. Verify the packaged resources on a machine without the checkout. Extend [iso_room.gd](apps/client-godot/scripts/iso_room.gd) for placement, ray picking and construction previews. Keep studio files outside the game.
 3. **Test a room.** Start with F001, F065, F137, F229 and a door. Check the same placement in both designs through four turns, including corners and occlusion. Respect the server's 0.5 m cell and collision rules. Save a visual variant independently of the definition ID with the original design as the default for old layouts. Both designs must use the same prices and stats. Add thumbnails to `builder_palette.gd`.
 4. **Test a person.** Start with [wardrobe.gd](artwork/3d/wardrobe.gd) and [appearance.gd](artwork/3d/appearance.gd). Use `outfit`, `equip`, `style` and `pose` in that order. Store ids and color choices. Keep the head, hair, clothes and accessories swappable. Retarget seating and station motions to the creator's proportions. The creator and restaurant floor use the active role gear. Extend the same preview to the separate role inventory panel. Try a tray and pad together, swap shoes, sit, change roles and relog. Verify appearance, claims and departures on a second client.
 5. **Sign off visually.** Inspect 458 designs from four sides. Check seams, wall cutaways, chair clearance, feet, condition tints and wearable alignment. Test a crowded table and bench with an occupied aisle. Repeat resource tests in a real exported Windows client without loose files. Attach the revision, test logs, screenshots and export hash. Record missing proof in the handoff.
@@ -125,7 +162,7 @@ The server, Windows controls, content packs, comprehensive design document and 2
 | Work | 89 role-authentic activities, four work lanes, three phases per task, controlled/risky choices, 12 animated minigame presentations, off-role penalties |
 | Consequences | Late pressure, partial failure, spills, sanitation loss/recovery, party patience/satisfaction, evidence-based reviews, wages and XP |
 | Guest competition | Five paid, legitimate requests; manual task target, timing/precision/memory/handoff/interruption dimension, three intensities, caps, telegraphing, and staff counterplay |
-| Building | Persistent 24×16 floor, add-ons to 64×64, floor painting, room tags, snapped walls/doors/arches, drag/move, four-way art rotation, collision, resale, wear and repair |
+| Building | Generated plots, funded clearing, an editable shell bounded by the parcel, connected additions, free placement, floor painting, room tags, snapped walls/doors/arches, drag/move, four-way art rotation, collision, resale, wear and repair |
 | Furniture economy | 229 persistent items with price, upkeep, repair cost, comfort, appearance, cleanability, reliability, role/service effects, duplicate tapering, wear and breakage |
 | Role inventory | 45 persistent purchasable tools/consumables, seven role catalogs, four-slot loadouts, shop/inventory screen, stable icon IDs and procedural icon fallback |
 | Art | All 229 overhead furniture PNGs and 45 icons bound in the native client. See the source sets and gallery above for isometric work. |

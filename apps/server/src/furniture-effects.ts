@@ -22,6 +22,7 @@ export interface PlacedFurnitureInstance {
   definitionId: string;
   wear: number;
   state?: string;
+  fitting?: {form:number;function:number;upkeepCents:number};
 }
 
 export interface FurnitureEffectsSummary {
@@ -135,6 +136,11 @@ export function aggregateFurnitureEffects(
     const wearPenalty = Math.max(0, wear - 45) / 10 + (broken ? 8 : 0);
     const apply = (value: number): number => contribution(value, repeatMultiplier, conditionMultiplier);
 
+    if(instance.fitting){
+      appearance+=apply(instance.fitting.form*.5);
+      frontOfHouse+=apply(instance.fitting.function*.5);
+      upkeepCentsPerShift+=instance.fitting.upkeepCents;
+    }
     comfort += apply(stat(definition, "comfort")) - wearPenalty * 0.5;
     appearance += apply(stat(definition, "ambience")) + apply(stat(definition, "community") * 0.35) - wearPenalty * 0.8;
     cleanability += apply(stat(definition, "cleanability")) - wearPenalty * 0.65;

@@ -121,6 +121,7 @@ func show_item(i: int) -> void:
 	var effects: Dictionary=item.get("useEffects",item.modifiers)
 	var lines:=PackedStringArray()
 	for key in effects:lines.append("%s  %+d"%[str(key).capitalize(),effects[key]])
+	if item.get("upkeepCents",0)>0:lines.append("Upkeep  "+money(item.upkeepCents)+" / task")
 	stats.text="   ·   ".join(lines)
 	var locked: bool=levels.get(role,1)<item.requiredRoleLevel
 	buy.disabled=busy or locked or count>=item.stackLimit or wallet.cashCents<item.priceCents

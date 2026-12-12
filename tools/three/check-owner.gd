@@ -31,6 +31,20 @@ func capture(title: String) -> void:
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(base.path_join(title+".png"))
 
+func click_at(site,pos: Vector2,down:=true) -> void:
+	var click:=InputEventMouseButton.new()
+	click.position=pos
+	click.button_index=MOUSE_BUTTON_LEFT
+	click.pressed=down
+	site._gui_input(click)
+
+func tap(site,pos: Vector2) -> void:
+	click_at(site,pos)
+	click_at(site,pos,false)
+
+func frames() -> void:
+	for n in 5:await process_frame
+
 func run() -> void:
 	root.add_child(screen)
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -71,6 +85,73 @@ func run() -> void:
 	while vendor.pending:await process_frame
 	check(vendor.ledger.order.vehicle=="catering-van-00","Dispatch")
 	await capture("online-supply")
+	vendor.leave()
+	while screen_editor():await process_frame
+	screen.open_studio(screen.SUPPLY_PATH,true)
+	var garage=screen_editor()
+	while garage.pending:await process_frame
+	check(garage.matches.size()==12 and garage.ledger.workplaces.size()==1,"Workplace garage")
+	garage.select_variant(2)
+	garage.buy.pressed.emit()
+	while garage.pending:await process_frame
+	check(garage.ledger.items.size()==1,"Personal car purchase")
+	garage.travel.pressed.emit()
+	while garage.pending:await process_frame
+	check(garage.task.visible and not garage.task.disabled,"Dispatch ready")
+	await capture("online-garage")
+	garage.leave()
+	while screen_editor():await process_frame
+	screen.show_my_restaurant()
+	var site=screen.current_site
+	while site.plan.is_empty():await process_frame
+	await frames()
+	site.rebuild_pins()
+	var front=site.pins.filter(func(a):return a.slot=="front" and a.ref==1)[0]
+	await capture("online-lot")
+	tap(site,front.point)
+	await frames()
+	await capture("online-ring")
+	check(site.choices.size()==6,"Six wheel stops")
+	site.action_choice(site.choices[0])
+	while site.pending:await process_frame
+	check(site.plan.parking[1].front=="wheel-stop-00","Stop installed")
+	check(site.iso.parked.has("driver1"),"Commuter parked")
+	await frames()
+	site.rebuild_pins()
+	site.place_ring(site.pins.filter(func(a):return a.slot=="east")[0])
+	site.action_choice(site.choices[0])
+	while site.pending:await process_frame
+	check(site.plan.width==25 and site.plan.connections.size()==1,"Automatic door")
+	screen.grid_toggle.pressed.emit()
+	await capture("online-sections")
+	screen.grid_toggle.pressed.emit()
+	await frames()
+	site.rebuild_pins()
+	var anchor=site.pins.filter(func(a):return a.slot=="tabletop")[0]
+	tap(site,anchor.point)
+	await frames()
+	site.action_choice(site.choices[1])
+	site.action_choice(site.choices[0])
+	while site.pending:await process_frame
+	check(site.iso.placed[anchor.ref].has_node("Tabletop"),"Table fitting")
+	var bench=site.tray.filter(func(i):return i.id=="waiting-bench")[0]
+	site.begin_drag({"slot":"outdoor","sku":bench.variants[0].key,"ref":""},false)
+	site.refresh_drag(site.at(Vector3(1,0,14)))
+	check(not site.ok,"Marked parking excludes benches")
+	site.refresh_drag(site.at(Vector3(14,0,10)))
+	check(site.ok,"Free bench placement")
+	await capture("online-ghost")
+	site.finish_drag()
+	while site.pending:await process_frame
+	check(site.plan.outside.size()==1,"Position persisted")
+	await capture("online-table")
+	screen.open_studio(screen.SUPPLY_PATH,true)
+	garage=screen_editor()
+	while garage.pending:await process_frame
+	check(garage.variation==2,"Restore selected car")
+	garage.task.pressed.emit()
+	while garage.pending:await process_frame
+	check(garage.ledger.order.vehicle=="vesper-wedge-supercar-10","Send personal vehicle")
 	screen.free()
 	await process_frame
 	print("Verified owner session, errors ",errors)

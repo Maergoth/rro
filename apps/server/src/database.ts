@@ -157,6 +157,60 @@ CREATE TABLE IF NOT EXISTS restaurant_supplies (
   UNIQUE (restaurant_id, bay)
 );
 
+CREATE TABLE IF NOT EXISTS restaurant_plots (
+  restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
+  site_json TEXT NOT NULL,
+  debt_cents INTEGER NOT NULL DEFAULT 0 CHECK(debt_cents>=0)
+);
+CREATE TABLE IF NOT EXISTS lot_props (
+  id TEXT PRIMARY KEY,
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  sku TEXT NOT NULL,
+  x REAL NOT NULL, z REAL NOT NULL, rotation INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS lot_props_by_site ON lot_props(restaurant_id);
+CREATE TABLE IF NOT EXISTS parking_mounts (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  bay_index INTEGER NOT NULL CHECK(bay_index >= 0),
+  slot TEXT NOT NULL CHECK(slot IN ('space','front','side')),
+  sku TEXT NOT NULL,
+  PRIMARY KEY(restaurant_id,bay_index,slot)
+);
+
+CREATE TABLE IF NOT EXISTS parking_reservations (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  bay_index INTEGER NOT NULL,
+  occupant TEXT NOT NULL,
+  PRIMARY KEY(restaurant_id,bay_index),
+  UNIQUE(restaurant_id,occupant)
+);
+-- Migrate existing restaurant vehicles once, including those out on delivery.
+INSERT OR IGNORE INTO parking_reservations
+  SELECT restaurant_id, CASE bay WHEN 'fleet' THEN 0 ELSE 1 END, bay
+  FROM restaurant_supplies WHERE bay IN ('display','fleet');
+
+CREATE TABLE IF NOT EXISTS section_connections (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  x INTEGER NOT NULL, y INTEGER NOT NULL, edge TEXT NOT NULL CHECK(edge IN ('south','east')),
+  nx INTEGER NOT NULL, ny INTEGER NOT NULL,
+  PRIMARY KEY(restaurant_id,x,y,edge)
+);
+
+CREATE TABLE IF NOT EXISTS personal_vehicles (
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  sku TEXT NOT NULL,
+  selected INTEGER NOT NULL DEFAULT 0,
+  parked_at TEXT REFERENCES restaurants(id) ON DELETE SET NULL,
+  PRIMARY KEY(character_id,sku)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_commuter ON personal_vehicles(character_id) WHERE selected=1;
+CREATE TABLE IF NOT EXISTS personal_trips (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  vehicle TEXT NOT NULL, route TEXT NOT NULL, returns_at INTEGER NOT NULL,
+  payout_cents INTEGER NOT NULL, merchant_cents INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS restaurant_dispatch (
   restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
   vehicle TEXT, route TEXT, returns_at INTEGER, payout_cents INTEGER,
@@ -200,6 +254,13 @@ CREATE TABLE IF NOT EXISTS object_instances (
   secondary_color TEXT,
   placed_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS object_fittings (
+  object_id TEXT NOT NULL REFERENCES object_instances(id) ON DELETE CASCADE,
+  slot TEXT NOT NULL,
+  sku TEXT NOT NULL,
+  PRIMARY KEY(object_id,slot)
 );
 
 CREATE TABLE IF NOT EXISTS service_shifts (
@@ -286,6 +347,7 @@ CREATE TABLE IF NOT EXISTS parties (
   departed_at INTEGER
 );
 
+CREATE INDEX IF NOT EXISTS market_visits ON parties(party_kind,created_at,service_shift_id);
 CREATE TABLE IF NOT EXISTS service_tasks (
   id TEXT PRIMARY KEY,
   service_shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,

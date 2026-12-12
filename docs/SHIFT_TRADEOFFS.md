@@ -8,7 +8,7 @@ A short-staffed café has $500 to refit the twelve cells in front of its hot lin
 
 - [Construction](../packages/game-data/core/construction.json) sets costs and floor sanitation and ambience. [Layout service](../apps/server/src/layout-service.ts) charges each distinct painted cell or wall edge to the restaurant treasury. Wall stats, surface wear and the local effects below are new proposals.
 - [Furniture effects](../apps/server/src/furniture-effects.ts) already aggregates comfort, appearance, cleanability, reliability, workload, risk, service support and role effects. [Live service](../apps/server/src/live-service.ts) uses that result for party happiness, review baselines and task support. Keep its existing diminishing returns and maintenance accounting.
-- Live movement is 4.5 cells per second with swept checks every 0.2 cells or less. The server currently schedules a four-hour shift. Compare real 60-minute periods, independent of the 4× in-game clock.
+- Live movement is 2 cells per second with swept checks every 0.2 cells or less. The server currently schedules a four-hour shift. Compare real 60-minute periods, independent of the 4× in-game clock.
 - [Role equipment](../packages/game-data/core/role-equipment.json) defines 31 tools and 14 consumables. [Inventory service](../apps/server/src/inventory-service.ts) checks ownership, purchases, slots and uses. It records consumable effects. These effects and the new fatigue model have no current live scoring path.
 
 ## Material cards

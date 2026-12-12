@@ -15,7 +15,12 @@ test("client bindings preserve each rendered item and movement sends an explicit
   assert.match(main, /set_home_region\.bind\(rid\)/);
   assert.match(main, /open_region\.bind\(selected_region\)/);
   assert.match(main, /Visit live shift as a guest/);
-  assert.match(main, /Found a Restaurant/);
+  assert.match(main, /Become an owner/);
+  assert.match(main, /navigate_to\(show_found_restaurant\)/);
+  const market = read("apps/client-godot/scripts/property_market.gd");
+  assert.match(market, /area\.bind\(AREAS\[i\]\)/);
+  assert.match(market, /choose\.bind\(row\)/);
+  assert.match(market, /buy\.disabled=not consent\.button_pressed/);
   assert.match(floor, /movement_input\.emit\(Vector2\.ZERO\)/);
   assert.match(floor, /direction != last_sent_direction/);
 });

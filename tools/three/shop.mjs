@@ -1,3 +1,4 @@
+import {equipmentUpkeep} from "../../apps/server/src/ratings.ts";
 // Offline dressing-room stock is a projection of the same content as bootstrap.
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -8,6 +9,7 @@ const {startingCashCents} = pack("world-rules").player;
 const models = JSON.parse(fs.readFileSync("artwork/3d/models/catalog.json","utf8")).models;
 assert.equal(items.length,45);
 for (const item of items) {
+  item.upkeepCents=equipmentUpkeep(item);
   const m = models.find(m => m.id===item.id && m.key.startsWith("I"));
   assert.ok(m && (item.kind!=="equipment" || m.mounts.length),item.id);
   assert.ok(fs.existsSync("apps/client-godot/assets/items/"+item.iconId.replaceAll(".","-")+".png"),item.iconId);

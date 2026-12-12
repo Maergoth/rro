@@ -11,9 +11,11 @@
         "line": false,
         "style": "Heritage",
         "stats": {
-          "Seats": 2,
-          "Ambience": 2
-        }
+          "Form": 2,
+          "Function": 3,
+          "Upkeep": "$1.44 / shift"
+        },
+        "upkeep": "$1.44 / shift"
       },
       {
         "key": "F047",
@@ -23,14 +25,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 1,
-          "Cleanability": 11,
-          "Reliability": 8,
-          "Seats": 2,
-          "Turnover": 3
+          "Form": 3,
+          "Function": 5,
+          "Upkeep": "$1.94 / shift"
         },
-        "upkeep": "$1.94",
+        "upkeep": "$1.94 / shift",
         "durability": 68
       },
       {
@@ -41,10 +40,11 @@
         "line": false,
         "style": "Diner",
         "stats": {
-          "Seats": 2,
-          "Ambience": 4,
-          "Turnover": 1
-        }
+          "Form": 3,
+          "Function": 3,
+          "Upkeep": "$2.08 / shift"
+        },
+        "upkeep": "$2.08 / shift"
       },
       {
         "key": "F052",
@@ -54,14 +54,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 9,
-          "Cleanability": 3,
-          "Reliability": 3,
-          "Seats": 2,
-          "Turnover": 3
+          "Form": 8,
+          "Function": 2,
+          "Upkeep": "$2.70 / shift"
         },
-        "upkeep": "$2.70",
+        "upkeep": "$2.70 / shift",
         "durability": 64
       },
       {
@@ -72,14 +69,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 2,
-          "Cleanability": 9,
-          "Reliability": 13,
-          "Seats": 2,
-          "Turnover": 3
+          "Form": 3,
+          "Function": 6,
+          "Upkeep": "$2.94 / shift"
         },
-        "upkeep": "$2.94",
+        "upkeep": "$2.94 / shift",
         "durability": 82
       },
       {
@@ -90,14 +84,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 9,
-          "Ambience": 5,
-          "Cleanability": 6,
-          "Reliability": 5,
-          "Seats": 2,
-          "Turnover": 3
+          "Form": 8,
+          "Function": 4,
+          "Upkeep": "$3.22 / shift"
         },
-        "upkeep": "$3.22",
+        "upkeep": "$3.22 / shift",
         "durability": 72
       },
       {
@@ -108,14 +99,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 4,
-          "Cleanability": 8,
-          "Reliability": 9,
-          "Seats": 2,
-          "Turnover": 2
+          "Form": 5,
+          "Function": 5,
+          "Upkeep": "$3.37 / shift"
         },
-        "upkeep": "$3.37",
+        "upkeep": "$3.37 / shift",
         "durability": 92
       },
       {
@@ -126,14 +114,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 8,
-          "Cleanability": 4,
-          "Reliability": 7,
-          "Seats": 2,
-          "Turnover": 3
+          "Form": 8,
+          "Function": 4,
+          "Upkeep": "$3.46 / shift"
         },
-        "upkeep": "$3.46",
+        "upkeep": "$3.46 / shift",
         "durability": 74
       },
       {
@@ -144,14 +129,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 3,
-          "Cleanability": 7,
-          "Reliability": 6,
-          "Seats": 3,
-          "Turnover": 4
+          "Form": 5,
+          "Function": 4,
+          "Upkeep": "$3.94 / shift"
         },
-        "upkeep": "$3.94",
+        "upkeep": "$3.94 / shift",
         "durability": 75
       }
     ]
@@ -168,9 +150,11 @@
         "line": false,
         "style": "Heritage",
         "stats": {
-          "Seats": 4,
-          "Ambience": 2
-        }
+          "Form": 2,
+          "Function": 4,
+          "Upkeep": "$2.48 / shift"
+        },
+        "upkeep": "$2.48 / shift"
       },
       {
         "key": "F053",
@@ -180,14 +164,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 2,
-          "Cleanability": 10,
-          "Reliability": 9,
-          "Seats": 4,
-          "Turnover": 1
+          "Form": 4,
+          "Function": 6,
+          "Upkeep": "$3.36 / shift"
         },
-        "upkeep": "$3.36",
+        "upkeep": "$3.36 / shift",
         "durability": 72
       },
       {
@@ -198,14 +179,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 10,
-          "Cleanability": 2,
-          "Reliability": 4,
-          "Seats": 4,
-          "Turnover": 1
+          "Form": 9,
+          "Function": 3,
+          "Upkeep": "$4.68 / shift"
         },
-        "upkeep": "$4.68",
+        "upkeep": "$4.68 / shift",
         "durability": 68
       },
       {
@@ -216,14 +194,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 3,
-          "Cleanability": 8,
-          "Reliability": 14,
-          "Seats": 4,
-          "Turnover": 1
+          "Form": 4,
+          "Function": 7,
+          "Upkeep": "$5.11 / shift"
         },
-        "upkeep": "$5.11",
+        "upkeep": "$5.11 / shift",
         "durability": 86
       },
       {
@@ -234,14 +209,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 10,
-          "Ambience": 6,
-          "Cleanability": 5,
-          "Reliability": 6,
-          "Seats": 4,
-          "Turnover": 1
+          "Form": 9,
+          "Function": 4,
+          "Upkeep": "$5.58 / shift"
         },
-        "upkeep": "$5.58",
+        "upkeep": "$5.58 / shift",
         "durability": 76
       },
       {
@@ -252,14 +224,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 9,
-          "Cleanability": 3,
-          "Reliability": 8,
-          "Seats": 4,
-          "Turnover": 1
+          "Form": 9,
+          "Function": 4,
+          "Upkeep": "$6.00 / shift"
         },
-        "upkeep": "$6.00",
+        "upkeep": "$6.00 / shift",
         "durability": 78
       },
       {
@@ -270,13 +239,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 7,
-          "Cleanability": 5,
-          "Reliability": 8,
-          "Seats": 4
+          "Form": 7,
+          "Function": 4,
+          "Upkeep": "$6.16 / shift"
         },
-        "upkeep": "$6.16",
+        "upkeep": "$6.16 / shift",
         "durability": 92
       },
       {
@@ -287,14 +254,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 4,
-          "Cleanability": 6,
-          "Reliability": 7,
-          "Seats": 5,
-          "Turnover": 1
+          "Form": 6,
+          "Function": 5,
+          "Upkeep": "$6.83 / shift"
         },
-        "upkeep": "$6.83",
+        "upkeep": "$6.83 / shift",
         "durability": 79
       }
     ]
@@ -311,15 +275,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 5,
-          "Cleanability": 8,
-          "Reliability": 10,
-          "Seats": 7,
-          "Community": 5,
-          "Turnover": -2
+          "Form": 7,
+          "Function": 7,
+          "Upkeep": "$6.13 / shift"
         },
-        "upkeep": "$6.13",
+        "upkeep": "$6.13 / shift",
         "durability": 76
       },
       {
@@ -330,15 +290,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 13,
-          "Cleanability": 0,
-          "Reliability": 5,
-          "Seats": 7,
-          "Community": 5,
-          "Turnover": -2
+          "Form": 10,
+          "Function": 4,
+          "Upkeep": "$8.54 / shift"
         },
-        "upkeep": "$8.54",
+        "upkeep": "$8.54 / shift",
         "durability": 72
       },
       {
@@ -349,15 +305,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 6,
-          "Cleanability": 6,
-          "Reliability": 15,
-          "Seats": 8,
-          "Community": 6,
-          "Turnover": -2
+          "Form": 8,
+          "Function": 8,
+          "Upkeep": "$9.32 / shift"
         },
-        "upkeep": "$9.32",
+        "upkeep": "$9.32 / shift",
         "durability": 90
       },
       {
@@ -368,15 +320,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 11,
-          "Ambience": 9,
-          "Cleanability": 3,
-          "Reliability": 7,
-          "Seats": 8,
-          "Community": 6,
-          "Turnover": -2
+          "Form": 10,
+          "Function": 5,
+          "Upkeep": "$10.18 / shift"
         },
-        "upkeep": "$10.18",
+        "upkeep": "$10.18 / shift",
         "durability": 80
       },
       {
@@ -387,15 +335,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 9,
-          "Ambience": 12,
-          "Cleanability": 1,
-          "Reliability": 9,
-          "Seats": 8,
-          "Community": 6,
-          "Turnover": -2
+          "Form": 10,
+          "Function": 5,
+          "Upkeep": "$10.95 / shift"
         },
-        "upkeep": "$10.95",
+        "upkeep": "$10.95 / shift",
         "durability": 82
       },
       {
@@ -406,15 +350,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 7,
-          "Cleanability": 4,
-          "Reliability": 8,
-          "Seats": 10,
-          "Community": 8,
-          "Turnover": -3
+          "Form": 10,
+          "Function": 6,
+          "Upkeep": "$12.46 / shift"
         },
-        "upkeep": "$12.46",
+        "upkeep": "$12.46 / shift",
         "durability": 83
       }
     ]
@@ -431,14 +371,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 0,
-          "Cleanability": 12,
-          "Reliability": 8,
-          "Seats": 1,
-          "Turnover": 1
+          "Form": 3,
+          "Function": 5,
+          "Upkeep": "$0.97 / shift"
         },
-        "upkeep": "$0.97",
+        "upkeep": "$0.97 / shift",
         "durability": 64
       },
       {
@@ -449,14 +386,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 1,
-          "Cleanability": 10,
-          "Reliability": 12,
-          "Seats": 1,
-          "Durability": 5
+          "Form": 3,
+          "Function": 7,
+          "Upkeep": "$1.02 / shift"
         },
-        "upkeep": "$1.02",
+        "upkeep": "$1.02 / shift",
         "durability": 78
       },
       {
@@ -467,14 +401,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 8,
-          "Cleanability": 4,
-          "Reliability": 3,
-          "Seats": 1,
-          "Turnover": 1
+          "Form": 8,
+          "Function": 2,
+          "Upkeep": "$1.35 / shift"
         },
-        "upkeep": "$1.35",
+        "upkeep": "$1.35 / shift",
         "durability": 60
       },
       {
@@ -485,14 +416,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 1,
-          "Cleanability": 10,
-          "Reliability": 13,
-          "Seats": 1,
-          "Turnover": 1
+          "Form": 3,
+          "Function": 6,
+          "Upkeep": "$1.47 / shift"
         },
-        "upkeep": "$1.47",
+        "upkeep": "$1.47 / shift",
         "durability": 78
       },
       {
@@ -503,14 +431,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 10,
-          "Ambience": 4,
-          "Cleanability": 7,
-          "Reliability": 5,
-          "Seats": 1,
-          "Turnover": 1
+          "Form": 8,
+          "Function": 3,
+          "Upkeep": "$1.61 / shift"
         },
-        "upkeep": "$1.61",
+        "upkeep": "$1.61 / shift",
         "durability": 68
       },
       {
@@ -521,14 +446,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 7,
-          "Cleanability": 5,
-          "Reliability": 7,
-          "Seats": 1,
-          "Turnover": 1
+          "Form": 8,
+          "Function": 3,
+          "Upkeep": "$1.73 / shift"
         },
-        "upkeep": "$1.73",
+        "upkeep": "$1.73 / shift",
         "durability": 70
       },
       {
@@ -539,14 +461,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 2,
-          "Cleanability": 8,
-          "Reliability": 6,
-          "Seats": 1,
-          "Turnover": 1
+          "Form": 5,
+          "Function": 4,
+          "Upkeep": "$1.97 / shift"
         },
-        "upkeep": "$1.97",
+        "upkeep": "$1.97 / shift",
         "durability": 71
       },
       {
@@ -557,13 +476,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 3,
-          "Cleanability": 6,
-          "Reliability": 9,
-          "Seats": 1
+          "Form": 6,
+          "Function": 4,
+          "Upkeep": "$2.25 / shift"
         },
-        "upkeep": "$2.25",
+        "upkeep": "$2.25 / shift",
         "durability": 92
       }
     ]
@@ -580,10 +497,11 @@
         "line": false,
         "style": "Diner",
         "stats": {
-          "Seats": 4,
-          "Ambience": 5,
-          "Turnover": -1
-        }
+          "Form": 4,
+          "Function": 4,
+          "Upkeep": "$3.76 / shift"
+        },
+        "upkeep": "$3.76 / shift"
       },
       {
         "key": "F071",
@@ -593,15 +511,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 4,
-          "Cleanability": 7,
-          "Reliability": 8,
-          "Seats": 4,
-          "Privacy": 5,
-          "Turnover": -1
+          "Form": 7,
+          "Function": 5,
+          "Upkeep": "$4.81 / shift"
         },
-        "upkeep": "$4.81",
+        "upkeep": "$4.81 / shift",
         "durability": 70
       },
       {
@@ -612,9 +526,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Seats": 6,
-          "Ambience": 7
-        }
+          "Form": 5,
+          "Function": 4,
+          "Upkeep": "$5.04 / shift"
+        },
+        "upkeep": "$5.04 / shift"
       },
       {
         "key": "F076",
@@ -624,15 +540,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 10,
-          "Ambience": 12,
-          "Cleanability": -1,
-          "Reliability": 3,
-          "Seats": 4,
-          "Privacy": 5,
-          "Turnover": -1
+          "Form": 10,
+          "Function": 2,
+          "Upkeep": "$6.70 / shift"
         },
-        "upkeep": "$6.70",
+        "upkeep": "$6.70 / shift",
         "durability": 66
       },
       {
@@ -643,15 +555,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 5,
-          "Cleanability": 5,
-          "Reliability": 13,
-          "Seats": 4,
-          "Privacy": 5,
-          "Turnover": -1
+          "Form": 7,
+          "Function": 6,
+          "Upkeep": "$7.31 / shift"
         },
-        "upkeep": "$7.31",
+        "upkeep": "$7.31 / shift",
         "durability": 84
       },
       {
@@ -662,15 +570,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 14,
-          "Ambience": 8,
-          "Cleanability": 2,
-          "Reliability": 5,
-          "Seats": 4,
-          "Privacy": 5,
-          "Turnover": -1
+          "Form": 10,
+          "Function": 3,
+          "Upkeep": "$7.99 / shift"
         },
-        "upkeep": "$7.99",
+        "upkeep": "$7.99 / shift",
         "durability": 74
       },
       {
@@ -681,15 +585,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 12,
-          "Ambience": 11,
-          "Cleanability": 0,
-          "Reliability": 7,
-          "Seats": 4,
-          "Privacy": 5,
-          "Turnover": -1
+          "Form": 10,
+          "Function": 3,
+          "Upkeep": "$8.59 / shift"
         },
-        "upkeep": "$8.59",
+        "upkeep": "$8.59 / shift",
         "durability": 76
       },
       {
@@ -700,15 +600,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 10,
-          "Ambience": 6,
-          "Cleanability": 3,
-          "Reliability": 6,
-          "Seats": 5,
-          "Privacy": 7,
-          "Turnover": -1
+          "Form": 9,
+          "Function": 5,
+          "Upkeep": "$9.78 / shift"
         },
-        "upkeep": "$9.78",
+        "upkeep": "$9.78 / shift",
         "durability": 77
       },
       {
@@ -719,13 +615,11 @@
         "line": false,
         "style": "Heritage",
         "stats": {
-          "Comfort": 12,
-          "Ambience": 10,
-          "Cleanability": 2,
-          "Reliability": 7,
-          "Seats": 4
+          "Form": 10,
+          "Function": 4,
+          "Upkeep": "$11.55 / shift"
         },
-        "upkeep": "$11.55",
+        "upkeep": "$11.55 / shift",
         "durability": 92
       }
     ]
@@ -742,8 +636,11 @@
         "line": false,
         "style": "Heritage",
         "stats": {
-          "Turnover": 3
-        }
+          "Form": 1,
+          "Function": 3,
+          "Upkeep": "$1.92 / shift"
+        },
+        "upkeep": "$1.92 / shift"
       },
       {
         "key": "F077",
@@ -753,15 +650,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 1,
-          "Cleanability": 12,
-          "Reliability": 10,
-          "Turnover": 5,
-          "Forecast": 4,
-          "Accessibility": 2
+          "Form": 3,
+          "Function": 7,
+          "Upkeep": "$2.85 / shift"
         },
-        "upkeep": "$2.85",
+        "upkeep": "$2.85 / shift",
         "durability": 72
       },
       {
@@ -772,15 +665,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 9,
-          "Cleanability": 4,
-          "Reliability": 5,
-          "Turnover": 5,
-          "Forecast": 4,
-          "Accessibility": 2
+          "Form": 8,
+          "Function": 4,
+          "Upkeep": "$3.97 / shift"
         },
-        "upkeep": "$3.97",
+        "upkeep": "$3.97 / shift",
         "durability": 68
       },
       {
@@ -791,15 +680,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 2,
-          "Cleanability": 10,
-          "Reliability": 15,
-          "Turnover": 5,
-          "Forecast": 4,
-          "Accessibility": 2
+          "Form": 3,
+          "Function": 8,
+          "Upkeep": "$4.33 / shift"
         },
-        "upkeep": "$4.33",
+        "upkeep": "$4.33 / shift",
         "durability": 86
       },
       {
@@ -810,15 +695,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 9,
-          "Ambience": 5,
-          "Cleanability": 7,
-          "Reliability": 7,
-          "Turnover": 5,
-          "Forecast": 4,
-          "Accessibility": 2
+          "Form": 8,
+          "Function": 5,
+          "Upkeep": "$4.73 / shift"
         },
-        "upkeep": "$4.73",
+        "upkeep": "$4.73 / shift",
         "durability": 76
       },
       {
@@ -829,15 +710,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 8,
-          "Cleanability": 5,
-          "Reliability": 9,
-          "Turnover": 5,
-          "Forecast": 4,
-          "Accessibility": 2
+          "Form": 8,
+          "Function": 5,
+          "Upkeep": "$5.09 / shift"
         },
-        "upkeep": "$5.09",
+        "upkeep": "$5.09 / shift",
         "durability": 78
       },
       {
@@ -848,15 +725,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 3,
-          "Cleanability": 8,
-          "Reliability": 8,
-          "Turnover": 7,
-          "Forecast": 5,
-          "Accessibility": 3
+          "Form": 5,
+          "Function": 6,
+          "Upkeep": "$5.79 / shift"
         },
-        "upkeep": "$5.79",
+        "upkeep": "$5.79 / shift",
         "durability": 79
       },
       {
@@ -867,14 +740,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 3,
-          "Cleanability": 8,
-          "Reliability": 10,
-          "Turnover": 6,
-          "Forecast": 8
+          "Form": 4,
+          "Function": 7,
+          "Upkeep": "$8.08 / shift"
         },
-        "upkeep": "$8.08",
+        "upkeep": "$8.08 / shift",
         "durability": 92
       }
     ]
@@ -891,8 +761,11 @@
         "line": false,
         "style": "Industrial",
         "stats": {
-          "Turnover": 5
-        }
+          "Form": 1,
+          "Function": 4,
+          "Upkeep": "$3.12 / shift"
+        },
+        "upkeep": "$3.12 / shift"
       },
       {
         "key": "F083",
@@ -902,15 +775,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 4,
-          "Ambience": -1,
-          "Cleanability": 13,
-          "Reliability": 11,
-          "Route": 5,
-          "Accuracy": 3,
-          "Turnover": 4
+          "Form": 2,
+          "Function": 7,
+          "Upkeep": "$4.56 / shift"
         },
-        "upkeep": "$4.56",
+        "upkeep": "$4.56 / shift",
         "durability": 74
       },
       {
@@ -921,15 +790,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 7,
-          "Cleanability": 5,
-          "Reliability": 6,
-          "Route": 5,
-          "Accuracy": 3,
-          "Turnover": 4
+          "Form": 7,
+          "Function": 4,
+          "Upkeep": "$6.35 / shift"
         },
-        "upkeep": "$6.35",
+        "upkeep": "$6.35 / shift",
         "durability": 70
       },
       {
@@ -940,15 +805,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 0,
-          "Cleanability": 11,
-          "Reliability": 16,
-          "Route": 5,
-          "Accuracy": 3,
-          "Turnover": 4
+          "Form": 3,
+          "Function": 8,
+          "Upkeep": "$6.93 / shift"
         },
-        "upkeep": "$6.93",
+        "upkeep": "$6.93 / shift",
         "durability": 88
       },
       {
@@ -959,15 +820,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 10,
-          "Ambience": 3,
-          "Cleanability": 8,
-          "Reliability": 8,
-          "Route": 5,
-          "Accuracy": 3,
-          "Turnover": 4
+          "Form": 7,
+          "Function": 5,
+          "Upkeep": "$7.58 / shift"
         },
-        "upkeep": "$7.58",
+        "upkeep": "$7.58 / shift",
         "durability": 78
       },
       {
@@ -978,15 +835,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 6,
-          "Cleanability": 6,
-          "Reliability": 10,
-          "Route": 5,
-          "Accuracy": 3,
-          "Turnover": 4
+          "Form": 8,
+          "Function": 6,
+          "Upkeep": "$8.14 / shift"
         },
-        "upkeep": "$8.14",
+        "upkeep": "$8.14 / shift",
         "durability": 80
       },
       {
@@ -997,15 +850,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 1,
-          "Cleanability": 9,
-          "Reliability": 9,
-          "Route": 7,
-          "Accuracy": 4,
-          "Turnover": 5
+          "Form": 4,
+          "Function": 7,
+          "Upkeep": "$9.27 / shift"
         },
-        "upkeep": "$9.27",
+        "upkeep": "$9.27 / shift",
         "durability": 81
       },
       {
@@ -1016,15 +865,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 2,
-          "Cleanability": 9,
-          "Reliability": 11,
-          "Turnover": 8,
-          "Storage": 8,
-          "Route": 5
+          "Form": 4,
+          "Function": 7,
+          "Upkeep": "$10.10 / shift"
         },
-        "upkeep": "$10.10",
+        "upkeep": "$10.10 / shift",
         "durability": 92
       }
     ]
@@ -1041,9 +886,11 @@
         "line": false,
         "style": "Heritage",
         "stats": {
-          "Revenue": 5,
-          "Ambience": 3
-        }
+          "Form": 3,
+          "Function": 4,
+          "Upkeep": "$3.52 / shift"
+        },
+        "upkeep": "$3.52 / shift"
       },
       {
         "key": "F089",
@@ -1053,15 +900,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 1,
-          "Cleanability": 10,
-          "Reliability": 7,
-          "Turnover": 4,
-          "Revenue": 4,
-          "Quality": 3
+          "Form": 3,
+          "Function": 5,
+          "Upkeep": "$5.78 / shift"
         },
-        "upkeep": "$5.78",
+        "upkeep": "$5.78 / shift",
         "durability": 66
       },
       {
@@ -1072,9 +915,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Revenue": 6,
-          "Ambience": 1
-        }
+          "Form": 2,
+          "Function": 4,
+          "Upkeep": "$6.60 / shift"
+        },
+        "upkeep": "$6.60 / shift"
       },
       {
         "key": "F094",
@@ -1084,15 +929,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 9,
-          "Cleanability": 2,
-          "Reliability": 2,
-          "Turnover": 4,
-          "Revenue": 4,
-          "Quality": 3
+          "Form": 8,
+          "Function": 2,
+          "Upkeep": "$8.04 / shift"
         },
-        "upkeep": "$8.04",
+        "upkeep": "$8.04 / shift",
         "durability": 62
       },
       {
@@ -1103,15 +944,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 3,
-          "Cleanability": 9,
-          "Reliability": 9,
-          "Turnover": 4,
-          "Quality": 6,
-          "Capacity": 5
+          "Form": 5,
+          "Function": 6,
+          "Upkeep": "$8.21 / shift"
         },
-        "upkeep": "$8.21",
+        "upkeep": "$8.21 / shift",
         "durability": 92
       },
       {
@@ -1122,15 +959,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 2,
-          "Cleanability": 8,
-          "Reliability": 12,
-          "Turnover": 4,
-          "Revenue": 4,
-          "Quality": 3
+          "Form": 4,
+          "Function": 6,
+          "Upkeep": "$8.78 / shift"
         },
-        "upkeep": "$8.78",
+        "upkeep": "$8.78 / shift",
         "durability": 80
       },
       {
@@ -1141,15 +974,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 10,
-          "Ambience": 5,
-          "Cleanability": 5,
-          "Reliability": 4,
-          "Turnover": 4,
-          "Revenue": 4,
-          "Quality": 3
+          "Form": 8,
+          "Function": 4,
+          "Upkeep": "$9.60 / shift"
         },
-        "upkeep": "$9.60",
+        "upkeep": "$9.60 / shift",
         "durability": 70
       },
       {
@@ -1160,15 +989,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 8,
-          "Cleanability": 3,
-          "Reliability": 6,
-          "Turnover": 4,
-          "Revenue": 4,
-          "Quality": 3
+          "Form": 9,
+          "Function": 4,
+          "Upkeep": "$10.31 / shift"
         },
-        "upkeep": "$10.31",
+        "upkeep": "$10.31 / shift",
         "durability": 72
       },
       {
@@ -1179,15 +1004,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 3,
-          "Cleanability": 6,
-          "Reliability": 5,
-          "Turnover": 5,
-          "Revenue": 5,
-          "Quality": 4
+          "Form": 5,
+          "Function": 4,
+          "Upkeep": "$11.74 / shift"
         },
-        "upkeep": "$11.74",
+        "upkeep": "$11.74 / shift",
         "durability": 73
       }
     ]
@@ -1204,14 +1025,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -2,
-          "Cleanability": 11,
-          "Reliability": 7,
-          "Accuracy": 7,
-          "Payment": 7
+          "Form": 1,
+          "Function": 7,
+          "Upkeep": "$3.95 / shift"
         },
-        "upkeep": "$3.95",
+        "upkeep": "$3.95 / shift",
         "durability": 63
       },
       {
@@ -1222,14 +1040,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 0,
-          "Cleanability": 7,
-          "Reliability": 8,
-          "Accuracy": 6,
-          "Payment": 8
+          "Form": 2,
+          "Function": 6,
+          "Upkeep": "$4.08 / shift"
         },
-        "upkeep": "$4.08",
+        "upkeep": "$4.08 / shift",
         "durability": 78
       },
       {
@@ -1240,14 +1055,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 6,
-          "Cleanability": 3,
-          "Reliability": 2,
-          "Accuracy": 7,
-          "Payment": 7
+          "Form": 6,
+          "Function": 4,
+          "Upkeep": "$5.51 / shift"
         },
-        "upkeep": "$5.51",
+        "upkeep": "$5.51 / shift",
         "durability": 59
       },
       {
@@ -1258,14 +1070,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -1,
-          "Cleanability": 9,
-          "Reliability": 12,
-          "Accuracy": 8,
-          "Payment": 8
+          "Form": 2,
+          "Function": 8,
+          "Upkeep": "$6.01 / shift"
         },
-        "upkeep": "$6.01",
+        "upkeep": "$6.01 / shift",
         "durability": 77
       },
       {
@@ -1276,14 +1085,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 9,
-          "Ambience": 2,
-          "Cleanability": 6,
-          "Reliability": 4,
-          "Accuracy": 8,
-          "Payment": 8
+          "Form": 6,
+          "Function": 5,
+          "Upkeep": "$6.57 / shift"
         },
-        "upkeep": "$6.57",
+        "upkeep": "$6.57 / shift",
         "durability": 67
       },
       {
@@ -1294,14 +1100,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 5,
-          "Cleanability": 4,
-          "Reliability": 6,
-          "Accuracy": 8,
-          "Payment": 8
+          "Form": 7,
+          "Function": 5,
+          "Upkeep": "$7.06 / shift"
         },
-        "upkeep": "$7.06",
+        "upkeep": "$7.06 / shift",
         "durability": 69
       },
       {
@@ -1312,14 +1115,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 0,
-          "Cleanability": 7,
-          "Reliability": 5,
-          "Accuracy": 10,
-          "Payment": 10
+          "Form": 3,
+          "Function": 6,
+          "Upkeep": "$8.04 / shift"
         },
-        "upkeep": "$8.04",
+        "upkeep": "$8.04 / shift",
         "durability": 70
       }
     ]
@@ -1336,15 +1136,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -2,
-          "Cleanability": 15,
-          "Reliability": 13,
-          "Turnover": 6,
-          "Route": 5,
-          "Sanitation": 2
+          "Form": 1,
+          "Function": 9,
+          "Upkeep": "$2.99 / shift"
         },
-        "upkeep": "$2.99",
+        "upkeep": "$2.99 / shift",
         "durability": 78
       },
       {
@@ -1355,15 +1151,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 6,
-          "Cleanability": 7,
-          "Reliability": 8,
-          "Turnover": 6,
-          "Route": 5,
-          "Sanitation": 2
+          "Form": 6,
+          "Function": 6,
+          "Upkeep": "$4.17 / shift"
         },
-        "upkeep": "$4.17",
+        "upkeep": "$4.17 / shift",
         "durability": 74
       },
       {
@@ -1374,15 +1166,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -1,
-          "Cleanability": 13,
-          "Reliability": 18,
-          "Turnover": 7,
-          "Route": 6,
-          "Sanitation": 2
+          "Form": 2,
+          "Function": 10,
+          "Upkeep": "$4.55 / shift"
         },
-        "upkeep": "$4.55",
+        "upkeep": "$4.55 / shift",
         "durability": 92
       },
       {
@@ -1393,15 +1181,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 9,
-          "Ambience": 2,
-          "Cleanability": 10,
-          "Reliability": 10,
-          "Turnover": 7,
-          "Route": 6,
-          "Sanitation": 2
+          "Form": 6,
+          "Function": 7,
+          "Upkeep": "$4.97 / shift"
         },
-        "upkeep": "$4.97",
+        "upkeep": "$4.97 / shift",
         "durability": 82
       },
       {
@@ -1412,15 +1196,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 5,
-          "Cleanability": 8,
-          "Reliability": 12,
-          "Turnover": 7,
-          "Route": 6,
-          "Sanitation": 2
+          "Form": 7,
+          "Function": 7,
+          "Upkeep": "$5.34 / shift"
         },
-        "upkeep": "$5.34",
+        "upkeep": "$5.34 / shift",
         "durability": 84
       },
       {
@@ -1431,15 +1211,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 0,
-          "Cleanability": 11,
-          "Reliability": 11,
-          "Turnover": 9,
-          "Route": 8,
-          "Sanitation": 3
+          "Form": 3,
+          "Function": 8,
+          "Upkeep": "$6.08 / shift"
         },
-        "upkeep": "$6.08",
+        "upkeep": "$6.08 / shift",
         "durability": 85
       }
     ]
@@ -1456,8 +1232,11 @@
         "line": false,
         "style": "Industrial",
         "stats": {
-          "Kitchen": 10
-        }
+          "Form": 1,
+          "Function": 6,
+          "Upkeep": "$9.60 / shift"
+        },
+        "upkeep": "$9.60 / shift"
       },
       {
         "key": "F107",
@@ -1467,15 +1246,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -2,
-          "Cleanability": 9,
-          "Reliability": 11,
-          "Kitchen": 9,
-          "Capacity": 5,
-          "Speed": 2
+          "Form": 1,
+          "Function": 8,
+          "Upkeep": "$13.50 / shift"
         },
-        "upkeep": "$13.50",
+        "upkeep": "$13.50 / shift",
         "durability": 75
       },
       {
@@ -1486,15 +1261,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 6,
-          "Cleanability": 1,
-          "Reliability": 6,
-          "Kitchen": 9,
-          "Capacity": 5,
-          "Speed": 2
+          "Form": 6,
+          "Function": 5,
+          "Upkeep": "$18.80 / shift"
         },
-        "upkeep": "$18.80",
+        "upkeep": "$18.80 / shift",
         "durability": 71
       },
       {
@@ -1505,15 +1276,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -1,
-          "Cleanability": 7,
-          "Reliability": 16,
-          "Kitchen": 10,
-          "Capacity": 5,
-          "Speed": 2
+          "Form": 1,
+          "Function": 9,
+          "Upkeep": "$20.51 / shift"
         },
-        "upkeep": "$20.51",
+        "upkeep": "$20.51 / shift",
         "durability": 89
       },
       {
@@ -1524,15 +1291,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 2,
-          "Cleanability": 4,
-          "Reliability": 8,
-          "Kitchen": 11,
-          "Capacity": 5,
-          "Speed": 2
+          "Form": 6,
+          "Function": 6,
+          "Upkeep": "$22.43 / shift"
         },
-        "upkeep": "$22.43",
+        "upkeep": "$22.43 / shift",
         "durability": 79
       },
       {
@@ -1543,15 +1306,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 5,
-          "Cleanability": 2,
-          "Reliability": 10,
-          "Kitchen": 10,
-          "Capacity": 5,
-          "Speed": 2
+          "Form": 6,
+          "Function": 6,
+          "Upkeep": "$24.11 / shift"
         },
-        "upkeep": "$24.11",
+        "upkeep": "$24.11 / shift",
         "durability": 81
       },
       {
@@ -1562,15 +1321,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 0,
-          "Cleanability": 5,
-          "Reliability": 9,
-          "Kitchen": 13,
-          "Capacity": 7,
-          "Speed": 3
+          "Form": 3,
+          "Function": 7,
+          "Upkeep": "$27.44 / shift"
         },
-        "upkeep": "$27.44",
+        "upkeep": "$27.44 / shift",
         "durability": 82
       },
       {
@@ -1581,15 +1336,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 0,
-          "Cleanability": 5,
-          "Reliability": 12,
-          "Kitchen": 18,
-          "Capacity": 6,
-          "Recovery": 8
+          "Form": 2,
+          "Function": 8,
+          "Upkeep": "$29.18 / shift"
         },
-        "upkeep": "$29.18",
+        "upkeep": "$29.18 / shift",
         "durability": 92
       }
     ]
@@ -1606,14 +1357,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -2,
-          "Cleanability": 11,
-          "Reliability": 10,
-          "Kitchen": 7,
-          "Consistency": 7
+          "Form": 1,
+          "Function": 7,
+          "Upkeep": "$11.83 / shift"
         },
-        "upkeep": "$11.83",
+        "upkeep": "$11.83 / shift",
         "durability": 73
       },
       {
@@ -1624,14 +1372,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 6,
-          "Cleanability": 3,
-          "Reliability": 5,
-          "Kitchen": 7,
-          "Consistency": 7
+          "Form": 6,
+          "Function": 4,
+          "Upkeep": "$16.47 / shift"
         },
-        "upkeep": "$16.47",
+        "upkeep": "$16.47 / shift",
         "durability": 69
       },
       {
@@ -1642,14 +1387,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -1,
-          "Cleanability": 9,
-          "Reliability": 15,
-          "Kitchen": 8,
-          "Consistency": 8
+          "Form": 1,
+          "Function": 8,
+          "Upkeep": "$17.97 / shift"
         },
-        "upkeep": "$17.97",
+        "upkeep": "$17.97 / shift",
         "durability": 87
       },
       {
@@ -1660,14 +1402,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 2,
-          "Cleanability": 6,
-          "Reliability": 7,
-          "Kitchen": 8,
-          "Consistency": 8
+          "Form": 6,
+          "Function": 6,
+          "Upkeep": "$19.65 / shift"
         },
-        "upkeep": "$19.65",
+        "upkeep": "$19.65 / shift",
         "durability": 77
       },
       {
@@ -1678,14 +1417,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 5,
-          "Cleanability": 4,
-          "Reliability": 9,
-          "Kitchen": 8,
-          "Consistency": 8
+          "Form": 6,
+          "Function": 6,
+          "Upkeep": "$21.12 / shift"
         },
-        "upkeep": "$21.12",
+        "upkeep": "$21.12 / shift",
         "durability": 79
       },
       {
@@ -1696,14 +1432,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 0,
-          "Cleanability": 7,
-          "Reliability": 8,
-          "Kitchen": 10,
-          "Consistency": 10
+          "Form": 3,
+          "Function": 7,
+          "Upkeep": "$24.04 / shift"
         },
-        "upkeep": "$24.04",
+        "upkeep": "$24.04 / shift",
         "durability": 80
       },
       {
@@ -1714,14 +1447,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 0,
-          "Cleanability": 7,
-          "Reliability": 11,
-          "Kitchen": 15,
-          "Consistency": 10
+          "Form": 2,
+          "Function": 8,
+          "Upkeep": "$24.61 / shift"
         },
-        "upkeep": "$24.61",
+        "upkeep": "$24.61 / shift",
         "durability": 92
       }
     ]
@@ -1738,15 +1468,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -3,
-          "Cleanability": 13,
-          "Reliability": 13,
-          "Kitchen": 8,
-          "Speed": 5,
-          "Consistency": 4
+          "Form": 0,
+          "Function": 9,
+          "Upkeep": "$8.98 / shift"
         },
-        "upkeep": "$8.98",
+        "upkeep": "$8.98 / shift",
         "durability": 80
       },
       {
@@ -1757,15 +1483,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 5,
-          "Cleanability": 5,
-          "Reliability": 8,
-          "Kitchen": 8,
-          "Speed": 5,
-          "Consistency": 4
+          "Form": 5,
+          "Function": 6,
+          "Upkeep": "$12.50 / shift"
         },
-        "upkeep": "$12.50",
+        "upkeep": "$12.50 / shift",
         "durability": 76
       },
       {
@@ -1776,15 +1498,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -2,
-          "Cleanability": 11,
-          "Reliability": 18,
-          "Kitchen": 9,
-          "Speed": 5,
-          "Consistency": 4
+          "Form": 1,
+          "Function": 10,
+          "Upkeep": "$13.63 / shift"
         },
-        "upkeep": "$13.63",
+        "upkeep": "$13.63 / shift",
         "durability": 94
       },
       {
@@ -1795,15 +1513,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 1,
-          "Cleanability": 8,
-          "Reliability": 10,
-          "Kitchen": 10,
-          "Speed": 5,
-          "Consistency": 4
+          "Form": 5,
+          "Function": 8,
+          "Upkeep": "$14.92 / shift"
         },
-        "upkeep": "$14.92",
+        "upkeep": "$14.92 / shift",
         "durability": 84
       },
       {
@@ -1814,14 +1528,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -1,
-          "Cleanability": 8,
-          "Reliability": 13,
-          "Kitchen": 10,
-          "Consistency": 6
+          "Form": 2,
+          "Function": 8,
+          "Upkeep": "$14.76 / shift"
         },
-        "upkeep": "$14.76",
+        "upkeep": "$14.76 / shift",
         "durability": 78
       },
       {
@@ -1832,15 +1543,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 4,
-          "Cleanability": 6,
-          "Reliability": 12,
-          "Kitchen": 9,
-          "Speed": 5,
-          "Consistency": 4
+          "Form": 6,
+          "Function": 7,
+          "Upkeep": "$16.03 / shift"
         },
-        "upkeep": "$16.03",
+        "upkeep": "$16.03 / shift",
         "durability": 86
       },
       {
@@ -1851,15 +1558,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 4,
-          "Ambience": -1,
-          "Cleanability": 9,
-          "Reliability": 11,
-          "Kitchen": 12,
-          "Speed": 7,
-          "Consistency": 5
+          "Form": 2,
+          "Function": 8,
+          "Upkeep": "$18.25 / shift"
         },
-        "upkeep": "$18.25",
+        "upkeep": "$18.25 / shift",
         "durability": 87
       }
     ]
@@ -1876,15 +1579,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 1,
-          "Ambience": -4,
-          "Cleanability": 8,
-          "Reliability": 7,
-          "Kitchen": 9,
-          "Recovery": 5,
-          "Capacity": 4
+          "Form": 0,
+          "Function": 7,
+          "Upkeep": "$10.30 / shift"
         },
-        "upkeep": "$10.30",
+        "upkeep": "$10.30 / shift",
         "durability": 67
       },
       {
@@ -1895,15 +1594,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 4,
-          "Cleanability": 0,
-          "Reliability": 2,
-          "Kitchen": 9,
-          "Recovery": 5,
-          "Capacity": 4
+          "Form": 4,
+          "Function": 4,
+          "Upkeep": "$14.33 / shift"
         },
-        "upkeep": "$14.33",
+        "upkeep": "$14.33 / shift",
         "durability": 63
       },
       {
@@ -1914,15 +1609,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 1,
-          "Ambience": -3,
-          "Cleanability": 6,
-          "Reliability": 12,
-          "Kitchen": 10,
-          "Recovery": 5,
-          "Capacity": 4
+          "Form": 0,
+          "Function": 8,
+          "Upkeep": "$15.65 / shift"
         },
-        "upkeep": "$15.65",
+        "upkeep": "$15.65 / shift",
         "durability": 81
       },
       {
@@ -1933,15 +1624,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 0,
-          "Cleanability": 3,
-          "Reliability": 4,
-          "Kitchen": 11,
-          "Recovery": 5,
-          "Capacity": 4
+          "Form": 4,
+          "Function": 5,
+          "Upkeep": "$17.11 / shift"
         },
-        "upkeep": "$17.11",
+        "upkeep": "$17.11 / shift",
         "durability": 71
       },
       {
@@ -1952,15 +1639,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 3,
-          "Cleanability": 1,
-          "Reliability": 6,
-          "Kitchen": 10,
-          "Recovery": 5,
-          "Capacity": 4
+          "Form": 5,
+          "Function": 5,
+          "Upkeep": "$18.39 / shift"
         },
-        "upkeep": "$18.39",
+        "upkeep": "$18.39 / shift",
         "durability": 73
       },
       {
@@ -1971,15 +1654,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -2,
-          "Cleanability": 4,
-          "Reliability": 5,
-          "Kitchen": 13,
-          "Recovery": 7,
-          "Capacity": 5
+          "Form": 1,
+          "Function": 6,
+          "Upkeep": "$20.93 / shift"
         },
-        "upkeep": "$20.93",
+        "upkeep": "$20.93 / shift",
         "durability": 74
       }
     ]
@@ -1996,9 +1675,11 @@
         "line": false,
         "style": "Industrial",
         "stats": {
-          "Kitchen": 6,
-          "Waste": -2
-        }
+          "Form": 1,
+          "Function": 4,
+          "Upkeep": "$5.28 / shift"
+        },
+        "upkeep": "$5.28 / shift"
       },
       {
         "key": "F131",
@@ -2008,16 +1689,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 4,
-          "Ambience": -2,
-          "Cleanability": 15,
-          "Reliability": 14,
-          "Kitchen": 5,
-          "Sanitation": 5,
-          "Storage": 5,
-          "Waste": -3
+          "Form": 2,
+          "Function": 8,
+          "Upkeep": "$6.81 / shift"
         },
-        "upkeep": "$6.81",
+        "upkeep": "$6.81 / shift",
         "durability": 82
       },
       {
@@ -2028,16 +1704,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 6,
-          "Cleanability": 7,
-          "Reliability": 9,
-          "Kitchen": 5,
-          "Sanitation": 5,
-          "Storage": 5,
-          "Waste": -3
+          "Form": 7,
+          "Function": 6,
+          "Upkeep": "$9.48 / shift"
         },
-        "upkeep": "$9.48",
+        "upkeep": "$9.48 / shift",
         "durability": 78
       },
       {
@@ -2048,16 +1719,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 4,
-          "Ambience": -1,
-          "Cleanability": 13,
-          "Reliability": 19,
-          "Kitchen": 6,
-          "Sanitation": 5,
-          "Storage": 6,
-          "Waste": -3
+          "Form": 2,
+          "Function": 10,
+          "Upkeep": "$10.34 / shift"
         },
-        "upkeep": "$10.34",
+        "upkeep": "$10.34 / shift",
         "durability": 96
       },
       {
@@ -2068,16 +1734,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 10,
-          "Ambience": 2,
-          "Cleanability": 10,
-          "Reliability": 11,
-          "Kitchen": 6,
-          "Sanitation": 5,
-          "Storage": 6,
-          "Waste": -3
+          "Form": 7,
+          "Function": 7,
+          "Upkeep": "$11.31 / shift"
         },
-        "upkeep": "$11.31",
+        "upkeep": "$11.31 / shift",
         "durability": 86
       },
       {
@@ -2088,16 +1749,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 5,
-          "Cleanability": 8,
-          "Reliability": 13,
-          "Kitchen": 6,
-          "Sanitation": 5,
-          "Storage": 6,
-          "Waste": -3
+          "Form": 7,
+          "Function": 7,
+          "Upkeep": "$12.16 / shift"
         },
-        "upkeep": "$12.16",
+        "upkeep": "$12.16 / shift",
         "durability": 88
       },
       {
@@ -2108,16 +1764,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 0,
-          "Cleanability": 11,
-          "Reliability": 12,
-          "Kitchen": 8,
-          "Sanitation": 7,
-          "Storage": 8,
-          "Waste": -4
+          "Form": 4,
+          "Function": 8,
+          "Upkeep": "$13.84 / shift"
         },
-        "upkeep": "$13.84",
+        "upkeep": "$13.84 / shift",
         "durability": 89
       },
       {
@@ -2128,15 +1779,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 0,
-          "Cleanability": 10,
-          "Reliability": 10,
-          "Kitchen": 8,
-          "Sanitation": 7,
-          "Storage": 10
+          "Form": 3,
+          "Function": 8,
+          "Upkeep": "$16.99 / shift"
         },
-        "upkeep": "$16.99",
+        "upkeep": "$16.99 / shift",
         "durability": 92
       }
     ]
@@ -2153,9 +1800,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Kitchen": 5,
-          "Turnover": 4
-        }
+          "Form": 1,
+          "Function": 4,
+          "Upkeep": "$7.52 / shift"
+        },
+        "upkeep": "$7.52 / shift"
       },
       {
         "key": "F137",
@@ -2165,16 +1814,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -1,
-          "Cleanability": 11,
-          "Reliability": 9,
-          "Kitchen": 5,
-          "Hold": 7,
-          "Quality": 5,
-          "Turnover": 4
+          "Form": 2,
+          "Function": 7,
+          "Upkeep": "$8.89 / shift"
         },
-        "upkeep": "$8.89",
+        "upkeep": "$8.89 / shift",
         "durability": 70
       },
       {
@@ -2185,16 +1829,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 7,
-          "Cleanability": 3,
-          "Reliability": 4,
-          "Kitchen": 5,
-          "Hold": 7,
-          "Quality": 5,
-          "Turnover": 4
+          "Form": 7,
+          "Function": 4,
+          "Upkeep": "$12.39 / shift"
         },
-        "upkeep": "$12.39",
+        "upkeep": "$12.39 / shift",
         "durability": 66
       },
       {
@@ -2205,16 +1844,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 0,
-          "Cleanability": 9,
-          "Reliability": 14,
-          "Kitchen": 6,
-          "Hold": 8,
-          "Quality": 5,
-          "Turnover": 4
+          "Form": 2,
+          "Function": 8,
+          "Upkeep": "$13.52 / shift"
         },
-        "upkeep": "$13.52",
+        "upkeep": "$13.52 / shift",
         "durability": 84
       },
       {
@@ -2225,16 +1859,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 9,
-          "Ambience": 3,
-          "Cleanability": 6,
-          "Reliability": 6,
-          "Kitchen": 6,
-          "Hold": 8,
-          "Quality": 5,
-          "Turnover": 4
+          "Form": 7,
+          "Function": 6,
+          "Upkeep": "$14.78 / shift"
         },
-        "upkeep": "$14.78",
+        "upkeep": "$14.78 / shift",
         "durability": 74
       },
       {
@@ -2245,16 +1874,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 6,
-          "Cleanability": 4,
-          "Reliability": 8,
-          "Kitchen": 6,
-          "Hold": 8,
-          "Quality": 5,
-          "Turnover": 4
+          "Form": 7,
+          "Function": 6,
+          "Upkeep": "$15.89 / shift"
         },
-        "upkeep": "$15.89",
+        "upkeep": "$15.89 / shift",
         "durability": 76
       },
       {
@@ -2265,16 +1889,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 1,
-          "Cleanability": 7,
-          "Reliability": 7,
-          "Kitchen": 8,
-          "Hold": 10,
-          "Quality": 7,
-          "Turnover": 5
+          "Form": 4,
+          "Function": 7,
+          "Upkeep": "$18.08 / shift"
         },
-        "upkeep": "$18.08",
+        "upkeep": "$18.08 / shift",
         "durability": 77
       },
       {
@@ -2285,15 +1904,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 1,
-          "Cleanability": 7,
-          "Reliability": 10,
-          "Kitchen": 12,
-          "Hold": 12,
-          "Quality": 8
+          "Form": 3,
+          "Function": 8,
+          "Upkeep": "$18.06 / shift"
         },
-        "upkeep": "$18.06",
+        "upkeep": "$18.06 / shift",
         "durability": 92
       }
     ]
@@ -2310,15 +1925,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -2,
-          "Cleanability": 12,
-          "Reliability": 7,
-          "Kitchen": 11,
-          "Consistency": 9,
-          "Capacity": 5
+          "Form": 1,
+          "Function": 8,
+          "Upkeep": "$19.21 / shift"
         },
-        "upkeep": "$19.21",
+        "upkeep": "$19.21 / shift",
         "durability": 65
       },
       {
@@ -2329,15 +1940,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 6,
-          "Cleanability": 4,
-          "Reliability": 2,
-          "Kitchen": 11,
-          "Consistency": 9,
-          "Capacity": 5
+          "Form": 6,
+          "Function": 5,
+          "Upkeep": "$26.75 / shift"
         },
-        "upkeep": "$26.75",
+        "upkeep": "$26.75 / shift",
         "durability": 61
       },
       {
@@ -2348,15 +1955,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -1,
-          "Cleanability": 10,
-          "Reliability": 12,
-          "Kitchen": 12,
-          "Consistency": 10,
-          "Capacity": 5
+          "Form": 1,
+          "Function": 9,
+          "Upkeep": "$29.20 / shift"
         },
-        "upkeep": "$29.20",
+        "upkeep": "$29.20 / shift",
         "durability": 79
       },
       {
@@ -2367,15 +1970,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 2,
-          "Cleanability": 7,
-          "Reliability": 4,
-          "Kitchen": 13,
-          "Consistency": 11,
-          "Capacity": 5
+          "Form": 6,
+          "Function": 6,
+          "Upkeep": "$31.92 / shift"
         },
-        "upkeep": "$31.92",
+        "upkeep": "$31.92 / shift",
         "durability": 69
       },
       {
@@ -2386,15 +1985,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 5,
-          "Cleanability": 5,
-          "Reliability": 6,
-          "Kitchen": 12,
-          "Consistency": 10,
-          "Capacity": 5
+          "Form": 6,
+          "Function": 6,
+          "Upkeep": "$34.31 / shift"
         },
-        "upkeep": "$34.31",
+        "upkeep": "$34.31 / shift",
         "durability": 71
       },
       {
@@ -2405,15 +2000,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 0,
-          "Cleanability": 8,
-          "Reliability": 5,
-          "Kitchen": 16,
-          "Consistency": 13,
-          "Capacity": 7
+          "Form": 3,
+          "Function": 7,
+          "Upkeep": "$39.05 / shift"
         },
-        "upkeep": "$39.05",
+        "upkeep": "$39.05 / shift",
         "durability": 72
       }
     ]
@@ -2430,9 +2021,11 @@
         "line": false,
         "style": "Industrial",
         "stats": {
-          "Sanitation": 9,
-          "Kitchen": 3
-        }
+          "Form": 1,
+          "Function": 6,
+          "Upkeep": "$11.00 / shift"
+        },
+        "upkeep": "$11.00 / shift"
       },
       {
         "key": "F149",
@@ -2442,16 +2035,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -4,
-          "Cleanability": 14,
-          "Reliability": 9,
-          "Sanitation": 9,
-          "Capacity": 7,
-          "Speed": 5,
-          "Breakage": -3
+          "Form": 0,
+          "Function": 8,
+          "Upkeep": "$16.98 / shift"
         },
-        "upkeep": "$16.98",
+        "upkeep": "$16.98 / shift",
         "durability": 71
       },
       {
@@ -2462,16 +2050,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 4,
-          "Cleanability": 6,
-          "Reliability": 4,
-          "Sanitation": 9,
-          "Capacity": 7,
-          "Speed": 5,
-          "Breakage": -3
+          "Form": 5,
+          "Function": 6,
+          "Upkeep": "$23.65 / shift"
         },
-        "upkeep": "$23.65",
+        "upkeep": "$23.65 / shift",
         "durability": 67
       },
       {
@@ -2482,16 +2065,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -3,
-          "Cleanability": 12,
-          "Reliability": 14,
-          "Sanitation": 10,
-          "Capacity": 8,
-          "Speed": 6,
-          "Breakage": -3
+          "Form": 0,
+          "Function": 10,
+          "Upkeep": "$25.81 / shift"
         },
-        "upkeep": "$25.81",
+        "upkeep": "$25.81 / shift",
         "durability": 85
       },
       {
@@ -2502,16 +2080,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 0,
-          "Cleanability": 9,
-          "Reliability": 6,
-          "Sanitation": 11,
-          "Capacity": 8,
-          "Speed": 6,
-          "Breakage": -3
+          "Form": 5,
+          "Function": 7,
+          "Upkeep": "$28.22 / shift"
         },
-        "upkeep": "$28.22",
+        "upkeep": "$28.22 / shift",
         "durability": 75
       },
       {
@@ -2522,16 +2095,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 3,
-          "Cleanability": 7,
-          "Reliability": 8,
-          "Sanitation": 10,
-          "Capacity": 8,
-          "Speed": 6,
-          "Breakage": -3
+          "Form": 5,
+          "Function": 7,
+          "Upkeep": "$30.33 / shift"
         },
-        "upkeep": "$30.33",
+        "upkeep": "$30.33 / shift",
         "durability": 77
       },
       {
@@ -2542,16 +2110,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 4,
-          "Ambience": -2,
-          "Cleanability": 10,
-          "Reliability": 7,
-          "Sanitation": 13,
-          "Capacity": 10,
-          "Speed": 8,
-          "Breakage": -4
+          "Form": 2,
+          "Function": 7,
+          "Upkeep": "$34.52 / shift"
         },
-        "upkeep": "$34.52",
+        "upkeep": "$34.52 / shift",
         "durability": 78
       },
       {
@@ -2562,15 +2125,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -2,
-          "Cleanability": 9,
-          "Reliability": 11,
-          "Sanitation": 18,
-          "Capacity": 12,
-          "Speed": 10
+          "Form": 1,
+          "Function": 8,
+          "Upkeep": "$35.10 / shift"
         },
-        "upkeep": "$35.10",
+        "upkeep": "$35.10 / shift",
         "durability": 92
       }
     ]
@@ -2587,15 +2146,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -4,
-          "Cleanability": 17,
-          "Reliability": 15,
-          "Sanitation": 6,
-          "Recovery": 5,
-          "Safety": 4
+          "Form": 0,
+          "Function": 10,
+          "Upkeep": "$6.59 / shift"
         },
-        "upkeep": "$6.59",
+        "upkeep": "$6.59 / shift",
         "durability": 84
       },
       {
@@ -2606,15 +2161,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 4,
-          "Cleanability": 9,
-          "Reliability": 10,
-          "Sanitation": 6,
-          "Recovery": 5,
-          "Safety": 4
+          "Form": 5,
+          "Function": 7,
+          "Upkeep": "$9.18 / shift"
         },
-        "upkeep": "$9.18",
+        "upkeep": "$9.18 / shift",
         "durability": 80
       },
       {
@@ -2625,15 +2176,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -3,
-          "Cleanability": 15,
-          "Reliability": 20,
-          "Sanitation": 7,
-          "Recovery": 6,
-          "Safety": 4
+          "Form": 1,
+          "Function": 10,
+          "Upkeep": "$10.01 / shift"
         },
-        "upkeep": "$10.01",
+        "upkeep": "$10.01 / shift",
         "durability": 98
       },
       {
@@ -2644,15 +2191,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 9,
-          "Ambience": 0,
-          "Cleanability": 12,
-          "Reliability": 12,
-          "Sanitation": 7,
-          "Recovery": 6,
-          "Safety": 4
+          "Form": 5,
+          "Function": 8,
+          "Upkeep": "$10.96 / shift"
         },
-        "upkeep": "$10.96",
+        "upkeep": "$10.96 / shift",
         "durability": 88
       },
       {
@@ -2663,15 +2206,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 3,
-          "Cleanability": 10,
-          "Reliability": 14,
-          "Sanitation": 7,
-          "Recovery": 6,
-          "Safety": 4
+          "Form": 6,
+          "Function": 8,
+          "Upkeep": "$11.77 / shift"
         },
-        "upkeep": "$11.77",
+        "upkeep": "$11.77 / shift",
         "durability": 90
       },
       {
@@ -2682,14 +2221,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -2,
-          "Cleanability": 12,
-          "Reliability": 14,
-          "Sanitation": 12,
-          "Recovery": 8
+          "Form": 1,
+          "Function": 10,
+          "Upkeep": "$12.03 / shift"
         },
-        "upkeep": "$12.03",
+        "upkeep": "$12.03 / shift",
         "durability": 78
       },
       {
@@ -2700,15 +2236,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 5,
-          "Ambience": -2,
-          "Cleanability": 13,
-          "Reliability": 13,
-          "Sanitation": 9,
-          "Recovery": 8,
-          "Safety": 5
+          "Form": 2,
+          "Function": 9,
+          "Upkeep": "$13.40 / shift"
         },
-        "upkeep": "$13.40",
+        "upkeep": "$13.40 / shift",
         "durability": 91
       }
     ]
@@ -2725,8 +2257,11 @@
         "line": false,
         "style": "Industrial",
         "stats": {
-          "Sanitation": 5
-        }
+          "Form": 1,
+          "Function": 4,
+          "Upkeep": "$2.16 / shift"
+        },
+        "upkeep": "$2.16 / shift"
       },
       {
         "key": "F161",
@@ -2736,14 +2271,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 1,
-          "Ambience": -5,
-          "Cleanability": 19,
-          "Reliability": 16,
-          "Sanitation": 6,
-          "Spill": 7
+          "Form": 0,
+          "Function": 10,
+          "Upkeep": "$2.29 / shift"
         },
-        "upkeep": "$2.29",
+        "upkeep": "$2.29 / shift",
         "durability": 87
       },
       {
@@ -2754,14 +2286,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 3,
-          "Cleanability": 11,
-          "Reliability": 11,
-          "Sanitation": 6,
-          "Spill": 7
+          "Form": 4,
+          "Function": 8,
+          "Upkeep": "$3.19 / shift"
         },
-        "upkeep": "$3.19",
+        "upkeep": "$3.19 / shift",
         "durability": 83
       },
       {
@@ -2772,14 +2301,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 1,
-          "Ambience": -4,
-          "Cleanability": 17,
-          "Reliability": 20,
-          "Sanitation": 7,
-          "Spill": 8
+          "Form": 0,
+          "Function": 10,
+          "Upkeep": "$3.49 / shift"
         },
-        "upkeep": "$3.49",
+        "upkeep": "$3.49 / shift",
         "durability": 100
       },
       {
@@ -2790,14 +2316,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 7,
-          "Ambience": -1,
-          "Cleanability": 14,
-          "Reliability": 13,
-          "Sanitation": 7,
-          "Spill": 8
+          "Form": 4,
+          "Function": 9,
+          "Upkeep": "$3.80 / shift"
         },
-        "upkeep": "$3.80",
+        "upkeep": "$3.80 / shift",
         "durability": 91
       },
       {
@@ -2808,14 +2331,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 2,
-          "Cleanability": 12,
-          "Reliability": 15,
-          "Sanitation": 7,
-          "Spill": 8
+          "Form": 4,
+          "Function": 9,
+          "Upkeep": "$4.09 / shift"
         },
-        "upkeep": "$4.09",
+        "upkeep": "$4.09 / shift",
         "durability": 93
       },
       {
@@ -2826,14 +2346,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -3,
-          "Cleanability": 15,
-          "Reliability": 14,
-          "Sanitation": 9,
-          "Spill": 10
+          "Form": 1,
+          "Function": 10,
+          "Upkeep": "$4.65 / shift"
         },
-        "upkeep": "$4.65",
+        "upkeep": "$4.65 / shift",
         "durability": 94
       }
     ]
@@ -2850,9 +2367,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Sanitation": 3,
-          "Waste": -5
-        }
+          "Form": 1,
+          "Function": 3,
+          "Upkeep": "$2.72 / shift"
+        },
+        "upkeep": "$2.72 / shift"
       },
       {
         "key": "F167",
@@ -2862,15 +2381,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -2,
-          "Cleanability": 14,
-          "Reliability": 13,
-          "Sanitation": 5,
-          "Waste": -6,
-          "Organization": 3
+          "Form": 1,
+          "Function": 8,
+          "Upkeep": "$3.42 / shift"
         },
-        "upkeep": "$3.42",
+        "upkeep": "$3.42 / shift",
         "durability": 76
       },
       {
@@ -2881,15 +2396,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 6,
-          "Cleanability": 6,
-          "Reliability": 8,
-          "Sanitation": 5,
-          "Waste": -6,
-          "Organization": 3
+          "Form": 6,
+          "Function": 5,
+          "Upkeep": "$4.77 / shift"
         },
-        "upkeep": "$4.77",
+        "upkeep": "$4.77 / shift",
         "durability": 72
       },
       {
@@ -2900,15 +2411,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -1,
-          "Cleanability": 12,
-          "Reliability": 18,
-          "Sanitation": 5,
-          "Waste": -7,
-          "Organization": 3
+          "Form": 1,
+          "Function": 9,
+          "Upkeep": "$5.19 / shift"
         },
-        "upkeep": "$5.19",
+        "upkeep": "$5.19 / shift",
         "durability": 90
       },
       {
@@ -2919,15 +2426,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 2,
-          "Cleanability": 9,
-          "Reliability": 10,
-          "Sanitation": 5,
-          "Waste": -7,
-          "Organization": 3
+          "Form": 6,
+          "Function": 6,
+          "Upkeep": "$5.68 / shift"
         },
-        "upkeep": "$5.68",
+        "upkeep": "$5.68 / shift",
         "durability": 80
       },
       {
@@ -2938,15 +2441,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 5,
-          "Cleanability": 7,
-          "Reliability": 12,
-          "Sanitation": 5,
-          "Waste": -7,
-          "Organization": 3
+          "Form": 6,
+          "Function": 6,
+          "Upkeep": "$6.11 / shift"
         },
-        "upkeep": "$6.11",
+        "upkeep": "$6.11 / shift",
         "durability": 82
       },
       {
@@ -2957,15 +2456,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 0,
-          "Cleanability": 10,
-          "Reliability": 11,
-          "Sanitation": 7,
-          "Waste": -9,
-          "Organization": 4
+          "Form": 3,
+          "Function": 7,
+          "Upkeep": "$6.95 / shift"
         },
-        "upkeep": "$6.95",
+        "upkeep": "$6.95 / shift",
         "durability": 83
       }
     ]
@@ -2982,15 +2477,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -2,
-          "Cleanability": 16,
-          "Reliability": 10,
-          "Sanitation": 5,
-          "Spill": 9,
-          "Recovery": 5
+          "Form": 1,
+          "Function": 9,
+          "Upkeep": "$2.60 / shift"
         },
-        "upkeep": "$2.60",
+        "upkeep": "$2.60 / shift",
         "durability": 69
       },
       {
@@ -3001,15 +2492,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 6,
-          "Cleanability": 8,
-          "Reliability": 5,
-          "Sanitation": 5,
-          "Spill": 9,
-          "Recovery": 5
+          "Form": 6,
+          "Function": 6,
+          "Upkeep": "$3.62 / shift"
         },
-        "upkeep": "$3.62",
+        "upkeep": "$3.62 / shift",
         "durability": 65
       },
       {
@@ -3020,15 +2507,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -1,
-          "Cleanability": 14,
-          "Reliability": 15,
-          "Sanitation": 6,
-          "Spill": 10,
-          "Recovery": 5
+          "Form": 2,
+          "Function": 10,
+          "Upkeep": "$3.95 / shift"
         },
-        "upkeep": "$3.95",
+        "upkeep": "$3.95 / shift",
         "durability": 83
       },
       {
@@ -3039,15 +2522,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 9,
-          "Ambience": 2,
-          "Cleanability": 11,
-          "Reliability": 7,
-          "Sanitation": 6,
-          "Spill": 11,
-          "Recovery": 5
+          "Form": 6,
+          "Function": 8,
+          "Upkeep": "$4.32 / shift"
         },
-        "upkeep": "$4.32",
+        "upkeep": "$4.32 / shift",
         "durability": 73
       },
       {
@@ -3058,15 +2537,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 5,
-          "Cleanability": 9,
-          "Reliability": 9,
-          "Sanitation": 6,
-          "Spill": 10,
-          "Recovery": 5
+          "Form": 7,
+          "Function": 8,
+          "Upkeep": "$4.64 / shift"
         },
-        "upkeep": "$4.64",
+        "upkeep": "$4.64 / shift",
         "durability": 75
       },
       {
@@ -3077,15 +2552,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 0,
-          "Cleanability": 12,
-          "Reliability": 8,
-          "Sanitation": 8,
-          "Spill": 13,
-          "Recovery": 7
+          "Form": 3,
+          "Function": 8,
+          "Upkeep": "$5.29 / shift"
         },
-        "upkeep": "$5.29",
+        "upkeep": "$5.29 / shift",
         "durability": 76
       },
       {
@@ -3096,15 +2567,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 0,
-          "Cleanability": 13,
-          "Reliability": 12,
-          "Sanitation": 8,
-          "Spill": 12,
-          "Recovery": 6
+          "Form": 3,
+          "Function": 9,
+          "Upkeep": "$5.45 / shift"
         },
-        "upkeep": "$5.45",
+        "upkeep": "$5.45 / shift",
         "durability": 78
       }
     ]
@@ -3121,15 +2588,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 1,
-          "Ambience": -3,
-          "Cleanability": 14,
-          "Reliability": 16,
-          "Storage": 9,
-          "Organization": 5,
-          "Rotation": 3
+          "Form": 0,
+          "Function": 10,
+          "Upkeep": "$2.77 / shift"
         },
-        "upkeep": "$2.77",
+        "upkeep": "$2.77 / shift",
         "durability": 86
       },
       {
@@ -3140,14 +2603,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 2,
-          "Ambience": 0,
-          "Cleanability": 9,
-          "Reliability": 13,
-          "Storage": 12,
-          "Organization": 5
+          "Form": 2,
+          "Function": 9,
+          "Upkeep": "$3.22 / shift"
         },
-        "upkeep": "$3.22",
+        "upkeep": "$3.22 / shift",
         "durability": 78
       },
       {
@@ -3158,15 +2618,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 5,
-          "Cleanability": 6,
-          "Reliability": 11,
-          "Storage": 9,
-          "Organization": 5,
-          "Rotation": 3
+          "Form": 5,
+          "Function": 7,
+          "Upkeep": "$3.86 / shift"
         },
-        "upkeep": "$3.86",
+        "upkeep": "$3.86 / shift",
         "durability": 82
       },
       {
@@ -3177,15 +2633,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 1,
-          "Ambience": -2,
-          "Cleanability": 12,
-          "Reliability": 20,
-          "Storage": 10,
-          "Organization": 5,
-          "Rotation": 3
+          "Form": 0,
+          "Function": 10,
+          "Upkeep": "$4.22 / shift"
         },
-        "upkeep": "$4.22",
+        "upkeep": "$4.22 / shift",
         "durability": 100
       },
       {
@@ -3196,15 +2648,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 1,
-          "Cleanability": 9,
-          "Reliability": 13,
-          "Storage": 11,
-          "Organization": 5,
-          "Rotation": 3
+          "Form": 5,
+          "Function": 9,
+          "Upkeep": "$4.60 / shift"
         },
-        "upkeep": "$4.60",
+        "upkeep": "$4.60 / shift",
         "durability": 90
       },
       {
@@ -3215,15 +2663,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 4,
-          "Cleanability": 7,
-          "Reliability": 15,
-          "Storage": 10,
-          "Organization": 5,
-          "Rotation": 3
+          "Form": 5,
+          "Function": 9,
+          "Upkeep": "$4.95 / shift"
         },
-        "upkeep": "$4.95",
+        "upkeep": "$4.95 / shift",
         "durability": 92
       },
       {
@@ -3234,15 +2678,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -1,
-          "Cleanability": 10,
-          "Reliability": 14,
-          "Storage": 13,
-          "Organization": 7,
-          "Rotation": 4
+          "Form": 2,
+          "Function": 9,
+          "Upkeep": "$5.63 / shift"
         },
-        "upkeep": "$5.63",
+        "upkeep": "$5.63 / shift",
         "durability": 93
       }
     ]
@@ -3259,15 +2699,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 1,
-          "Ambience": -3,
-          "Cleanability": 13,
-          "Reliability": 12,
-          "Storage": 8,
-          "Rotation": 6,
-          "Sanitation": 3
+          "Form": 0,
+          "Function": 9,
+          "Upkeep": "$4.54 / shift"
         },
-        "upkeep": "$4.54",
+        "upkeep": "$4.54 / shift",
         "durability": 78
       },
       {
@@ -3278,14 +2714,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -1,
-          "Cleanability": 8,
-          "Reliability": 14,
-          "Storage": 15,
-          "Rotation": 6
+          "Form": 1,
+          "Function": 9,
+          "Upkeep": "$4.73 / shift"
         },
-        "upkeep": "$4.73",
+        "upkeep": "$4.73 / shift",
         "durability": 78
       },
       {
@@ -3296,15 +2729,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 5,
-          "Cleanability": 5,
-          "Reliability": 7,
-          "Storage": 8,
-          "Rotation": 6,
-          "Sanitation": 3
+          "Form": 5,
+          "Function": 6,
+          "Upkeep": "$6.32 / shift"
         },
-        "upkeep": "$6.32",
+        "upkeep": "$6.32 / shift",
         "durability": 74
       },
       {
@@ -3315,15 +2744,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 1,
-          "Ambience": -2,
-          "Cleanability": 11,
-          "Reliability": 17,
-          "Storage": 9,
-          "Rotation": 7,
-          "Sanitation": 3
+          "Form": 0,
+          "Function": 10,
+          "Upkeep": "$6.90 / shift"
         },
-        "upkeep": "$6.90",
+        "upkeep": "$6.90 / shift",
         "durability": 92
       },
       {
@@ -3334,15 +2759,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 1,
-          "Cleanability": 8,
-          "Reliability": 9,
-          "Storage": 10,
-          "Rotation": 7,
-          "Sanitation": 3
+          "Form": 5,
+          "Function": 8,
+          "Upkeep": "$7.54 / shift"
         },
-        "upkeep": "$7.54",
+        "upkeep": "$7.54 / shift",
         "durability": 82
       },
       {
@@ -3353,15 +2774,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 4,
-          "Cleanability": 6,
-          "Reliability": 11,
-          "Storage": 9,
-          "Rotation": 7,
-          "Sanitation": 3
+          "Form": 5,
+          "Function": 7,
+          "Upkeep": "$8.11 / shift"
         },
-        "upkeep": "$8.11",
+        "upkeep": "$8.11 / shift",
         "durability": 84
       },
       {
@@ -3372,15 +2789,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -1,
-          "Cleanability": 9,
-          "Reliability": 10,
-          "Storage": 12,
-          "Rotation": 9,
-          "Sanitation": 4
+          "Form": 2,
+          "Function": 8,
+          "Upkeep": "$9.23 / shift"
         },
-        "upkeep": "$9.23",
+        "upkeep": "$9.23 / shift",
         "durability": 85
       }
     ]
@@ -3397,15 +2810,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -1,
-          "Cleanability": 15,
-          "Reliability": 12,
-          "Storage": 7,
-          "Turnover": 5,
-          "Sanitation": 2
+          "Form": 2,
+          "Function": 9,
+          "Upkeep": "$2.70 / shift"
         },
-        "upkeep": "$2.70",
+        "upkeep": "$2.70 / shift",
         "durability": 75
       },
       {
@@ -3416,15 +2825,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 7,
-          "Cleanability": 7,
-          "Reliability": 7,
-          "Storage": 7,
-          "Turnover": 5,
-          "Sanitation": 2
+          "Form": 7,
+          "Function": 6,
+          "Upkeep": "$3.76 / shift"
         },
-        "upkeep": "$3.76",
+        "upkeep": "$3.76 / shift",
         "durability": 71
       },
       {
@@ -3435,15 +2840,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 0,
-          "Cleanability": 13,
-          "Reliability": 17,
-          "Storage": 8,
-          "Turnover": 5,
-          "Sanitation": 2
+          "Form": 2,
+          "Function": 10,
+          "Upkeep": "$4.10 / shift"
         },
-        "upkeep": "$4.10",
+        "upkeep": "$4.10 / shift",
         "durability": 89
       },
       {
@@ -3454,15 +2855,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 9,
-          "Ambience": 3,
-          "Cleanability": 10,
-          "Reliability": 9,
-          "Storage": 8,
-          "Turnover": 5,
-          "Sanitation": 2
+          "Form": 7,
+          "Function": 7,
+          "Upkeep": "$4.48 / shift"
         },
-        "upkeep": "$4.48",
+        "upkeep": "$4.48 / shift",
         "durability": 79
       },
       {
@@ -3473,14 +2870,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 1,
-          "Cleanability": 11,
-          "Reliability": 12,
-          "Turnover": 5,
-          "Storage": 6
+          "Form": 3,
+          "Function": 7,
+          "Upkeep": "$4.60 / shift"
         },
-        "upkeep": "$4.60",
+        "upkeep": "$4.60 / shift",
         "durability": 78
       },
       {
@@ -3491,15 +2885,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 6,
-          "Cleanability": 8,
-          "Reliability": 11,
-          "Storage": 8,
-          "Turnover": 5,
-          "Sanitation": 2
+          "Form": 7,
+          "Function": 7,
+          "Upkeep": "$4.82 / shift"
         },
-        "upkeep": "$4.82",
+        "upkeep": "$4.82 / shift",
         "durability": 81
       },
       {
@@ -3510,15 +2900,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 1,
-          "Cleanability": 11,
-          "Reliability": 10,
-          "Storage": 10,
-          "Turnover": 7,
-          "Sanitation": 3
+          "Form": 4,
+          "Function": 8,
+          "Upkeep": "$5.49 / shift"
         },
-        "upkeep": "$5.49",
+        "upkeep": "$5.49 / shift",
         "durability": 82
       }
     ]
@@ -3535,14 +2921,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 4,
-          "Cleanability": 11,
-          "Reliability": 10,
-          "Privacy": 5,
-          "Noise": -4
+          "Form": 4,
+          "Function": 7,
+          "Upkeep": "$2.11 / shift"
         },
-        "upkeep": "$2.11",
+        "upkeep": "$2.11 / shift",
         "durability": 72
       },
       {
@@ -3553,14 +2936,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 12,
-          "Cleanability": 3,
-          "Reliability": 5,
-          "Privacy": 5,
-          "Noise": -4
+          "Form": 9,
+          "Function": 4,
+          "Upkeep": "$2.93 / shift"
         },
-        "upkeep": "$2.93",
+        "upkeep": "$2.93 / shift",
         "durability": 68
       },
       {
@@ -3571,14 +2951,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 5,
-          "Cleanability": 6,
-          "Reliability": 10,
-          "Privacy": 7,
-          "Noise": -3
+          "Form": 5,
+          "Function": 6,
+          "Upkeep": "$3.18 / shift"
         },
-        "upkeep": "$3.18",
+        "upkeep": "$3.18 / shift",
         "durability": 92
       },
       {
@@ -3589,14 +2966,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 5,
-          "Cleanability": 9,
-          "Reliability": 15,
-          "Privacy": 6,
-          "Noise": -4
+          "Form": 5,
+          "Function": 8,
+          "Upkeep": "$3.20 / shift"
         },
-        "upkeep": "$3.20",
+        "upkeep": "$3.20 / shift",
         "durability": 86
       },
       {
@@ -3607,14 +2981,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 9,
-          "Ambience": 8,
-          "Cleanability": 6,
-          "Reliability": 7,
-          "Privacy": 6,
-          "Noise": -4
+          "Form": 9,
+          "Function": 5,
+          "Upkeep": "$3.50 / shift"
         },
-        "upkeep": "$3.50",
+        "upkeep": "$3.50 / shift",
         "durability": 76
       },
       {
@@ -3625,14 +2996,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 11,
-          "Cleanability": 4,
-          "Reliability": 9,
-          "Privacy": 6,
-          "Noise": -4
+          "Form": 10,
+          "Function": 5,
+          "Upkeep": "$3.76 / shift"
         },
-        "upkeep": "$3.76",
+        "upkeep": "$3.76 / shift",
         "durability": 78
       },
       {
@@ -3643,14 +3011,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 6,
-          "Cleanability": 7,
-          "Reliability": 8,
-          "Privacy": 8,
-          "Noise": -5
+          "Form": 6,
+          "Function": 6,
+          "Upkeep": "$4.28 / shift"
         },
-        "upkeep": "$4.28",
+        "upkeep": "$4.28 / shift",
         "durability": 79
       }
     ]
@@ -3667,14 +3032,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 6,
-          "Cleanability": 6,
-          "Reliability": 5,
-          "Community": 4,
-          "Noise": -2
+          "Form": 7,
+          "Function": 3,
+          "Upkeep": "$2.35 / shift"
         },
-        "upkeep": "$2.35",
+        "upkeep": "$2.35 / shift",
         "durability": 54
       },
       {
@@ -3685,13 +3047,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 6,
-          "Cleanability": 2,
-          "Reliability": 6,
-          "Noise": -2
+          "Form": 5,
+          "Function": 2,
+          "Upkeep": "$2.98 / shift"
         },
-        "upkeep": "$2.98",
+        "upkeep": "$2.98 / shift",
         "durability": 92
       },
       {
@@ -3702,9 +3062,11 @@
         "line": false,
         "style": "Natural",
         "stats": {
-          "Ambience": 6,
-          "Sanitation": 1
-        }
+          "Form": 4,
+          "Function": 3,
+          "Upkeep": "$2.88 / shift"
+        },
+        "upkeep": "$2.88 / shift"
       },
       {
         "key": "F208",
@@ -3714,14 +3076,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 14,
-          "Cleanability": -2,
-          "Reliability": 0,
-          "Community": 4,
-          "Noise": -2
+          "Form": 10,
+          "Function": 0,
+          "Upkeep": "$3.26 / shift"
         },
-        "upkeep": "$3.26",
+        "upkeep": "$3.26 / shift",
         "durability": 50
       },
       {
@@ -3732,14 +3091,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 7,
-          "Cleanability": 4,
-          "Reliability": 10,
-          "Community": 4,
-          "Noise": -2
+          "Form": 7,
+          "Function": 3,
+          "Upkeep": "$3.56 / shift"
         },
-        "upkeep": "$3.56",
+        "upkeep": "$3.56 / shift",
         "durability": 68
       },
       {
@@ -3750,14 +3106,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 9,
-          "Ambience": 10,
-          "Cleanability": 1,
-          "Reliability": 2,
-          "Community": 4,
-          "Noise": -2
+          "Form": 10,
+          "Function": 1,
+          "Upkeep": "$3.89 / shift"
         },
-        "upkeep": "$3.89",
+        "upkeep": "$3.89 / shift",
         "durability": 58
       },
       {
@@ -3768,14 +3121,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 13,
-          "Cleanability": -1,
-          "Reliability": 4,
-          "Community": 4,
-          "Noise": -2
+          "Form": 10,
+          "Function": 1,
+          "Upkeep": "$4.19 / shift"
         },
-        "upkeep": "$4.19",
+        "upkeep": "$4.19 / shift",
         "durability": 60
       },
       {
@@ -3786,14 +3136,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 8,
-          "Cleanability": 2,
-          "Reliability": 3,
-          "Community": 5,
-          "Noise": -3
+          "Form": 9,
+          "Function": 1,
+          "Upkeep": "$4.76 / shift"
         },
-        "upkeep": "$4.76",
+        "upkeep": "$4.76 / shift",
         "durability": 61
       }
     ]
@@ -3810,8 +3157,11 @@
         "line": false,
         "style": "Diner",
         "stats": {
-          "Ambience": 5
-        }
+          "Form": 4,
+          "Function": 2,
+          "Upkeep": "$1.76 / shift"
+        },
+        "upkeep": "$1.76 / shift"
       },
       {
         "key": "F041",
@@ -3821,13 +3171,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 5,
-          "Cleanability": 7,
-          "Reliability": 9,
-          "Visibility": 3
+          "Form": 5,
+          "Function": 5,
+          "Upkeep": "$2.76 / shift"
         },
-        "upkeep": "$2.76",
+        "upkeep": "$2.76 / shift",
         "durability": 92
       },
       {
@@ -3838,14 +3186,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 5,
-          "Cleanability": 10,
-          "Reliability": 7,
-          "Visibility": 5,
-          "Noise": -5
+          "Form": 5,
+          "Function": 6,
+          "Upkeep": "$3.64 / shift"
         },
-        "upkeep": "$3.64",
+        "upkeep": "$3.64 / shift",
         "durability": 60
       },
       {
@@ -3856,14 +3201,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 13,
-          "Cleanability": 2,
-          "Reliability": 2,
-          "Visibility": 5,
-          "Noise": -5
+          "Form": 10,
+          "Function": 3,
+          "Upkeep": "$5.07 / shift"
         },
-        "upkeep": "$5.07",
+        "upkeep": "$5.07 / shift",
         "durability": 56
       },
       {
@@ -3874,14 +3216,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 6,
-          "Cleanability": 8,
-          "Reliability": 12,
-          "Visibility": 6,
-          "Noise": -6
+          "Form": 5,
+          "Function": 7,
+          "Upkeep": "$5.53 / shift"
         },
-        "upkeep": "$5.53",
+        "upkeep": "$5.53 / shift",
         "durability": 74
       },
       {
@@ -3892,14 +3231,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 9,
-          "Ambience": 9,
-          "Cleanability": 5,
-          "Reliability": 4,
-          "Visibility": 6,
-          "Noise": -6
+          "Form": 10,
+          "Function": 4,
+          "Upkeep": "$6.05 / shift"
         },
-        "upkeep": "$6.05",
+        "upkeep": "$6.05 / shift",
         "durability": 64
       },
       {
@@ -3910,14 +3246,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 12,
-          "Cleanability": 3,
-          "Reliability": 6,
-          "Visibility": 6,
-          "Noise": -6
+          "Form": 10,
+          "Function": 4,
+          "Upkeep": "$6.50 / shift"
         },
-        "upkeep": "$6.50",
+        "upkeep": "$6.50 / shift",
         "durability": 66
       },
       {
@@ -3928,14 +3261,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 7,
-          "Cleanability": 6,
-          "Reliability": 5,
-          "Visibility": 8,
-          "Noise": -8
+          "Form": 7,
+          "Function": 5,
+          "Upkeep": "$7.40 / shift"
         },
-        "upkeep": "$7.40",
+        "upkeep": "$7.40 / shift",
         "durability": 67
       }
     ]
@@ -3952,14 +3282,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 0,
-          "Cleanability": 11,
-          "Reliability": 11,
-          "Forecast": 5,
-          "Organization": 6
+          "Form": 4,
+          "Function": 7,
+          "Upkeep": "$3.82 / shift"
         },
-        "upkeep": "$3.82",
+        "upkeep": "$3.82 / shift",
         "durability": 74
       },
       {
@@ -3970,14 +3297,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 2,
-          "Cleanability": 7,
-          "Reliability": 11,
-          "Forecast": 6,
-          "Organization": 7
+          "Form": 5,
+          "Function": 7,
+          "Upkeep": "$4.19 / shift"
         },
-        "upkeep": "$4.19",
+        "upkeep": "$4.19 / shift",
         "durability": 78
       },
       {
@@ -3988,14 +3312,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 8,
-          "Cleanability": 3,
-          "Reliability": 6,
-          "Forecast": 5,
-          "Organization": 6
+          "Form": 9,
+          "Function": 4,
+          "Upkeep": "$5.32 / shift"
         },
-        "upkeep": "$5.32",
+        "upkeep": "$5.32 / shift",
         "durability": 70
       },
       {
@@ -4006,14 +3327,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 1,
-          "Cleanability": 9,
-          "Reliability": 16,
-          "Forecast": 6,
-          "Organization": 7
+          "Form": 4,
+          "Function": 8,
+          "Upkeep": "$5.81 / shift"
         },
-        "upkeep": "$5.81",
+        "upkeep": "$5.81 / shift",
         "durability": 88
       },
       {
@@ -4024,14 +3342,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 12,
-          "Ambience": 4,
-          "Cleanability": 6,
-          "Reliability": 8,
-          "Forecast": 6,
-          "Organization": 7
+          "Form": 8,
+          "Function": 6,
+          "Upkeep": "$6.35 / shift"
         },
-        "upkeep": "$6.35",
+        "upkeep": "$6.35 / shift",
         "durability": 78
       },
       {
@@ -4042,14 +3357,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 10,
-          "Ambience": 7,
-          "Cleanability": 4,
-          "Reliability": 10,
-          "Forecast": 6,
-          "Organization": 7
+          "Form": 9,
+          "Function": 6,
+          "Upkeep": "$6.82 / shift"
         },
-        "upkeep": "$6.82",
+        "upkeep": "$6.82 / shift",
         "durability": 80
       },
       {
@@ -4060,14 +3372,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 8,
-          "Ambience": 2,
-          "Cleanability": 7,
-          "Reliability": 9,
-          "Forecast": 8,
-          "Organization": 9
+          "Form": 6,
+          "Function": 7,
+          "Upkeep": "$7.77 / shift"
         },
-        "upkeep": "$7.77",
+        "upkeep": "$7.77 / shift",
         "durability": 81
       },
       {
@@ -4078,15 +3387,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 6,
-          "Ambience": 3,
-          "Cleanability": 6,
-          "Reliability": 9,
-          "Forecast": 12,
-          "Handoff": 8,
-          "Organization": 8
+          "Form": 5,
+          "Function": 7,
+          "Upkeep": "$11.23 / shift"
         },
-        "upkeep": "$11.23",
+        "upkeep": "$11.23 / shift",
         "durability": 92
       }
     ]
@@ -4103,15 +3408,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": -1,
-          "Cleanability": 13,
-          "Reliability": 9,
-          "Handoff": 6,
-          "Forecast": 5,
-          "Organization": 5
+          "Form": 2,
+          "Function": 7,
+          "Upkeep": "$2.67 / shift"
         },
-        "upkeep": "$2.67",
+        "upkeep": "$2.67 / shift",
         "durability": 68
       },
       {
@@ -4122,15 +3423,11 @@
         "line": true,
         "style": "Natural",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 7,
-          "Cleanability": 5,
-          "Reliability": 4,
-          "Handoff": 6,
-          "Forecast": 5,
-          "Organization": 5
+          "Form": 7,
+          "Function": 4,
+          "Upkeep": "$3.73 / shift"
         },
-        "upkeep": "$3.73",
+        "upkeep": "$3.73 / shift",
         "durability": 64
       },
       {
@@ -4141,15 +3438,11 @@
         "line": true,
         "style": "Industrial",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 0,
-          "Cleanability": 11,
-          "Reliability": 14,
-          "Handoff": 7,
-          "Forecast": 5,
-          "Organization": 5
+          "Form": 2,
+          "Function": 8,
+          "Upkeep": "$4.06 / shift"
         },
-        "upkeep": "$4.06",
+        "upkeep": "$4.06 / shift",
         "durability": 82
       },
       {
@@ -4160,15 +3453,11 @@
         "line": true,
         "style": "Modern",
         "stats": {
-          "Comfort": 9,
-          "Ambience": 3,
-          "Cleanability": 8,
-          "Reliability": 6,
-          "Handoff": 7,
-          "Forecast": 5,
-          "Organization": 5
+          "Form": 7,
+          "Function": 6,
+          "Upkeep": "$4.45 / shift"
         },
-        "upkeep": "$4.45",
+        "upkeep": "$4.45 / shift",
         "durability": 72
       },
       {
@@ -4179,15 +3468,11 @@
         "line": true,
         "style": "Heritage",
         "stats": {
-          "Comfort": 7,
-          "Ambience": 6,
-          "Cleanability": 6,
-          "Reliability": 8,
-          "Handoff": 7,
-          "Forecast": 5,
-          "Organization": 5
+          "Form": 7,
+          "Function": 6,
+          "Upkeep": "$4.78 / shift"
         },
-        "upkeep": "$4.78",
+        "upkeep": "$4.78 / shift",
         "durability": 74
       },
       {
@@ -4198,15 +3483,11 @@
         "line": true,
         "style": "Contemporary",
         "stats": {
-          "Comfort": 5,
-          "Ambience": 1,
-          "Cleanability": 9,
-          "Reliability": 7,
-          "Handoff": 9,
-          "Forecast": 7,
-          "Organization": 7
+          "Form": 4,
+          "Function": 7,
+          "Upkeep": "$5.44 / shift"
         },
-        "upkeep": "$5.44",
+        "upkeep": "$5.44 / shift",
         "durability": 75
       }
     ]
@@ -4223,8 +3504,11 @@
         "line": false,
         "style": "Heritage",
         "stats": {
-          "Ambience": 4
-        }
+          "Form": 3,
+          "Function": 2,
+          "Upkeep": "$1.56 / shift"
+        },
+        "upkeep": "$1.56 / shift"
       },
       {
         "key": "F039",
@@ -4234,13 +3518,11 @@
         "line": false,
         "style": "Heritage",
         "stats": {
-          "Comfort": 2,
-          "Ambience": 14,
-          "Cleanability": 3,
-          "Reliability": 8,
-          "Community": 8
+          "Form": 10,
+          "Function": 3,
+          "Upkeep": "$9.11 / shift"
         },
-        "upkeep": "$9.11",
+        "upkeep": "$9.11 / shift",
         "durability": 92
       }
     ]
@@ -4257,14 +3539,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 2,
-          "Ambience": -2,
-          "Cleanability": 12,
-          "Reliability": 13,
-          "Sanitation": 8,
-          "Safety": 10
+          "Form": 1,
+          "Function": 9,
+          "Upkeep": "$3.73 / shift"
         },
-        "upkeep": "$3.73",
+        "upkeep": "$3.73 / shift",
         "durability": 78
       }
     ]
@@ -4281,14 +3560,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 3,
-          "Ambience": 0,
-          "Cleanability": 10,
-          "Reliability": 12,
-          "Breakage": -8,
-          "Capacity": 8
+          "Form": 2,
+          "Function": 8,
+          "Upkeep": "$6.18 / shift"
         },
-        "upkeep": "$6.18",
+        "upkeep": "$6.18 / shift",
         "durability": 92
       }
     ]
@@ -4305,14 +3581,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 1,
-          "Ambience": -2,
-          "Cleanability": 15,
-          "Reliability": 15,
-          "Sanitation": 6,
-          "Spill": 8
+          "Form": 0,
+          "Function": 10,
+          "Upkeep": "$4.03 / shift"
         },
-        "upkeep": "$4.03",
+        "upkeep": "$4.03 / shift",
         "durability": 78
       }
     ]
@@ -4329,13 +3602,11 @@
         "line": false,
         "style": "Modern",
         "stats": {
-          "Comfort": 4,
-          "Ambience": 4,
-          "Cleanability": 8,
-          "Reliability": 10,
-          "Noise": -8
+          "Form": 5,
+          "Function": 4,
+          "Upkeep": "$3.66 / shift"
         },
-        "upkeep": "$3.66",
+        "upkeep": "$3.66 / shift",
         "durability": 92
       }
     ]
@@ -4352,8 +3623,11 @@
         "line": false,
         "style": "Natural",
         "stats": {
-          "Ambience": 7
-        }
+          "Form": 5,
+          "Function": 2,
+          "Upkeep": "$2.76 / shift"
+        },
+        "upkeep": "$2.76 / shift"
       }
     ]
   },
@@ -4372,7 +3646,8 @@
           "Slip Resistance": 6,
           "Movement Speed": 1,
           "Comfort": -2
-        }
+        },
+        "upkeep": "$0.01 / task"
       },
       {
         "key": "I002",
@@ -4386,7 +3661,8 @@
           "Fatigue Resistance": 5,
           "Comfort": 4,
           "Cleaning Ease": -1
-        }
+        },
+        "upkeep": "$0.03 / task"
       }
     ]
   },
@@ -4423,7 +3699,8 @@
           "Task Planning": 4,
           "Handoff Clarity": 2,
           "Movement Speed": -1
-        }
+        },
+        "upkeep": "$0.01 / task"
       },
       {
         "key": "I003",
@@ -4436,7 +3713,8 @@
           "Inspection Accuracy": 5,
           "Visibility": 6,
           "Hand Availability": -1
-        }
+        },
+        "upkeep": "$0.01 / task"
       },
       {
         "key": "I006",
@@ -4449,7 +3727,8 @@
           "Seating Forecast": 5,
           "Pathing Insight": 5,
           "Interaction Speed": -1
-        }
+        },
+        "upkeep": "$0.01 / task"
       },
       {
         "key": "I007",
@@ -4462,7 +3741,8 @@
           "Recovery Window": 7,
           "Guest Deescalation": 4,
           "Improvisation": -2
-        }
+        },
+        "upkeep": "$0.08 / task"
       },
       {
         "key": "I005",
@@ -4475,7 +3755,8 @@
           "Handoff Speed": 7,
           "Incident Response": 4,
           "Focus": -2
-        }
+        },
+        "upkeep": "$0.03 / task"
       }
     ]
   },
@@ -4503,7 +3784,8 @@
           "Cashflow Visibility": 5,
           "Vendor Memory": 3,
           "Calculation Speed": -1
-        }
+        },
+        "upkeep": "$0.01 / task"
       },
       {
         "key": "I015",
@@ -4525,7 +3807,8 @@
           "Concept Coherence": 6,
           "Menu Insight": 5,
           "Financial Focus": -1
-        }
+        },
+        "upkeep": "$0.12 / task"
       },
       {
         "key": "I012",
@@ -4538,7 +3821,8 @@
           "Lease Accuracy": 8,
           "Capital Planning": 4,
           "Creative Risk": -2
-        }
+        },
+        "upkeep": "$0.02 / task"
       },
       {
         "key": "I011",
@@ -4551,7 +3835,8 @@
           "Remote Visibility": 9,
           "Analysis Speed": 7,
           "Guest Presence": -3
-        }
+        },
+        "upkeep": "$0.15 / task"
       }
     ]
   },
@@ -4588,7 +3873,8 @@
           "Order Entry Speed": 4,
           "Order Legibility": 3,
           "Memory Practice": -1
-        }
+        },
+        "upkeep": "$0.09 / task"
       },
       {
         "key": "I017",
@@ -4601,7 +3887,8 @@
           "Order Accuracy": 7,
           "Allergy Visibility": 6,
           "Suggestive Selling": -1
-        }
+        },
+        "upkeep": "$0.05 / task"
       },
       {
         "key": "I018",
@@ -4614,7 +3901,8 @@
           "Bottle Service": 8,
           "Tableside Confidence": 3,
           "Carry Capacity": -1
-        }
+        },
+        "upkeep": "$0.01 / task"
       },
       {
         "key": "I019",
@@ -4627,7 +3915,8 @@
           "Spill Resistance": 9,
           "Carry Control": 6,
           "Carry Capacity": -3
-        }
+        },
+        "upkeep": "$0.02 / task"
       }
     ]
   },
@@ -4664,7 +3953,8 @@
           "Rack Recovery": 6,
           "Breakage Resistance": 4,
           "Load Speed": -1
-        }
+        },
+        "upkeep": "$0.01 / task"
       },
       {
         "key": "I022",
@@ -4677,7 +3967,8 @@
           "Soil Removal": 8,
           "Water Efficiency": 3,
           "Splash Control": -3
-        }
+        },
+        "upkeep": "$0.02 / task"
       },
       {
         "key": "I025",
@@ -4690,7 +3981,8 @@
           "Heat Resistance": 9,
           "Chemical Resistance": 8,
           "Dexterity": -4
-        }
+        },
+        "upkeep": "$0.03 / task"
       },
       {
         "key": "I024",
@@ -4703,7 +3995,8 @@
           "Sanitation Accuracy": 10,
           "Chemical Efficiency": 4,
           "Test Speed": -2
-        }
+        },
+        "upkeep": "$0.05 / task"
       }
     ]
   },
@@ -4740,7 +4033,8 @@
           "Plate Appearance": 9,
           "Garnish Precision": 6,
           "Plating Speed": -3
-        }
+        },
+        "upkeep": "$0.02 / task"
       },
       {
         "key": "I029",
@@ -4753,7 +4047,8 @@
           "Temperature Accuracy": 9,
           "Food Safety": 5,
           "Plating Speed": -1
-        }
+        },
+        "upkeep": "$0.03 / task"
       },
       {
         "key": "I031",
@@ -4766,7 +4061,8 @@
           "Seasoning Accuracy": 8,
           "Cross Contamination Resistance": 7,
           "Carry Weight": -1
-        }
+        },
+        "upkeep": "$0.03 / task"
       },
       {
         "key": "I028",
@@ -4779,7 +4075,8 @@
           "Prep Precision": 7,
           "Cut Speed": 5,
           "Fatigue Resistance": -1
-        }
+        },
+        "upkeep": "$0.05 / task"
       }
     ]
   },
@@ -4816,7 +4113,8 @@
           "Delicate Food Control": 8,
           "Flip Speed": 4,
           "Heavy Food Control": -3
-        }
+        },
+        "upkeep": "$0.01 / task"
       },
       {
         "key": "I036",
@@ -4829,7 +4127,8 @@
           "Station Organization": 7,
           "Sauce Access Speed": 5,
           "Movement Speed": -1
-        }
+        },
+        "upkeep": "$0.02 / task"
       },
       {
         "key": "I035",
@@ -4842,7 +4141,8 @@
           "Parallel Timing": 8,
           "Burn Prevention": 6,
           "Focus": -2
-        }
+        },
+        "upkeep": "$0.02 / task"
       },
       {
         "key": "I037",
@@ -4855,7 +4155,8 @@
           "Cut Resistance": 10,
           "Prep Confidence": 4,
           "Dexterity": -3
-        }
+        },
+        "upkeep": "$0.03 / task"
       },
       {
         "key": "T001",
@@ -4899,7 +4200,8 @@
           "Reservation Recall": 6,
           "Guest Notes": 4,
           "Seating Speed": -1
-        }
+        },
+        "upkeep": "$0.06 / task"
       },
       {
         "key": "I042",
@@ -4912,7 +4214,8 @@
           "Reset Speed": 6,
           "Table Appearance": 5,
           "Carry Capacity": -1
-        }
+        },
+        "upkeep": "$0.01 / task"
       },
       {
         "key": "I043",
@@ -4925,7 +4228,8 @@
           "Carry Capacity": 9,
           "Breakage Resistance": 5,
           "Drop Off Speed": -3
-        }
+        },
+        "upkeep": "$0.02 / task"
       },
       {
         "key": "I041",
@@ -4938,7 +4242,8 @@
           "Seating Speed": 9,
           "Table Forecast": 8,
           "Guest Warmth": -3
-        }
+        },
+        "upkeep": "$0.12 / task"
       }
     ]
   },
@@ -4952,7 +4257,10 @@
         "tier": "",
         "price": 1200,
         "line": false,
-        "stats": {}
+        "stats": {
+          "Form": 1,
+          "Function": 7
+        }
       },
       {
         "key": "B009",
@@ -4960,7 +4268,10 @@
         "tier": "",
         "price": 1800,
         "line": false,
-        "stats": {}
+        "stats": {
+          "Form": 2,
+          "Function": 7
+        }
       },
       {
         "key": "B002",
@@ -4968,7 +4279,10 @@
         "tier": "",
         "price": 2200,
         "line": false,
-        "stats": {}
+        "stats": {
+          "Form": 2,
+          "Function": 8
+        }
       },
       {
         "key": "B011",
@@ -4976,7 +4290,10 @@
         "tier": "",
         "price": 2900,
         "line": false,
-        "stats": {}
+        "stats": {
+          "Form": 1,
+          "Function": 6
+        }
       },
       {
         "key": "B003",
@@ -4984,7 +4301,10 @@
         "tier": "",
         "price": 3100,
         "line": false,
-        "stats": {}
+        "stats": {
+          "Form": 4,
+          "Function": 7
+        }
       },
       {
         "key": "B012",
@@ -4992,7 +4312,10 @@
         "tier": "",
         "price": 3500,
         "line": false,
-        "stats": {}
+        "stats": {
+          "Form": 5,
+          "Function": 8
+        }
       },
       {
         "key": "B010",
@@ -5000,7 +4323,10 @@
         "tier": "",
         "price": 3600,
         "line": false,
-        "stats": {}
+        "stats": {
+          "Form": 1,
+          "Function": 10
+        }
       },
       {
         "key": "B004",
@@ -5008,7 +4334,10 @@
         "tier": "",
         "price": 4200,
         "line": false,
-        "stats": {}
+        "stats": {
+          "Form": 6,
+          "Function": 8
+        }
       },
       {
         "key": "B005",
@@ -5016,7 +4345,10 @@
         "tier": "",
         "price": 4800,
         "line": false,
-        "stats": {}
+        "stats": {
+          "Form": 8,
+          "Function": 4
+        }
       },
       {
         "key": "B008",
@@ -5024,7 +4356,10 @@
         "tier": "",
         "price": 5600,
         "line": false,
-        "stats": {}
+        "stats": {
+          "Form": 9,
+          "Function": 8
+        }
       },
       {
         "key": "B006",
@@ -5032,7 +4367,10 @@
         "tier": "",
         "price": 6600,
         "line": false,
-        "stats": {}
+        "stats": {
+          "Form": 10,
+          "Function": 4
+        }
       },
       {
         "key": "B007",
@@ -5040,7 +4378,10 @@
         "tier": "",
         "price": 7200,
         "line": false,
-        "stats": {}
+        "stats": {
+          "Form": 9,
+          "Function": 8
+        }
       }
     ]
   },
