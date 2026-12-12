@@ -36,7 +36,7 @@ const furniture = [...furnitureById.values()].map((item, sequence) => {
     stats: item.stats,
     output: relativeOutput,
     status: generated ? "generated" : "missing",
-    promptBrief: `Direct-overhead isolated top-down game sprite of ${item.name}, a ${item.style} ${item.category.toLowerCase()} object for an adult restaurant management sim; readable materials and operational details; ${item.width}x${item.height} footprint; no people, text, labels, floor, room, border, cast-off canvas elements, or perspective; complete centered silhouette on flat chroma green for transparent-background extraction.`,
+    promptBrief: `Direct-overhead isolated top-down game sprite of ${item.name}, a ${item.style} ${item.category.toLowerCase()} object for an adult restaurant management sim; readable materials and operational details; ${item.width}x${item.height} footprint; no people, text, labels, floor, room, border, cast-off canvas elements, or perspective; complete centered silhouette on a transparent background with clear margins.`,
   };
 });
 
@@ -55,7 +55,7 @@ const roleItems = roleEquipment.items.map((item, sequence) => {
     allowedRoleIds: item.allowedRoleIds,
     output: relativeOutput,
     status: generated ? "generated" : "procedural-fallback",
-    promptBrief: `Single isolated inventory icon of ${item.name} for a polished restaurant role-equipment UI; clear silhouette at 64px, tactile professional materials, no text, letters, hands, people, border, room, or unrelated props; centered on flat chroma green for transparent-background extraction.`,
+    promptBrief: `Single isolated inventory icon of ${item.name} for a polished restaurant role-equipment UI; clear silhouette at 64px, tactile professional materials, no text, letters, hands, people, border, room, or unrelated props; centered on a transparent background with clear margins.`,
   };
 });
 
@@ -63,10 +63,10 @@ const furnitureGenerated = furniture.filter((item) => item.status === "generated
 const roleItemsGenerated = roleItems.filter((item) => item.status === "generated").length;
 const result = {
   schemaVersion: 1,
-  generatorRevision: 1,
+  generatorRevision: 2,
   product: "Rush & Revenue Online",
   artDirection: {
-    mode: "built-in image generation with flat chroma-key removal",
+    mode: "built-in image generation with alpha transparency, plus retained core artwork",
     view: "direct overhead / orthographic top-down",
     format: "transparent PNG, trimmed with a clear margin, maximum 768x768",
     reviewCriteria: [

@@ -1,0 +1,528 @@
+{
+  "method": "Built-in image generation. Row-major IDs for delivered cells. Null slots were superseded by tier-specific artwork.",
+  "sources": [
+    {
+      "id": "bus",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a portrait 3:4 canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six square bussing stations containing a deep dish tub with assorted used plates and glasses, and a smaller slim bin with cutlery on one side. Each one square unit. ROWS 3 and 4: Six square commercial janitors' mop basins, each with large single low utility sink, metal grate drain and curved tap with looped hose in the sink. A splash of blue water, sponge and short tile edges. Each one square unit. Check exactly THREE sprites per row for FOUR rows, with clear gutters across, and ample space on all four outside edges.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-bussing-station",
+        "endurance-bussing-station",
+        "hospitality-bussing-station",
+        null,
+        "reclaimed-bussing-station",
+        null,
+        "craftsman-mop-basin",
+        "endurance-mop-basin",
+        "hospitality-mop-basin",
+        null,
+        "reclaimed-mop-basin"
+      ]
+    },
+    {
+      "id": "chairs",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a portrait 3:4 canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six single restaurant dining chairs, one chair per cell. Curved back rail along top edge, seat cushion centered, no floor. Rounder and squarer shapes with a mix of wood, woven and upholstered seats. ROWS 3 and 4: Six lush restaurant planters, each a single beautiful symmetrical potted arrangement with visible rim. Vary foliage per pot: upright variegated snake plant, glossy monstera, spiky blue agave, red anthurium flowers, jade succulent rosette, soft fern. Check exactly THREE sprites per row for FOUR rows, with clear gutters across, and ample space on all four outside edges.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-dining-chair",
+        "endurance-dining-chair",
+        "hospitality-dining-chair",
+        null,
+        "reclaimed-dining-chair",
+        null,
+        "craftsman-planter-feature",
+        "endurance-planter-feature",
+        "hospitality-planter-feature",
+        null,
+        "reclaimed-planter-feature"
+      ]
+    },
+    {
+      "id": "desks",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a slightly landscape canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six wide rectangular manager desks, each with a slim monitor, keyboard, desk lamp, small potted plant and paperwork with blank pages arranged in six different ways. Aspect 3:2. ROWS 3 and 4: Six horizontal wall scheduling boards laid flat, each a wide framed magnetic weekly planner grid populated with rows of differently colored blank assignment strips and round magnets, marker in bottom tray. No letters, numerals or writing. Aspect 2:1. Check exactly THREE sprites per row for FOUR rows, with clear gutters across, and ample space on all four outside edges.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-manager-desk-line",
+        "endurance-manager-desk-line",
+        "hospitality-manager-desk-line",
+        null,
+        "reclaimed-manager-desk-line",
+        null,
+        "craftsman-scheduling-board",
+        "endurance-scheduling-board",
+        "hospitality-scheduling-board",
+        null,
+        "reclaimed-scheduling-board"
+      ]
+    },
+    {
+      "id": "expo",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a very wide horizontal 2:1 canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six very long thin expo pass shelves with a rear rail, white round dinner plates of plated entrees under warming lamps, blank white ticket tabs clipped to back. Long and skinny horizontal strip 4 times wider than deep. ROWS 3 and 4: Six long restaurant room dividers seen overhead as long decorative slim partitions, each an edge-to-edge row of vertical wood slats or frosted glass between capped end posts, narrow integrated strip of trailing ivy along one side. Width 3 times depth. Check exactly THREE sprites per row for FOUR rows, with clear gutters across, and ample space on all four outside edges.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-expo-pass",
+        "endurance-expo-pass",
+        "hospitality-expo-pass",
+        null,
+        "reclaimed-expo-pass",
+        null,
+        "craftsman-room-divider",
+        "endurance-room-divider",
+        "hospitality-room-divider",
+        null,
+        "reclaimed-room-divider"
+      ]
+    },
+    {
+      "id": "fry",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a landscape 4:3 canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six professional metal fryers with two rectangular wire baskets of golden fries sunk in oil and short dark handles pointing south, controls at rear. Width 1.5x depth. ROWS 3 and 4: Six rectangular kitchen prep counters each with inset row of ingredient bins with fresh green herbs and red tomatoes, a big cutting board with sliced vegetables and a small white towel. Width twice depth. Check exactly THREE sprites per row for FOUR rows, with clear gutters across, and ample space on all four outside edges.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-fry-station",
+        "endurance-fry-station",
+        "hospitality-fry-station",
+        null,
+        "reclaimed-fry-station",
+        null,
+        "craftsman-prep-counter",
+        "endurance-prep-counter",
+        "hospitality-prep-counter",
+        null,
+        "reclaimed-prep-counter"
+      ]
+    },
+    {
+      "id": "house",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 9 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and THREE rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Square canvas. Exact 3x3 grid of 9 different SQUARE objects. Shared upscale modern restaurant vocabulary of warm walnut, polished steel, dark jade and accents of brass. Read each row left to right. Row one: a single premium dining chair with a deep tufted dark emerald leather seat and curved walnut back at top edge; a square walnut host stand with open cream reservation book, thin gold pen and brass bell; compact dark POS touchscreen terminal with colorful block keys, card slot and receipt coming out. Row two: overhead view of a single square stainless convection oven with ventilation fan visible through glass, dial and handle along bottom; a blue square glass dishwasher rack with an orderly 4 by 4 grid of upside-down clear water glasses; a square stainless floor drain with circular slotted grill and four screw heads. Row three: a dense lush indoor planter of tropical split leaves with terracotta rim; a single ornamental brass pendant lamp with round ribbed amber luminous glass diffuser; square filtered water station with steel spout, large translucent blue water reservoir and small tumblers inside drip-tray. Each silhouette stays safely inside its square cell.",
+      "cols": 3,
+      "rows": 3,
+      "slots": [
+        "premium-chair",
+        "host-stand-pro",
+        "pos-terminal",
+        "convection-oven",
+        "glass-rack-system",
+        "floor-drain",
+        "large-planter",
+        "pendant-light",
+        "water-station"
+      ]
+    },
+    {
+      "id": "items1",
+      "prompt": "Use case: stylized-concept. A production inventory sprite atlas on TRANSPARENT background for Rush & Revenue Online. Portrait-oriented canvas. Exactly fifteen completely separate, legible individual object icons arrayed in a precisely aligned grid with THREE columns and FIVE rows. All cells equal square size with a generous totally clear gap and no borders, every object centered in its cell. Crisp tactile pre-rendered 3D game miniatures with hand-painted details and strong clean graphic silhouettes, visible even at 64 px, seen from overhead, turned diagonally where useful. Warm natural colors, deep teals, steel blue, touches of tomato and brass, soft upper-left specular highlights and contact shadows inside each object only. No independent shadows, backgrounds, hands, people, letters, numerals, writing, symbols of brands, additional objects, grid lines, UI panels, frames or watermark. Screens and paper only show abstract blocks without text. Each icon a single connected silhouette, all safely contained with wide alpha gutters. Read each row from left to right. Row 1: pair of plain black low restaurant nonslip slip-on shoes overlapping; pair of navy high-performance compression sneakers with molded turquoise soles and laces; one compact cylindrical magnetic pocket flashlight with clip and gold bulb. Row 2: blue service grid clipboard with silver clip and abstract checkboxes; one black single-ear radio earpiece with curled cable and small transceiver; open green folio displaying a brass-lined restaurant floor plan. Row 3: three fanned cream customer service recovery cards with tiny red heart motifs; open round red candy tin filled with bright wrapped sweets; zippered orange incident kit containing a roll of striped sealing tape and cable seals. Row 4: thick closed walnut-brown leather financial ledger with gilt corners, strap and red ribbon bookmark; black tablet displaying colorful upward operations chart graphics; cream business calculator with orange key, large blank display and button grid. Row 5: burgundy spiral bound tasting notebook with a lemon embossed on front; elegant stack of black letterpress business cards with embossed golden geometric seal; clipped local market scout pass with teal lanyard and a peach fruit pictogram. Keep the cheap endearingly dreadful with a saggy, duct taped pair of battered scuffed clogs beside luxurious premium white and teal compression trainers with gold trim. Clipboard is battered plywood with cracked clip, candy tin dented, leather ledger patched, operations tablet sleek near-future gold edged curved glass. Exactly FIVE rows of THREE isolated items.",
+      "cols": 3,
+      "rows": 5,
+      "slots": [
+        "economy-nonslip-shoes",
+        "compression-service-shoes",
+        "magnetic-pocket-flashlight",
+        "manager-service-clipboard",
+        "manager-radio-headset",
+        "manager-floor-plan-folio",
+        "manager-recovery-cards",
+        "manager-morale-candy-tin",
+        "manager-incident-seal-kit",
+        "owner-leather-ledger",
+        "owner-operations-tablet",
+        "owner-lease-calculator",
+        "owner-tasting-notebook",
+        "owner-networking-cards",
+        "owner-market-scout-pass"
+      ]
+    },
+    {
+      "id": "items2",
+      "prompt": "Use case: stylized-concept. A production inventory sprite atlas on TRANSPARENT background for Rush & Revenue Online. Portrait-oriented canvas. Exactly fifteen completely separate, legible individual object icons arrayed in a precisely aligned grid with THREE columns and FIVE rows. All cells equal square size with a generous totally clear gap and no borders, every object centered in its cell. Crisp tactile pre-rendered 3D game miniatures with hand-painted details and strong clean graphic silhouettes, visible even at 64 px, seen from overhead, turned diagonally where useful. Warm natural colors, deep teals, steel blue, touches of tomato and brass, soft upper-left specular highlights and contact shadows inside each object only. No independent shadows, backgrounds, hands, people, letters, numerals, writing, symbols of brands, additional objects, grid lines, UI panels, frames or watermark. Screens and paper only show abstract blocks without text. Each icon a single connected silhouette, all safely contained with wide alpha gutters. Read each row from left to right. Row 1: a single sleek black enamel and gold click pen with clip on a diagonal; blue waterproof order pad with top spiral and faint blank grid columns; a red wooden double-hinged waiter's corkscrew with extended black spiral and steel lever. Row 2: circular dark serving tray with a textured cork inset; small open oval mint green tin of white breath mints; white and orange fabric stain remover pen with felt tip. Row 3: chrome pre-rinse spray nozzle with black handle and round perforated spray head; a thick single teal silicone S-shaped rack hook; handheld digital water testing meter with aqua display and protruding test strip. Row 4: pair of overlapped elbow-length orange ribbed rubber washing gauntlets; translucent blue green liquid detergent gel pod; a sealed pale yellow descaling powder pouch with blue droplet graphic. Row 5: polished classic chef's kitchen knife with a broad silver blade and black three-rivet handle; a red folding cooking thermometer with thin silver probe unfolded and dark display; thin angular bent-tip offset stainless plating tweezers. Cheap pen has a taped grip, mints tin is worn down, hook has a faded bandage. Premium heat gauntlets are deliberately over-the-top with glossy tangerine ribbing, gold cuff trim, dark contrast piping. Professional items pristine. Specialist tools elegant polished detailing. Exactly FIVE rows of THREE isolated items.",
+      "cols": 3,
+      "rows": 5,
+      "slots": [
+        "server-click-pen",
+        "server-waterproof-order-pad",
+        "server-waiters-corkscrew",
+        "server-cork-tray",
+        "server-palate-mints",
+        "server-stain-rescue-pen",
+        "dish-high-pressure-nozzle",
+        "dish-silicone-rack-hook",
+        "dish-digital-test-reader",
+        "dish-steam-gauntlets",
+        "dish-enzymatic-detergent",
+        "dish-deliming-pouch",
+        "chef-forged-knife",
+        "chef-folding-thermometer",
+        "chef-plating-tweezers"
+      ]
+    },
+    {
+      "id": "items3",
+      "prompt": "Use case: stylized-concept. A production inventory sprite atlas on TRANSPARENT background for Rush & Revenue Online. Portrait-oriented canvas. Exactly fifteen completely separate, legible individual object icons arrayed in a precisely aligned grid with THREE columns and FIVE rows. All cells equal square size with a generous totally clear gap and no borders, every object centered in its cell. Crisp tactile pre-rendered 3D game miniatures with hand-painted details and strong clean graphic silhouettes, visible even at 64 px, seen from overhead, turned diagonally where useful. Warm natural colors, deep teals, steel blue, touches of tomato and brass, soft upper-left specular highlights and contact shadows inside each object only. No independent shadows, backgrounds, hands, people, letters, numerals, writing, symbols of brands, additional objects, grid lines, UI panels, frames or watermark. Screens and paper only show abstract blocks without text. Each icon a single connected silhouette, all safely contained with wide alpha gutters. Read each row from left to right. Row 1: open brown leather roll wallet of nested polished silver tasting spoons; long flat narrow rectangular textured diamond sharpening strip with black grip; small translucent aqua palate rinse bottle with white cap. Row 2: slim slotted silver flexible fish turner spatula with black handle; a compact square four-channel kitchen timer with four colored digital panes and four round keys; leather waist holster carrying three small squeeze bottles with yellow red and green nozzles. Row 3: one five-finger silver mesh kitchen glove with deep teal wrist strap; folded amber pan seasoning wipe half pulled from copper foil wrapper; a small cream burn gel sachet with aqua cooling droplet illustration. Row 4: dark red reservation book with gold corners and multicolor index tabs on the side; sleek silver tablet displaying an abstract restaurant seating chart of colored circles and squares; a single slim polished brass curved table crumb scraper with pen clip and flared blade. Row 5: a gray rectangular bussing tub with orange webbing harness and black padded carrying straps; a small handled reset caddy with folded napkins, flatware and salt shaker; a kraft paper children's activity pack with bright crayons peeking above the paper and playful star print. Make the premium spoon set an extravagant gilt tasting set, premium mesh glove with a majestic gold cuff and seating tablet opulent midnight glass rimmed with gold. Basic spatula is bent, reservation book patched with tape, basic caddy comically shabby. Clear quality progression. Exactly FIVE rows of THREE isolated items.",
+      "cols": 3,
+      "rows": 5,
+      "slots": [
+        "chef-tasting-spoon-wallet",
+        "chef-diamond-sharpening-strip",
+        "chef-palate-rinse",
+        "cook-fish-turner",
+        "cook-four-channel-timer",
+        "cook-bottle-holster",
+        "cook-chainmail-cut-glove",
+        "cook-pan-seasoning-wipe",
+        "cook-burn-gel-sachet",
+        "host-reservation-book",
+        "host-seating-tablet",
+        "host-brass-crumb-scraper",
+        "host-bus-tub-harness",
+        "host-sanitizer-caddy-refill",
+        "host-guest-activity-pack"
+      ]
+    },
+    {
+      "id": "linen",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a landscape 3:2 canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six wide linen cabinets with doors slid back. In each an open-top rectangular case with precisely stacked cream folded cloths, rolled towels and colorful napkin bundles separated by wooden or metal dividers. Small pulls along near edge. Width twice depth. ROWS 3 and 4: Six sculptural suspended acoustic lights viewed directly from above. Horizontal oval or rectangular felt baffles with ribs and two or three warm white glowing recessed circular diffusers along the center. Subtle brass mounting and attractive designer detailing inside silhouette. Width twice depth. Check exactly THREE sprites per row for FOUR rows, with clear gutters across, and ample space on all four outside edges.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-linen-cabinet",
+        "endurance-linen-cabinet",
+        "hospitality-linen-cabinet",
+        null,
+        "reclaimed-linen-cabinet",
+        null,
+        "craftsman-acoustic-light",
+        "endurance-acoustic-light",
+        "hospitality-acoustic-light",
+        null,
+        "reclaimed-acoustic-light"
+      ]
+    },
+    {
+      "id": "machines",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a slightly landscape canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six commercial high-temperature dish machines seen directly from above. Horizontal square-ish metal case, a short rack of neatly lined up plates entering the wash hood on left, steel washing chamber top with vents and a circular gauge on right. Width 1.33 times depth. ROWS 3 and 4: Six rectangular compact spill response carts with a bright yellow mop wringer bucket, spray bottles, a tied mop head on board and towels tucked together. A push handle at right. Width twice depth. Check exactly THREE sprites per row for FOUR rows, with clear gutters across, and ample space on all four outside edges.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-dish-machine",
+        "endurance-dish-machine",
+        "hospitality-dish-machine",
+        null,
+        "reclaimed-dish-machine",
+        null,
+        "craftsman-spill-cart",
+        "endurance-spill-cart",
+        "hospitality-spill-cart",
+        null,
+        "reclaimed-spill-cart"
+      ]
+    },
+    {
+      "id": "ovens",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a portrait 3:4 canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six square professional convection ovens directly from above, visible through a wide dark glass inspection panel inset into the top is one large silver circular convection fan and a glint of horizontal oven racks; vent slots at rear, chunky pull handle and dial along south edge. Square design. ROWS 3 and 4: Six square combi steam ovens directly from above. Steel chamber with a rectangular smoked blue glass steam window showing steam and metal food pans within, a water reservoir cap, side strip of digital indicator dots, thick silver bar at south edge. Clear contrast with fan oven. Square design. Check exactly THREE sprites per row for FOUR rows, with clear gutters across, and ample space on all four outside edges.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-convection-oven-line",
+        "endurance-convection-oven-line",
+        "hospitality-convection-oven-line",
+        null,
+        "reclaimed-convection-oven-line",
+        null,
+        "craftsman-combi-oven",
+        "endurance-combi-oven",
+        "hospitality-combi-oven",
+        null,
+        "reclaimed-combi-oven"
+      ]
+    },
+    {
+      "id": "podiums",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a 3:2 wide landscape canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six wide rectangular host podium tops, each with a single OPEN cream reservation book with blank pages and ribbon bookmark, polished service bell, and pen. Low raised back edge, no readable marks. Width twice depth. ROWS 3 and 4: Six wide horizontal point-of-sale cashier workstations, each with a deep colored touch display with big abstract key tiles, card reader with tiny button grid and receipt roll. No lettering. Width twice depth. Check exactly THREE sprites per row for FOUR rows, with clear gutters across, and ample space on all four outside edges.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-host-podium",
+        "endurance-host-podium",
+        "hospitality-host-podium",
+        null,
+        "reclaimed-host-podium",
+        null,
+        "craftsman-pos-workstation",
+        "endurance-pos-workstation",
+        "hospitality-pos-workstation",
+        null,
+        "reclaimed-pos-workstation"
+      ]
+    },
+    {
+      "id": "racks",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a very wide landscape 2:1 canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six long narrow rectangular dry storage racks. Each has a row of open crates full of dry pantry staples, brown bags, different colored tins viewed from above, grains and jars in neat rows. Width three times depth. ROWS 3 and 4: Six long narrow rectangular refrigerated racks. Each has a stainless rim and blue chilled metal tubs of crushed ice with green salad, lemons and fresh salmon, frost and cool blue interior lighting, cooling vent at one end. Width three times depth. Check exactly THREE sprites per row for FOUR rows, with clear gutters across, and ample space on all four outside edges.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-dry-rack-line",
+        "endurance-dry-rack-line",
+        "hospitality-dry-rack-line",
+        null,
+        "reclaimed-dry-rack-line",
+        null,
+        "craftsman-cold-rack",
+        "endurance-cold-rack",
+        "hospitality-cold-rack",
+        null,
+        "reclaimed-cold-rack"
+      ]
+    },
+    {
+      "id": "ranges",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a near square canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six professional wide restaurant ranges, each with two rows of three dark circular gas burners in cast-iron grates on a metal cooktop with vent at north and control knobs south. Aspect 4:3. ROWS 3 and 4: Six wide horizontal plancha flat-top griddles. Large unbroken seasoned flat metal cooking surface with oil sheen, steel rim, grease channel, small grill scraper on top, knobs along south edge. Aspect 3:2. Check exactly THREE sprites per row for FOUR rows.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-restaurant-range",
+        "endurance-restaurant-range",
+        "hospitality-restaurant-range",
+        null,
+        "reclaimed-restaurant-range",
+        null,
+        "craftsman-plancha-griddle",
+        "endurance-plancha-griddle",
+        "hospitality-plancha-griddle",
+        null,
+        "reclaimed-plancha-griddle"
+      ]
+    },
+    {
+      "id": "seating",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a 3:2 wide landscape canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Long communal restaurant tables with a long bench tucked under each long side, shared plates along the central stripe, tiny carafe. Unified long slim horizontal 5 to 2 silhouette. ROWS 3 and 4: Long rectangular dining booth sets, two deeply cushioned ribbed upholstered banquette seats facing across a small table with napkin dispenser. Bench seats on LEFT and RIGHT of tabletop, complete set from above. Overall width twice depth. Check exactly THREE sprites per row for FOUR rows, with clear gutters across, and ample space on all four outside edges.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-communal-table",
+        "endurance-communal-table",
+        "hospitality-communal-table",
+        null,
+        "reclaimed-communal-table",
+        null,
+        "craftsman-dining-booth",
+        "endurance-dining-booth",
+        "hospitality-dining-booth",
+        null,
+        "reclaimed-dining-booth"
+      ]
+    },
+    {
+      "id": "stations",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a slightly landscape canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six horizontal server sideboards seen from above. Cutlery sorted into trays, small plate stack, white napkins and order pads neatly arranged, integrated cabinet at rear. Aspect 3:2. ROWS 3 and 4: Six wide beverage stations with three transparent cylindrical drink dispensers containing lemon, red berry and mint drinks, a steel drip tray with slats and rows of stacked cups, all contained on one beautiful countertop. Aspect 3:2. Check exactly THREE sprites per row for FOUR rows, with clear gutters across, and ample space on all four outside edges.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-server-console",
+        "endurance-server-console",
+        "hospitality-server-console",
+        null,
+        "reclaimed-server-console",
+        null,
+        "craftsman-beverage-station",
+        "endurance-beverage-station",
+        "hospitality-beverage-station",
+        null,
+        "reclaimed-beverage-station"
+      ]
+    },
+    {
+      "id": "storage",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 8 complete isolated individual sprites precisely arranged in a regular grid of TWO columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Square sheet with TWO WIDE objects across and FOUR rows. All 8 objects horizontal slim rectangles, each at least twice as wide as deep. Row ONE: left is a cold storage metal rack with refrigerated boxes of chilled red meat, carrots and green vegetables. Right is a dry pantry storage rack with jars, spices and tins, sacks of flour. Row TWO: left is a professional lockable yellow and steel chemical cabinet with a prominent brass padlock and blue plastic cleaning jugs visible inside through glass. Right is an elegant oak dining room divider screen with vertical oak fins and two square capped posts at ends. Row THREE: left a beautiful original framed abstract landscape artwork, horizontal bold flat sun, layered hills and river in terracotta, turquoise and ivory. Right a plush decorative sound-absorbing wall panel of upholstered geometric chevrons in peacock teal and muted gold. Row FOUR: left compact spill response station with yellow wringer bucket, blue mop head and bottles of cleaner. Right a beautiful white oak and brass napkin cabinet full of neatly folded cream linen towels tied with blue bands and stacked side plates. Exactly 2 items per row.",
+      "cols": 2,
+      "rows": 4,
+      "slots": [
+        "walkin-rack",
+        "dry-storage-rack",
+        "chemical-cabinet",
+        "oak-partition",
+        "wall-art-local",
+        "acoustic-panel",
+        "wet-floor-station",
+        "linen-storage"
+      ]
+    },
+    {
+      "id": "tables",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a square canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six petite cafe two-top sets, each one central small round cafe table with exactly two chairs tucked close on opposite sides, two cups on saucers, chairs and table a single connected group. ROWS 3 and 4: Six family dining table sets, each one horizontal rectangular wooden table with four chairs tucked under, two at top edge and two at bottom, four small cream place settings. Check exactly THREE sprites per row for FOUR rows.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-cafe-two-top",
+        "endurance-cafe-two-top",
+        "hospitality-cafe-two-top",
+        null,
+        "reclaimed-cafe-two-top",
+        null,
+        "craftsman-family-four-top",
+        "endurance-family-four-top",
+        "hospitality-family-four-top",
+        null,
+        "reclaimed-family-four-top"
+      ]
+    },
+    {
+      "id": "wash",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a landscape canvas. The first two rows are six distinct designs of the first object. The last two rows are six distinct designs of a second object. In each group of six, from left to right: first row A) Essential modern, simple economical satin silver, pale ash, slate-blue details, B) Craftsman heritage, rich walnut, bottle-green and antique brass, C) Endurance industrial, rugged blackened steel with bolts and safety orange touches. Second row D) Hospitality modern, upscale rounded corners, warm cream, cherry and tomato red accents, E) Precision contemporary, sleek white and graphite, cool turquoise detailing, F) Reclaimed natural, weathered oak, brushed copper and sage green. Vary the actual design, structure and fittings, not merely colors. Keep commercial steel wherever needed for a real kitchen. No letters or labels in the image. ROWS 1 and 2: Six wide rectangular pot-wash sinks with two big deep stainless steel wash basins with dark silver circular drains, an arcing chrome faucet and cream suds in one side, varying drainboards. Width twice depth. ROWS 3 and 4: Six horizontal restaurant waste sorting units, each a clearly unified metal frame holding three side-by-side colored sorting bins with dark cut-out openings of different shapes on the lids. No symbols. Width one and a half times depth. Check exactly THREE sprites per row for FOUR rows.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        null,
+        "craftsman-pot-wash-sink",
+        "endurance-pot-wash-sink",
+        "hospitality-pot-wash-sink",
+        null,
+        "reclaimed-pot-wash-sink",
+        null,
+        "craftsman-waste-sorter",
+        "endurance-waste-sorter",
+        "hospitality-waste-sorter",
+        null,
+        "reclaimed-waste-sorter"
+      ]
+    },
+    {
+      "id": "works",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Slight landscape aspect. Modern premium restaurant equipment, satin silver stainless steel, midnight blue, warm oak and occasional copper details. Read each row LEFT to RIGHT. All objects are wide horizontal shapes. Row ONE: integrated server sideboard organized with stack of dishes, cutlery, napkins and register; heated expo pass with gold lamps and two plates of plated food on steel shelf; a professional 6 burner black and silver cooktop with two rows of three grates and six blue knobs. Row TWO: a large seasoned steel flat unbroken plancha griddle with a tiny metal spatula on one side; a refrigerated prep counter with colorful ingredient pans, a pale cutting board and cut tomatoes; a high-temperature dish machine metal hood with gauge, rack of plates on one side and metal slats on the other. Row THREE: a stainless triple sink with EXACTLY THREE separate square basins and taps; owner's dark walnut executive desk with green leather writing pad, papers, laptop, gold lamp; live operations console with two adjacent colorful monitor displays of abstract charts, keyboard, docked phone and headset. Row FOUR is for a summer street festival: round tomato red patio table with two matching metal mesh chairs on opposing sides and two iced teas; a compact heritage outdoor drinks cart with lemonade jars, cups, lemon slices and a wooden push handle; a rectangular golden mustard and ivory striped festival canopy roof with a high central ridge, folded seams and scalloped border viewed perfectly from vertically overhead. All three festival units distinct and separated. No text, no gaps within any unit.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        "server-station-pro",
+        "expo-pass-heated",
+        "six-burner-range",
+        "plancha-commercial",
+        "prep-table-refrigerated",
+        "dish-machine-high-temp",
+        "three-comp-sink",
+        "office-desk",
+        "manager-console",
+        "summer-patio-two",
+        "summer-lemonade",
+        "summer-canopy"
+      ]
+    },
+    {
+      "id": "tiers0",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a portrait canvas, exactly 3 columns by 4 rows. Game progression sheet, TWO distinct tiers. Top half rows 1 and 2: SIX CHEAP STARTER items, comically decrepit and ridiculously cobbled together. Make them radically different, color clashing, obvious conspicuous duct tape X's, mismatched scrap, patched and dented, stained rusty chipped finishes, frayed cheap fabrics, plywood, faded blue, old mustard. All usable and recognizable. Bottom half rows 3 and 4: the same six objects in same order, reimagined as outrageously extravagant opulent five-star luxury prestige items with gorgeous emerald malachite, dramatic thick champagne GOLD flourishes and inlaid ivory marble, polished high-tech features and gleaming milled edges. Steel for functional areas. Exaggerate the contrast between top and bottom.  Row 1 FALLING APART CHEAP LEFT to RIGHT: one padded chair with curved seat back at north edge ; one ceramic planter with flowering tropical plants ; square bussing tub station full of used plates. Row 2 FALLING APART CHEAP LEFT to RIGHT: square mop basin with coiled hose and tap ; square convection oven, large fan visible through glass top and handle to south ; square steam combi oven, smoked blue rectangular inspection panel and water cap. Row 3 LAVISH GOLD AND JADE LUXURY LEFT to RIGHT: one padded chair with curved seat back at north edge ; one ceramic planter with flowering tropical plants ; square bussing tub station full of used plates. Row 4 LAVISH GOLD AND JADE LUXURY LEFT to RIGHT: square mop basin with coiled hose and tap ; square convection oven, large fan visible through glass top and handle to south ; square steam combi oven, smoked blue rectangular inspection panel and water cap. Transparent background and transparent gutters around all 12, absolutely no shadows. Purely TOP DOWN.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        "essential-dining-chair",
+        "essential-planter-feature",
+        "essential-bussing-station",
+        "essential-mop-basin",
+        "essential-convection-oven-line",
+        "essential-combi-oven",
+        "precision-dining-chair",
+        "precision-planter-feature",
+        "precision-bussing-station",
+        "precision-mop-basin",
+        "precision-convection-oven-line",
+        "precision-combi-oven"
+      ]
+    },
+    {
+      "id": "tiers1",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a landscape canvas, exactly 3 columns by 4 rows. Game progression sheet, TWO distinct tiers. Top half rows 1 and 2: SIX CHEAP STARTER items, comically decrepit and ridiculously cobbled together. Make them radically different, color clashing, obvious conspicuous duct tape X's, mismatched scrap, patched and dented, stained rusty chipped finishes, frayed cheap fabrics, plywood, faded blue, old mustard. All usable and recognizable. Bottom half rows 3 and 4: the same six objects in same order, reimagined as outrageously extravagant opulent five-star luxury prestige items with gorgeous emerald malachite, dramatic thick champagne GOLD flourishes and inlaid ivory marble, polished high-tech features and gleaming milled edges. Steel for functional areas. Exaggerate the contrast between top and bottom.  Row 1 FALLING APART CHEAP LEFT to RIGHT: round small cafe table with two chairs attached and two cups ; rectangular table with four attached chairs and 4 place settings ; long narrow communal dining table with matching benches and plates. Row 2 FALLING APART CHEAP LEFT to RIGHT: dining booth set with opposing upholstered seats, table in center ; host podium with open booking log and bell ; wide POS workstation with card reader and screen of abstract tiles. Row 3 LAVISH GOLD AND JADE LUXURY LEFT to RIGHT: round small cafe table with two chairs attached and two cups ; rectangular table with four attached chairs and 4 place settings ; long narrow communal dining table with matching benches and plates. Row 4 LAVISH GOLD AND JADE LUXURY LEFT to RIGHT: dining booth set with opposing upholstered seats, table in center ; host podium with open booking log and bell ; wide POS workstation with card reader and screen of abstract tiles. Transparent background and transparent gutters around all 12, absolutely no shadows. Purely TOP DOWN.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        "essential-cafe-two-top",
+        "essential-family-four-top",
+        "essential-communal-table",
+        "essential-dining-booth",
+        "essential-host-podium",
+        "essential-pos-workstation",
+        "precision-cafe-two-top",
+        "precision-family-four-top",
+        "precision-communal-table",
+        "precision-dining-booth",
+        "precision-host-podium",
+        "precision-pos-workstation"
+      ]
+    },
+    {
+      "id": "tiers2",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a landscape canvas, exactly 3 columns by 4 rows. Game progression sheet, TWO distinct tiers. Top half rows 1 and 2: SIX CHEAP STARTER items, comically decrepit and ridiculously cobbled together. Make them radically different, color clashing, obvious conspicuous duct tape X's, mismatched scrap, patched and dented, stained rusty chipped finishes, frayed cheap fabrics, plywood, faded blue, old mustard. All usable and recognizable. Bottom half rows 3 and 4: the same six objects in same order, reimagined as outrageously extravagant opulent five-star luxury prestige items with gorgeous emerald malachite, dramatic thick champagne GOLD flourishes and inlaid ivory marble, polished high-tech features and gleaming milled edges. Steel for functional areas. Exaggerate the contrast between top and bottom.  Row 1 FALLING APART CHEAP LEFT to RIGHT: server console with folded napkins, cutlery and plates ; beverage bar with 3 cylindrical juice dispensers and cups ; gas range with six burners. Row 2 FALLING APART CHEAP LEFT to RIGHT: commercial griddle with a flat broad hotplate and spatula ; fryer with twin wire baskets with fries ; prep counter with wooden cutting board, salad prep tubs. Row 3 LAVISH GOLD AND JADE LUXURY LEFT to RIGHT: server console with folded napkins, cutlery and plates ; beverage bar with 3 cylindrical juice dispensers and cups ; gas range with six burners. Row 4 LAVISH GOLD AND JADE LUXURY LEFT to RIGHT: commercial griddle with a flat broad hotplate and spatula ; fryer with twin wire baskets with fries ; prep counter with wooden cutting board, salad prep tubs. Transparent background and transparent gutters around all 12, absolutely no shadows. Purely TOP DOWN.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        "essential-server-console",
+        "essential-beverage-station",
+        "essential-restaurant-range",
+        "essential-plancha-griddle",
+        "essential-fry-station",
+        "essential-prep-counter",
+        "precision-server-console",
+        "precision-beverage-station",
+        "precision-restaurant-range",
+        "precision-plancha-griddle",
+        "precision-fry-station",
+        "precision-prep-counter"
+      ]
+    },
+    {
+      "id": "tiers3",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a landscape canvas, exactly 3 columns by 4 rows. Game progression sheet, TWO distinct tiers. Top half rows 1 and 2: SIX CHEAP STARTER items, comically decrepit and ridiculously cobbled together. Make them radically different, color clashing, obvious conspicuous duct tape X's, mismatched scrap, patched and dented, stained rusty chipped finishes, frayed cheap fabrics, plywood, faded blue, old mustard. All usable and recognizable. Bottom half rows 3 and 4: the same six objects in same order, reimagined as outrageously extravagant opulent five-star luxury prestige items with gorgeous emerald malachite, dramatic thick champagne GOLD flourishes and inlaid ivory marble, polished high-tech features and gleaming milled edges. Steel for functional areas. Exaggerate the contrast between top and bottom.  Row 1 FALLING APART CHEAP LEFT to RIGHT: dishwashing machine with racks of plates entering steel hood ; twin pot-washing sink with taps and suds ; waste sorting station with 3 bins with lid holes. Row 2 FALLING APART CHEAP LEFT to RIGHT: compact spill cart with mop, bucket and spray bottles ; long narrow dry pantry rack, cans, cereal and bags ; long refrigerated rack with produce and fish in ice. Row 3 LAVISH GOLD AND JADE LUXURY LEFT to RIGHT: dishwashing machine with racks of plates entering steel hood ; twin pot-washing sink with taps and suds ; waste sorting station with 3 bins with lid holes. Row 4 LAVISH GOLD AND JADE LUXURY LEFT to RIGHT: compact spill cart with mop, bucket and spray bottles ; long narrow dry pantry rack, cans, cereal and bags ; long refrigerated rack with produce and fish in ice. Transparent background and transparent gutters around all 12, absolutely no shadows. Purely TOP DOWN.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        "essential-dish-machine",
+        "essential-pot-wash-sink",
+        "essential-waste-sorter",
+        "essential-spill-cart",
+        "essential-dry-rack-line",
+        "essential-cold-rack",
+        "precision-dish-machine",
+        "precision-pot-wash-sink",
+        "precision-waste-sorter",
+        "precision-spill-cart",
+        "precision-dry-rack-line",
+        "precision-cold-rack"
+      ]
+    },
+    {
+      "id": "tiers4",
+      "prompt": "Use case: stylized-concept. Production transparent sprite atlas for Rush & Revenue Online, a polished, grounded restaurant management game. Exactly 12 complete isolated individual sprites precisely arranged in a regular grid of THREE columns and FOUR rows with totally transparent gutters on all sides of every item. No drawn grid. Each object centered within its own equal cell, occupying about 83 percent across it. Room for clean extraction. TOP VIEW ONLY: camera pointing vertically straight down, pure 90-degree plan view, absolutely no perspective, no front elevation, no isometric angle. Long edges horizontal. The player would stand on the south edge of each unit. Style of high-end realistic pre-rendered game miniatures, subtly hand-finished, tactile surfaces and superbly crisp silhouettes, clean warm material tones, beveled edges with gentle upper-left highlights, ambient occlusion confined within the objects. Clear forms readable when tiny. No ground under any object, no independent shadows, no loose pieces outside. No people, text, numerals, logos, labels, captions, frames or watermark. True alpha transparency. Use a landscape canvas, exactly 3 columns by 4 rows. Game progression sheet, TWO distinct tiers. Top half rows 1 and 2: SIX CHEAP STARTER items, comically decrepit and ridiculously cobbled together. Make them radically different, color clashing, obvious conspicuous duct tape X's, mismatched scrap, patched and dented, stained rusty chipped finishes, frayed cheap fabrics, plywood, faded blue, old mustard. All usable and recognizable. Bottom half rows 3 and 4: the same six objects in same order, reimagined as outrageously extravagant opulent five-star luxury prestige items with gorgeous emerald malachite, dramatic thick champagne GOLD flourishes and inlaid ivory marble, polished high-tech features and gleaming milled edges. Steel for functional areas. Exaggerate the contrast between top and bottom.  Row 1 FALLING APART CHEAP LEFT to RIGHT: long linen cabinet with stacks of rolled towels ; slim room divider with row of wooden fins and trailing plants ; acoustic pendant light with two circular diffusers in oval housing. Row 2 FALLING APART CHEAP LEFT to RIGHT: long thin heated expo pass with plated meals under lamps ; manager office desk with computer, telephone and files ; wide schedule board with grid of colored appointment strips. Row 3 LAVISH GOLD AND JADE LUXURY LEFT to RIGHT: long linen cabinet with stacks of rolled towels ; slim room divider with row of wooden fins and trailing plants ; acoustic pendant light with two circular diffusers in oval housing. Row 4 LAVISH GOLD AND JADE LUXURY LEFT to RIGHT: long thin heated expo pass with plated meals under lamps ; manager office desk with computer, telephone and files ; wide schedule board with grid of colored appointment strips. Transparent background and transparent gutters around all 12, absolutely no shadows. Purely TOP DOWN.",
+      "cols": 3,
+      "rows": 4,
+      "slots": [
+        "essential-linen-cabinet",
+        "essential-room-divider",
+        "essential-acoustic-light",
+        "essential-expo-pass",
+        "essential-manager-desk-line",
+        "essential-scheduling-board",
+        "precision-linen-cabinet",
+        "precision-room-divider",
+        "precision-acoustic-light",
+        "precision-expo-pass",
+        "precision-manager-desk-line",
+        "precision-scheduling-board"
+      ]
+    }
+  ],
+  "materials": "Use case: stylized-concept. A square flat seamless material albedo texture sampler sheet for mapping onto the 3D furniture of a restaurant simulation game. Precisely 3 columns x 3 rows of perfectly square edge-to-edge texture samples, nine flat patches, no borders, gaps, shadows, no lighting or perspective, no writing, no objects whatsoever. Hyperreal crisp natural material detail suitable for small game art. Each cell depicts only a uniform surface texture. Row 1 left to right: honey oak with horizontal wavy grain, very dark rich chocolate walnut with horizontal grain, rustic pale salvaged pine with horizontal grain and saw marks. Row 2: warm offwhite ivory marble with fine gold and grey veins, brushed satin silver stainless steel, rough golden honey-brown chipboard plywood with obvious chips. Row 3: rich deep emerald green jewel-toned malachite stone with pronounced veining, medium caramel brown pebbled distressed leather, warm light grey tight woven canvas fabric texture. All nine separate samples meet exactly on grid lines at thirds. Color-rich, matte, no borders or overlays."
+}

@@ -1,0 +1,6634 @@
+{
+  "schemaVersion": 1,
+  "counts": {
+    "furniture": 229,
+    "roleItems": 45
+  },
+  "sprites": [
+    {
+      "group": "furniture",
+      "id": "table-two",
+      "name": "Walnut Two-Top",
+      "assetId": "table-two",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/table-two.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 369,
+      "alphaBounds": {
+        "x": 9,
+        "y": 9,
+        "width": 750,
+        "height": 351
+      },
+      "sha256": "93162b2ff7199c17baadf112bb92c202cb746b9ced3257f4f03b6f070db5e377"
+    },
+    {
+      "group": "furniture",
+      "id": "table-four",
+      "name": "Oak Four-Top",
+      "assetId": "table-four",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/table-four.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 516,
+      "alphaBounds": {
+        "x": 9,
+        "y": 9,
+        "width": 750,
+        "height": 498
+      },
+      "sha256": "1e2e58bc845807b258e057dd0ba28a125381f09c2a4a1ec58b8d30852d538ee0"
+    },
+    {
+      "group": "furniture",
+      "id": "booth",
+      "name": "Tomato Vinyl Booth",
+      "assetId": "booth",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/booth.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 467,
+      "alphaBounds": {
+        "x": 9,
+        "y": 9,
+        "width": 750,
+        "height": 449
+      },
+      "sha256": "abf9a4d8cf4ffa62086d854fa0241553d305410a57b54c47853b76dcb6ff6074"
+    },
+    {
+      "group": "furniture",
+      "id": "banquette",
+      "name": "Deep Teal Banquette",
+      "assetId": "banquette",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 5,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/banquette.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 312,
+      "alphaBounds": {
+        "x": 6,
+        "y": 6,
+        "width": 756,
+        "height": 300
+      },
+      "sha256": "cabf9f8337184ef3d4fca5cacc8877108cb622e844eb6d430d94cc4c802ed7f2"
+    },
+    {
+      "group": "furniture",
+      "id": "host-stand",
+      "name": "Host Stand",
+      "assetId": "host-stand",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/host-stand.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 309,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 753,
+        "height": 295
+      },
+      "sha256": "fd6fe86105b7bafbc9911bba3a6bfe3c4192199f5593d804cf32bb7d51afca3d"
+    },
+    {
+      "group": "furniture",
+      "id": "service-station",
+      "name": "Service Station",
+      "assetId": "service-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/service-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 460,
+      "alphaBounds": {
+        "x": 10,
+        "y": 10,
+        "width": 747,
+        "height": 439
+      },
+      "sha256": "e1b27ac2390fbc99e9fbb8a05dd6e2c7f2a853a166efc0dcff82e9a670b9c947"
+    },
+    {
+      "group": "furniture",
+      "id": "espresso",
+      "name": "Espresso Machine",
+      "assetId": "espresso",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/espresso.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 490,
+      "alphaBounds": {
+        "x": 9,
+        "y": 9,
+        "width": 750,
+        "height": 472
+      },
+      "sha256": "a82cb975176e90ab362ba828e3c5b919e812c15c89cd3f72c019a790fdf848db"
+    },
+    {
+      "group": "furniture",
+      "id": "range",
+      "name": "Six-Burner Range",
+      "assetId": "range",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/range.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 525,
+      "alphaBounds": {
+        "x": 10,
+        "y": 10,
+        "width": 748,
+        "height": 505
+      },
+      "sha256": "e2305d6a695313b84376dafdd1446587fc38fc196260857dd9dddc94ca81e866"
+    },
+    {
+      "group": "furniture",
+      "id": "prep",
+      "name": "Cold Prep Table",
+      "assetId": "prep",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/prep.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 294,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 754,
+        "height": 280
+      },
+      "sha256": "5a9e8f07988dc6217611344b9730adb4e0f91e9513fbb92d35b6250137f9d89f"
+    },
+    {
+      "group": "furniture",
+      "id": "pass",
+      "name": "Heated Pass",
+      "assetId": "pass",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/pass.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 238,
+      "alphaBounds": {
+        "x": 6,
+        "y": 6,
+        "width": 756,
+        "height": 226
+      },
+      "sha256": "df0a6053323881c085fdb4fbf850dacae1fbdadd9be04ab86f9caf4919a70780"
+    },
+    {
+      "group": "furniture",
+      "id": "dish-machine",
+      "name": "High-Temp Dish Machine",
+      "assetId": "dish-machine",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/dish-machine.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 337,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 752,
+        "height": 321
+      },
+      "sha256": "5dfdf6099fc82f36113194c84afc99900d4f626a4da98caca7c4df55ae49eacc"
+    },
+    {
+      "group": "furniture",
+      "id": "mop-sink",
+      "name": "Utility Sink",
+      "assetId": "mop-sink",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/mop-sink.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 662,
+      "alphaBounds": {
+        "x": 10,
+        "y": 10,
+        "width": 748,
+        "height": 641
+      },
+      "sha256": "e633b2fbab4b3737461f02328e0cbaca2f9a2a0d336809c7c65e939ce2f968ae"
+    },
+    {
+      "group": "furniture",
+      "id": "recycling",
+      "name": "Sorting Station",
+      "assetId": "recycling",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/recycling.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 325,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 754,
+        "height": 310
+      },
+      "sha256": "43541005150a967d776f7a0ee1451f46f6fdc18c4ec03d7bfab9cb7f983fa5ab"
+    },
+    {
+      "group": "furniture",
+      "id": "pendants",
+      "name": "Mustard Pendant Lights",
+      "assetId": "pendants",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/pendants.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 226,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 753,
+        "height": 210
+      },
+      "sha256": "8d08e97ab3167de963f1668e42cc6a2b3bb74a20dd74317a6d541a46f949bf48"
+    },
+    {
+      "group": "furniture",
+      "id": "plants",
+      "name": "Window Herb Wall",
+      "assetId": "plants",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/plants.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 157,
+      "alphaBounds": {
+        "x": 5,
+        "y": 5,
+        "width": 758,
+        "height": 147
+      },
+      "sha256": "4ef29d60b60b8790f7bfe021970b5d1eecc23e3a2d86fbdcbd9fa2975182d880"
+    },
+    {
+      "group": "furniture",
+      "id": "local-art",
+      "name": "Local Print Set",
+      "assetId": "local-art",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/local-art.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 344,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 754,
+        "height": 330
+      },
+      "sha256": "a0dbf3fcdf4b93a1124b69ea03c9739dce0d61677d60bc6bf314bc064811d4c3"
+    },
+    {
+      "group": "furniture",
+      "id": "oak-two-top",
+      "name": "Oak Two-Top",
+      "assetId": "furniture-oak-two-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-oak-two-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 393,
+      "alphaBounds": {
+        "x": 10,
+        "y": 10,
+        "width": 748,
+        "height": 373
+      },
+      "sha256": "9f2e1e325f431163f097008e571352c8dff48e4a8f4b565130ab56b97c2ad526"
+    },
+    {
+      "group": "furniture",
+      "id": "walnut-four-top",
+      "name": "Walnut Four-Top",
+      "assetId": "furniture-walnut-four-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-walnut-four-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 761,
+      "alphaBounds": {
+        "x": 9,
+        "y": 9,
+        "width": 750,
+        "height": 743
+      },
+      "sha256": "caa086a53438651feaf7e850a2e8344b72fdfd4e375f574ea95bba46adf0d7e4"
+    },
+    {
+      "group": "furniture",
+      "id": "banquette-section",
+      "name": "Upholstered Banquette",
+      "assetId": "furniture-banquette-section",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-banquette-section.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 768,
+      "height": 548,
+      "alphaBounds": {
+        "x": 10,
+        "y": 10,
+        "width": 747,
+        "height": 528
+      },
+      "sha256": "7cd98c519e673b72dc363d94d7592eed0e5d7f4dc0e2c65806567ffc6870249b"
+    },
+    {
+      "group": "furniture",
+      "id": "commercial-chair",
+      "name": "Commercial Dining Chair",
+      "assetId": "furniture-commercial-chair",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-commercial-chair.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 655,
+      "height": 768,
+      "alphaBounds": {
+        "x": 12,
+        "y": 12,
+        "width": 631,
+        "height": 744
+      },
+      "sha256": "ee0d65b1e3a472b350fb3478d51854bed81db064c002869a11cdd172cf7f876c"
+    },
+    {
+      "group": "furniture",
+      "id": "premium-chair",
+      "name": "Premium Dining Chair",
+      "assetId": "furniture-premium-chair",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-premium-chair.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 361,
+      "height": 403,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 346,
+        "height": 389
+      },
+      "sha256": "53a546bb0fb2b8f9a0326659e64ce1804161c1a5c291f966a5c315b47e133c85"
+    },
+    {
+      "group": "furniture",
+      "id": "host-stand-pro",
+      "name": "Reservation Host Stand",
+      "assetId": "furniture-host-stand-pro",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-host-stand-pro.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 369,
+      "height": 372,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 355,
+        "height": 358
+      },
+      "sha256": "ae1bba639e543561da0e2c6b5c4ea671d9d99fcc7de81d3dd0eb58b638c7de12"
+    },
+    {
+      "group": "furniture",
+      "id": "server-station-pro",
+      "name": "Integrated Server Station",
+      "assetId": "furniture-server-station-pro",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-server-station-pro.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 452,
+      "height": 246,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 437,
+        "height": 231
+      },
+      "sha256": "90af9354824a21eed2f4fab81d16c076eebb5b942eca2a8244e9e2134e25eb54"
+    },
+    {
+      "group": "furniture",
+      "id": "pos-terminal",
+      "name": "Commercial POS Terminal",
+      "assetId": "furniture-pos-terminal",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-pos-terminal.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 350,
+      "height": 373,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 337,
+        "height": 359
+      },
+      "sha256": "30e635d51d0c64c9735361bf309adc80e404945352dc1e5f880211058029c999"
+    },
+    {
+      "group": "furniture",
+      "id": "expo-pass-heated",
+      "name": "Heated Expo Pass",
+      "assetId": "furniture-expo-pass-heated",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-expo-pass-heated.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 443,
+      "height": 254,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 429,
+        "height": 239
+      },
+      "sha256": "be05735901ba32ba879e42b030e4c414d2ee437d11f4ca1a26235171db46e8a3"
+    },
+    {
+      "group": "furniture",
+      "id": "six-burner-range",
+      "name": "Six-Burner Range",
+      "assetId": "furniture-six-burner-range",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-six-burner-range.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 430,
+      "height": 248,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 415,
+        "height": 234
+      },
+      "sha256": "3f07552d5660b9faf38ac4436f084ffb56c3322be0cf1066e3a26ba9f55f0533"
+    },
+    {
+      "group": "furniture",
+      "id": "plancha-commercial",
+      "name": "Commercial Plancha",
+      "assetId": "furniture-plancha-commercial",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-plancha-commercial.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 455,
+      "height": 243,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 440,
+        "height": 228
+      },
+      "sha256": "cc4a6fee59478ee6366ca04e60bf5ad2519890440c23d8df07de93e6167033c3"
+    },
+    {
+      "group": "furniture",
+      "id": "convection-oven",
+      "name": "Convection Oven",
+      "assetId": "furniture-convection-oven",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-convection-oven.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 372,
+      "height": 386,
+      "alphaBounds": {
+        "x": 8,
+        "y": 6,
+        "width": 356,
+        "height": 373
+      },
+      "sha256": "259fe9f6f62e59c2e7c70d546faa6735216d5ef92a63f2e2c3d8f4844041f988"
+    },
+    {
+      "group": "furniture",
+      "id": "prep-table-refrigerated",
+      "name": "Refrigerated Prep Table",
+      "assetId": "furniture-prep-table-refrigerated",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-prep-table-refrigerated.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 462,
+      "height": 239,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 447,
+        "height": 224
+      },
+      "sha256": "b25364a04fb2677e52138842a520afc07952027f4e3a808c3fce1d2430ba6cfc"
+    },
+    {
+      "group": "furniture",
+      "id": "walkin-rack",
+      "name": "Walk-In Storage Rack",
+      "assetId": "furniture-walkin-rack",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-walkin-rack.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 556,
+      "height": 247,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 541,
+        "height": 232
+      },
+      "sha256": "f0e3800e4d4373645b26c07e34447b7df4ed881ce6946db1f26511a203b2a377"
+    },
+    {
+      "group": "furniture",
+      "id": "dry-storage-rack",
+      "name": "Dry Storage Rack",
+      "assetId": "furniture-dry-storage-rack",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-dry-storage-rack.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 570,
+      "height": 249,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 555,
+        "height": 233
+      },
+      "sha256": "4c062adf1766fbb0117b68ee488179594753e2b543fcad404fd6ee1561af04f2"
+    },
+    {
+      "group": "furniture",
+      "id": "chemical-cabinet",
+      "name": "Locked Chemical Cabinet",
+      "assetId": "furniture-chemical-cabinet",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-chemical-cabinet.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 582,
+      "height": 267,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 568,
+        "height": 253
+      },
+      "sha256": "49670a82619488a7ba327e08f80c5fdbd9bef3c7ebc13c0c89b069e25f6e1b34"
+    },
+    {
+      "group": "furniture",
+      "id": "dish-machine-high-temp",
+      "name": "High-Temperature Dish Machine",
+      "assetId": "furniture-dish-machine-high-temp",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-dish-machine-high-temp.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 460,
+      "height": 260,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 446,
+        "height": 246
+      },
+      "sha256": "d56c0bfd44eadfbb57a9aa183e259c85f0535f7f406983cbbff1e5a950217616"
+    },
+    {
+      "group": "furniture",
+      "id": "three-comp-sink",
+      "name": "Three-Compartment Sink",
+      "assetId": "furniture-three-comp-sink",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-three-comp-sink.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 457,
+      "height": 239,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 442,
+        "height": 225
+      },
+      "sha256": "2f44a5cf00208e18e97511fce0e16aa480394604930f5d83379e68d82ed1cf53"
+    },
+    {
+      "group": "furniture",
+      "id": "glass-rack-system",
+      "name": "Glass Rack System",
+      "assetId": "furniture-glass-rack-system",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-glass-rack-system.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 375,
+      "height": 387,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 361,
+        "height": 374
+      },
+      "sha256": "2d07559b8742f917452fb0d95f40580ae443bbe080e884c3ee122613278498bc"
+    },
+    {
+      "group": "furniture",
+      "id": "floor-drain",
+      "name": "Floor Drain",
+      "assetId": "furniture-floor-drain",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-floor-drain.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 361,
+      "height": 359,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 347,
+        "height": 345
+      },
+      "sha256": "f544d27e126cad9e2b14029496dea5f6d9276ce052b3710dedd6391e5b2f9f8b"
+    },
+    {
+      "group": "furniture",
+      "id": "oak-partition",
+      "name": "Oak Dining Partition",
+      "assetId": "furniture-oak-partition",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-oak-partition.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 576,
+      "height": 233,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 562,
+        "height": 218
+      },
+      "sha256": "45ddf110689a604b63be9af022ee4b8b501339fbc17567ffd5f057efd373b4ba"
+    },
+    {
+      "group": "furniture",
+      "id": "large-planter",
+      "name": "Large Indoor Planter",
+      "assetId": "furniture-large-planter",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-large-planter.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 370,
+      "height": 377,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 356,
+        "height": 363
+      },
+      "sha256": "f81c43a175d280909e6965d39641a4da9263161cea9fa31cd73432ae0f934650"
+    },
+    {
+      "group": "furniture",
+      "id": "wall-art-local",
+      "name": "Local Artist Feature",
+      "assetId": "furniture-wall-art-local",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-wall-art-local.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 582,
+      "height": 245,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 568,
+        "height": 231
+      },
+      "sha256": "1f930fae6a6a6c4d2470f804026846ab16c794e283796ea8dafa9906de4fd713"
+    },
+    {
+      "group": "furniture",
+      "id": "acoustic-panel",
+      "name": "Decorative Acoustic Panel",
+      "assetId": "furniture-acoustic-panel",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-acoustic-panel.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 585,
+      "height": 241,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 571,
+        "height": 226
+      },
+      "sha256": "ac7bd7987f804eaefb78ff06a67eb7ae4368e332d837f907a141f4da6306a180"
+    },
+    {
+      "group": "furniture",
+      "id": "pendant-light",
+      "name": "Dining Pendant Light",
+      "assetId": "furniture-pendant-light",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-pendant-light.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 378,
+      "height": 385,
+      "alphaBounds": {
+        "x": 8,
+        "y": 6,
+        "width": 362,
+        "height": 372
+      },
+      "sha256": "cbc9de71f6b2a1ead19ff3ded4981ab65a8da25420e0cb01e6ada08d51f546b6"
+    },
+    {
+      "group": "furniture",
+      "id": "wet-floor-station",
+      "name": "Spill Response Station",
+      "assetId": "furniture-wet-floor-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-wet-floor-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 564,
+      "height": 264,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 549,
+        "height": 248
+      },
+      "sha256": "cdf535d2578202abc5b879d6cf5a8761e99e653758b6b5923ee755cb1e84f1e1"
+    },
+    {
+      "group": "furniture",
+      "id": "linen-storage",
+      "name": "Linen and Reset Cabinet",
+      "assetId": "furniture-linen-storage",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-linen-storage.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 589,
+      "height": 251,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 573,
+        "height": 237
+      },
+      "sha256": "9074d326e88c4c88572621d888ccb1d8c93942af444ac46926f360258ed9fcc4"
+    },
+    {
+      "group": "furniture",
+      "id": "water-station",
+      "name": "Filtered Water Station",
+      "assetId": "furniture-water-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-water-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 381,
+      "height": 387,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 367,
+        "height": 372
+      },
+      "sha256": "3d0f868f945b49f854542793a954a74af00ca46553fb2bccd1dbefc52b5a0efd"
+    },
+    {
+      "group": "furniture",
+      "id": "office-desk",
+      "name": "Owner's Operations Desk",
+      "assetId": "furniture-office-desk",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-office-desk.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 463,
+      "height": 258,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 448,
+        "height": 244
+      },
+      "sha256": "e7d929bfa1b825fe133c137d3b9cf275e94a71ae1c45dfa5d5a7b088b53f583d"
+    },
+    {
+      "group": "furniture",
+      "id": "manager-console",
+      "name": "Live Operations Console",
+      "assetId": "furniture-manager-console",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-manager-console.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 465,
+      "height": 238,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 450,
+        "height": 224
+      },
+      "sha256": "f7201d1eb3d538fae588a9951a9848f663c56a8b582fbff7dca69a270fb4af33"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-cafe-two-top",
+      "name": "Essential Cafe Two-Top",
+      "assetId": "furniture-essential-cafe-two-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-cafe-two-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 407,
+      "height": 242,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 391,
+        "height": 226
+      },
+      "sha256": "1fa3a13f5d310df46a988155a54c2759dab06a3de52afe2c966aa18850de2ebe"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-cafe-two-top",
+      "name": "Craftsman Cafe Two-Top",
+      "assetId": "furniture-craftsman-cafe-two-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-cafe-two-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 389,
+      "height": 224,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 374,
+        "height": 210
+      },
+      "sha256": "bff5454468b7ad49b106723351ebc461752128d62b615141359e973cce53ec3a"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-cafe-two-top",
+      "name": "Endurance Cafe Two-Top",
+      "assetId": "furniture-endurance-cafe-two-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-cafe-two-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 379,
+      "height": 225,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 364,
+        "height": 210
+      },
+      "sha256": "856a3d7e72118094e91ebd507ca9e28d30ab1e9c770472a882ed2683f7167abb"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-cafe-two-top",
+      "name": "Hospitality Cafe Two-Top",
+      "assetId": "furniture-hospitality-cafe-two-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-cafe-two-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 385,
+      "height": 226,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 371,
+        "height": 212
+      },
+      "sha256": "2d6df144d6b8eee529662588cb11b9ee823e828143f618cd7fede1eba35fe0ba"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-cafe-two-top",
+      "name": "Precision Cafe Two-Top",
+      "assetId": "furniture-precision-cafe-two-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-cafe-two-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 417,
+      "height": 247,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 401,
+        "height": 231
+      },
+      "sha256": "9474b322900e98034d89c3f82140c16103cfa40b27623fe9f789fb5a723fd268"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-cafe-two-top",
+      "name": "Reclaimed Cafe Two-Top",
+      "assetId": "furniture-reclaimed-cafe-two-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-cafe-two-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 389,
+      "height": 231,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 373,
+        "height": 216
+      },
+      "sha256": "2ab44ea3a0edc8ae43651adb021e8a71f0c920a447d7512016674b507100230a"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-family-four-top",
+      "name": "Essential Family Four-Top",
+      "assetId": "furniture-essential-family-four-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-family-four-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 369,
+      "height": 297,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 353,
+        "height": 281
+      },
+      "sha256": "d4f0ec25461775e097386a18207050f7297c7090b588a7b9a8b8b93cba2ee1e4"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-family-four-top",
+      "name": "Craftsman Family Four-Top",
+      "assetId": "furniture-craftsman-family-four-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-family-four-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 356,
+      "height": 313,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 342,
+        "height": 299
+      },
+      "sha256": "3cb72ededf4ccf13f9cba1fd22ee095478cb21b581adb3758743eeb910b88656"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-family-four-top",
+      "name": "Endurance Family Four-Top",
+      "assetId": "furniture-endurance-family-four-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-family-four-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 365,
+      "height": 313,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 350,
+        "height": 299
+      },
+      "sha256": "96a028840ef58cb0c84b349f5a5787b8a4e0ce916c3e3088b4ca5c99e9c5678a"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-family-four-top",
+      "name": "Hospitality Family Four-Top",
+      "assetId": "furniture-hospitality-family-four-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-family-four-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 364,
+      "height": 322,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 349,
+        "height": 307
+      },
+      "sha256": "a78282b845053116160e434a1f64b0ad2b03cb19fa61f1542b0f019467e079b8"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-family-four-top",
+      "name": "Precision Family Four-Top",
+      "assetId": "furniture-precision-family-four-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-family-four-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 375,
+      "height": 293,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 359,
+        "height": 277
+      },
+      "sha256": "4f77df5bb2486c806d6a403856b64a5e875bd6c92ceeb838861a44b0d2c450d9"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-family-four-top",
+      "name": "Reclaimed Family Four-Top",
+      "assetId": "furniture-reclaimed-family-four-top",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-family-four-top.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 367,
+      "height": 319,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 352,
+        "height": 305
+      },
+      "sha256": "85df54bb6aab3b33e55927a978a2e0a5c84f7dc30b7eddd88249c2d9911b0eaa"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-communal-table",
+      "name": "Essential Communal Table",
+      "assetId": "furniture-essential-communal-table",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 5,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-communal-table.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 437,
+      "height": 264,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 421,
+        "height": 248
+      },
+      "sha256": "377bd1c34eea049b0bf47c54f65a7678361622d3c8dc8996e6a1f810f6ac47eb"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-communal-table",
+      "name": "Craftsman Communal Table",
+      "assetId": "furniture-craftsman-communal-table",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 5,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-communal-table.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 456,
+      "height": 225,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 442,
+        "height": 211
+      },
+      "sha256": "18589d21b0cfab032313433fdda08f29783c91cf3abc719b4aabcfe7c7ab089f"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-communal-table",
+      "name": "Endurance Communal Table",
+      "assetId": "furniture-endurance-communal-table",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 5,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-communal-table.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 468,
+      "height": 225,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 454,
+        "height": 211
+      },
+      "sha256": "73c5df03753cdf6576862b83aa8a1df8966dd4d58490ab298be883cae0bdbe56"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-communal-table",
+      "name": "Hospitality Communal Table",
+      "assetId": "furniture-hospitality-communal-table",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 5,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-communal-table.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 460,
+      "height": 224,
+      "alphaBounds": {
+        "x": 7,
+        "y": 6,
+        "width": 446,
+        "height": 211
+      },
+      "sha256": "53b16b6e394efd6cf48e458d21d62fdcc8e1ddcced144b4cceea0e55db533fbd"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-communal-table",
+      "name": "Precision Communal Table",
+      "assetId": "furniture-precision-communal-table",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 5,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-communal-table.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 456,
+      "height": 270,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 440,
+        "height": 254
+      },
+      "sha256": "c37b82bb093e6ead581a3329227df3cf1858059c0ae5cdba447b09445bf19874"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-communal-table",
+      "name": "Reclaimed Communal Table",
+      "assetId": "furniture-reclaimed-communal-table",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 5,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-communal-table.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 469,
+      "height": 225,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 455,
+        "height": 211
+      },
+      "sha256": "dfa3e30033f6a93d5ed5bc3a2209b428b5391bb07ef05bf156b504f051a4d65f"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-dining-chair",
+      "name": "Essential Dining Chair",
+      "assetId": "furniture-essential-dining-chair",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-dining-chair.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 291,
+      "height": 344,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 276,
+        "height": 329
+      },
+      "sha256": "a570190e04adea7876cb90f7571ebb3294b3e794baf3a5882a451a17cf0156e7"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-dining-chair",
+      "name": "Craftsman Dining Chair",
+      "assetId": "furniture-craftsman-dining-chair",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-dining-chair.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 334,
+      "height": 335,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 319,
+        "height": 321
+      },
+      "sha256": "908ac7c7ae76d63aa61140d3abb85f72323d8658b6174da0f7bb94ef36d5f865"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-dining-chair",
+      "name": "Endurance Dining Chair",
+      "assetId": "furniture-endurance-dining-chair",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-dining-chair.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 318,
+      "height": 335,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 304,
+        "height": 320
+      },
+      "sha256": "1919994a00f5338a14df0ee9f9efe016c37c52e966c65e77885754bfeb0652f8"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-dining-chair",
+      "name": "Hospitality Dining Chair",
+      "assetId": "furniture-hospitality-dining-chair",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-dining-chair.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 322,
+      "height": 337,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 308,
+        "height": 323
+      },
+      "sha256": "49d83ab612e1a4dd6ae54d1c5c206196eae7dcdfd24b211a5e1ac482cb2beb46"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-dining-chair",
+      "name": "Precision Dining Chair",
+      "assetId": "furniture-precision-dining-chair",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-dining-chair.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 308,
+      "height": 347,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 294,
+        "height": 332
+      },
+      "sha256": "7928afe4f45e0a872e90e1ba83bc1e562deb0ecb2cfccd461cdf345a79c447a2"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-dining-chair",
+      "name": "Reclaimed Dining Chair",
+      "assetId": "furniture-reclaimed-dining-chair",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-dining-chair.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 334,
+      "height": 340,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 320,
+        "height": 326
+      },
+      "sha256": "69643ff0932b49ebdf2a798134901a0b69e106203d6d5f608491c935229ba762"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-dining-booth",
+      "name": "Essential Dining Booth",
+      "assetId": "furniture-essential-dining-booth",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-dining-booth.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 385,
+      "height": 236,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 369,
+        "height": 220
+      },
+      "sha256": "c54ae47dcbb2f658f7f7b2a1da1b834396e10e6a280b5071b7b1050dda50e176"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-dining-booth",
+      "name": "Craftsman Dining Booth",
+      "assetId": "furniture-craftsman-dining-booth",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-dining-booth.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 444,
+      "height": 219,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 430,
+        "height": 204
+      },
+      "sha256": "f1acc30398b2dfca1300e62ee5c473a31dd95d085154faa7ffdd8a89b9d3299c"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-dining-booth",
+      "name": "Endurance Dining Booth",
+      "assetId": "furniture-endurance-dining-booth",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-dining-booth.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 453,
+      "height": 220,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 438,
+        "height": 205
+      },
+      "sha256": "d7723f8e9f9dab5dbc188121ebaa2b8440d27299d5a806729777110c6bc05299"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-dining-booth",
+      "name": "Hospitality Dining Booth",
+      "assetId": "furniture-hospitality-dining-booth",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-dining-booth.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 450,
+      "height": 224,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 435,
+        "height": 209
+      },
+      "sha256": "e6e9d4e49d49add75ca51a9e2115e01d79dded17596c28f1a585422b9f24f55e"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-dining-booth",
+      "name": "Precision Dining Booth",
+      "assetId": "furniture-precision-dining-booth",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-dining-booth.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 423,
+      "height": 237,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 407,
+        "height": 221
+      },
+      "sha256": "c511051f99dd14ce74da16cb8e6700dbb3fdd561152a1c6d24cf3d67659d5172"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-dining-booth",
+      "name": "Reclaimed Dining Booth",
+      "assetId": "furniture-reclaimed-dining-booth",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-dining-booth.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 455,
+      "height": 223,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 440,
+        "height": 208
+      },
+      "sha256": "12f81949cc9485e0ed3dad737da87eadc46f3592305bae7bbcb3d6ef41681792"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-host-podium",
+      "name": "Essential Host Podium",
+      "assetId": "furniture-essential-host-podium",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-host-podium.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 342,
+      "height": 233,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 326,
+        "height": 217
+      },
+      "sha256": "ebe9952bf7dacb5d04bb1434b39fdae885279720e2a43924dc26dc4b7a0dd7c1"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-host-podium",
+      "name": "Craftsman Host Podium",
+      "assetId": "furniture-craftsman-host-podium",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-host-podium.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 484,
+      "height": 267,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 468,
+        "height": 252
+      },
+      "sha256": "005d80dd36ce512d22d44811bf859bfc30bfb69c11f7a94adb6b4f19931ebb06"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-host-podium",
+      "name": "Endurance Host Podium",
+      "assetId": "furniture-endurance-host-podium",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-host-podium.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 485,
+      "height": 268,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 470,
+        "height": 252
+      },
+      "sha256": "f05b57baf3fedee90983842727fef481f54e0a0dcbcd6bf49e0da7c19220ea7b"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-host-podium",
+      "name": "Hospitality Host Podium",
+      "assetId": "furniture-hospitality-host-podium",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-host-podium.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 483,
+      "height": 280,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 468,
+        "height": 265
+      },
+      "sha256": "65f1d33ffc397426dc70896f1dc4a4f2181c23f69f233aa40fc992af634ccbf2"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-host-podium",
+      "name": "Precision Host Podium",
+      "assetId": "furniture-precision-host-podium",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-host-podium.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 367,
+      "height": 242,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 351,
+        "height": 226
+      },
+      "sha256": "61d53ce204e985750d421d0d31bc446588b79f5cb18474c91902d293330439df"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-host-podium",
+      "name": "Reclaimed Host Podium",
+      "assetId": "furniture-reclaimed-host-podium",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-host-podium.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 485,
+      "height": 278,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 469,
+        "height": 262
+      },
+      "sha256": "35be1e20b0ee3db8d759280343144e8d0bbd15a14cbb529b71f47ce9e7033241"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-server-console",
+      "name": "Essential Server Console",
+      "assetId": "furniture-essential-server-console",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-server-console.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 441,
+      "height": 258,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 426,
+        "height": 245
+      },
+      "sha256": "dcabd089b9602b28fd3cccd597e56fc7547d37d371c361e10d943c3956529232"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-server-console",
+      "name": "Craftsman Server Console",
+      "assetId": "furniture-craftsman-server-console",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-server-console.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 447,
+      "height": 241,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 432,
+        "height": 227
+      },
+      "sha256": "1765d047f048a8ac160cb1db6f82811ffcdac852526e77cb1f9afef77fadfe86"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-server-console",
+      "name": "Endurance Server Console",
+      "assetId": "furniture-endurance-server-console",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-server-console.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 449,
+      "height": 242,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 434,
+        "height": 226
+      },
+      "sha256": "50894a2efb362b80f570332946151fa39e83320bf0d12e3cf159872b3bd78a70"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-server-console",
+      "name": "Hospitality Server Console",
+      "assetId": "furniture-hospitality-server-console",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-server-console.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 452,
+      "height": 244,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 436,
+        "height": 230
+      },
+      "sha256": "f4bbc2881dffda0181f97b104f4da979e37e323baacde98429a824620aea95de"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-server-console",
+      "name": "Precision Server Console",
+      "assetId": "furniture-precision-server-console",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-server-console.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 450,
+      "height": 243,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 436,
+        "height": 229
+      },
+      "sha256": "80bf37f17f451dff6ec13eec9678a0ef72b5007b987635fd40a378540e28b62a"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-server-console",
+      "name": "Reclaimed Server Console",
+      "assetId": "furniture-reclaimed-server-console",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-server-console.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 452,
+      "height": 244,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 438,
+        "height": 228
+      },
+      "sha256": "8f0955d5c29177d6a0b0efd54dbd22486096fada221bab9b4e8fa5159b9ddced"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-beverage-station",
+      "name": "Essential Beverage Station",
+      "assetId": "furniture-essential-beverage-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-beverage-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 434,
+      "height": 256,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 420,
+        "height": 242
+      },
+      "sha256": "bd8776ef2511bfb0f0054fbd5fc74435b001ee58ef0fa0c5f04bd04d6a75ff21"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-beverage-station",
+      "name": "Craftsman Beverage Station",
+      "assetId": "furniture-craftsman-beverage-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-beverage-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 457,
+      "height": 231,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 442,
+        "height": 216
+      },
+      "sha256": "71d8b306d3abf53022aa6f51cde1c6e81a55111eb6e87e27ee7ef5608492ce5f"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-beverage-station",
+      "name": "Endurance Beverage Station",
+      "assetId": "furniture-endurance-beverage-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-beverage-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 461,
+      "height": 230,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 446,
+        "height": 216
+      },
+      "sha256": "59d633a62124e47dc5fb332b375292dc99a032b7f9798f445cd4c9fc10900b98"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-beverage-station",
+      "name": "Hospitality Beverage Station",
+      "assetId": "furniture-hospitality-beverage-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-beverage-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 456,
+      "height": 235,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 441,
+        "height": 221
+      },
+      "sha256": "502a382236107152d9537fc7d7e6ab18bb46f23506c22905f4871b3d2e930a5b"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-beverage-station",
+      "name": "Precision Beverage Station",
+      "assetId": "furniture-precision-beverage-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-beverage-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 446,
+      "height": 265,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 431,
+        "height": 251
+      },
+      "sha256": "28861ab11693fb5ed62405536868698ae4e11d2bcaddca71453bd4ccffb8362d"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-beverage-station",
+      "name": "Reclaimed Beverage Station",
+      "assetId": "furniture-reclaimed-beverage-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-beverage-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 459,
+      "height": 238,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 445,
+        "height": 224
+      },
+      "sha256": "a02ee80eda8938fcb2db4671d9fd9672c2d272dc407444cd973f63d1d1f0e945"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-pos-workstation",
+      "name": "Essential POS Workstation",
+      "assetId": "furniture-essential-pos-workstation",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-pos-workstation.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 429,
+      "height": 228,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 413,
+        "height": 212
+      },
+      "sha256": "e8c067765dc8ca876dcd5d059796d4d29a0c55d64aa28b74a50feb4685428af4"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-pos-workstation",
+      "name": "Craftsman POS Workstation",
+      "assetId": "furniture-craftsman-pos-workstation",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-pos-workstation.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 485,
+      "height": 204,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 470,
+        "height": 190
+      },
+      "sha256": "6102ad8d57e820dafdc8ba0766ea9af9ac488835c9ddae9f96aa4d4c4b220ffa"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-pos-workstation",
+      "name": "Endurance POS Workstation",
+      "assetId": "furniture-endurance-pos-workstation",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-pos-workstation.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 483,
+      "height": 207,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 469,
+        "height": 192
+      },
+      "sha256": "eab0c1bb37989c8572576c424a83e9a6484c296b33c4ec10a6e2c996562c96a2"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-pos-workstation",
+      "name": "Hospitality POS Workstation",
+      "assetId": "furniture-hospitality-pos-workstation",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-pos-workstation.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 482,
+      "height": 205,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 468,
+        "height": 191
+      },
+      "sha256": "20fff3033060534edc8e0b7acdff0a9cd485cde052e173ba7ba9fcd08dee6079"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-pos-workstation",
+      "name": "Precision POS Workstation",
+      "assetId": "furniture-precision-pos-workstation",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-pos-workstation.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 447,
+      "height": 236,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 431,
+        "height": 220
+      },
+      "sha256": "81461817c66f1129f6315bdfd96837ffd96616ad0b6b1b4d57641c62d2a3aee1"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-pos-workstation",
+      "name": "Reclaimed POS Workstation",
+      "assetId": "furniture-reclaimed-pos-workstation",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-pos-workstation.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 483,
+      "height": 205,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 468,
+        "height": 191
+      },
+      "sha256": "b364ec0e6290e29c1fbfcd6e1a0526f6e551a1e48a20650537061bd38fbcf4ea"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-bussing-station",
+      "name": "Essential Bussing Station",
+      "assetId": "furniture-essential-bussing-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-bussing-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 320,
+      "height": 318,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 306,
+        "height": 303
+      },
+      "sha256": "ae1b57c79e3362732c9d30ded817824dfeb9d3a630176c5e2ed3fab54796ca93"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-bussing-station",
+      "name": "Craftsman Bussing Station",
+      "assetId": "furniture-craftsman-bussing-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-bussing-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 304,
+      "height": 329,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 289,
+        "height": 315
+      },
+      "sha256": "6fac25a5f70db50d4e087560cadb34e85b8920044d91dee70092e39c2a2d70f8"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-bussing-station",
+      "name": "Endurance Bussing Station",
+      "assetId": "furniture-endurance-bussing-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-bussing-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 307,
+      "height": 330,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 293,
+        "height": 316
+      },
+      "sha256": "58ed5eec776c3f5b67995e78e3117728da88a1fd645c4b36201454b50aa249db"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-bussing-station",
+      "name": "Hospitality Bussing Station",
+      "assetId": "furniture-hospitality-bussing-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-bussing-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 308,
+      "height": 331,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 294,
+        "height": 316
+      },
+      "sha256": "a647609c440edf284a80c7e1e36acd3c93fe9f92dbe98f7b2ef808b3bc2e8ba8"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-bussing-station",
+      "name": "Precision Bussing Station",
+      "assetId": "furniture-precision-bussing-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-bussing-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 331,
+      "height": 321,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 317,
+        "height": 307
+      },
+      "sha256": "ee1c1b75ca3c06cc1b4aeddf4565f203906273c668f642dc4eb2e701b01ec8ee"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-bussing-station",
+      "name": "Reclaimed Bussing Station",
+      "assetId": "furniture-reclaimed-bussing-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-bussing-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 308,
+      "height": 330,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 293,
+        "height": 316
+      },
+      "sha256": "bf6ccc923c42acf2c776609d62352a1ea0129a35a866c86038ff63b1341afb2a"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-restaurant-range",
+      "name": "Essential Restaurant Range",
+      "assetId": "furniture-essential-restaurant-range",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-restaurant-range.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 439,
+      "height": 257,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 425,
+        "height": 243
+      },
+      "sha256": "5c889b52b40e3fcccccb2ffabaa484541c8d259d7eea426d00ef2a1bb6b702df"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-restaurant-range",
+      "name": "Craftsman Restaurant Range",
+      "assetId": "furniture-craftsman-restaurant-range",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-restaurant-range.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 388,
+      "height": 316,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 373,
+        "height": 302
+      },
+      "sha256": "041afe1155cac5b71b721f3b0dcdf8d458b46f1ce5629a452a1dc47d0b426a31"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-restaurant-range",
+      "name": "Endurance Restaurant Range",
+      "assetId": "furniture-endurance-restaurant-range",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-restaurant-range.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 391,
+      "height": 318,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 376,
+        "height": 302
+      },
+      "sha256": "9cfafa9b12af859e040ace03057a6e8d35fc18b2f7617075e29f3d894fd1156e"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-restaurant-range",
+      "name": "Hospitality Restaurant Range",
+      "assetId": "furniture-hospitality-restaurant-range",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-restaurant-range.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 392,
+      "height": 327,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 377,
+        "height": 313
+      },
+      "sha256": "e7faacf9c3980b484025442fc8a4c6c674ac8ef08926defa02cce94b3ff2154a"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-restaurant-range",
+      "name": "Precision Restaurant Range",
+      "assetId": "furniture-precision-restaurant-range",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-restaurant-range.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 454,
+      "height": 266,
+      "alphaBounds": {
+        "x": 8,
+        "y": 6,
+        "width": 438,
+        "height": 253
+      },
+      "sha256": "9f1d1d512fc40f56c2b610210bf1642812dc08dddca023a87070ac1729aee67e"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-restaurant-range",
+      "name": "Reclaimed Restaurant Range",
+      "assetId": "furniture-reclaimed-restaurant-range",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-restaurant-range.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 397,
+      "height": 325,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 382,
+        "height": 309
+      },
+      "sha256": "d71c8d12734ee3d25a1f46d74b3f243c15c515e9e0d4909242ed1f1d03627114"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-convection-oven-line",
+      "name": "Essential Convection Oven",
+      "assetId": "furniture-essential-convection-oven-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-convection-oven-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 330,
+      "height": 330,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 315,
+        "height": 316
+      },
+      "sha256": "f729828e4d77c099ae721db9b76ac6d3473edc0aef9abc0ff1940c6f56d12e5e"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-convection-oven-line",
+      "name": "Craftsman Convection Oven",
+      "assetId": "furniture-craftsman-convection-oven-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-convection-oven-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 324,
+      "height": 324,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 309,
+        "height": 309
+      },
+      "sha256": "b28ce6808c62ae08a50e5f4cd5e6b79093fe466ec0d4da0cd18c66b1315fa699"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-convection-oven-line",
+      "name": "Endurance Convection Oven",
+      "assetId": "furniture-endurance-convection-oven-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-convection-oven-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 325,
+      "height": 324,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 311,
+        "height": 309
+      },
+      "sha256": "ebb1f5a738592ea9a5539fe534b7d5b61d10d638fdc7378095c15d1834877cf9"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-convection-oven-line",
+      "name": "Hospitality Convection Oven",
+      "assetId": "furniture-hospitality-convection-oven-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-convection-oven-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 324,
+      "height": 330,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 310,
+        "height": 315
+      },
+      "sha256": "79c9624df704cf625a697ef9ef21f5d01cea3f8da6a4a65e32e6ed406d83d484"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-convection-oven-line",
+      "name": "Precision Convection Oven",
+      "assetId": "furniture-precision-convection-oven-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-convection-oven-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 332,
+      "height": 339,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 317,
+        "height": 323
+      },
+      "sha256": "3f32c3a689d58c5f0163ae8797f5a0309ebe2037f5aeb5a4c12da3cb2fad0303"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-convection-oven-line",
+      "name": "Reclaimed Convection Oven",
+      "assetId": "furniture-reclaimed-convection-oven-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-convection-oven-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 324,
+      "height": 328,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 309,
+        "height": 314
+      },
+      "sha256": "e24586a0c902824528912758af2c418f8d6fe50c1de70df9941781c5027281f4"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-plancha-griddle",
+      "name": "Essential Plancha Griddle",
+      "assetId": "furniture-essential-plancha-griddle",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-plancha-griddle.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 434,
+      "height": 259,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 419,
+        "height": 245
+      },
+      "sha256": "f34397e1801642e754cd423d785e57ccc5ed47cad7f7c1e3118544b8db8392aa"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-plancha-griddle",
+      "name": "Craftsman Plancha Griddle",
+      "assetId": "furniture-craftsman-plancha-griddle",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-plancha-griddle.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 402,
+      "height": 252,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 388,
+        "height": 237
+      },
+      "sha256": "b511bd7f05d0a46d357e07ddaf184e91cf90b4a7d48aeb5b6432684347b067a6"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-plancha-griddle",
+      "name": "Endurance Plancha Griddle",
+      "assetId": "furniture-endurance-plancha-griddle",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-plancha-griddle.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 401,
+      "height": 252,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 385,
+        "height": 236
+      },
+      "sha256": "c3721bb11cb43bd002068650c624e6815adc6f48046656df7b289d764d20e6e3"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-plancha-griddle",
+      "name": "Hospitality Plancha Griddle",
+      "assetId": "furniture-hospitality-plancha-griddle",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-plancha-griddle.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 399,
+      "height": 260,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 385,
+        "height": 246
+      },
+      "sha256": "abf771fe79faf1184ae6364610d878c28ed3d98590de3f8f64bee44d32e76e99"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-plancha-griddle",
+      "name": "Precision Plancha Griddle",
+      "assetId": "furniture-precision-plancha-griddle",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-plancha-griddle.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 447,
+      "height": 265,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 433,
+        "height": 250
+      },
+      "sha256": "d58afcd0e06c7d91dfc400057ad84589efe6b463fdb6cc2921dddecaeda528c8"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-plancha-griddle",
+      "name": "Reclaimed Plancha Griddle",
+      "assetId": "furniture-reclaimed-plancha-griddle",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-plancha-griddle.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 402,
+      "height": 258,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 388,
+        "height": 244
+      },
+      "sha256": "b957ac2aa31a174af131f4dc19ef98e298f09dd4c73b017bf82eb25507408a0f"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-fry-station",
+      "name": "Essential Fry Station",
+      "assetId": "furniture-essential-fry-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-fry-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 392,
+      "height": 266,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 377,
+        "height": 252
+      },
+      "sha256": "d55f6988a500509283fe284844ac28778a1a988404d58069a1d13dfccb6ce7c7"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-fry-station",
+      "name": "Craftsman Fry Station",
+      "assetId": "furniture-craftsman-fry-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-fry-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 371,
+      "height": 297,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 356,
+        "height": 283
+      },
+      "sha256": "6bd36b5d9801cbdd7b511fcf000dc77240fa35dda0e76512d1da4e89f6cabb39"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-fry-station",
+      "name": "Endurance Fry Station",
+      "assetId": "furniture-endurance-fry-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-fry-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 373,
+      "height": 296,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 358,
+        "height": 282
+      },
+      "sha256": "f44801bdda7d6bd42707c33c4384009e4477529f79ad39d05bbb7387ad2a9193"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-fry-station",
+      "name": "Hospitality Fry Station",
+      "assetId": "furniture-hospitality-fry-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-fry-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 377,
+      "height": 303,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 363,
+        "height": 287
+      },
+      "sha256": "246432c6d2b37498f88e38c91462cc7cbfe417023f04f843a16d84209c1d3559"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-fry-station",
+      "name": "Precision Fry Station",
+      "assetId": "furniture-precision-fry-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-fry-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 409,
+      "height": 268,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 395,
+        "height": 254
+      },
+      "sha256": "6ba78f94f868ba23796ec0713e3fc73cf567afc5e735929cb0d4c18b7e5d5ea1"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-fry-station",
+      "name": "Reclaimed Fry Station",
+      "assetId": "furniture-reclaimed-fry-station",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-fry-station.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 376,
+      "height": 302,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 362,
+        "height": 287
+      },
+      "sha256": "28d57f6339fe88333e848db012bda16afad147eba248a27a08be8ba19826f305"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-prep-counter",
+      "name": "Essential Prep Counter",
+      "assetId": "furniture-essential-prep-counter",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-prep-counter.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 466,
+      "height": 241,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 452,
+        "height": 228
+      },
+      "sha256": "6b2f8737947370592294e308f18de2112ca47fcc0649d549168b2ca0964c9772"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-prep-counter",
+      "name": "Craftsman Prep Counter",
+      "assetId": "furniture-craftsman-prep-counter",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-prep-counter.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 457,
+      "height": 197,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 443,
+        "height": 182
+      },
+      "sha256": "4bf56d80a66d7580a282317b9a50ae8aa14e73ec1e6bc16f04160f7da7516fb6"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-prep-counter",
+      "name": "Endurance Prep Counter",
+      "assetId": "furniture-endurance-prep-counter",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-prep-counter.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 459,
+      "height": 198,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 443,
+        "height": 183
+      },
+      "sha256": "54400bb053c880f217f03ea9b4323bd1a189b1a88038110cc094c9c7de430831"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-prep-counter",
+      "name": "Hospitality Prep Counter",
+      "assetId": "furniture-hospitality-prep-counter",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-prep-counter.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 461,
+      "height": 199,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 447,
+        "height": 184
+      },
+      "sha256": "9641f409724270c4448dc0e614911722df8f47aac431e9d0aa28c6a6392c00a9"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-prep-counter",
+      "name": "Precision Prep Counter",
+      "assetId": "furniture-precision-prep-counter",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-prep-counter.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 470,
+      "height": 239,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 455,
+        "height": 225
+      },
+      "sha256": "22dcb8049d37a88d984424a8f6fef2b4c3866b65ded8678808cf3b5bf993d89d"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-prep-counter",
+      "name": "Reclaimed Prep Counter",
+      "assetId": "furniture-reclaimed-prep-counter",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-prep-counter.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 461,
+      "height": 196,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 447,
+        "height": 182
+      },
+      "sha256": "663bf4334640f243769be558ab12367e338766171399e74f9959b364f995766a"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-expo-pass",
+      "name": "Essential Expo Pass",
+      "assetId": "furniture-essential-expo-pass",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-expo-pass.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 488,
+      "height": 211,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 473,
+        "height": 197
+      },
+      "sha256": "303a110efd88f569f351f84da3ada938ab63a837f7eb8cf725afb2e3b6df57c6"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-expo-pass",
+      "name": "Craftsman Expo Pass",
+      "assetId": "furniture-craftsman-expo-pass",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-expo-pass.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 562,
+      "height": 177,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 547,
+        "height": 162
+      },
+      "sha256": "b1ee9687f047208088ec9340f6f7b141ab491e9c10ea52b77c35c120dede6ccf"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-expo-pass",
+      "name": "Endurance Expo Pass",
+      "assetId": "furniture-endurance-expo-pass",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-expo-pass.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 570,
+      "height": 177,
+      "alphaBounds": {
+        "x": 7,
+        "y": 6,
+        "width": 555,
+        "height": 163
+      },
+      "sha256": "ad1aaa8463a1cd12a2a680a25448163201408853937e15d7a436d95bc3126bba"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-expo-pass",
+      "name": "Hospitality Expo Pass",
+      "assetId": "furniture-hospitality-expo-pass",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-expo-pass.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 567,
+      "height": 186,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 553,
+        "height": 171
+      },
+      "sha256": "464f444a895a1a2eadc5dde0f8019cc466b28c53c29e7d19d1b9b9d957adb038"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-expo-pass",
+      "name": "Precision Expo Pass",
+      "assetId": "furniture-precision-expo-pass",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-expo-pass.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 503,
+      "height": 204,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 488,
+        "height": 190
+      },
+      "sha256": "f211b6a76f70a0b003ace76d5580b53a1942bae720bc1869c16bd9c0332e5976"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-expo-pass",
+      "name": "Reclaimed Expo Pass",
+      "assetId": "furniture-reclaimed-expo-pass",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-expo-pass.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 569,
+      "height": 183,
+      "alphaBounds": {
+        "x": 7,
+        "y": 6,
+        "width": 554,
+        "height": 169
+      },
+      "sha256": "d0b4c814a6f9f4c202a6ea1687ba5392aee984666c80c3c7b7659dac853a2181"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-combi-oven",
+      "name": "Essential Combi Oven",
+      "assetId": "furniture-essential-combi-oven",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-combi-oven.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 334,
+      "height": 325,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 320,
+        "height": 310
+      },
+      "sha256": "2a1e320ed88fa6bad8696979a67a85681c3a69af4fd3d9b6020bee1c06f6f5f8"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-combi-oven",
+      "name": "Craftsman Combi Oven",
+      "assetId": "furniture-craftsman-combi-oven",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-combi-oven.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 323,
+      "height": 322,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 308,
+        "height": 308
+      },
+      "sha256": "108a3fd000dc15e893b0fdc15f58f4bbc4a5aa464b4a2139e6e1ade7ee00e224"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-combi-oven",
+      "name": "Endurance Combi Oven",
+      "assetId": "furniture-endurance-combi-oven",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-combi-oven.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 325,
+      "height": 323,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 310,
+        "height": 308
+      },
+      "sha256": "0a8fb2188bdf6cea9fe81b1b1d092ea0166715a37c6c31125a94d867ad342703"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-combi-oven",
+      "name": "Hospitality Combi Oven",
+      "assetId": "furniture-hospitality-combi-oven",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-combi-oven.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 321,
+      "height": 320,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 306,
+        "height": 306
+      },
+      "sha256": "6817647b4ddfdad26d1fcd255ed7fff25c9d011a7afbd8c70797bf9a2e3f5b3c"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-combi-oven",
+      "name": "Precision Combi Oven",
+      "assetId": "furniture-precision-combi-oven",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-combi-oven.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 334,
+      "height": 339,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 319,
+        "height": 324
+      },
+      "sha256": "2c59ca3d73948f513ef78d18a4a88e3d2f6589d3c2bf10bc31536fbc328568b6"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-combi-oven",
+      "name": "Reclaimed Combi Oven",
+      "assetId": "furniture-reclaimed-combi-oven",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-combi-oven.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 323,
+      "height": 320,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 308,
+        "height": 306
+      },
+      "sha256": "c0883f5099ff60bdf0a6b306e29f0d60dc3d283d7bd0605cd06fe9f46746d5e7"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-dish-machine",
+      "name": "Essential Dish Machine",
+      "assetId": "furniture-essential-dish-machine",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-dish-machine.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 465,
+      "height": 284,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 450,
+        "height": 269
+      },
+      "sha256": "2128776dc77186fa2f489ce18e0972f79440d6b518d251db1e9b6d30fa88b902"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-dish-machine",
+      "name": "Craftsman Dish Machine",
+      "assetId": "furniture-craftsman-dish-machine",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-dish-machine.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 438,
+      "height": 247,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 423,
+        "height": 233
+      },
+      "sha256": "f53ca07d2f0e00abb85de3ae578e73b2110b152999fbd650df3280b6571e656b"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-dish-machine",
+      "name": "Endurance Dish Machine",
+      "assetId": "furniture-endurance-dish-machine",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-dish-machine.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 440,
+      "height": 247,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 425,
+        "height": 232
+      },
+      "sha256": "9f6bbdfc3302859fac8da27d607514aa198883ee79524bf10afe20754b207078"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-dish-machine",
+      "name": "Hospitality Dish Machine",
+      "assetId": "furniture-hospitality-dish-machine",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-dish-machine.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 441,
+      "height": 262,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 427,
+        "height": 246
+      },
+      "sha256": "341dc6014a239d042171ab0b27ed7d042c5b33d9ac314d152e71a4ea1d6940a1"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-dish-machine",
+      "name": "Precision Dish Machine",
+      "assetId": "furniture-precision-dish-machine",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-dish-machine.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 469,
+      "height": 275,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 454,
+        "height": 260
+      },
+      "sha256": "cab0fdac3e65e74482f5abe5758eb2b991dff9de820613cb71620281a9db1e72"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-dish-machine",
+      "name": "Reclaimed Dish Machine",
+      "assetId": "furniture-reclaimed-dish-machine",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-dish-machine.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 443,
+      "height": 262,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 429,
+        "height": 246
+      },
+      "sha256": "61da42a2eba4011c4f9d50697f7e17392cb29f10df3ebd83cca2876ae737e0c6"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-pot-wash-sink",
+      "name": "Essential Pot-Wash Sink",
+      "assetId": "furniture-essential-pot-wash-sink",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-pot-wash-sink.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 403,
+      "height": 287,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 388,
+        "height": 273
+      },
+      "sha256": "b91711a1b8fbe6f8e3610ee08d82832b87cc126dff0798e552ed97e312e41694"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-pot-wash-sink",
+      "name": "Craftsman Pot-Wash Sink",
+      "assetId": "furniture-craftsman-pot-wash-sink",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-pot-wash-sink.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 485,
+      "height": 269,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 471,
+        "height": 253
+      },
+      "sha256": "8ff248a4d9d1e963a5e37da4d4e2e72453aad70f21d540c330c17fa22e25c04a"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-pot-wash-sink",
+      "name": "Endurance Pot-Wash Sink",
+      "assetId": "furniture-endurance-pot-wash-sink",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-pot-wash-sink.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 483,
+      "height": 269,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 469,
+        "height": 253
+      },
+      "sha256": "e71073f69e4cf8e34e87bd8318cd7d3564524a00285028d0f8955b9c2d9d1b57"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-pot-wash-sink",
+      "name": "Hospitality Pot-Wash Sink",
+      "assetId": "furniture-hospitality-pot-wash-sink",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-pot-wash-sink.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 491,
+      "height": 294,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 478,
+        "height": 279
+      },
+      "sha256": "1e6a644c04b6287b54def141e716b131bb7bdc5a26d9f6f8f411011073d0c232"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-pot-wash-sink",
+      "name": "Precision Pot-Wash Sink",
+      "assetId": "furniture-precision-pot-wash-sink",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-pot-wash-sink.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 402,
+      "height": 279,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 387,
+        "height": 265
+      },
+      "sha256": "49744b0d80054012b78545041a8f27f7d4d67276cb6eefad52cc6750d0f1ce88"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-pot-wash-sink",
+      "name": "Reclaimed Pot-Wash Sink",
+      "assetId": "furniture-reclaimed-pot-wash-sink",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-pot-wash-sink.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 496,
+      "height": 291,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 482,
+        "height": 276
+      },
+      "sha256": "95158bea02e78123a72a44ec7c97973fe5b12c752330a3e6a939adc9eef5add0"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-mop-basin",
+      "name": "Essential Mop Basin",
+      "assetId": "furniture-essential-mop-basin",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-mop-basin.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 328,
+      "height": 326,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 313,
+        "height": 311
+      },
+      "sha256": "aad2d6aad989e0b6348f506697ada1887bbefe0e0d5058b93c6365d71c99285e"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-mop-basin",
+      "name": "Craftsman Mop Basin",
+      "assetId": "furniture-craftsman-mop-basin",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-mop-basin.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 300,
+      "height": 320,
+      "alphaBounds": {
+        "x": 7,
+        "y": 6,
+        "width": 286,
+        "height": 307
+      },
+      "sha256": "a0c2cf5b26e21bc00271a4ff42b85be0e804a91e95a92aad3a502c942cf11b8e"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-mop-basin",
+      "name": "Endurance Mop Basin",
+      "assetId": "furniture-endurance-mop-basin",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-mop-basin.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 302,
+      "height": 319,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 287,
+        "height": 303
+      },
+      "sha256": "1b69df58590df5c15adf13bc9676a06118eeda6c1b2bc94cccd0a89eee2f7be3"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-mop-basin",
+      "name": "Hospitality Mop Basin",
+      "assetId": "furniture-hospitality-mop-basin",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-mop-basin.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 303,
+      "height": 332,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 289,
+        "height": 316
+      },
+      "sha256": "5a7eca01a094157fd28169087275588af6e1aacf9835c15f458ade5885072199"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-mop-basin",
+      "name": "Precision Mop Basin",
+      "assetId": "furniture-precision-mop-basin",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-mop-basin.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 323,
+      "height": 342,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 309,
+        "height": 327
+      },
+      "sha256": "1c28b1e4d1573844b9e95290715897a07d825620713654bbe72a39825711cbde"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-mop-basin",
+      "name": "Reclaimed Mop Basin",
+      "assetId": "furniture-reclaimed-mop-basin",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-mop-basin.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 304,
+      "height": 331,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 290,
+        "height": 315
+      },
+      "sha256": "828e481f503c6e7f368fba5f857606a41115ae7610326a4ec27c8c0cc2c8d538"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-waste-sorter",
+      "name": "Essential Waste Sorter",
+      "assetId": "furniture-essential-waste-sorter",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-waste-sorter.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 418,
+      "height": 266,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 404,
+        "height": 252
+      },
+      "sha256": "8ce470594eede407c9a73b78e7d149812093b9067ecd8dc255ab861502492ff7"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-waste-sorter",
+      "name": "Craftsman Waste Sorter",
+      "assetId": "furniture-craftsman-waste-sorter",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-waste-sorter.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 451,
+      "height": 194,
+      "alphaBounds": {
+        "x": 6,
+        "y": 8,
+        "width": 437,
+        "height": 178
+      },
+      "sha256": "25d62d5c94b9e992aaac0a080b919a2b1926b74020468fcbebeba96a0e00adfa"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-waste-sorter",
+      "name": "Endurance Waste Sorter",
+      "assetId": "furniture-endurance-waste-sorter",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-waste-sorter.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 456,
+      "height": 193,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 442,
+        "height": 179
+      },
+      "sha256": "f4ac3b85e205fa449aa503ffbb9a31383ee40e6ed2312a74ee5ac58fe87fc850"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-waste-sorter",
+      "name": "Hospitality Waste Sorter",
+      "assetId": "furniture-hospitality-waste-sorter",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-waste-sorter.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 464,
+      "height": 193,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 450,
+        "height": 178
+      },
+      "sha256": "1493c240bed7c52c9d15b6cbeea727ea8f7b9a4fbba13d98d609c6a900a3327d"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-waste-sorter",
+      "name": "Precision Waste Sorter",
+      "assetId": "furniture-precision-waste-sorter",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-waste-sorter.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 443,
+      "height": 267,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 429,
+        "height": 251
+      },
+      "sha256": "d3b27123ac6ea8f032b2ce3f23b1a4e4aa93850c7c58b97b093b84c048838305"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-waste-sorter",
+      "name": "Reclaimed Waste Sorter",
+      "assetId": "furniture-reclaimed-waste-sorter",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-waste-sorter.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 467,
+      "height": 192,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 451,
+        "height": 178
+      },
+      "sha256": "966bea3665a22098fbc2eb2816b9a7321f503088000b9765aa347630f78f5bee"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-spill-cart",
+      "name": "Essential Spill Cart",
+      "assetId": "furniture-essential-spill-cart",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-spill-cart.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 391,
+      "height": 241,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 377,
+        "height": 226
+      },
+      "sha256": "0be8b1980b902ab95e7568d235ebab50af178f84e9cc9aa8f9b1684059b96490"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-spill-cart",
+      "name": "Craftsman Spill Cart",
+      "assetId": "furniture-craftsman-spill-cart",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-spill-cart.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 437,
+      "height": 215,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 423,
+        "height": 200
+      },
+      "sha256": "17d121676725def4123cdc071fa7985ef6ccd3969c57120ec2bf027098b24c3a"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-spill-cart",
+      "name": "Endurance Spill Cart",
+      "assetId": "furniture-endurance-spill-cart",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-spill-cart.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 444,
+      "height": 214,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 429,
+        "height": 200
+      },
+      "sha256": "82953c4ca06e0e000caa1a360e7ea834efe287b3d33d3b2ca1b872c6583196a0"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-spill-cart",
+      "name": "Hospitality Spill Cart",
+      "assetId": "furniture-hospitality-spill-cart",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-spill-cart.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 443,
+      "height": 220,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 428,
+        "height": 205
+      },
+      "sha256": "99b7a428e7dff8f3a6092a78fa7fce4922774a7d551c6f5bdbed83033242c7ef"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-spill-cart",
+      "name": "Precision Spill Cart",
+      "assetId": "furniture-precision-spill-cart",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-spill-cart.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 406,
+      "height": 274,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 391,
+        "height": 260
+      },
+      "sha256": "ab5ef3038d4531121bda87cffd08d1035b366d17913fc542db4cb662911ab8fc"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-spill-cart",
+      "name": "Reclaimed Spill Cart",
+      "assetId": "furniture-reclaimed-spill-cart",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-spill-cart.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 448,
+      "height": 218,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 433,
+        "height": 204
+      },
+      "sha256": "b1f41d969f0134383f851870cab61f15cee1f5ff406fa522405f616057aa67da"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-dry-rack-line",
+      "name": "Essential Dry Storage Rack",
+      "assetId": "furniture-essential-dry-rack-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-dry-rack-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 466,
+      "height": 216,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 451,
+        "height": 201
+      },
+      "sha256": "f0a11315f47929f96c61aec6bc412d3a579f997c3063d15416c83e17bfedb50b"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-dry-rack-line",
+      "name": "Craftsman Dry Storage Rack",
+      "assetId": "furniture-craftsman-dry-rack-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-dry-rack-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 542,
+      "height": 200,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 528,
+        "height": 186
+      },
+      "sha256": "d23dd76a9e0dc588275c11b52a039e116c39f2107d937401d76fc4da9301661f"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-dry-rack-line",
+      "name": "Endurance Dry Storage Rack",
+      "assetId": "furniture-endurance-dry-rack-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-dry-rack-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 545,
+      "height": 201,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 531,
+        "height": 186
+      },
+      "sha256": "d8f651244b695253a422df72f1770583e22a99fd3c24ad09965b9b717796761b"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-dry-rack-line",
+      "name": "Hospitality Dry Storage Rack",
+      "assetId": "furniture-hospitality-dry-rack-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-dry-rack-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 548,
+      "height": 194,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 533,
+        "height": 180
+      },
+      "sha256": "673ace06ddbc65d8cd07bcdfa2ddf72b6ba3466da4b3fcdad962a57a0309441c"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-dry-rack-line",
+      "name": "Precision Dry Storage Rack",
+      "assetId": "furniture-precision-dry-rack-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-dry-rack-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 466,
+      "height": 253,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 451,
+        "height": 239
+      },
+      "sha256": "ccb0c82c6a38b0c6e41e955e9a7116c52193dca2285369bb8b9f5a3b80c09aff"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-dry-rack-line",
+      "name": "Reclaimed Dry Storage Rack",
+      "assetId": "furniture-reclaimed-dry-rack-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-dry-rack-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 547,
+      "height": 193,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 532,
+        "height": 179
+      },
+      "sha256": "faaed7a0fb93b41fdee96385af9e84286b48543a66f044c591407718c24919df"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-cold-rack",
+      "name": "Essential Cold Storage Rack",
+      "assetId": "furniture-essential-cold-rack",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-cold-rack.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 467,
+      "height": 217,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 453,
+        "height": 201
+      },
+      "sha256": "80fce97f99adb32119a41de9bf7c14d9c59e0ce764279d4dcb50f2ae44ba4735"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-cold-rack",
+      "name": "Craftsman Cold Storage Rack",
+      "assetId": "furniture-craftsman-cold-rack",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-cold-rack.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 546,
+      "height": 194,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 532,
+        "height": 179
+      },
+      "sha256": "c03bd7bae111967786c441a8aed509026a33a82bcc73d8480df924815f623e32"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-cold-rack",
+      "name": "Endurance Cold Storage Rack",
+      "assetId": "furniture-endurance-cold-rack",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-cold-rack.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 548,
+      "height": 195,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 533,
+        "height": 179
+      },
+      "sha256": "516fed233349d60caf95ead571d01c7c81a4fd3c9e2158d936bf6007b43c0be2"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-cold-rack",
+      "name": "Hospitality Cold Storage Rack",
+      "assetId": "furniture-hospitality-cold-rack",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-cold-rack.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 549,
+      "height": 187,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 535,
+        "height": 171
+      },
+      "sha256": "87b7bb2fd5ebb10f825b8747e47a1983794277abd3b9b656020e154f4526aaef"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-cold-rack",
+      "name": "Precision Cold Storage Rack",
+      "assetId": "furniture-precision-cold-rack",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-cold-rack.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 476,
+      "height": 239,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 462,
+        "height": 224
+      },
+      "sha256": "196843a930c973d7b5d6f50c44314c7de6cb41c9ddbff3ecea5db579e8bfa928"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-cold-rack",
+      "name": "Reclaimed Cold Storage Rack",
+      "assetId": "furniture-reclaimed-cold-rack",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-cold-rack.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 547,
+      "height": 188,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 533,
+        "height": 174
+      },
+      "sha256": "2641fdff75b268c3494c797a35326d57eb1079c8163f82bad6452894ddaf3d74"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-linen-cabinet",
+      "name": "Essential Linen Cabinet",
+      "assetId": "furniture-essential-linen-cabinet",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-linen-cabinet.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 481,
+      "height": 214,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 467,
+        "height": 200
+      },
+      "sha256": "360bfb26a055f1b797fb57f09719651163021ef2723a40094ec51abc1b50a990"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-linen-cabinet",
+      "name": "Craftsman Linen Cabinet",
+      "assetId": "furniture-craftsman-linen-cabinet",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-linen-cabinet.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 475,
+      "height": 226,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 462,
+        "height": 211
+      },
+      "sha256": "f0cae41eb7198bb37e25aedd8201e23f955d71305108d9f281b763a1f6a089f0"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-linen-cabinet",
+      "name": "Endurance Linen Cabinet",
+      "assetId": "furniture-endurance-linen-cabinet",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-linen-cabinet.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 477,
+      "height": 227,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 461,
+        "height": 212
+      },
+      "sha256": "7d500cab4004ab308d6fa4cd04dd8e2aa7fd1e35d91de3e472f8463ab00267fb"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-linen-cabinet",
+      "name": "Hospitality Linen Cabinet",
+      "assetId": "furniture-hospitality-linen-cabinet",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-linen-cabinet.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 474,
+      "height": 232,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 460,
+        "height": 217
+      },
+      "sha256": "e55c0e1d478cd661d9f2954209581f1fff582b5ec3a32c43734a1c5140ceac46"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-linen-cabinet",
+      "name": "Precision Linen Cabinet",
+      "assetId": "furniture-precision-linen-cabinet",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-linen-cabinet.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 481,
+      "height": 216,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 467,
+        "height": 202
+      },
+      "sha256": "693a2259bb5a5e0505da9130fc1bb4490eeddc029bc1805b3659a0fcf7a9e90a"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-linen-cabinet",
+      "name": "Reclaimed Linen Cabinet",
+      "assetId": "furniture-reclaimed-linen-cabinet",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-linen-cabinet.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 479,
+      "height": 229,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 465,
+        "height": 214
+      },
+      "sha256": "20872ae854df44db874df9a7875d8ed3c1e15809bc1d62f0918b28ae3a92bcf7"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-room-divider",
+      "name": "Essential Room Divider",
+      "assetId": "furniture-essential-room-divider",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-room-divider.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 473,
+      "height": 235,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 458,
+        "height": 221
+      },
+      "sha256": "09ad80a8a505185b379851f1bfc228a06a8f0ec44731ea000ef46eaf231f899b"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-room-divider",
+      "name": "Craftsman Room Divider",
+      "assetId": "furniture-craftsman-room-divider",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-room-divider.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 564,
+      "height": 143,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 549,
+        "height": 128
+      },
+      "sha256": "572a3938b4ac862bfba062d3f6199d3a9a3e658b4866ff2e32f9cd8698e24bd1"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-room-divider",
+      "name": "Endurance Room Divider",
+      "assetId": "furniture-endurance-room-divider",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-room-divider.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 566,
+      "height": 140,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 552,
+        "height": 125
+      },
+      "sha256": "a01454b3b2e1cf71cbf3e2b07e4528ee114648e6e3089ea1b36611a23a0cc2f1"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-room-divider",
+      "name": "Hospitality Room Divider",
+      "assetId": "furniture-hospitality-room-divider",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-room-divider.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 564,
+      "height": 148,
+      "alphaBounds": {
+        "x": 8,
+        "y": 8,
+        "width": 549,
+        "height": 133
+      },
+      "sha256": "30dce9fb1b86e9a0baa5f96ad68f34e12d0afc2aa801fc63e813d745f31dfcb1"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-room-divider",
+      "name": "Precision Room Divider",
+      "assetId": "furniture-precision-room-divider",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-room-divider.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 482,
+      "height": 229,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 468,
+        "height": 214
+      },
+      "sha256": "4d7ef12076057f6f3e2eecbec4d3b954609bdc142c1854d06fcf16ed4ef0f042"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-room-divider",
+      "name": "Reclaimed Room Divider",
+      "assetId": "furniture-reclaimed-room-divider",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-room-divider.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 567,
+      "height": 149,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 553,
+        "height": 135
+      },
+      "sha256": "cb12ec56edf2b3ccdcdf28af8246a4eadccf73fb9080c6d57f47b46a590ccb8f"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-planter-feature",
+      "name": "Essential Planter Feature",
+      "assetId": "furniture-essential-planter-feature",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-planter-feature.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 347,
+      "height": 338,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 332,
+        "height": 324
+      },
+      "sha256": "e213b3b2bbe73f2200a1fcdb93a7ad0cf61acea9ad8c836bfc264d4504b27694"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-planter-feature",
+      "name": "Craftsman Planter Feature",
+      "assetId": "furniture-craftsman-planter-feature",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-planter-feature.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 349,
+      "height": 332,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 334,
+        "height": 316
+      },
+      "sha256": "c227e55c8cdc137639a4e3f0bccf613b4008cc3fb5941cd152b9a160d0c45065"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-planter-feature",
+      "name": "Endurance Planter Feature",
+      "assetId": "furniture-endurance-planter-feature",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-planter-feature.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 325,
+      "height": 333,
+      "alphaBounds": {
+        "x": 6,
+        "y": 6,
+        "width": 313,
+        "height": 320
+      },
+      "sha256": "296da9f3341ec65612596d28e2f2e875291924cc470e7eda9d8c4d7c234e8f4a"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-planter-feature",
+      "name": "Hospitality Planter Feature",
+      "assetId": "furniture-hospitality-planter-feature",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-planter-feature.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 331,
+      "height": 332,
+      "alphaBounds": {
+        "x": 8,
+        "y": 6,
+        "width": 316,
+        "height": 319
+      },
+      "sha256": "e129da2e3dc86d5e9d7a345aebfa85c831445ba5d3fa890237ef5da6b753bf6b"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-planter-feature",
+      "name": "Precision Planter Feature",
+      "assetId": "furniture-precision-planter-feature",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-planter-feature.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 344,
+      "height": 343,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 329,
+        "height": 329
+      },
+      "sha256": "6b961f356ac75b176340c405a7225d387a238c7dab83563b95af4f5a29ca6a52"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-planter-feature",
+      "name": "Reclaimed Planter Feature",
+      "assetId": "furniture-reclaimed-planter-feature",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-planter-feature.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 353,
+      "height": 336,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 338,
+        "height": 321
+      },
+      "sha256": "157cbfcfe9f20d586e3495606c07228f016328a378a9d9832e48d14aa2b99c80"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-acoustic-light",
+      "name": "Essential Acoustic Light",
+      "assetId": "furniture-essential-acoustic-light",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-acoustic-light.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 485,
+      "height": 233,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 471,
+        "height": 220
+      },
+      "sha256": "72a27f0e862dd1dc235ba062fe88a73264c29264baf0aaa73bc03a7f67735ce9"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-acoustic-light",
+      "name": "Craftsman Acoustic Light",
+      "assetId": "furniture-craftsman-acoustic-light",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-acoustic-light.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 486,
+      "height": 183,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 471,
+        "height": 168
+      },
+      "sha256": "4cbdcc43fc406c8ff2966382a7698f64ac7289701d98d73a8624cbc6539e7075"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-acoustic-light",
+      "name": "Endurance Acoustic Light",
+      "assetId": "furniture-endurance-acoustic-light",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-acoustic-light.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 477,
+      "height": 181,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 463,
+        "height": 167
+      },
+      "sha256": "7e3650761ec34431ec0cd044da0e2e7ee2c5e76eb25761a13edcfc5d044e888b"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-acoustic-light",
+      "name": "Hospitality Acoustic Light",
+      "assetId": "furniture-hospitality-acoustic-light",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-acoustic-light.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 473,
+      "height": 184,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 459,
+        "height": 170
+      },
+      "sha256": "61aeb5e88ec6373e805fdad592bb65ae5b5c6d8a4b32327503232fbb76d9c8d6"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-acoustic-light",
+      "name": "Precision Acoustic Light",
+      "assetId": "furniture-precision-acoustic-light",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-acoustic-light.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 484,
+      "height": 233,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 470,
+        "height": 219
+      },
+      "sha256": "7458d47e81c23da1704a7cc5796f5b7d5084c22da0b72f62974c0c2e4188b169"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-acoustic-light",
+      "name": "Reclaimed Acoustic Light",
+      "assetId": "furniture-reclaimed-acoustic-light",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-acoustic-light.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 481,
+      "height": 183,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 467,
+        "height": 168
+      },
+      "sha256": "a5ed3488e67ffbe16cd3751c6f280fbebc89875da3d5c981ccef87f3a49d2115"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-manager-desk-line",
+      "name": "Essential Manager Desk",
+      "assetId": "furniture-essential-manager-desk-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-manager-desk-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 426,
+      "height": 248,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 412,
+        "height": 233
+      },
+      "sha256": "97974deb1788b879ea0cd14418f04e8e166bb79ef36e3c652923b79230e9c584"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-manager-desk-line",
+      "name": "Craftsman Manager Desk",
+      "assetId": "furniture-craftsman-manager-desk-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-manager-desk-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 462,
+      "height": 266,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 448,
+        "height": 251
+      },
+      "sha256": "e0b1baf53265a929fa5d0d2dd394b2c99e30ec783ed25e1834992d2d09234a82"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-manager-desk-line",
+      "name": "Endurance Manager Desk",
+      "assetId": "furniture-endurance-manager-desk-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-manager-desk-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 466,
+      "height": 267,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 452,
+        "height": 252
+      },
+      "sha256": "32503e2cc08c6b943b09bc1ffe9e0d26b7623c27f1bdd9f97b3b2ab274765d4e"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-manager-desk-line",
+      "name": "Hospitality Manager Desk",
+      "assetId": "furniture-hospitality-manager-desk-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-manager-desk-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 466,
+      "height": 275,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 451,
+        "height": 261
+      },
+      "sha256": "435a2b8dd869330a7dce5e3eb8d679bf560ed6bbcdee7f51f3933764ac917080"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-manager-desk-line",
+      "name": "Precision Manager Desk",
+      "assetId": "furniture-precision-manager-desk-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-manager-desk-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 447,
+      "height": 256,
+      "alphaBounds": {
+        "x": 7,
+        "y": 6,
+        "width": 433,
+        "height": 242
+      },
+      "sha256": "948a1102b302ec15a4bffcff32d5382e511bff785736ed93d7f7b8e53f9ced90"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-manager-desk-line",
+      "name": "Reclaimed Manager Desk",
+      "assetId": "furniture-reclaimed-manager-desk-line",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-manager-desk-line.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 479,
+      "height": 271,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 465,
+        "height": 256
+      },
+      "sha256": "1c25582d6567ecdf90a1b06e46d60dfbccb870484458954b8a9dcec592fd4b04"
+    },
+    {
+      "group": "furniture",
+      "id": "essential-scheduling-board",
+      "name": "Essential Scheduling Board",
+      "assetId": "furniture-essential-scheduling-board",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-essential-scheduling-board.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 469,
+      "height": 199,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 455,
+        "height": 184
+      },
+      "sha256": "fde2228c7edb566f2e81193e2a50864573cf92c358a039cdd97b6268f747644b"
+    },
+    {
+      "group": "furniture",
+      "id": "craftsman-scheduling-board",
+      "name": "Craftsman Scheduling Board",
+      "assetId": "furniture-craftsman-scheduling-board",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-craftsman-scheduling-board.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 467,
+      "height": 207,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 452,
+        "height": 193
+      },
+      "sha256": "2f150232f0d6e2bf542ede32f077e8053dfc50a3e58839ceb013e4ec89af44b5"
+    },
+    {
+      "group": "furniture",
+      "id": "endurance-scheduling-board",
+      "name": "Endurance Scheduling Board",
+      "assetId": "furniture-endurance-scheduling-board",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-endurance-scheduling-board.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 470,
+      "height": 208,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 455,
+        "height": 193
+      },
+      "sha256": "ea2b38979ea7bc66bb4f8fdfd9174bf2fb86ecfe4fab57e8a15cf5c06d4697db"
+    },
+    {
+      "group": "furniture",
+      "id": "hospitality-scheduling-board",
+      "name": "Hospitality Scheduling Board",
+      "assetId": "furniture-hospitality-scheduling-board",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-hospitality-scheduling-board.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 473,
+      "height": 210,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 459,
+        "height": 196
+      },
+      "sha256": "101db6cae136155b727855936f0b28b0d462e2412d7e3756e1cb3ffc16ab3c1e"
+    },
+    {
+      "group": "furniture",
+      "id": "precision-scheduling-board",
+      "name": "Precision Scheduling Board",
+      "assetId": "furniture-precision-scheduling-board",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-precision-scheduling-board.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 482,
+      "height": 230,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 468,
+        "height": 216
+      },
+      "sha256": "c2c007d8b54e753d09c69cc37a9ff910c1c0ba6a7d78abe990ba35e26cd67738"
+    },
+    {
+      "group": "furniture",
+      "id": "reclaimed-scheduling-board",
+      "name": "Reclaimed Scheduling Board",
+      "assetId": "furniture-reclaimed-scheduling-board",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/furniture-reclaimed-scheduling-board.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 471,
+      "height": 211,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 457,
+        "height": 197
+      },
+      "sha256": "6c177f846d3a70ff5c1c37930797bf4294605a97ebf1b07b945828168949c5c6"
+    },
+    {
+      "group": "furniture",
+      "id": "summer-patio-two",
+      "name": "Tomato Patio Two-Top",
+      "assetId": "summer-patio-two",
+      "sourcePack": "summer-street-fair",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/summer-patio-two.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 444,
+      "height": 239,
+      "alphaBounds": {
+        "x": 7,
+        "y": 7,
+        "width": 429,
+        "height": 224
+      },
+      "sha256": "c53b162136b7db3962afcd9231fb2c56cec38d5f8ec070df0b257d307abcfd77"
+    },
+    {
+      "group": "furniture",
+      "id": "summer-lemonade",
+      "name": "Street-Fair Drinks Cart",
+      "assetId": "summer-lemonade",
+      "sourcePack": "summer-street-fair",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/summer-lemonade.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 422,
+      "height": 260,
+      "alphaBounds": {
+        "x": 8,
+        "y": 7,
+        "width": 407,
+        "height": 246
+      },
+      "sha256": "7ec1db66c9b64026a20cf76e885e493f306133a5b99d92fe08f8d7976b70aa47"
+    },
+    {
+      "group": "furniture",
+      "id": "summer-canopy",
+      "name": "Mustard Market Canopy",
+      "assetId": "summer-canopy",
+      "sourcePack": "summer-street-fair",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/summer-canopy.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 450,
+      "height": 224,
+      "alphaBounds": {
+        "x": 7,
+        "y": 8,
+        "width": 436,
+        "height": 208
+      },
+      "sha256": "f604ea47118ffe2883acd53b1f708a270ba4ab02d02c8848d8e2ae2a6fe32601"
+    },
+    {
+      "group": "roleItems",
+      "id": "economy-nonslip-shoes",
+      "name": "Economy Nonslip Shoes",
+      "iconId": "role-equipment.shared.economy-nonslip-shoes",
+      "path": "apps/client-godot/assets/items/role-equipment-shared-economy-nonslip-shoes.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 4,
+        "y": 7,
+        "width": 249,
+        "height": 242
+      },
+      "sha256": "bbb494bbcbbf746a97dd24b44feda6b17521b633e8a685106e95f1494521d7e2"
+    },
+    {
+      "group": "roleItems",
+      "id": "compression-service-shoes",
+      "name": "Compression Service Shoes",
+      "iconId": "role-equipment.shared.compression-service-shoes",
+      "path": "apps/client-godot/assets/items/role-equipment-shared-compression-service-shoes.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 4,
+        "y": 7,
+        "width": 249,
+        "height": 240
+      },
+      "sha256": "b742da30d9793b9ce8f313a371272a1338133f49c33a58bd59d1013cadba26a0"
+    },
+    {
+      "group": "roleItems",
+      "id": "magnetic-pocket-flashlight",
+      "name": "Magnetic Pocket Flashlight",
+      "iconId": "role-equipment.shared.magnetic-pocket-flashlight",
+      "path": "apps/client-godot/assets/items/role-equipment-shared-magnetic-pocket-flashlight.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 6,
+        "y": 10,
+        "width": 246,
+        "height": 236
+      },
+      "sha256": "b9189fc089ce9500520dfeba6e990f78343103bc4a9768da4ecc3ffd974613c2"
+    },
+    {
+      "group": "roleItems",
+      "id": "manager-service-clipboard",
+      "name": "Service Grid Clipboard",
+      "iconId": "role-equipment.manager.service-grid-clipboard",
+      "path": "apps/client-godot/assets/items/role-equipment-manager-service-grid-clipboard.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 23,
+        "y": 3,
+        "width": 209,
+        "height": 250
+      },
+      "sha256": "6bfacbf3b9a7ca01b6dc7262b9f2c82f2440fbbb1d170d0cbeafb24b3b309889"
+    },
+    {
+      "group": "roleItems",
+      "id": "manager-radio-headset",
+      "name": "Single-Ear Floor Radio",
+      "iconId": "role-equipment.manager.single-ear-floor-radio",
+      "path": "apps/client-godot/assets/items/role-equipment-manager-single-ear-floor-radio.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 13,
+        "y": 4,
+        "width": 228,
+        "height": 248
+      },
+      "sha256": "5508465638856bd465b7f324f323bcb32b651bfd9182a2d628d9c6c18e524ea6"
+    },
+    {
+      "group": "roleItems",
+      "id": "manager-floor-plan-folio",
+      "name": "Floor Plan Folio",
+      "iconId": "role-equipment.manager.floor-plan-folio",
+      "path": "apps/client-godot/assets/items/role-equipment-manager-floor-plan-folio.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 3,
+        "y": 29,
+        "width": 250,
+        "height": 198
+      },
+      "sha256": "f38684c6901d60f76352a941f8a65d7726eeb9f3500f4a7b559f4f4209e5fcb9"
+    },
+    {
+      "group": "roleItems",
+      "id": "manager-recovery-cards",
+      "name": "Service Recovery Cards",
+      "iconId": "role-equipment.manager.service-recovery-cards",
+      "path": "apps/client-godot/assets/items/role-equipment-manager-service-recovery-cards.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 4,
+        "y": 24,
+        "width": 249,
+        "height": 209
+      },
+      "sha256": "acb14502e220ef08d06d4a2c721652aa354fe85eda7e549e09f3667e7dbb4adb"
+    },
+    {
+      "group": "roleItems",
+      "id": "manager-morale-candy-tin",
+      "name": "Morale Candy Tin",
+      "iconId": "role-equipment.manager.morale-candy-tin",
+      "path": "apps/client-godot/assets/items/role-equipment-manager-morale-candy-tin.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 4,
+        "y": 18,
+        "width": 249,
+        "height": 220
+      },
+      "sha256": "7ee263393f1c57f0f2933c0e21f2b5f0acf614aae8e7fbce8a7ae98d206e1fb7"
+    },
+    {
+      "group": "roleItems",
+      "id": "manager-incident-seal-kit",
+      "name": "Incident Seal Kit",
+      "iconId": "role-equipment.manager.incident-seal-kit",
+      "path": "apps/client-godot/assets/items/role-equipment-manager-incident-seal-kit.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 3,
+        "y": 5,
+        "width": 250,
+        "height": 246
+      },
+      "sha256": "a9ccb5a595b2450cb0b9199f0c39df6ebec12f717f64a5c8a2394f91d1715d81"
+    },
+    {
+      "group": "roleItems",
+      "id": "owner-leather-ledger",
+      "name": "House Leather Ledger",
+      "iconId": "role-equipment.owner.house-leather-ledger",
+      "path": "apps/client-godot/assets/items/role-equipment-owner-house-leather-ledger.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 13,
+        "y": 4,
+        "width": 230,
+        "height": 249
+      },
+      "sha256": "7f1c4acb3605293d6f49c9f2caa9f9892e87240f815a55878a33f3167e4dab11"
+    },
+    {
+      "group": "roleItems",
+      "id": "owner-operations-tablet",
+      "name": "Operations Tablet",
+      "iconId": "role-equipment.owner.operations-tablet",
+      "path": "apps/client-godot/assets/items/role-equipment-owner-operations-tablet.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 4,
+        "y": 33,
+        "width": 249,
+        "height": 189
+      },
+      "sha256": "ef185fecb61fd11c3b2558f54689ba538fa8e4cd8b64be7ab7a7760e48f1310d"
+    },
+    {
+      "group": "roleItems",
+      "id": "owner-lease-calculator",
+      "name": "Lease Scenario Calculator",
+      "iconId": "role-equipment.owner.lease-scenario-calculator",
+      "path": "apps/client-godot/assets/items/role-equipment-owner-lease-scenario-calculator.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 4,
+        "y": 16,
+        "width": 248,
+        "height": 225
+      },
+      "sha256": "bfe5ddc3a3a09e6d4716d5de403b2d596a66a8521b07f6aa663a6ff3240184c2"
+    },
+    {
+      "group": "roleItems",
+      "id": "owner-tasting-notebook",
+      "name": "Concept Tasting Notebook",
+      "iconId": "role-equipment.owner.concept-tasting-notebook",
+      "path": "apps/client-godot/assets/items/role-equipment-owner-concept-tasting-notebook.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 6,
+        "y": 3,
+        "width": 243,
+        "height": 250
+      },
+      "sha256": "686f72b957d7d95e011cbbe55ef373bd54accb13d907b7cd08e5a9402036fdf3"
+    },
+    {
+      "group": "roleItems",
+      "id": "owner-networking-cards",
+      "name": "Letterpress Networking Cards",
+      "iconId": "role-equipment.owner.letterpress-networking-cards",
+      "path": "apps/client-godot/assets/items/role-equipment-owner-letterpress-networking-cards.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 3,
+        "y": 33,
+        "width": 250,
+        "height": 189
+      },
+      "sha256": "8733b9243ccd18d0509cedc3a850717b98f3d254888b628320d572b48b76061f"
+    },
+    {
+      "group": "roleItems",
+      "id": "owner-market-scout-pass",
+      "name": "Local Market Scout Pass",
+      "iconId": "role-equipment.owner.local-market-scout-pass",
+      "path": "apps/client-godot/assets/items/role-equipment-owner-local-market-scout-pass.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 6,
+        "y": 4,
+        "width": 244,
+        "height": 248
+      },
+      "sha256": "adef3ec6afa6f024171fb36cdd1b6a7a288af2e978f10b7c2011e55df5c239cf"
+    },
+    {
+      "group": "roleItems",
+      "id": "server-click-pen",
+      "name": "Balanced Service Pen",
+      "iconId": "role-equipment.server.balanced-service-pen",
+      "path": "apps/client-godot/assets/items/role-equipment-server-balanced-service-pen.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 19,
+        "y": 3,
+        "width": 217,
+        "height": 250
+      },
+      "sha256": "184e60712f05bb5ce08fde32821606b0df2a99d900b53e23b95a6c3622b102fb"
+    },
+    {
+      "group": "roleItems",
+      "id": "server-waterproof-order-pad",
+      "name": "Waterproof Order Pad",
+      "iconId": "role-equipment.server.waterproof-order-pad",
+      "path": "apps/client-godot/assets/items/role-equipment-server-waterproof-order-pad.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 21,
+        "y": 3,
+        "width": 214,
+        "height": 250
+      },
+      "sha256": "554011b8bf5592a390106a2d0eba630986c8f92a428657560b6c09d6d386c04b"
+    },
+    {
+      "group": "roleItems",
+      "id": "server-waiters-corkscrew",
+      "name": "Double-Hinge Waiter's Corkscrew",
+      "iconId": "role-equipment.server.double-hinge-corkscrew",
+      "path": "apps/client-godot/assets/items/role-equipment-server-double-hinge-corkscrew.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 4,
+        "y": 7,
+        "width": 249,
+        "height": 240
+      },
+      "sha256": "841510609ba49be055c07eef1f8f726cfda9f0b425f33eaf74840392bd7846a4"
+    },
+    {
+      "group": "roleItems",
+      "id": "server-cork-tray",
+      "name": "High-Grip Cork Tray",
+      "iconId": "role-equipment.server.high-grip-cork-tray",
+      "path": "apps/client-godot/assets/items/role-equipment-server-high-grip-cork-tray.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 4,
+        "y": 15,
+        "width": 248,
+        "height": 224
+      },
+      "sha256": "be3495fd3a327e6cf59d59e403443ba01ec3d415a486ac3ff64f19f296792125"
+    },
+    {
+      "group": "roleItems",
+      "id": "server-palate-mints",
+      "name": "Unscented Palate Mints",
+      "iconId": "role-equipment.server.unscented-palate-mints",
+      "path": "apps/client-godot/assets/items/role-equipment-server-unscented-palate-mints.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 9,
+        "y": 4,
+        "width": 238,
+        "height": 248
+      },
+      "sha256": "c506a65e0790a27f85017217f1e143bf02e780c75c0e204c99504168208fd6d4"
+    },
+    {
+      "group": "roleItems",
+      "id": "server-stain-rescue-pen",
+      "name": "Tablecloth Rescue Pen",
+      "iconId": "role-equipment.server.tablecloth-rescue-pen",
+      "path": "apps/client-godot/assets/items/role-equipment-server-tablecloth-rescue-pen.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 10,
+        "y": 4,
+        "width": 236,
+        "height": 248
+      },
+      "sha256": "13b680245f27a8c37b5969b419d06b0edb51759ee547b5d9f0fa48cb7d208c0f"
+    },
+    {
+      "group": "roleItems",
+      "id": "dish-high-pressure-nozzle",
+      "name": "Focused Pre-Rinse Nozzle",
+      "iconId": "role-equipment.dish.focused-pre-rinse-nozzle",
+      "path": "apps/client-godot/assets/items/role-equipment-dish-focused-pre-rinse-nozzle.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 29,
+        "y": 4,
+        "width": 198,
+        "height": 248
+      },
+      "sha256": "03b2ff8e9c474a52a18e596c5e9739922524415001617582fcbffeb32df3fb68"
+    },
+    {
+      "group": "roleItems",
+      "id": "dish-silicone-rack-hook",
+      "name": "Silicone Rack Hook",
+      "iconId": "role-equipment.dish.silicone-rack-hook",
+      "path": "apps/client-godot/assets/items/role-equipment-dish-silicone-rack-hook.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 45,
+        "y": 4,
+        "width": 166,
+        "height": 248
+      },
+      "sha256": "a932456692b332d29a179ad8ae8fd00a5344c444e6c9a60547832f4facf7b98f"
+    },
+    {
+      "group": "roleItems",
+      "id": "dish-digital-test-reader",
+      "name": "Digital Sanitizer Test Reader",
+      "iconId": "role-equipment.dish.digital-sanitizer-test-reader",
+      "path": "apps/client-godot/assets/items/role-equipment-dish-digital-sanitizer-test-reader.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 24,
+        "y": 3,
+        "width": 206,
+        "height": 249
+      },
+      "sha256": "924d919f4acbf8ea44bde9e7e5d06910223bd5f19edb4910948685305f452778"
+    },
+    {
+      "group": "roleItems",
+      "id": "dish-steam-gauntlets",
+      "name": "Steam-Shell Gauntlets",
+      "iconId": "role-equipment.dish.steam-shell-gauntlets",
+      "path": "apps/client-godot/assets/items/role-equipment-dish-steam-shell-gauntlets.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 7,
+        "y": 4,
+        "width": 242,
+        "height": 249
+      },
+      "sha256": "d03a20843d46cbf82a02d3a5a3ca1d77da4a81546849c4e5e1773cb895f1055b"
+    },
+    {
+      "group": "roleItems",
+      "id": "dish-enzymatic-detergent",
+      "name": "Enzymatic Detergent Dose",
+      "iconId": "role-equipment.dish.enzymatic-detergent-dose",
+      "path": "apps/client-godot/assets/items/role-equipment-dish-enzymatic-detergent-dose.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 3,
+        "y": 19,
+        "width": 249,
+        "height": 217
+      },
+      "sha256": "1829d6f51702bd9ad3011aa0843678025cab444d1ae688f5a62e14766c62e824"
+    },
+    {
+      "group": "roleItems",
+      "id": "dish-deliming-pouch",
+      "name": "Quick Deliming Pouch",
+      "iconId": "role-equipment.dish.quick-deliming-pouch",
+      "path": "apps/client-godot/assets/items/role-equipment-dish-quick-deliming-pouch.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 17,
+        "y": 4,
+        "width": 222,
+        "height": 247
+      },
+      "sha256": "9bd81500e0587968a96eaf9febc868a39373b3989885d76ecf66f0655ddc02fd"
+    },
+    {
+      "group": "roleItems",
+      "id": "chef-forged-knife",
+      "name": "Forged Eight-Inch Chef Knife",
+      "iconId": "role-equipment.chef.forged-eight-inch-knife",
+      "path": "apps/client-godot/assets/items/role-equipment-chef-forged-eight-inch-knife.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 15,
+        "y": 4,
+        "width": 226,
+        "height": 248
+      },
+      "sha256": "01cfffaa30d354def31a203151e23f5bbd521e710ecb1d329aa88100a037d74b"
+    },
+    {
+      "group": "roleItems",
+      "id": "chef-folding-thermometer",
+      "name": "Fast-Read Folding Thermometer",
+      "iconId": "role-equipment.chef.fast-read-folding-thermometer",
+      "path": "apps/client-godot/assets/items/role-equipment-chef-fast-read-folding-thermometer.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 3,
+        "y": 21,
+        "width": 250,
+        "height": 214
+      },
+      "sha256": "9de2d8b09145ca12473161d53163f3d2157230bac6147fdb533bf397c91021e5"
+    },
+    {
+      "group": "roleItems",
+      "id": "chef-plating-tweezers",
+      "name": "Offset Plating Tweezers",
+      "iconId": "role-equipment.chef.offset-plating-tweezers",
+      "path": "apps/client-godot/assets/items/role-equipment-chef-offset-plating-tweezers.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 12,
+        "y": 3,
+        "width": 231,
+        "height": 250
+      },
+      "sha256": "158edd1ea8f6db328721723886b074e9c833b5ab4cdbcea14eee75499dc78426"
+    },
+    {
+      "group": "roleItems",
+      "id": "chef-tasting-spoon-wallet",
+      "name": "Tasting Spoon Wallet",
+      "iconId": "role-equipment.chef.tasting-spoon-wallet",
+      "path": "apps/client-godot/assets/items/role-equipment-chef-tasting-spoon-wallet.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 4,
+        "y": 9,
+        "width": 249,
+        "height": 238
+      },
+      "sha256": "9dc7d01b0400a699078677f3d4a625a28cfef46c9d96f47c620e3e103f2a0eb4"
+    },
+    {
+      "group": "roleItems",
+      "id": "chef-diamond-sharpening-strip",
+      "name": "Diamond Sharpening Strip",
+      "iconId": "role-equipment.chef.diamond-sharpening-strip",
+      "path": "apps/client-godot/assets/items/role-equipment-chef-diamond-sharpening-strip.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 13,
+        "y": 3,
+        "width": 229,
+        "height": 249
+      },
+      "sha256": "4f6b95af126a1ca4c1c53194448d917943a8cdaa1d0e50bea8affea34b1ace0b"
+    },
+    {
+      "group": "roleItems",
+      "id": "chef-palate-rinse",
+      "name": "Neutral Palate Rinse",
+      "iconId": "role-equipment.chef.neutral-palate-rinse",
+      "path": "apps/client-godot/assets/items/role-equipment-chef-neutral-palate-rinse.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 47,
+        "y": 4,
+        "width": 162,
+        "height": 248
+      },
+      "sha256": "24cc5cae39a688c22aff45e927b5715627b8b35937cc4771ad5420833f6cf7f9"
+    },
+    {
+      "group": "roleItems",
+      "id": "cook-fish-turner",
+      "name": "Flexible Fish Turner",
+      "iconId": "role-equipment.cook.flexible-fish-turner",
+      "path": "apps/client-godot/assets/items/role-equipment-cook-flexible-fish-turner.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 6,
+        "y": 3,
+        "width": 243,
+        "height": 249
+      },
+      "sha256": "cfb904982a948fde6eee44f7f87a2c5197872075b82b690eeb9a59a3ca5a9602"
+    },
+    {
+      "group": "roleItems",
+      "id": "cook-four-channel-timer",
+      "name": "Four-Channel Station Timer",
+      "iconId": "role-equipment.cook.four-channel-station-timer",
+      "path": "apps/client-godot/assets/items/role-equipment-cook-four-channel-station-timer.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 3,
+        "y": 4,
+        "width": 248,
+        "height": 248
+      },
+      "sha256": "37f169cd562dc3bf6926e2c4519c763a84a617422c668550d6d05969378e0026"
+    },
+    {
+      "group": "roleItems",
+      "id": "cook-bottle-holster",
+      "name": "Color-Coded Bottle Holster",
+      "iconId": "role-equipment.cook.color-coded-bottle-holster",
+      "path": "apps/client-godot/assets/items/role-equipment-cook-color-coded-bottle-holster.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 3,
+        "y": 13,
+        "width": 250,
+        "height": 229
+      },
+      "sha256": "b56721d790b1d1c0a4ae91f85a2c87fb3a715dadee42fcf8ca4f45640221595a"
+    },
+    {
+      "group": "roleItems",
+      "id": "cook-chainmail-cut-glove",
+      "name": "Fine-Mesh Cut Glove",
+      "iconId": "role-equipment.cook.fine-mesh-cut-glove",
+      "path": "apps/client-godot/assets/items/role-equipment-cook-fine-mesh-cut-glove.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 10,
+        "y": 3,
+        "width": 237,
+        "height": 250
+      },
+      "sha256": "b527149f290dabfe4c9766f85ebda833cc8096a3d21abb2dd83264d8eedfe057"
+    },
+    {
+      "group": "roleItems",
+      "id": "cook-pan-seasoning-wipe",
+      "name": "Pan Seasoning Wipe",
+      "iconId": "role-equipment.cook.pan-seasoning-wipe",
+      "path": "apps/client-godot/assets/items/role-equipment-cook-pan-seasoning-wipe.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 3,
+        "y": 7,
+        "width": 250,
+        "height": 242
+      },
+      "sha256": "97a72ad1798fa4ca84fd3c8f709e1fef621a18f4a560e0956d8b239ceda9cb20"
+    },
+    {
+      "group": "roleItems",
+      "id": "cook-burn-gel-sachet",
+      "name": "Kitchen Burn Gel Sachet",
+      "iconId": "role-equipment.cook.kitchen-burn-gel-sachet",
+      "path": "apps/client-godot/assets/items/role-equipment-cook-kitchen-burn-gel-sachet.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 20,
+        "y": 4,
+        "width": 215,
+        "height": 248
+      },
+      "sha256": "a8939fed4bffd1e9b89e186a9c260f132914742d9bc4808183efbcbe2bca7b71"
+    },
+    {
+      "group": "roleItems",
+      "id": "host-reservation-book",
+      "name": "Tabbed Reservation Book",
+      "iconId": "role-equipment.host.tabbed-reservation-book",
+      "path": "apps/client-godot/assets/items/role-equipment-host-tabbed-reservation-book.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 9,
+        "y": 3,
+        "width": 237,
+        "height": 250
+      },
+      "sha256": "49e622cc1fd6782c5514f263085bec86790e972074f9514d55a5ce2c5fa61d3f"
+    },
+    {
+      "group": "roleItems",
+      "id": "host-seating-tablet",
+      "name": "Glare-Free Seating Tablet",
+      "iconId": "role-equipment.host.glare-free-seating-tablet",
+      "path": "apps/client-godot/assets/items/role-equipment-host-glare-free-seating-tablet.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 3,
+        "y": 23,
+        "width": 250,
+        "height": 209
+      },
+      "sha256": "402ea6324c246c874c99b96955ab9ab6836bd1397a90c322eebaba370466a1b4"
+    },
+    {
+      "group": "roleItems",
+      "id": "host-brass-crumb-scraper",
+      "name": "Brass Crumb Scraper",
+      "iconId": "role-equipment.host.brass-crumb-scraper",
+      "path": "apps/client-godot/assets/items/role-equipment-host-brass-crumb-scraper.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 3,
+        "y": 6,
+        "width": 250,
+        "height": 244
+      },
+      "sha256": "1a0cb28740ead8c70b95e8450cb3aa3006253aa5b5f5e03aa4281ffefe7b076e"
+    },
+    {
+      "group": "roleItems",
+      "id": "host-bus-tub-harness",
+      "name": "Balanced Bus-Tub Harness",
+      "iconId": "role-equipment.host.balanced-bus-tub-harness",
+      "path": "apps/client-godot/assets/items/role-equipment-host-balanced-bus-tub-harness.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 11,
+        "y": 3,
+        "width": 234,
+        "height": 249
+      },
+      "sha256": "82527b99140c5feae71ede909bf1bb0c866cb15b75c747e5dda37030007d7bf0"
+    },
+    {
+      "group": "roleItems",
+      "id": "host-sanitizer-caddy-refill",
+      "name": "Reset Caddy Refill",
+      "iconId": "role-equipment.host.reset-caddy-refill",
+      "path": "apps/client-godot/assets/items/role-equipment-host-reset-caddy-refill.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 9,
+        "y": 3,
+        "width": 238,
+        "height": 249
+      },
+      "sha256": "d7f21951cb1f34dac1df4e37369492fc7e7889f91716206140796deb2de00e62"
+    },
+    {
+      "group": "roleItems",
+      "id": "host-guest-activity-pack",
+      "name": "Little Guest Activity Pack",
+      "iconId": "role-equipment.host.little-guest-activity-pack",
+      "path": "apps/client-godot/assets/items/role-equipment-host-little-guest-activity-pack.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 256,
+      "height": 256,
+      "alphaBounds": {
+        "x": 23,
+        "y": 3,
+        "width": 210,
+        "height": 249
+      },
+      "sha256": "c4250b1e20b00abb62165882a0a8592416124321f8536b08ea9c7c75c6beac00"
+    }
+  ]
+}
