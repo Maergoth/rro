@@ -4,6 +4,10 @@ Rush & Revenue Online is a native restaurant MMORPG in development. Choose a reg
 
 ## Start here for the art pass
 
+**[Browse the item directory](artwork/directory.html)** in a local checkout or extracted branch. Search by name, ID, role, stat, utility or activity. Select an item for artwork, prices, placement and effects. Try **F057** for both furniture designs, **I019** to equip a server, or **B010** for the proposed effects of kitchen rubber. Save favorites in your browser and compare up to three entries side by side.
+
+The directory has 397 catalog entries across furniture, inventory, construction and props. It also includes 20 staff and outfit combinations and 10 original graphics. Shared items appear once. F and I numbers match the production list. B, P, C and V numbers are directory references only. Use the underlying IDs in game code.
+
 **[Open the offline art preview](artwork/index.html)** from a full local checkout or an extracted source ZIP. On GitHub, download the branch ZIP first. Keep the folder structure intact. No server or account is required.
 
 - **Crew** lets you swap equipment across seven roles, change staff, uniforms and colors, and inspect the result from the front or four isometric directions.
@@ -56,6 +60,8 @@ Work from `agent/sprite-catalog` or a branch containing its assets. **Finish the
 For example, a twelve-cell prep strip costs $144 in concrete and $432 in kitchen rubber. The proposal gives the same cook 54.29 or 37.44 fatigue points after an hour standing. Rubber slows traffic. An owner can also keep the concrete and pay for break coverage. The [design notes](docs/SHIFT_TRADEOFFS.md#decisions-worth-testing) detail those assumptions and other choices.
 
 ### Maintain the artwork
+
+Run `node tools/art/directory.mjs` after refreshing the gallery data. The local directory uses all 3,668 original PNGs and 10 SVGs. To make a self-contained copy, install the art tools with `npm ci --prefix tools/art`, then run `node tools/art/directory.mjs --pack`. Share `release/RRO-Item-Directory.html` on its own. It embeds compressed WebP previews up to 300 pixels on the longest side. Use the source artwork for production.
 
 `npm run validate:art` checks paths, IDs, dimensions, pixel coverage, anchors, hashes, equipment visibility, prop mappings, balance fixtures and gallery data. `npm run generate:art` only rebuilds the [overhead status queue](planning/art-production.json). The [prompt record](planning/art-prompts.json) lists the built-in generation sheets and row-major assignments, including replacements for the value and iconic tiers.
 

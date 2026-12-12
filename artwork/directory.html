@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Item directory • Rush &amp; Revenue</title>
+<link rel="stylesheet" href="directory.css">
+</head>
+<body>
+<header>
+  <div class="mast">
+    <div class="brand"><img id="bell" alt=""><span>Rush <em>&amp;</em> Revenue</span></div>
+    <label class="search"><span id="lens"></span><input id="query" type="search" autocomplete="off" aria-label="Search the catalog" placeholder="Search names, IDs, stats or roles"><kbd>/</kbd></label>
+    <button class="topbtn" id="saved" aria-pressed="false"></button>
+    <button class="topbtn" id="compare"></button>
+  </div>
+</header>
+<div class="wrapper">
+  <aside>
+    <h2>Browse</h2>
+    <div class="compactNav"><select id="department" aria-label="Browse sections"></select><button id="toggleFilters" aria-controls="filters" aria-expanded="false">Filters</button></div>
+    <nav id="depts" aria-label="Catalog sections"></nav>
+    <div class="filters" id="filters">
+      <label>Category<select id="group"></select></label>
+      <label>Quality tier<select id="tier"></select></label>
+      <label>Staff role<select id="role"></select></label>
+      <button id="reset">Clear filters</button>
+    </div>
+    <p class="hint">Prices are in game currency. Proposed shift effects are inactive.</p>
+  </aside>
+  <main>
+    <div class="heading">
+      <div><span class="kicker">Rush &amp; Revenue Online</span><h1 id="title">Item directory</h1></div>
+      <div class="sorter"><select id="order" aria-label="Sort results"><option value="featured">Featured</option><option value="id">Catalog ID</option><option value="az">Name A–Z</option><option value="low">Price, low first</option><option value="high">Price, high first</option></select><button id="density" aria-label="Switch to compact list" title="Switch layout"></button></div>
+    </div>
+    <div class="line"><output id="matches" aria-live="polite"></output><div id="pages"></div></div>
+    <section id="results" aria-label="Catalog results"></section>
+    <div class="bottom"><span id="range"></span><div id="more"></div></div>
+  </main>
+</div>
+<footer>Rush &amp; Revenue Online &nbsp; · &nbsp; Catalog preview &nbsp; · &nbsp; Prices and equipment previews do not affect your save.</footer>
+<dialog id="detail" aria-labelledby="name"></dialog>
+<dialog id="matrix" aria-labelledby="compareTitle"></dialog>
+<div id="toast" role="status"></div>
+<script src="directory-data.js"></script>
+<script src="directory.js"></script>
+</body>
+</html>

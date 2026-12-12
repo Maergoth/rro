@@ -1,0 +1,103 @@
+// Run from the project root. Refresh library.js first when catalog definitions change.
+import fs from "node:fs";
+import assert from "node:assert/strict";
+import {files,previews} from "./directory-images.mjs";
+import notes from "./directory-props.mjs";
+globalThis.window={};
+await import("../../artwork/library.js");
+const {characters,objects,items,roles,slots,appearance,construction,economy,props}=window.ART;
+const read=path=>JSON.parse(fs.readFileSync(path+".json","utf8"));
+const core=name=>read("packages/game-data/core/"+name);
+const pack=[...core("furniture"),...core("furniture-production"),...read("packages/game-data/seasonal/summer-street-fair/furniture")];
+const build=core("construction");
+const queue=read("planning/art-production").furniture;
+const {skills,activities}=read("planning/prop-manifest");
+const rows=[];
+const words=s=>s.replace(/([a-z])([A-Z])/g,"$1 $2").replaceAll("-"," ").replace(/\b\w/g,x=>x.toUpperCase()).replaceAll("Host Busser","Host / Busser");
+const join=a=>a.map(words).join(", ");
+const nice=s=>Object.fromEntries(Object.entries(s||{}).map(([k,v])=>[words(k),v]));
+const money=c=>"$"+(c/100).toFixed(2);
+const code=(prefix,n)=>prefix+String(n).padStart(3,"0");
+const add=(item)=>{assert.ok(item.name && item.group && item.img,item.code); rows.push(item)};
+const views=arr=>arr.map(v=>v[0]);
+for(const o of objects){
+  const f=pack.find(x=>x.id===o.id);
+  const collection=f.tags.find(t=>t.startsWith("collection:"))?.split(":")[1];
+  const fields={"Placement":{Footprint:o.w+" × "+o.d+" cells",Style:o.style,Utilities:join(f.utilities||[])||"None listed",Collection:collection?words(collection):f.packLabel||"Launch"},"Restaurant stats":nice(o.stats)};
+  if(f.roleEffects)fields["Role effects"]=nice(f.roleEffects);
+  if(f.upkeepCents!=null)fields["Maintenance"]={Upkeep:money(f.upkeepCents),Repair:money(f.repairCostCents),Durability:f.durability,"Wear per shift":f.wearPerShift,"Breakage horizon":f.breakageHorizonShifts+" shifts"};
+  add({code:code("F",o.n),name:o.name,id:o.id,kind:"Furniture",group:o.category,price:o.costCents,tier:words(o.tier),tag:o.style,roles:Object.keys(f.roleEffects||{}),
+    family:collection?o.name.split(" ").slice(1).join(" "):null,
+    img:o.standard[0][0],views:views(o.standard),alt:views(o.alternate),top:o.top,fields,
+    keys:[queue[o.n-1].assetId,f.eventId,...f.tags,o.w+"x"+o.d,collection].join(" ")});
+}
+for(const i of items){
+  const consumable=i.kind==="consumable",ss=i.equipSlots.map(x=>slots.find(s=>s.id===x).label);
+  const fields={Inventory:{"Used by":i.allowedRoleIds.length===7?"All seven roles":join(i.allowedRoleIds),"Role level":i.requiredRoleLevel,Category:words(i.category),
+    ...(consumable?{"Stack limit":i.stackLimit}:{Slot:[...new Set(ss)].join(", "),...(i.durability!=null?{Durability:i.durability}:{})})},
+    [consumable?"Use effects":"Equipment modifiers"]:nice(i.useEffects??i.modifiers)};
+  add({code:code("I",i.n),id:i.id,name:i.name,kind:"Inventory",group:consumable?"Consumables":"Equipment",price:i.priceCents,tier:words(i.qualityTier),
+    tag:words(i.category),roles:i.allowedRoleIds,img:i.icon,wear:!consumable,note:i.description,fields,keys:[i.iconId,...i.tags,...i.equipSlots].join(" ")});
+}
+function material(r,wall=false){
+  const pct=v=>(v>0?"+":"")+v+"%";
+  return {price:r.costCents,unit:wall?"edge":"cell",note:r.choice,fields:{
+    ...(wall?{}:{"Surface ratings":{Ambience:r.ambience,Sanitation:r.sanitation}}),
+    "Proposed shift effects":{"Staff speed":pct(r.walkPct),"Walking effort":pct(r.walkEffortPct),"Standing effort":pct(r.standEffortPct),
+      "Guest flow":pct(r.guestFlowPct),Noise:r.noise,"Wear per hour":r.wearPerHour,...(wall?{"Ambience change":r.ambienceDelta,"Sanitation change":r.sanitationDelta}:{"Wet slowdown":r.wetDragPct+"%"})}}};
+}
+for(const [i,s] of build.surfaces.entries()){
+  const r=economy.floors.find(x=>x.id===s.id),img=construction.floors.find(v=>v[0].endsWith("/"+s.assetId+".png"))[0];
+  assert.equal(s.costCents,r.costCents);
+  add({code:code("B",i+1),id:s.id,name:s.label,kind:"Construction",group:"Floors",img,keys:s.assetId,...material(r)});
+}
+for(const [i,m] of construction.models.entries()){
+  const wall=build.wallStyles.find(s=>m.id.startsWith(s.assetId+"-"));
+  const base={code:code("B",i+1+build.surfaces.length),id:m.id,kind:"Construction",img:m.views[0][0],views:views(m.views)};
+  if(wall){
+    const r=economy.walls.find(x=>x.id===wall.id),opening=m.id.slice(wall.assetId.length+1);
+    assert.equal(wall.costCents,r.costCents);
+    const part=opening==="solid"?"Solid wall":words(opening);
+    const item={...base,name:wall.label+" · "+part,group:"Walls & openings",tag:part,...material(r,true)};
+    item.fields={Opening:{Material:wall.label,Type:part,Passage:["solid","window"].includes(opening)?"Blocked":"Walkable"},...item.fields};
+    add(item);
+  }else add({...base,name:words(m.id.slice(8))+" connection",group:"Utility points",note:"Utility connection marker for the restaurant layout."});
+}
+for(const [i,p] of props.entries()){
+  const detail=notes[p.id],keys=Object.entries({...skills,...activities}).filter(([k,v])=>v===p.id).map(([k])=>k);
+  assert.equal(detail.links.length,keys.length);
+  add({code:code("P",i+1),id:p.id,kind:"Props & symbols",img:p.path,...detail,keys:keys.join(" ")});
+}
+const palettes=appearance.palettes.map(x=>words(x.id));
+for(const [i,c] of characters.entries()){
+  add({code:code("C",i+1),id:c.outfit+"-"+c.person,kind:"Crew",name:words(c.outfit)+" · Staff "+(c.person+1),group:words(c.outfit),
+    img:c.uniforms[0].views[4][0],person:i,keys:palettes.join(" "),fields:{"Wardrobe":{Uniform:words(c.outfit),Palettes:palettes.length,Views:"Front + four angles"}}});
+}
+for(const [i,path] of files.filter(f=>f.endsWith(".svg")).entries()){
+  const id=path.split("/").pop().slice(0,-4);
+  add({code:code("V",i+1),id:"original-"+id,kind:"Originals",group:id==="rro-mark"?"Brand":id==="spill"?"Incident":"Furniture fallback",img:path,
+    name:({"rro-mark":"Rush & Revenue mark","table-two":"Two-top","table-four":"Four-top"})[id]||words(id),note:"Original vector artwork from the overhead client.",keys:path});
+}
+// The first page samples the different departments. Catalog ordering remains available.
+const feature=["F057","F065","F111","I019","F229","F004","F048","F158","F007","I002","B008","C008","F203","F014","P015","F218","F015","F011","F227","I017","F073","F082","F030","F228"];
+const data={rows,characters,palettes,roles:Object.keys(roles),feature};
+assert.equal(new Set(rows.map(x=>x.code)).size,427);
+const paths=new Set(rows.flatMap(x=>[x.img,x.top,...(x.views||[]),...(x.alt||[])]).filter(Boolean));
+for(const c of characters)for(const v of [...c.uniforms,...c.gear].flatMap(x=>x.views))if(v)paths.add(v[0]);
+assert.deepEqual([...paths].sort(),files);
+const encode=value=>JSON.stringify(value).replaceAll("<","\\u003c");
+const dataJS="window.DIRECTORY="+encode(data)+";\n";
+const src=name=>fs.readFileSync("artwork/directory"+name,"utf8").replaceAll("\r\n","\n");
+if(process.argv.includes("--check"))assert.equal(src("-data.js"),dataJS);
+else fs.writeFileSync("artwork/directory-data.js",dataJS);
+console.log("Directory covers",rows.length,"entries and",paths.size,"source files.");
+if(process.argv.includes("--pack")){
+  const pictures=await previews();
+  const html=src(".html").replace('<link rel="stylesheet" href="directory.css">',()=>"<style>"+src(".css")+"</style>")
+    .replace('<script src="directory-data.js"></script>',()=>"<script>"+dataJS+"window.ART_PREVIEWS="+encode(pictures)+";</script>")
+    .replace('<script src="directory.js"></script>',()=>"<script>"+src(".js")+"</script>");
+  fs.mkdirSync("release",{recursive:true});
+  fs.writeFileSync("release/RRO-Item-Directory.html",html);
+  console.log("Portable directory built.");
+}
+
