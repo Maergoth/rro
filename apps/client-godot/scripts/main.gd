@@ -462,6 +462,12 @@ func show_shift() -> void:
 	var root := make_shell(title)
 	var strip := HBoxContainer.new(); root.add_child(strip)
 	var state := Label.new(); state.text = "%s  ·  %s  ·  %s" % [presence_kind.to_upper(), current_role_id.to_upper(), shift_clock()]; state.size_flags_horizontal = Control.SIZE_EXPAND_FILL; state.add_theme_color_override("font_color", Color("80cdb1")); strip.add_child(state)
+	if RestaurantFloor.IsoRoom.available():
+		var switch_view:=Button.new()
+		switch_view.text="3D floor"
+		switch_view.pressed.connect(func() -> void:
+			switch_view.text="Overhead floor" if current_floor.toggle_iso() else "3D floor")
+		strip.add_child(switch_view)
 	var leave := Button.new(); leave.text = "Leave shift"; leave.pressed.connect(request_leave_shift); strip.add_child(leave)
 	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(split)
 	current_floor = RestaurantFloor.new(); current_floor.custom_minimum_size = Vector2(900, 620); current_floor.size_flags_horizontal = Control.SIZE_EXPAND_FILL; current_floor.set_content(bootstrap.get("content", {})); current_floor.set_snapshot(latest_snapshot); current_floor.movement_input.connect(send_movement); split.add_child(current_floor)

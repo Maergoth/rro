@@ -1,6 +1,6 @@
 # Rush & Revenue Online implementation plan
 
-**First assignment for the coding agent** — Follow [the Blender and Godot handoff](MODEL_HANDOFF.md). Verify the 606 models, then integrate the orthographic restaurant, seating and rigged loadout preview behind a client view switch. Keep the overhead renderer working. Preserve prices, server rules and existing saves. Start new gameplay after the visual and export checks pass.
+**First assignment for the coding agent** — Follow [the Fine contour handoff](MODEL_HANDOFF.md#fine-contour-wardrobe). Verify the 61 creator parts, 607 catalog models and live 3D floor switch. Retarget seating and station interactions to the creator, then share its appearance presenter with the equipment screen and live floor. Keep the overhead renderer working. Preserve prices, server rules and existing saves. Start new gameplay after the visual and export checks pass.
 
 This is a work order for the `rro.v1` source line. Start with the [README](../README.md), [production list](../planning/SPRITE_LIST.md) and [art specification](SPRITE_SPEC.md). The [August recovery audit](PRODUCTION_AUDIT_AND_ROADMAP.md) records the starting point. The sprite-first priority brings RRO-501 and RRO-502 forward, ahead of RRO-202. Use [next-steps.json](../planning/next-steps.json) for task IDs and [v2-backlog.json](../planning/v2-backlog.json) for the larger design program. The V2 references below identify related work. Each row covers only its stated scope.
 
@@ -12,6 +12,7 @@ Use a clean checkout of the art delivery or extract its source archive into a fr
 npm ci
 node tools/three/check.mjs
 godot --headless --path artwork/3d --script res://validate.gd
+godot --headless --path artwork/3d --script res://validate_fit.gd
 node tools/check-sprite-art.mjs
 node tools/check-isometric.mjs
 node tools/check-characters.mjs
@@ -20,6 +21,8 @@ node tools/art/gallery.mjs --check
 node tools/art/plan.mjs
 npm run generate:art
 npm run verify
+node tools/three/live-fixture.mjs
+godot --headless --path apps/client-godot --script ../../tools/three/check-live.gd
 node tools/check-sprite-art.mjs
 git diff --exit-code
 git status --short

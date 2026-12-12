@@ -1,14 +1,54 @@
 # Restaurant models and animation
 
-The next client change is an orthographic 3D restaurant. Keep the overhead client playable during the transition. Use [the studio](../artwork/3d/project.godot) as the working reference and preserve the [existing item directory](../artwork/directory.html) for prices, stat effects, roles and icon comparisons. No player data or network service is required to inspect the models.
+**Fine contour is the character art direction.** Start in [the creator](../artwork/3d/Create%20character.cmd), then inspect the [shared Blender rig](../artwork/source/RRO-Fine-Contour.blend). Use [the studio](../artwork/3d/project.godot) for furniture, tool targets and station timing. The [item directory](../artwork/directory.html) records prices, stat effects, roles and icons. All three tools run offline.
 
-![Service rehearsal rendered in Blender](../artwork/review/blender.png)
+![Character at the orthographic restaurant camera angle](../artwork/review/fitting-isometric.png)
+
+## Fine contour wardrobe
+
+From the repository root run `godot --path artwork/3d res://fitting.tscn`. Append `-- --barber` to start with ten haircuts side by side. Pick a cut and open **Profile**. Check the nose, mouth and chin at a quarter turn and then at the isometric game angle. Inspect the silhouette with outlines on and off. Use the 150% head setting for the default review.
+
+| Source | What to edit |
+| --- | --- |
+| [portraits.py](../tools/three/portraits.py) and [facepaint.py](../tools/three/facepaint.py) | Twenty head sculpts and twenty hairstyles. The nose, brow ridge, lips and jaw form a continuous skin surface. The eyelids, brow hairs, nostrils, lip edges and freckles use UV paint. Keep the silhouette clear at profile. |
+| [wardrobe.py](../tools/three/wardrobe.py) and [index.json](../artwork/3d/wardrobe/index.json) | Generate the rig, separate garments, shared seam vertices, named shape keys and 61 hashed GLBs. The index also lists the default visible collections for Blender. |
+| [appearance.gd](../artwork/3d/appearance.gd) | Swatches, two clothing colors, facial hair, field ranges and the default appearance. Both builds can wear every head and haircut. The skin swatch also drives the neckline, arms, ears and hands. |
+| [wardrobe.gd](../artwork/3d/wardrobe.gd) | The equipment resolver, compatible skin checks, single skeleton, changeable build, head scale and pose application. |
+| [fitting.gd](../artwork/3d/fitting.gd) and [atelier.gd](../artwork/3d/atelier.gd) | The camera, preview controls, per-instance palette and cel shader. The shader uses UV maps embedded inside the head GLBs. |
+
+### How to compose a character
+
+1. Copy `Look.DEFAULT` with `duplicate()`. Validate loaded fields with `Look.valid`. The local **Save** button replaces the single file `user://fine-contour-v1.json`. It holds selections and two RGB hex values. For network saves, store stable keys from the index and a version, map slot 10 to shaved, map slots 11–20 to hair indices 10–19, and keep the skin tone independent of the face library. Preserve the primary and secondary colors when a role changes.
+2. Add a new `Wardrobe` node to the scene and call `setup` once with a loader accepting a GLB path and shader style index. Use `fitting.gd`'s `paint_part` as a reference. The actor retains the 15-bone skeleton in `person.glb`. Each incoming skin must have compatible names, hierarchy and bind matrices. The loader discards duplicate skeletons. Unused meshes detach from the live rig. Reuse immutable geometry across actors and keep mutable colors per actor.
+3. Pass `Wardrobe.outfit(look)` to `actor.equip`. Apply `actor.style(look)` after a successful swap, then `actor.pose(action, phase)`. Pose numbers 0, 1 and 2 mean still, walk and reach. Phase runs from 0 to 2π. The tray drives the right arm pose. Apply the head scale again after a pose reset. The socket is authored at 116% so the effective bone scale is `look["size"] / 1.16`. The Blender file opens at 150%.
+4. A shirt supplies rolled sleeves and the torso around an open front. Equip its matching `_front` panel or `bib`. The bib uses `wrap` below the waist. A half apron uses `waist` with the shirt front in place. Without an apron, add the selected trouser's `_upper` and `_belt` parts. A towel requires an apron. Follow the same combinations in Blender using collection viewport and render visibility. Avoid stacking complete bodies underneath the garment shells.
+5. When editing a garment, copy the boundary coordinates and vertex weights exactly. The neck has 64 shared positions and each cuff has 20. Each shirt and its front meet along 29 points. Each leg has a 64-point upper cut. The `Broad` key must match on neck, shirt, sleeves, front panel and bib. The lower apron, pocket and towel follow the passing thigh. Keep the contacts consistent across both builds.
+6. Use the primary color on the apron and the secondary on the shirt. With no apron the shirt takes the primary and its trim takes the secondary. Apply coordinated shades to trousers, shoes and towel. Preserve metal, coffee and crockery colors. `facepaint.py` generates one packed 1024² RGB map per head. Its red channel selects the swatch in `portrait_colors`. Use lossless encoding, nearest sampling and the supplied shader. Recheck the swatch mapping when authoring new paint. Drawing a mark as a raised mesh can create visible spikes in profile.
+
+### Checking the fit
+
+Run from the repository root with Godot 4.4.1 and Blender 5.3.1. The following PowerShell sequence creates only test outputs in `run/models`. It uses Blender's bundled NumPy and BVH implementation.
+
+```powershell
+New-Item -ItemType Directory -Force run/models | Out-Null
+godot --headless --path artwork/3d --script res://validate_fit.gd -- "--poses=$PWD/run/models/fit-poses.json"
+blender --background --factory-startup --python-exit-code 1 --python tools/three/check-fit.py
+godot --path artwork/3d res://fitting.tscn --resolution 1440x900 --disable-vsync -- "--fit=$PWD/run/models"
+```
+
+The reference run checked 576 equipment changes and 420 face and hair pairs. The geometry test sampled 88 pose and head-size combinations, with and without the tray, on both builds. It found zero crossings in 157,256 compatible part-pair checks. The test contracts triangles by 0.1% around their centers to allow edge contact. It excludes intentional head, hair, earring and palm connections, and does not check internal self-intersections, the floor, seats or other people. Treat these as sampled checks. Review new animation extremes, all four turns and the actual equipped look in motion.
+
+To rebuild the creator, save manual edits separately. Run `blender --background --factory-startup --python-exit-code 1 --python tools/three/wardrobe.py` in a clean checkout. It replaces the GLBs and manifest and writes `release/RRO-Fine-Contour.blend`. Run the checks above and `node tools/three/check.mjs`. Reopen the saved file, verify packed textures and collections, and update the copy under `artwork/source` with the same revision as the GLBs.
+
+### Next client work
+
+The creator currently saves locally. The 3D shift preview uses the catalog's animation rigs. Implement a versioned appearance record and server checks for owned equipment. Send just the selected cosmetic IDs, colors and authorized item IDs. Share the creator presenter between the equipment screen and floor. First retarget seated hips, feet, wrists, tool contacts and apron drape to these proportions. Add the retargeted poses to the fit test before switching the multiplayer actor. Verify the same character after a role switch, unequip, reconnect and late join on two clients.
 
 ## First five minutes
 
 1. Open [RRO-Model-Library.blend](../artwork/source/RRO-Model-Library.blend) in Blender 5.3.1. Scene 01 opens at frame 108. Scrub 0–168 or press Space. In scene 02 press Home to frame the library. Select a collection by code in the Outliner, or use Asset Browser → Current File to instance an asset. Save artist edits to a separate file before rebuilding.
 2. Open [the studio project](../artwork/3d/project.godot) in Godot 4.4.1 and press F5, or run `godot --path artwork/3d` from the repository root. On Windows the adjacent [launcher](../artwork/3d/Play%20Model%20Studio.cmd) checks for a local copy under `run/godot` and then PATH. The source archive excludes engine binaries.
-3. Click **Play the dining scene**. Drag horizontally to orbit, scroll to zoom, Q or E for a quarter turn, Space to pause, R to replay and H to hide the controls. Click the scene first if the search box has focus. Observe which walls disappear as they cross the camera.
+3. Click **Compare tiers**. Inspect both designs on one scale. Press B to shuffle and hide prices, B to reveal, and B to restore price order. Use **Show all** for original and event pieces. Press Escape to return. Select **Dining scene** to check walls and seating. Drag horizontally to orbit, scroll to zoom, Q or E for a quarter turn, Space to pause, R to replay and H to hide controls. Click the scene first if the search box has focus.
 4. Search for F066 and replay the sit from the side. F003 demonstrates booth entry, F215 a desk, and F057 a larger table. Cycle seats and switch designs. Change the person, uniform, palette and floor. Try I019 to see the tray on a character and C007 to compare idle and walk.
 5. Before editing, run the checks at the end. Keep test captures and the revision together. The interactive review project is separate from `apps/client-godot`.
 
@@ -23,9 +63,10 @@ The next client change is an orthographic 3D restaurant. Keep the overhead clien
 | I001–I045 | 45 | 31 bone-mounted items and 14 freestanding consumables. Keep the inventory icons in the UI. |
 | P001–P036 | 36 | World, service, course and event props. P015 represents a course. Individual recipes can reuse that model until they receive their own artwork. |
 | C001–C020 | 20 | Four staff appearances in each of five uniform silhouettes. Six palettes are applied at runtime. |
+| T001 | 1 | Kitchen tongs, a station prop excluded from purchasable inventory. |
 | P037–P076 and V001–V010 | 0 | Activity symbols, skill badges and earlier 2D graphics remain in the image library. |
 
-There are 377 modeled entries in the 427-entry directory, plus 229 alternate designs. This count covers the current catalog. Future recipes, staff actions and effects need their own production entries.
+The catalog includes 377 modeled entries in the 427-entry directory, 229 alternate designs and T001. Run `node tools/three/families.mjs` after directory changes. It creates [61 comparison groups](../artwork/3d/families.json), including 30 six-collection furniture families. Future recipes, staff actions and effects need their own production entries.
 
 Use `id` to join the relevant gameplay table. Use `key` for model lookup, for example `F001` and `F001-alt` both resolve to `table-two`. A placed object's unique identifier is separate. Store a validated visual variant with the placement. Missing values on old saves mean `standard`. Derive the art lookup locally. The server should never accept a file path or a cost supplied by the client. Map construction through the surface, wall style and opening type, or utility ID. See [catalog.mjs](../tools/three/catalog.mjs) for the exact ordering.
 
@@ -33,10 +74,10 @@ Use `id` to join the relevant gameplay table. Use `key` for model lookup, for ex
 
 ### 1. Load assets and reproduce the studio camera
 
-- Stage only the models, index and runtime helpers in a client build step. Keep the Blender file, source tools, review shots and studio interface outside the PCK. Preserve the current icon and overhead manifests. Fail the build on a missing file or checksum mismatch.
-- [library.gd](../artwork/3d/library.gd) reads raw GLBs with `GLTFDocument` and caches up to 22 templates. The studio keeps `models/.gdignore` to avoid a second import of every model. A normal PCK export can omit these raw resources. For the game, import staged GLBs as PackedScenes in a Godot-visible directory, explicitly package the JSON and update the loader. Alternatively, explicitly pack the exact raw bytes and test `FileAccess` and `GLTFDocument` in an exported build. Verify the loader with no checkout next to the executable.
+- `npm run stage:models` runs in the normal build. [stage.mjs](../tools/three/stage.mjs) verifies catalog hashes and copies the 607 GLBs as `.bin` files to the ignored `apps/client-godot/runtime3d/data` directory. It rewrites the staged index and copies the three runtime scripts. The export filter includes the data and index. Keep Blender sources, review shots and studio controls outside the PCK.
+- [library.gd](../artwork/3d/library.gd) reads raw buffers using `GLTFDocument` and caches up to 22 templates. The studio keeps `models/.gdignore` to avoid a second import. Test the exported game on a machine without the checkout.
 - Preserve linear vertex colors and the studio's Compatibility renderer conversion for painted materials. Keep floor textures and mipmaps, separate dye materials, metal roughness and emission. Check both light and dark palettes. Share immutable meshes. Apply staff colors through per-instance surface overrides. Load assets on demand, reuse floor meshes and measure frame times before selecting a cache size.
-- Add a view switch in `apps/client-godot/scripts/restaurant_floor.gd`. Start with a SubViewport, a Node3D root and a Camera3D using orthographic projection. Match [studio.gd](../artwork/3d/studio.gd) at 45° azimuth and 30° elevation for a 2:1 floor diamond. Keep the camera independent of object yaw. Rotate the camera by 90° per turn. Use depth testing and hide only walls between the viewer and the room.
+- In a shift click **3D floor**. [iso_room.gd](../apps/client-godot/scripts/iso_room.gd) reads presences, equipped item ids, layout, walls and incidents from the shift snapshot. Turn with Q and E, middle-drag to pan, scroll to zoom and press Home to reset. Match 45° azimuth and 30° elevation for a 2:1 floor diamond. Use **Overhead floor** to return. Construction editing, synchronized station actions and seat claims remain separate work.
 
 ### 2. Use one coordinate conversion
 
@@ -63,7 +104,7 @@ The seven-second studio loop is a pose reference. In gameplay, walk to entry, fa
 
 ### 4. Share the rig between the room and equipment preview
 
-Each rig has 16 bones, including an apron joint, and five sampled actions named `Idle`, `Walk`, `Sit`, `Seated` and `Stand`. Use [rig.py](../tools/three/rig.py) for rest proportions. These are stylized rigid weights. Test elbows, knees, apron folds and held gear at extreme poses. Eating, carrying a level tray, working a station and multi-person avoidance require follow-up animation or hand targets.
+The catalog rigs have 16 bones, including an apron joint, and five sampled actions named `Idle`, `Walk`, `Sit`, `Seated` and `Stand`. See [rig.py](../tools/three/rig.py) for their rest proportions. [motion.gd](../artwork/3d/motion.gd) binds equipment to hand targets and solves the arm links. [work.gd](../artwork/3d/work.gd) defines the station-local targets and timing. Try F133 and press A to cycle prep, plating and garnish. Test F027 for flipping, F034 for washing, F024 for entering an order and F005 for a bell. Check contacts at both extremes of the loop. The procedural station clips run in the studio.
 
 Use one presenter in `main.gd`, `inventory_panel.gd` and the restaurant. The inventory can render the same actor in a portrait SubViewport with a fixed camera and the existing 2D slots. Resolve the authoritative four-slot loadout for the active role. Call `tint` for the two uniform colors and `attach` for wearable entries. Each named part binds through a BoneAttachment3D and the inverse global rest transform. Shoes and gloves can span multiple bones. Track all links per slot and remove them before replacing an item. Consumables have no attachment. Test I003, I017 and I019 together, swap shoes, remove gear and reconnect a second player.
 
@@ -75,10 +116,12 @@ Run from the repository root with Node 24+ and Godot 4.4.1. Use a writable user 
 npm ci
 npm run verify
 godot --headless --path artwork/3d --script res://validate.gd
+node tools/three/live-fixture.mjs
+godot --headless --path apps/client-godot --script ../../tools/three/check-live.gd
 godot --path artwork/3d
 ```
 
-The [Node check](../tools/three/check.mjs) runs inside `validate:art`. It reconciles IDs, geometry buffers, hashes, embedded images, footprints, attachment names and actions. The [Godot test](../artwork/3d/validate.gd) imports the files, inspects meshes, samples every rig and palette, tries every wearable on C004, and checks the seat transform and facing of C004 at four quarter turns. The reference run loaded 606 models, 833 mesh instances, 20 rigs and 31 wearable items. All 1,240 seated transforms passed. Maximum measured foot drift during the sampled sit and stand clips was 0.259 mm.
+The [Node check](../tools/three/check.mjs) runs inside `validate:art`. It reconciles IDs, geometry buffers, hashes, embedded images, footprints, attachment names and actions. The [Godot test](../artwork/3d/validate.gd) loaded 607 models, 835 meshes, 20 rigs, 31 wearable items and T001. All 1,240 seated transforms passed. Maximum foot drift was 0.259 mm. The seven action types passed 106 station and action combinations at 49 samples each. The in-memory shift fixture checked 1,536 screen-to-floor projections, appearance changes, actor removal and the overhead switch. It does not test network replication.
 
 **Before enabling the new view by default**, review all 458 furniture designs from all four sides. Inspect F003, F004, F054, F063, F066, F075 and F215 with several occupants. Try a blocked exit, simultaneous claims, an interrupted departure, opposite camera angles and a late join. Confirm wearables on every uniform and check old saves, upgrade prices, floor effects and condition tints. Repeat tests on two clients and an exported Windows build away from the source tree. Record the commit, export hash, GPU, frame times, screenshots and remaining defects. The transform test cannot detect mesh intersections or prove multiplayer behavior.
 
@@ -89,6 +132,7 @@ The checked-in [Blender file](../artwork/source/RRO-Model-Library.blend) is edit
 ```sh
 npm ci --prefix tools/art
 node tools/three/catalog.mjs
+node tools/three/families.mjs
 blender --background --factory-startup --python-exit-code 1 --python tools/three/build.py -- scene render
 node tools/three/check.mjs
 godot --headless --path artwork/3d --script res://validate.gd

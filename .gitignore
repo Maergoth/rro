@@ -12,6 +12,7 @@ Thumbs.db
 coverage/
 apps/client-godot/.godot/
 apps/client-godot/build/
+apps/client-godot/runtime3d/
 __pycache__/
 *.blend[0-9]
 *.blend@

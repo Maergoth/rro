@@ -3,12 +3,15 @@ extends RefCounted
 ## Blender (x,y,z) in cells maps to (x,z,-y) in Godot, in metres.
 
 const ROOT := "res://models/"
+const Motion = preload("motion.gd")
 var data: Dictionary
 var index: Dictionary = {}
 var templates: Dictionary = {}
 var pigment := Shader.new()
+var base_path: String
 
-func _init() -> void:
+func _init(location: String=ROOT) -> void:
+	base_path=location
 	# The compatibility renderer lights in sRGB, glTF stores linear vertex colors.
 	pigment.code = """
 shader_type spatial;
@@ -26,7 +29,7 @@ void fragment(){
 	EMISSION = base * glow;
 }
 """
-	data = JSON.parse_string(FileAccess.get_file_as_string(ROOT + "catalog.json"))
+	data = JSON.parse_string(FileAccess.get_file_as_string(base_path + "catalog.json"))
 	for entry in data.models:
 		index[entry.key] = entry
 
@@ -35,8 +38,8 @@ func instantiate(key: String, cache := true) -> Node3D:
 		return templates[key].instantiate()
 	var importer := GLTFDocument.new()
 	var state := GLTFState.new()
-	var path := ROOT + str(index[key].file)
-	var status := importer.append_from_file(path, state)
+	var path := base_path + str(index[key].file)
+	var status := importer.append_from_buffer(FileAccess.get_file_as_bytes(path),path.get_base_dir(),state) if path.ends_with(".bin") else importer.append_from_file(path,state)
 	if status != OK:
 		push_error("Could not load " + path)
 		return null
@@ -105,17 +108,20 @@ func attach(actor: Node3D, key: String) -> void:
 		part.get_parent().remove_child(part)
 		link.add_child(part)
 		# Each item was modelled against the same neutral character.
-		part.transform = skel.get_bone_global_rest(bone).affine_inverse()
+		Motion.bind(actor,key,socket,part,skel.get_bone_global_rest(bone))
 	item.free()
 
 func tint(actor: Node3D, palette: int) -> void:
 	var colors: Dictionary = data.palettes[palette]
+	dye(actor,Color(colors.primary),Color(colors.secondary))
+
+func dye(actor: Node3D, primary: Color, secondary: Color) -> void:
 	for part in actor.find_children("*", "MeshInstance3D", true, false):
 		for i in part.mesh.get_surface_count():
 			var mat: Material = part.mesh.surface_get_material(i)
 			if mat.resource_name == "Dye_Primary" or mat.resource_name == "Dye_Trim":
 				var dye := mat.duplicate() as StandardMaterial3D
-				dye.albedo_color = Color(colors.primary if mat.resource_name == "Dye_Primary" else colors.secondary)
+				dye.albedo_color = primary if mat.resource_name == "Dye_Primary" else secondary
 				part.set_surface_override_material(i, dye)
 
 static func sample(actor: Node3D, clip: String, seconds: float) -> void:
@@ -124,6 +130,7 @@ static func sample(actor: Node3D, clip: String, seconds: float) -> void:
 		player.play(clip)
 		player.pause()
 	player.seek(clampf(seconds, 0, player.get_animation(clip).length), true)
+	Motion.carry(actor,clip,seconds)
 
 func perform(time: float, actor: Node3D, model: Node3D, entry: Dictionary, seat: int) -> String:
 	var frame := fposmod(time * 24.0, 168.0)

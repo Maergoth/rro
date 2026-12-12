@@ -1,16 +1,33 @@
 # Rush & Revenue Online
 
-Rush & Revenue Online is a native restaurant MMORPG in development. Choose a region and a hospitality role, join a live shift, dine as a guest, or build and run a restaurant. This is the `rro.v1` source alpha, version `1.0.0-alpha.2`. The Godot client currently uses an overhead floor view and a TypeScript server owns the simulation.
+Rush & Revenue Online is a native restaurant MMORPG in development. Choose a region and a hospitality role, join a live shift, dine as a guest, or build and run a restaurant. This is the `rro.v1` source alpha, version `1.0.0-alpha.2`. The TypeScript server owns the simulation. The Godot client opens overhead and offers a 3D floor during shifts when its models are staged.
 
 ## Start here for the art pass
 
+**[Open the Fine contour character creator on Windows](artwork/3d/Create%20character.cmd)** from a local checkout, or run `godot --path artwork/3d res://fitting.tscn` with Godot 4.4.1. [Edit the shared rig in Blender](artwork/source/RRO-Fine-Contour.blend). The creator runs offline.
+
+![Full character and portrait in the Fine contour creator](artwork/review/creator.png)
+
+1. Pick **Female** or **Male**, then **Faces**. Drag to orbit the ten heads together. Click a face and choose **Profile** for two simultaneous angles. Try **Salon** or **Barber** for twenty hairstyles. The dropdown also offers a shaved head. Choose a build, one of 14 skin tones, a hair color and optional facial hair. Head size defaults to 150% and adjusts from 100% to 160%.
+2. In **Clothes**, change the shirt, apron, trousers, shoes and accessories. Use the two color pickers on either tab. Both colors persist across outfit changes. **Save** and **Load** use one local slot. The selection stays separate from your online account.
+3. Inspect **Both sides** and **Torso**. Pause **Walk** near the widest stride and switch aprons. Try **Reach** from the side, then **Game angle** beside F048. Drag to orbit, scroll to zoom, right-drag vertically to pan, Q or E to turn and Space for the turntable.
+4. The [61 parts](artwork/3d/wardrobe/index.json) share one skeleton per character. Follow [the wardrobe handoff](docs/MODEL_HANDOFF.md#fine-contour-wardrobe) for the UV paint, garment boundaries, verification and next client steps.
+
+[Female faces](artwork/review/faces.png) · [Male faces](artwork/review/faces-men.png) · [Salon](artwork/review/hairstyles.png) · [Barber](artwork/review/barber.png) · [Face profile](artwork/review/profile-detail.png) · [Uniform colors](artwork/review/uniform.png) · [Café scale](artwork/review/fitting-isometric.png)
+
+### Compare furniture and test interactions
+
 **[Open the Blender library](artwork/source/RRO-Model-Library.blend)** or **[launch the 3D model studio on Windows](artwork/3d/Play%20Model%20Studio.cmd)** from a local checkout. The studio uses Godot 4.4.1. You can also open [project.godot](artwork/3d/project.godot) and press F5. The [coding handoff](docs/MODEL_HANDOFF.md) covers the scene, tools, seating, equipment, tests and remaining multiplayer work.
 
-![Three guests and a server in the orthographic Godot model studio](artwork/review/model-studio.png)
+![Paired furniture designs at a common scale](artwork/review/compare-tiers.png)
 
 In **Blender**, press Space in scene 01 to see a guest bend, sit, move the chair and stand. Switch to scene 02 and press Home to see the library. In **Godot**, try F066 for a single chair, F003 for a booth and F215 for a desk. Click Replay, drag to orbit or press Q and E to inspect the four sides. Select I019 and change the uniform to see equipment follow the body.
 
-The [model catalog](artwork/3d/models/catalog.json) has **606 GLBs** covering 377 directory entries. All 229 furniture definitions have two designs. There are 47 construction pieces, 45 inventory objects, 36 props and 20 rigged staff models. The 40 activity and skill symbols and ten original 2D graphics stay in the image set. The separate studio runs offline. The live alpha still uses its overhead renderer.
+Select **Compare tiers** or press C outside the search box. Compare A and B at one scale, show the original and event pieces with **Show all**, and try **Blind test** to judge visual progression before revealing prices. Left and right change families, Q and E rotate the group, B cycles the blind test and Escape returns. The [61 groups](artwork/3d/families.json) include 30 furniture families with six collections apiece.
+
+Choose **Kitchen actions**, **Tongs** or a model under **Work stations**. Press A to cycle the selected station's actions. Try F133 for prep, plating and garnish, F027 for a pancake flip, F034 for washing, F024 for the till and F005 for the bell.
+
+The [model catalog](artwork/3d/models/catalog.json) has **607 GLBs** covering 377 directory entries, 229 alternate furniture designs and one station prop, T001. The 377 entries include 229 furniture definitions, 47 construction pieces, 45 inventory items, 36 props and 20 rigged staff. The 40 activity and skill symbols and ten original 2D graphics stay in the image set. The creator has its own index.
 
 ### Prices, effects and 2D references
 
@@ -55,16 +72,19 @@ Work from `agent/sprite-catalog` or a branch containing its assets. **Read [the 
    npm ci
    npm run verify
    godot --headless --path artwork/3d --script res://validate.gd
+   godot --headless --path artwork/3d --script res://validate_fit.gd
    godot --headless --path apps/client-godot --import
    godot --headless --path apps/client-godot --script ../../tools/check-sprite-bindings.gd
    godot --headless --path apps/client-godot --quit-after 10
+   node tools/three/live-fixture.mjs
+   godot --headless --path apps/client-godot --script ../../tools/three/check-live.gd
    ```
 
-   Expect 33 project tests, 229 furniture textures, 45 equipment icons and 916 grid hit tests. The hit tests exercise the current selection code. They cannot prove how isometric images line up on screen. Investigate a failed digest before regenerating any manifest.
+   Expect 34 project tests, 229 furniture textures, 45 equipment icons, 916 overhead grid hit tests, 1,536 3D projection samples, 576 wardrobe swaps and 420 face and hair pairings. Run the [Blender intersection test](docs/MODEL_HANDOFF.md#checking-the-fit) for geometry changes. Investigate a failed digest before regenerating any manifest.
 
-2. **RRO-501/502 · Import and projection.** Stage catalog-listed GLBs in the client, package the resource index and verify the PCK. Reuse [library.gd](artwork/3d/library.gd) and the [studio camera](artwork/3d/studio.gd) behind a view switch in `restaurant_floor.gd`. Use one grid transform for placement, ray picking, agents and preview. Keep the Blender source, studio UI and reference sheets out of the game.
+2. **RRO-501/502 · Import and projection.** Run `npm run stage:models` after catalog changes. The normal build already does this. Join a shift and click **3D floor**. Try Q, E, middle-drag, scroll and Home. Verify the packaged resources on a machine without the checkout. Extend [iso_room.gd](apps/client-godot/scripts/iso_room.gd) for placement, ray picking and construction previews. Keep studio files outside the game.
 3. **Test a room.** Start with F001, F065, F137, F229 and a door. Check the same placement in both designs through four turns, including corners and occlusion. Respect the server's 0.5 m cell and collision rules. Save a visual variant independently of the definition ID with the original design as the default for old layouts. Both designs must use the same prices and stats. Add thumbnails to `builder_palette.gd`.
-4. **Test a person.** Share one rig and equipment presenter between `inventory_panel.gd`, `main.gd` and `restaurant_floor.gd`. Show an orthographic portrait in the shop. Bind the authoritative four-slot role loadout. Try a tray and pad together, swap shoes, sit, change roles and relog. Clear old attachments on unequip. Check appearance, seat claims and departures on a second client.
+4. **Test a person.** Start with [wardrobe.gd](artwork/3d/wardrobe.gd) and [appearance.gd](artwork/3d/appearance.gd). Use `outfit`, `equip`, `style` and `pose` in that order. Store ids and color choices. Keep the head, hair, clothes and accessories swappable. Retarget seating and station motions to the creator's proportions. Share the presenter between `inventory_panel.gd`, `main.gd` and `restaurant_floor.gd`. Bind the authoritative four-slot role loadout. Try a tray and pad together, swap shoes, sit, change roles and relog. Verify appearance, claims and departures on a second client.
 5. **Sign off visually.** Inspect 458 designs from four sides. Check seams, wall cutaways, chair clearance, feet, condition tints and wearable alignment. Test a crowded table and bench with an occupied aisle. Repeat resource tests in a real exported Windows client without loose files. Attach the revision, test logs, screenshots and export hash. Record missing proof in the handoff.
 6. **Then advance the simulation.** Follow the [two-player and service milestones](docs/IMPLEMENTATION_PLAN.md#3-make-a-two-player-shift-reliable). The [shift tradeoffs](docs/SHIFT_TRADEOFFS.md) include numeric material, maintenance, equipment and staffing choices with worked tests. [Proposed tuning](planning/shift-tradeoffs.json) is disabled. Keep it outside active packs until the server tracks actual exposure and balance tests pass.
 
@@ -97,7 +117,7 @@ The server, Windows controls, content packs, comprehensive design document and 2
 | Art | All 229 overhead furniture PNGs and 45 icons bound in the native client. See the source sets and gallery above for isometric work. |
 | Extensibility | Versioned packs, stable IDs, content hash, role inheritance hooks, seasonal events/modifiers, generated typed server content |
 | Operations | Hidden Windows server start, health polling, graceful tokenized stop, exact-PID fallback, separate server/client/source artifacts |
-| Verification | Strict TypeScript, zero-error/zero-warning Godot analysis, Godot 4.4.1 headless import and texture checks, data invariants, and 33 server/integration tests |
+| Verification | Strict TypeScript, zero-error/zero-warning Godot analysis, Godot 4.4.1 headless import and texture checks, data invariants, and 34 server/integration tests |
 
 ## Runtime architecture
 

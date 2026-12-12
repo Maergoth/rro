@@ -142,7 +142,7 @@ def person_coords(v):
 
 def make_mesh(name,parts,entry,collection):
     vs,ns,cols,faces,smooth,idx,materials,weights=[],[],[],[],[],[],[],{}
-    avatar=entry["kind"]=="Crew" or entry.get("wearable")
+    avatar=entry["kind"]=="Crew" or (entry.get("wearable") and not entry.get("gripSpace"))
     offset=0
     for p in parts:
         pts,nrm,fs,shade=form(p)

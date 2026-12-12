@@ -60,15 +60,19 @@ def build(m,export):
         name=part["component"]
         group=name if mount or name.startswith("Chair") else "Mesh"
         groups.setdefault(group,[]).append(part)
-    if mount:m["mounts"]=list(groups)
+    if mount:m["mounts"]=[k for k in groups if k!="Tine"]
+    pieces={}
     for name,items in groups.items():
         obj,verts=make_mesh(code+"_"+name,items,m,col)
         obj.parent=root
+        pieces[name]=obj
         if actor:
             skin=obj.modifiers.new("Staff weights","ARMATURE")
             skin.object=root
         if mount:obj["socket"]=name
         points.append(verts)
+    if "Tine" in pieces:
+        pieces["Tine"].parent=pieces["Hand_R"]
     if actor:animate(root)
     for i,seat in enumerate(m.get("seats",[])):
         mark=empty(code+"_Seat%02d"%(i+1),col)

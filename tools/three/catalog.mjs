@@ -8,6 +8,7 @@ import {decor} from "../art/decor.mjs";
 import {building,utility} from "../art/building.mjs";
 import {character,wearable} from "../art/character.mjs";
 import {consumable,prop} from "./props.mjs";
+import {kitchenTool} from "./tools.mjs";
 import fs from "node:fs";
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
@@ -18,6 +19,7 @@ const {furniture,roleItems}=read("planning/art-production"),dir="run/models/";
 const spec=read("packages/game-data/core/construction"),looks=read("packages/game-data/core/appearance");
 global.window={};await import("../../artwork/directory-data.js");
 const rows=window.DIRECTORY.rows;
+rows.push({code:"T001",id:"kitchen-tongs",name:"Kitchen Tongs",group:"Station tools",kind:"Inventory"});
 const batch=[];
 fs.mkdirSync(dir,{recursive:true});
 function put(code,s,extra={}){
@@ -137,9 +139,19 @@ for(const [i,f] of spec.surfaces.entries()){
 }
 for(const it of roleItems){
   const s=scene({mesh:true,person:0,outfit:"classic"});
+  if([19,28,30,34].includes(it.sequence)){
+    kitchenTool(s,it.sequence);
+    put(code("I",it.sequence),s,{wearable:true,gripSpace:true});
+    continue;
+  }
   if(it.kind==="equipment")wearable(s,it.sequence);
   else consumable(s,it.sequence);
   put(code("I",it.sequence),s,{wearable:it.kind==="equipment"});
+}
+{
+  const s=scene({mesh:true});
+  kitchenTool(s,0);
+  put("T001",s,{wearable:true,gripSpace:true,stationTool:true});
 }
 for(let i=1;i<=36;i++){
   const s=scene({mesh:true});

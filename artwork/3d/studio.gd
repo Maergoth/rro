@@ -1,5 +1,6 @@
 extends Node3D
 const Library = preload("res://library.gd")
+const Work = preload("res://work.gd")
 const WIDTH := 344.0
 const INK := Color("#173d37")
 const PAPER := Color("#fffaf0")
@@ -10,7 +11,7 @@ const LIGHT := Color("#dce7d9")
 var lib = Library.new()
 var lens := Camera3D.new()
 var space := Node3D.new()
-var selected := "F054"
+var selected := "F132"
 var menu := OptionButton.new()
 var lookup := LineEdit.new()
 var items := ItemList.new()
@@ -27,7 +28,7 @@ var angle := PI / 4
 var center := Vector3(0, .81, 0)
 var zoom := 1.0
 var extent := 4.6
-var hero := true
+var hero := false
 var paused := false
 var pose := "Service"
 var slot := 3
@@ -45,6 +46,9 @@ var fullscreen_art := false
 var gui := CanvasLayer.new()
 var proof := ""
 var clock_mode := "Loop"
+var comparison := preload("res://compare.gd").new()
+var action := ""
+var work: Node3D
 
 func style(col: Color, radius := 9) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -110,11 +114,22 @@ func build_ui() -> void:
 	rail.offset_right = -20
 	rail.offset_top = 23
 	rail.offset_bottom = -23
-	rail.add_theme_constant_override("separation",10)
+	rail.add_theme_constant_override("separation",8)
 	rail.add_child(font(Label.new(),"RUSH  &  REVENUE     /     3D",14,Color("#aa4d32")))
 	rail.add_child(font(Label.new(),"Model studio",32,INK,true))
-	button(rail,"Play the dining scene",rehearse,true)
-	option(rail,menu,["All 606 models","Seating","Furniture","Inventory","Construction","Props & symbols","Crew"],func(_i):refresh_list())
+	var start:=HBoxContainer.new()
+	rail.add_child(start)
+	button(start,"Dining scene",rehearse,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	button(start,"Creator",func():get_tree().change_scene_to_file("res://fitting.tscn")).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var views:=HBoxContainer.new()
+	rail.add_child(views)
+	button(views,"Compare tiers",func():comparison.open(selected)).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	button(views,"Game angle",func():open_creator_view(3),true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var shortcuts:=HBoxContainer.new()
+	rail.add_child(shortcuts)
+	button(shortcuts,"Kitchen actions",demo_work,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	button(shortcuts,"Tongs",func():demo_work("T001")).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	option(rail,menu,["All %d models"%lib.index.size(),"Seating","Furniture","Inventory","Construction","Props & symbols","Crew","Work stations"],func(_i):refresh_list())
 	lookup.placeholder_text = "Find a model or ID"
 	lookup.add_theme_stylebox_override("normal",style(LIGHT))
 	lookup.add_theme_stylebox_override("focus",style(Color("#cadfce")))
@@ -183,7 +198,8 @@ func refresh_list() -> void:
 	for key in lib.index:
 		var m: Dictionary = lib.index[key]
 		if menu.selected == 1 and m.get("seats",[]).is_empty():continue
-		if menu.selected > 1 and m.kind != k:continue
+		if menu.selected==7 and Work.for_key(key).is_empty():continue
+		if menu.selected > 1 and menu.selected!=7 and m.kind != k:continue
 		var second: bool = key.ends_with("-alt")
 		var desc: String = m.code + (" B" if second else "") + "   " + m.name
 		var haystack := str(desc," ",m.id," ",m.category," ",m.get("variant","")," ",m.key).to_lower().replace("-"," ")
@@ -199,7 +215,12 @@ func refresh_list() -> void:
 
 func pick(i: int) -> void:
 	if i < 0 or i >= items.item_count:return
-	selected=items.get_item_metadata(i)
+	pick_key(items.get_item_metadata(i))
+
+func pick_key(key: String) -> void:
+	selected=key
+	action=""
+	if menu.selected==7 and not Work.for_key(key).is_empty():action=Work.for_key(key)[0]
 	hero=false
 	slot=0
 	timer=4.5
@@ -207,12 +228,37 @@ func pick(i: int) -> void:
 	clock_mode="Loop"
 	zoom=1
 	angle=PI/4
+	if action!="":angle=1.02 if action=="Till" else 2.33
 	if selected.begins_with("C"):
 		current_code=selected
 		person.select(int(selected.substr(1))-1)
+	refresh_list()
 	rebuild()
 
+func demo_work(code: String="I028") -> void:
+	menu.select(7)
+	lookup.clear()
+	current_code="C010"
+	person.select(9)
+	pick_key(code)
+	timer=0.0
+
+func cycle_action() -> void:
+	var options:=Work.for_key(selected)
+	var next:=options.find(action)+1
+	action=options[next] if next<options.size() else ""
+	timer=0.0
+	paused=false
+	zoom=1.0
+	angle=(1.02 if action=="Till" else 2.33) if action!="" else PI/4
+	rebuild()
+
+func open_creator_view(view: int) -> void:
+	get_tree().set_meta("creator_view",view)
+	get_tree().change_scene_to_file("res://fitting.tscn")
+
 func rehearse() -> void:
+	action=""
 	hero=true
 	slot=3
 	timer=0
@@ -284,6 +330,7 @@ func restaurant() -> void:
 func rebuild() -> void:
 	loading=true
 	for child in space.get_children():child.free()
+	work=null
 	avatar=null
 	piece=null
 	companions.clear()
@@ -294,6 +341,23 @@ func rebuild() -> void:
 	var body: bool=meta.kind=="Crew" or meta.get("wearable",false)
 	caption.text= "SERVICE REHEARSAL     /     24 FPS" if hero else str(selected.to_upper(),"    /    ",str(meta.category).to_upper())
 	heading.text="A table for three" if hero else str(meta.name)
+	if not action.is_empty():
+		var work_key: String=Work.demo_station(selected)
+		piece=add_model(work_key)
+		work=Work.new()
+		space.add_child(work)
+		work.start(lib,selected,action,current_code,colors.selected)
+		avatar=work.person
+		caption.text=lib.index[work_key].name.to_upper()+"   /   "+work_key
+		heading.text=Work.NAMES[action]
+		center=Vector3(0,.86,work.anchor.z*.53)
+		extent=3.35
+		floor_set(5,5)
+		ui_controls()
+		loading=false
+		update_frame()
+		refresh_camera()
+		return
 	if not body:piece=add_model(selected)
 	center=Vector3(0,.77,0)
 	extent=4.5
@@ -361,11 +425,17 @@ func ui_controls() -> void:
 	button(controls,"Turn right",func():angle+=PI*.5;refresh_camera())
 	if avatar:
 		pause_button=button(controls,"Resume" if paused else "Pause",hold)
-		if not meta.get("seats",[]).is_empty():
+		if work:
+			button(controls,"Replay",restart)
+		elif not meta.get("seats",[]).is_empty():
 			button(controls,"Replay",restart,true)
 			if not hero and meta.seats.size()>1:
 				button(controls,"Seat %d / %d"%[slot+1,meta.seats.size()],next_seat)
 		else:button(controls,"Idle" if clock_mode=="Walk" else "Walk",set_pose,true)
+	var act:=Work.for_key(selected)
+	if not act.is_empty() and not hero:
+		var next:=act.find(action)+1
+		button(controls,Work.NAMES[act[next]] if next<act.size() else "View model",cycle_action,true)
 	if meta.kind=="Furniture" and not hero:
 		button(controls,"Design B" if not selected.ends_with("-alt") else "Design A",choose_variant,true)
 
@@ -381,7 +451,10 @@ func refresh_camera() -> void:
 
 func update_frame() -> void:
 	pose="Model"
-	if avatar:
+	if work:
+		work.sample(timer)
+		pose=action
+	elif avatar:
 		if not meta.get("seats",[]).is_empty():
 			pose=lib.perform(timer,avatar,piece,meta,slot)
 		else:
@@ -392,6 +465,9 @@ func update_frame() -> void:
 	state_label.text=("%s   /   "%pose if avatar else "")+"Orthographic   ·   Drag to orbit   ·   Scroll to zoom"
 
 func _unhandled_input(event: InputEvent) -> void:
+	if comparison.visible:
+		comparison.input_event(event)
+		return
 	if event is InputEventMouseButton:
 		if event.button_index==MOUSE_BUTTON_LEFT:dragging=event.pressed
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN] and event.pressed:
@@ -401,17 +477,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		angle-=event.relative.x*.008
 		refresh_camera()
 	if event is InputEventKey and event.pressed and not event.echo and not lookup.has_focus():
+		if event.keycode==KEY_C:
+			comparison.open(selected)
+			return
 		if event.keycode==KEY_H:
 			fullscreen_art=not fullscreen_art
 			gui.visible=not fullscreen_art
 			refresh_camera()
 		if event.keycode==KEY_SPACE and avatar:hold()
 		if event.keycode==KEY_R and avatar:restart()
+		if event.keycode==KEY_A and not Work.for_key(selected).is_empty():cycle_action()
 		if event.keycode==KEY_Q:angle-=PI*.5;refresh_camera()
 		if event.keycode==KEY_E:angle+=PI*.5;refresh_camera()
 
 func _process(delta: float) -> void:
-	if loading or paused:return
+	if loading or paused or comparison.visible:return
 	timer+=delta
 	update_frame()
 
@@ -443,14 +523,63 @@ func _ready() -> void:
 	fill.light_energy=.2
 	add_child(fill)
 	build_ui()
+	add_child(comparison)
+	comparison.setup(self)
 	rebuild()
 	get_viewport().size_changed.connect(refresh_camera)
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--compare="):
+			comparison.open(arg.trim_prefix("--compare="))
+		if arg.begins_with("--review="):
+			review(arg.trim_prefix("--review="))
+		if arg.begins_with("--actions="):
+			action_proof(arg.trim_prefix("--actions="))
 		if arg.begins_with("--proof="):
 			proof=arg.trim_prefix("--proof=")
 			captures()
 		if arg.begins_with("--reel="):
 			reel(arg.trim_prefix("--reel="))
+
+func action_proof(folder: String) -> void:
+	demo_work()
+	for key in ["I028","T001","I030","I034","I025","F005","F095"]:
+		pick_key(key)
+		paused=true
+		var worst:=0.0
+		for i in 101:
+			work.sample(work.time_seconds*i/100.0)
+			worst=maxf(worst,work.reach_error)
+		print(key," max reach residual ",worst)
+		timer=work.time_seconds*({"I028":.3,"T001":.415,"I030":.415,"I034":.52,"I025":.45,"F005":.25,"F095":.85}[key])
+		update_frame()
+		await snapshot(folder,"work-"+key)
+	menu.select(0)
+	for key in ["T001","I028","I019","I017","I034","I030"]:
+		pick_key(key)
+		paused=true
+		angle=-.8 if key in ["T001","I028","I017","I034"] else .8
+		refresh_camera()
+		await snapshot(folder,"carry-"+key)
+	rehearse()
+	paused=true
+	timer=4.5
+	update_frame()
+	await snapshot(folder,"new-hero")
+	get_tree().quit()
+
+func review(folder: String) -> void:
+	paused=true
+	for k in ["F054","F003","F132","F216","B001","I019"]:
+		comparison.open(k)
+		await snapshot(folder,"compare-"+k)
+		comparison.close()
+	get_tree().quit()
+
+func snapshot(folder: String,file: String) -> void:
+	for n in 4:await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var result:=get_viewport().get_texture().get_image().save_png(folder+"/"+file+".png")
+	if result!=OK:get_tree().quit(1)
 
 func reel(folder: String) -> void:
 	paused=true

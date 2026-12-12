@@ -1,0 +1,5840 @@
+[
+  {
+    "label": "Cafe Two-Top",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F001",
+        "title": "Walnut Two-Top",
+        "tier": "Core",
+        "price": 36000,
+        "line": false,
+        "style": "Heritage",
+        "stats": {
+          "Seats": 2,
+          "Ambience": 2
+        }
+      },
+      {
+        "key": "F047",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 44600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 1,
+          "Cleanability": 11,
+          "Reliability": 8,
+          "Seats": 2,
+          "Turnover": 3
+        },
+        "upkeep": "$1.94",
+        "durability": 68
+      },
+      {
+        "key": "F227",
+        "title": "Tomato Patio Two-Top",
+        "tier": "Core",
+        "price": 52000,
+        "line": false,
+        "style": "Diner",
+        "stats": {
+          "Seats": 2,
+          "Ambience": 4,
+          "Turnover": 1
+        }
+      },
+      {
+        "key": "F052",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 60800,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 9,
+          "Cleanability": 3,
+          "Reliability": 3,
+          "Seats": 2,
+          "Turnover": 3
+        },
+        "upkeep": "$2.70",
+        "durability": 64
+      },
+      {
+        "key": "F049",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 69400,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 2,
+          "Cleanability": 9,
+          "Reliability": 13,
+          "Seats": 2,
+          "Turnover": 3
+        },
+        "upkeep": "$2.94",
+        "durability": 82
+      },
+      {
+        "key": "F050",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 73200,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 9,
+          "Ambience": 5,
+          "Cleanability": 6,
+          "Reliability": 5,
+          "Seats": 2,
+          "Turnover": 3
+        },
+        "upkeep": "$3.22",
+        "durability": 72
+      },
+      {
+        "key": "F017",
+        "title": "Oak Two-Top",
+        "tier": "Premium",
+        "price": 78000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 4,
+          "Cleanability": 8,
+          "Reliability": 9,
+          "Seats": 2,
+          "Turnover": 2
+        },
+        "upkeep": "$3.37",
+        "durability": 92
+      },
+      {
+        "key": "F048",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 79400,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 8,
+          "Cleanability": 4,
+          "Reliability": 7,
+          "Seats": 2,
+          "Turnover": 3
+        },
+        "upkeep": "$3.46",
+        "durability": 74
+      },
+      {
+        "key": "F051",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 89900,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 3,
+          "Cleanability": 7,
+          "Reliability": 6,
+          "Seats": 3,
+          "Turnover": 4
+        },
+        "upkeep": "$3.94",
+        "durability": 75
+      }
+    ]
+  },
+  {
+    "label": "Family Four-Top",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F002",
+        "title": "Oak Four-Top",
+        "tier": "Core",
+        "price": 62000,
+        "line": false,
+        "style": "Heritage",
+        "stats": {
+          "Seats": 4,
+          "Ambience": 2
+        }
+      },
+      {
+        "key": "F053",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 77800,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 2,
+          "Cleanability": 10,
+          "Reliability": 9,
+          "Seats": 4,
+          "Turnover": 1
+        },
+        "upkeep": "$3.36",
+        "durability": 72
+      },
+      {
+        "key": "F058",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 105800,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 10,
+          "Cleanability": 2,
+          "Reliability": 4,
+          "Seats": 4,
+          "Turnover": 1
+        },
+        "upkeep": "$4.68",
+        "durability": 68
+      },
+      {
+        "key": "F055",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 121000,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 3,
+          "Cleanability": 8,
+          "Reliability": 14,
+          "Seats": 4,
+          "Turnover": 1
+        },
+        "upkeep": "$5.11",
+        "durability": 86
+      },
+      {
+        "key": "F056",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 127400,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 10,
+          "Ambience": 6,
+          "Cleanability": 5,
+          "Reliability": 6,
+          "Seats": 4,
+          "Turnover": 1
+        },
+        "upkeep": "$5.58",
+        "durability": 76
+      },
+      {
+        "key": "F054",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 138200,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 9,
+          "Cleanability": 3,
+          "Reliability": 8,
+          "Seats": 4,
+          "Turnover": 1
+        },
+        "upkeep": "$6.00",
+        "durability": 78
+      },
+      {
+        "key": "F018",
+        "title": "Walnut Four-Top",
+        "tier": "Premium",
+        "price": 142000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 7,
+          "Cleanability": 5,
+          "Reliability": 8,
+          "Seats": 4
+        },
+        "upkeep": "$6.16",
+        "durability": 92
+      },
+      {
+        "key": "F057",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 156600,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 4,
+          "Cleanability": 6,
+          "Reliability": 7,
+          "Seats": 5,
+          "Turnover": 1
+        },
+        "upkeep": "$6.83",
+        "durability": 79
+      }
+    ]
+  },
+  {
+    "label": "Communal Table",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F059",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 142600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 5,
+          "Cleanability": 8,
+          "Reliability": 10,
+          "Seats": 7,
+          "Community": 5,
+          "Turnover": -2
+        },
+        "upkeep": "$6.13",
+        "durability": 76
+      },
+      {
+        "key": "F064",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 194000,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 13,
+          "Cleanability": 0,
+          "Reliability": 5,
+          "Seats": 7,
+          "Community": 5,
+          "Turnover": -2
+        },
+        "upkeep": "$8.54",
+        "durability": 72
+      },
+      {
+        "key": "F061",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 221800,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 6,
+          "Cleanability": 6,
+          "Reliability": 15,
+          "Seats": 8,
+          "Community": 6,
+          "Turnover": -2
+        },
+        "upkeep": "$9.32",
+        "durability": 90
+      },
+      {
+        "key": "F062",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 233600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 11,
+          "Ambience": 9,
+          "Cleanability": 3,
+          "Reliability": 7,
+          "Seats": 8,
+          "Community": 6,
+          "Turnover": -2
+        },
+        "upkeep": "$10.18",
+        "durability": 80
+      },
+      {
+        "key": "F060",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 253400,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 9,
+          "Ambience": 12,
+          "Cleanability": 1,
+          "Reliability": 9,
+          "Seats": 8,
+          "Community": 6,
+          "Turnover": -2
+        },
+        "upkeep": "$10.95",
+        "durability": 82
+      },
+      {
+        "key": "F063",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 287100,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 7,
+          "Cleanability": 4,
+          "Reliability": 8,
+          "Seats": 10,
+          "Community": 8,
+          "Turnover": -3
+        },
+        "upkeep": "$12.46",
+        "durability": 83
+      }
+    ]
+  },
+  {
+    "label": "Dining Chair",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F065",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 22300,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 0,
+          "Cleanability": 12,
+          "Reliability": 8,
+          "Seats": 1,
+          "Turnover": 1
+        },
+        "upkeep": "$0.97",
+        "durability": 64
+      },
+      {
+        "key": "F020",
+        "title": "Commercial Dining Chair",
+        "tier": "Commercial",
+        "price": 24000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 1,
+          "Cleanability": 10,
+          "Reliability": 12,
+          "Seats": 1,
+          "Durability": 5
+        },
+        "upkeep": "$1.02",
+        "durability": 78
+      },
+      {
+        "key": "F070",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 30400,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 8,
+          "Cleanability": 4,
+          "Reliability": 3,
+          "Seats": 1,
+          "Turnover": 1
+        },
+        "upkeep": "$1.35",
+        "durability": 60
+      },
+      {
+        "key": "F067",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 34700,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 1,
+          "Cleanability": 10,
+          "Reliability": 13,
+          "Seats": 1,
+          "Turnover": 1
+        },
+        "upkeep": "$1.47",
+        "durability": 78
+      },
+      {
+        "key": "F068",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 36600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 10,
+          "Ambience": 4,
+          "Cleanability": 7,
+          "Reliability": 5,
+          "Seats": 1,
+          "Turnover": 1
+        },
+        "upkeep": "$1.61",
+        "durability": 68
+      },
+      {
+        "key": "F066",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 39700,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 7,
+          "Cleanability": 5,
+          "Reliability": 7,
+          "Seats": 1,
+          "Turnover": 1
+        },
+        "upkeep": "$1.73",
+        "durability": 70
+      },
+      {
+        "key": "F069",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 45000,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 2,
+          "Cleanability": 8,
+          "Reliability": 6,
+          "Seats": 1,
+          "Turnover": 1
+        },
+        "upkeep": "$1.97",
+        "durability": 71
+      },
+      {
+        "key": "F021",
+        "title": "Premium Dining Chair",
+        "tier": "Premium",
+        "price": 52000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 3,
+          "Cleanability": 6,
+          "Reliability": 9,
+          "Seats": 1
+        },
+        "upkeep": "$2.25",
+        "durability": 92
+      }
+    ]
+  },
+  {
+    "label": "Dining Booth",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F003",
+        "title": "Tomato Vinyl Booth",
+        "tier": "Core",
+        "price": 94000,
+        "line": false,
+        "style": "Diner",
+        "stats": {
+          "Seats": 4,
+          "Ambience": 5,
+          "Turnover": -1
+        }
+      },
+      {
+        "key": "F071",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 110900,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 4,
+          "Cleanability": 7,
+          "Reliability": 8,
+          "Seats": 4,
+          "Privacy": 5,
+          "Turnover": -1
+        },
+        "upkeep": "$4.81",
+        "durability": 70
+      },
+      {
+        "key": "F004",
+        "title": "Deep Teal Banquette",
+        "tier": "Core",
+        "price": 126000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Seats": 6,
+          "Ambience": 7
+        }
+      },
+      {
+        "key": "F076",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 150900,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 10,
+          "Ambience": 12,
+          "Cleanability": -1,
+          "Reliability": 3,
+          "Seats": 4,
+          "Privacy": 5,
+          "Turnover": -1
+        },
+        "upkeep": "$6.70",
+        "durability": 66
+      },
+      {
+        "key": "F073",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 172500,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 5,
+          "Cleanability": 5,
+          "Reliability": 13,
+          "Seats": 4,
+          "Privacy": 5,
+          "Turnover": -1
+        },
+        "upkeep": "$7.31",
+        "durability": 84
+      },
+      {
+        "key": "F074",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 181700,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 14,
+          "Ambience": 8,
+          "Cleanability": 2,
+          "Reliability": 5,
+          "Seats": 4,
+          "Privacy": 5,
+          "Turnover": -1
+        },
+        "upkeep": "$7.99",
+        "durability": 74
+      },
+      {
+        "key": "F072",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 197100,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 12,
+          "Ambience": 11,
+          "Cleanability": 0,
+          "Reliability": 7,
+          "Seats": 4,
+          "Privacy": 5,
+          "Turnover": -1
+        },
+        "upkeep": "$8.59",
+        "durability": 76
+      },
+      {
+        "key": "F075",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 223300,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 10,
+          "Ambience": 6,
+          "Cleanability": 3,
+          "Reliability": 6,
+          "Seats": 5,
+          "Privacy": 7,
+          "Turnover": -1
+        },
+        "upkeep": "$9.78",
+        "durability": 77
+      },
+      {
+        "key": "F019",
+        "title": "Upholstered Banquette",
+        "tier": "Iconic",
+        "price": 265000,
+        "line": false,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 12,
+          "Ambience": 10,
+          "Cleanability": 2,
+          "Reliability": 7,
+          "Seats": 4
+        },
+        "upkeep": "$11.55",
+        "durability": 92
+      }
+    ]
+  },
+  {
+    "label": "Host Podium",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F005",
+        "title": "Host Stand",
+        "tier": "Core",
+        "price": 48000,
+        "line": false,
+        "style": "Heritage",
+        "stats": {
+          "Turnover": 3
+        }
+      },
+      {
+        "key": "F077",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 66200,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 1,
+          "Cleanability": 12,
+          "Reliability": 10,
+          "Turnover": 5,
+          "Forecast": 4,
+          "Accessibility": 2
+        },
+        "upkeep": "$2.85",
+        "durability": 72
+      },
+      {
+        "key": "F082",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 90200,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 9,
+          "Cleanability": 4,
+          "Reliability": 5,
+          "Turnover": 5,
+          "Forecast": 4,
+          "Accessibility": 2
+        },
+        "upkeep": "$3.97",
+        "durability": 68
+      },
+      {
+        "key": "F079",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 103000,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 2,
+          "Cleanability": 10,
+          "Reliability": 15,
+          "Turnover": 5,
+          "Forecast": 4,
+          "Accessibility": 2
+        },
+        "upkeep": "$4.33",
+        "durability": 86
+      },
+      {
+        "key": "F080",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 108600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 9,
+          "Ambience": 5,
+          "Cleanability": 7,
+          "Reliability": 7,
+          "Turnover": 5,
+          "Forecast": 4,
+          "Accessibility": 2
+        },
+        "upkeep": "$4.73",
+        "durability": 76
+      },
+      {
+        "key": "F078",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 117800,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 8,
+          "Cleanability": 5,
+          "Reliability": 9,
+          "Turnover": 5,
+          "Forecast": 4,
+          "Accessibility": 2
+        },
+        "upkeep": "$5.09",
+        "durability": 78
+      },
+      {
+        "key": "F081",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 133400,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 3,
+          "Cleanability": 8,
+          "Reliability": 8,
+          "Turnover": 7,
+          "Forecast": 5,
+          "Accessibility": 3
+        },
+        "upkeep": "$5.79",
+        "durability": 79
+      },
+      {
+        "key": "F022",
+        "title": "Reservation Host Stand",
+        "tier": "Premium",
+        "price": 188000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 3,
+          "Cleanability": 8,
+          "Reliability": 10,
+          "Turnover": 6,
+          "Forecast": 8
+        },
+        "upkeep": "$8.08",
+        "durability": 92
+      }
+    ]
+  },
+  {
+    "label": "Server Console",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F006",
+        "title": "Service Station",
+        "tier": "Core",
+        "price": 78000,
+        "line": false,
+        "style": "Industrial",
+        "stats": {
+          "Turnover": 5
+        }
+      },
+      {
+        "key": "F083",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 106600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": -1,
+          "Cleanability": 13,
+          "Reliability": 11,
+          "Route": 5,
+          "Accuracy": 3,
+          "Turnover": 4
+        },
+        "upkeep": "$4.56",
+        "durability": 74
+      },
+      {
+        "key": "F088",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 145000,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 7,
+          "Cleanability": 5,
+          "Reliability": 6,
+          "Route": 5,
+          "Accuracy": 3,
+          "Turnover": 4
+        },
+        "upkeep": "$6.35",
+        "durability": 70
+      },
+      {
+        "key": "F085",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 165800,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 0,
+          "Cleanability": 11,
+          "Reliability": 16,
+          "Route": 5,
+          "Accuracy": 3,
+          "Turnover": 4
+        },
+        "upkeep": "$6.93",
+        "durability": 88
+      },
+      {
+        "key": "F086",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 174600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 10,
+          "Ambience": 3,
+          "Cleanability": 8,
+          "Reliability": 8,
+          "Route": 5,
+          "Accuracy": 3,
+          "Turnover": 4
+        },
+        "upkeep": "$7.58",
+        "durability": 78
+      },
+      {
+        "key": "F084",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 189400,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 6,
+          "Cleanability": 6,
+          "Reliability": 10,
+          "Route": 5,
+          "Accuracy": 3,
+          "Turnover": 4
+        },
+        "upkeep": "$8.14",
+        "durability": 80
+      },
+      {
+        "key": "F087",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 214600,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 1,
+          "Cleanability": 9,
+          "Reliability": 9,
+          "Route": 7,
+          "Accuracy": 4,
+          "Turnover": 5
+        },
+        "upkeep": "$9.27",
+        "durability": 81
+      },
+      {
+        "key": "F023",
+        "title": "Integrated Server Station",
+        "tier": "Premium",
+        "price": 236000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 2,
+          "Cleanability": 9,
+          "Reliability": 11,
+          "Turnover": 8,
+          "Storage": 8,
+          "Route": 5
+        },
+        "upkeep": "$10.10",
+        "durability": 92
+      }
+    ]
+  },
+  {
+    "label": "Beverage Station",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F228",
+        "title": "Street-Fair Drinks Cart",
+        "tier": "Core",
+        "price": 88000,
+        "line": false,
+        "style": "Heritage",
+        "stats": {
+          "Revenue": 5,
+          "Ambience": 3
+        }
+      },
+      {
+        "key": "F089",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 132500,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 1,
+          "Cleanability": 10,
+          "Reliability": 7,
+          "Turnover": 4,
+          "Revenue": 4,
+          "Quality": 3
+        },
+        "upkeep": "$5.78",
+        "durability": 66
+      },
+      {
+        "key": "F007",
+        "title": "Espresso Machine",
+        "tier": "Core",
+        "price": 165000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Revenue": 6,
+          "Ambience": 1
+        }
+      },
+      {
+        "key": "F094",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 180300,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 9,
+          "Cleanability": 2,
+          "Reliability": 2,
+          "Turnover": 4,
+          "Revenue": 4,
+          "Quality": 3
+        },
+        "upkeep": "$8.04",
+        "durability": 62
+      },
+      {
+        "key": "F044",
+        "title": "Filtered Water Station",
+        "tier": "Premium",
+        "price": 190000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 3,
+          "Cleanability": 9,
+          "Reliability": 9,
+          "Turnover": 4,
+          "Quality": 6,
+          "Capacity": 5
+        },
+        "upkeep": "$8.21",
+        "durability": 92
+      },
+      {
+        "key": "F091",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 206100,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 2,
+          "Cleanability": 8,
+          "Reliability": 12,
+          "Turnover": 4,
+          "Revenue": 4,
+          "Quality": 3
+        },
+        "upkeep": "$8.78",
+        "durability": 80
+      },
+      {
+        "key": "F092",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 217100,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 10,
+          "Ambience": 5,
+          "Cleanability": 5,
+          "Reliability": 4,
+          "Turnover": 4,
+          "Revenue": 4,
+          "Quality": 3
+        },
+        "upkeep": "$9.60",
+        "durability": 70
+      },
+      {
+        "key": "F090",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 235500,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 8,
+          "Cleanability": 3,
+          "Reliability": 6,
+          "Turnover": 4,
+          "Revenue": 4,
+          "Quality": 3
+        },
+        "upkeep": "$10.31",
+        "durability": 72
+      },
+      {
+        "key": "F093",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 266800,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 3,
+          "Cleanability": 6,
+          "Reliability": 5,
+          "Turnover": 5,
+          "Revenue": 5,
+          "Quality": 4
+        },
+        "upkeep": "$11.74",
+        "durability": 73
+      }
+    ]
+  },
+  {
+    "label": "POS Workstation",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F095",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 90700,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -2,
+          "Cleanability": 11,
+          "Reliability": 7,
+          "Accuracy": 7,
+          "Payment": 7
+        },
+        "upkeep": "$3.95",
+        "durability": 63
+      },
+      {
+        "key": "F024",
+        "title": "Commercial POS Terminal",
+        "tier": "Commercial",
+        "price": 94000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 0,
+          "Cleanability": 7,
+          "Reliability": 8,
+          "Accuracy": 6,
+          "Payment": 8
+        },
+        "upkeep": "$4.08",
+        "durability": 78
+      },
+      {
+        "key": "F100",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 123500,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 6,
+          "Cleanability": 3,
+          "Reliability": 2,
+          "Accuracy": 7,
+          "Payment": 7
+        },
+        "upkeep": "$5.51",
+        "durability": 59
+      },
+      {
+        "key": "F097",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 141100,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -1,
+          "Cleanability": 9,
+          "Reliability": 12,
+          "Accuracy": 8,
+          "Payment": 8
+        },
+        "upkeep": "$6.01",
+        "durability": 77
+      },
+      {
+        "key": "F098",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 148700,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 9,
+          "Ambience": 2,
+          "Cleanability": 6,
+          "Reliability": 4,
+          "Accuracy": 8,
+          "Payment": 8
+        },
+        "upkeep": "$6.57",
+        "durability": 67
+      },
+      {
+        "key": "F096",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 161300,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 5,
+          "Cleanability": 4,
+          "Reliability": 6,
+          "Accuracy": 8,
+          "Payment": 8
+        },
+        "upkeep": "$7.06",
+        "durability": 69
+      },
+      {
+        "key": "F099",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 182700,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 0,
+          "Cleanability": 7,
+          "Reliability": 5,
+          "Accuracy": 10,
+          "Payment": 10
+        },
+        "upkeep": "$8.04",
+        "durability": 70
+      }
+    ]
+  },
+  {
+    "label": "Bussing Station",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F101",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 70600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -2,
+          "Cleanability": 15,
+          "Reliability": 13,
+          "Turnover": 6,
+          "Route": 5,
+          "Sanitation": 2
+        },
+        "upkeep": "$2.99",
+        "durability": 78
+      },
+      {
+        "key": "F106",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 96000,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 6,
+          "Cleanability": 7,
+          "Reliability": 8,
+          "Turnover": 6,
+          "Route": 5,
+          "Sanitation": 2
+        },
+        "upkeep": "$4.17",
+        "durability": 74
+      },
+      {
+        "key": "F103",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 109800,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -1,
+          "Cleanability": 13,
+          "Reliability": 18,
+          "Turnover": 7,
+          "Route": 6,
+          "Sanitation": 2
+        },
+        "upkeep": "$4.55",
+        "durability": 92
+      },
+      {
+        "key": "F104",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 115600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 9,
+          "Ambience": 2,
+          "Cleanability": 10,
+          "Reliability": 10,
+          "Turnover": 7,
+          "Route": 6,
+          "Sanitation": 2
+        },
+        "upkeep": "$4.97",
+        "durability": 82
+      },
+      {
+        "key": "F102",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 125400,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 5,
+          "Cleanability": 8,
+          "Reliability": 12,
+          "Turnover": 7,
+          "Route": 6,
+          "Sanitation": 2
+        },
+        "upkeep": "$5.34",
+        "durability": 84
+      },
+      {
+        "key": "F105",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 142100,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 0,
+          "Cleanability": 11,
+          "Reliability": 11,
+          "Turnover": 9,
+          "Route": 8,
+          "Sanitation": 3
+        },
+        "upkeep": "$6.08",
+        "durability": 85
+      }
+    ]
+  },
+  {
+    "label": "Restaurant Range",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F008",
+        "title": "Six-Burner Range",
+        "tier": "Core",
+        "price": 240000,
+        "line": false,
+        "style": "Industrial",
+        "stats": {
+          "Kitchen": 10
+        }
+      },
+      {
+        "key": "F107",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 315400,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -2,
+          "Cleanability": 9,
+          "Reliability": 11,
+          "Kitchen": 9,
+          "Capacity": 5,
+          "Speed": 2
+        },
+        "upkeep": "$13.50",
+        "durability": 75
+      },
+      {
+        "key": "F112",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 429200,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 6,
+          "Cleanability": 1,
+          "Reliability": 6,
+          "Kitchen": 9,
+          "Capacity": 5,
+          "Speed": 2
+        },
+        "upkeep": "$18.80",
+        "durability": 71
+      },
+      {
+        "key": "F109",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 490600,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -1,
+          "Cleanability": 7,
+          "Reliability": 16,
+          "Kitchen": 10,
+          "Capacity": 5,
+          "Speed": 2
+        },
+        "upkeep": "$20.51",
+        "durability": 89
+      },
+      {
+        "key": "F110",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 516800,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 2,
+          "Cleanability": 4,
+          "Reliability": 8,
+          "Kitchen": 11,
+          "Capacity": 5,
+          "Speed": 2
+        },
+        "upkeep": "$22.43",
+        "durability": 79
+      },
+      {
+        "key": "F108",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 560600,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 5,
+          "Cleanability": 2,
+          "Reliability": 10,
+          "Kitchen": 10,
+          "Capacity": 5,
+          "Speed": 2
+        },
+        "upkeep": "$24.11",
+        "durability": 81
+      },
+      {
+        "key": "F111",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 635100,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 0,
+          "Cleanability": 5,
+          "Reliability": 9,
+          "Kitchen": 13,
+          "Capacity": 7,
+          "Speed": 3
+        },
+        "upkeep": "$27.44",
+        "durability": 82
+      },
+      {
+        "key": "F026",
+        "title": "Six-Burner Range",
+        "tier": "Premium",
+        "price": 685000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 0,
+          "Cleanability": 5,
+          "Reliability": 12,
+          "Kitchen": 18,
+          "Capacity": 6,
+          "Recovery": 8
+        },
+        "upkeep": "$29.18",
+        "durability": 92
+      }
+    ]
+  },
+  {
+    "label": "Convection Oven",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F113",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 275000,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -2,
+          "Cleanability": 11,
+          "Reliability": 10,
+          "Kitchen": 7,
+          "Consistency": 7
+        },
+        "upkeep": "$11.83",
+        "durability": 73
+      },
+      {
+        "key": "F118",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 374400,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 6,
+          "Cleanability": 3,
+          "Reliability": 5,
+          "Kitchen": 7,
+          "Consistency": 7
+        },
+        "upkeep": "$16.47",
+        "durability": 69
+      },
+      {
+        "key": "F115",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 427800,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -1,
+          "Cleanability": 9,
+          "Reliability": 15,
+          "Kitchen": 8,
+          "Consistency": 8
+        },
+        "upkeep": "$17.97",
+        "durability": 87
+      },
+      {
+        "key": "F116",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 450800,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 2,
+          "Cleanability": 6,
+          "Reliability": 7,
+          "Kitchen": 8,
+          "Consistency": 8
+        },
+        "upkeep": "$19.65",
+        "durability": 77
+      },
+      {
+        "key": "F114",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 489000,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 5,
+          "Cleanability": 4,
+          "Reliability": 9,
+          "Kitchen": 8,
+          "Consistency": 8
+        },
+        "upkeep": "$21.12",
+        "durability": 79
+      },
+      {
+        "key": "F117",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 553900,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 0,
+          "Cleanability": 7,
+          "Reliability": 8,
+          "Kitchen": 10,
+          "Consistency": 10
+        },
+        "upkeep": "$24.04",
+        "durability": 80
+      },
+      {
+        "key": "F028",
+        "title": "Convection Oven",
+        "tier": "Premium",
+        "price": 575000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 0,
+          "Cleanability": 7,
+          "Reliability": 11,
+          "Kitchen": 15,
+          "Consistency": 10
+        },
+        "upkeep": "$24.61",
+        "durability": 92
+      }
+    ]
+  },
+  {
+    "label": "Plancha Griddle",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F119",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 211700,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -3,
+          "Cleanability": 13,
+          "Reliability": 13,
+          "Kitchen": 8,
+          "Speed": 5,
+          "Consistency": 4
+        },
+        "upkeep": "$8.98",
+        "durability": 80
+      },
+      {
+        "key": "F124",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 288100,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 5,
+          "Cleanability": 5,
+          "Reliability": 8,
+          "Kitchen": 8,
+          "Speed": 5,
+          "Consistency": 4
+        },
+        "upkeep": "$12.50",
+        "durability": 76
+      },
+      {
+        "key": "F121",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 329300,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -2,
+          "Cleanability": 11,
+          "Reliability": 18,
+          "Kitchen": 9,
+          "Speed": 5,
+          "Consistency": 4
+        },
+        "upkeep": "$13.63",
+        "durability": 94
+      },
+      {
+        "key": "F122",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 346900,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 1,
+          "Cleanability": 8,
+          "Reliability": 10,
+          "Kitchen": 10,
+          "Speed": 5,
+          "Consistency": 4
+        },
+        "upkeep": "$14.92",
+        "durability": 84
+      },
+      {
+        "key": "F027",
+        "title": "Commercial Plancha",
+        "tier": "Commercial",
+        "price": 348000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -1,
+          "Cleanability": 8,
+          "Reliability": 13,
+          "Kitchen": 10,
+          "Consistency": 6
+        },
+        "upkeep": "$14.76",
+        "durability": 78
+      },
+      {
+        "key": "F120",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 376300,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 4,
+          "Cleanability": 6,
+          "Reliability": 12,
+          "Kitchen": 9,
+          "Speed": 5,
+          "Consistency": 4
+        },
+        "upkeep": "$16.03",
+        "durability": 86
+      },
+      {
+        "key": "F123",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 426300,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": -1,
+          "Cleanability": 9,
+          "Reliability": 11,
+          "Kitchen": 12,
+          "Speed": 7,
+          "Consistency": 5
+        },
+        "upkeep": "$18.25",
+        "durability": 87
+      }
+    ]
+  },
+  {
+    "label": "Fry Station",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F125",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 236200,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 1,
+          "Ambience": -4,
+          "Cleanability": 8,
+          "Reliability": 7,
+          "Kitchen": 9,
+          "Recovery": 5,
+          "Capacity": 4
+        },
+        "upkeep": "$10.30",
+        "durability": 67
+      },
+      {
+        "key": "F130",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 321400,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 4,
+          "Cleanability": 0,
+          "Reliability": 2,
+          "Kitchen": 9,
+          "Recovery": 5,
+          "Capacity": 4
+        },
+        "upkeep": "$14.33",
+        "durability": 63
+      },
+      {
+        "key": "F127",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 367400,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 1,
+          "Ambience": -3,
+          "Cleanability": 6,
+          "Reliability": 12,
+          "Kitchen": 10,
+          "Recovery": 5,
+          "Capacity": 4
+        },
+        "upkeep": "$15.65",
+        "durability": 81
+      },
+      {
+        "key": "F128",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 387000,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 0,
+          "Cleanability": 3,
+          "Reliability": 4,
+          "Kitchen": 11,
+          "Recovery": 5,
+          "Capacity": 4
+        },
+        "upkeep": "$17.11",
+        "durability": 71
+      },
+      {
+        "key": "F126",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 419800,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 3,
+          "Cleanability": 1,
+          "Reliability": 6,
+          "Kitchen": 10,
+          "Recovery": 5,
+          "Capacity": 4
+        },
+        "upkeep": "$18.39",
+        "durability": 73
+      },
+      {
+        "key": "F129",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 475600,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -2,
+          "Cleanability": 4,
+          "Reliability": 5,
+          "Kitchen": 13,
+          "Recovery": 7,
+          "Capacity": 5
+        },
+        "upkeep": "$20.93",
+        "durability": 74
+      }
+    ]
+  },
+  {
+    "label": "Prep Counter",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F009",
+        "title": "Cold Prep Table",
+        "tier": "Core",
+        "price": 132000,
+        "line": false,
+        "style": "Industrial",
+        "stats": {
+          "Kitchen": 6,
+          "Waste": -2
+        }
+      },
+      {
+        "key": "F131",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 161300,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": -2,
+          "Cleanability": 15,
+          "Reliability": 14,
+          "Kitchen": 5,
+          "Sanitation": 5,
+          "Storage": 5,
+          "Waste": -3
+        },
+        "upkeep": "$6.81",
+        "durability": 82
+      },
+      {
+        "key": "F136",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 219500,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 6,
+          "Cleanability": 7,
+          "Reliability": 9,
+          "Kitchen": 5,
+          "Sanitation": 5,
+          "Storage": 5,
+          "Waste": -3
+        },
+        "upkeep": "$9.48",
+        "durability": 78
+      },
+      {
+        "key": "F133",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 250900,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": -1,
+          "Cleanability": 13,
+          "Reliability": 19,
+          "Kitchen": 6,
+          "Sanitation": 5,
+          "Storage": 6,
+          "Waste": -3
+        },
+        "upkeep": "$10.34",
+        "durability": 96
+      },
+      {
+        "key": "F134",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 264300,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 10,
+          "Ambience": 2,
+          "Cleanability": 10,
+          "Reliability": 11,
+          "Kitchen": 6,
+          "Sanitation": 5,
+          "Storage": 6,
+          "Waste": -3
+        },
+        "upkeep": "$11.31",
+        "durability": 86
+      },
+      {
+        "key": "F132",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 286700,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 5,
+          "Cleanability": 8,
+          "Reliability": 13,
+          "Kitchen": 6,
+          "Sanitation": 5,
+          "Storage": 6,
+          "Waste": -3
+        },
+        "upkeep": "$12.16",
+        "durability": 88
+      },
+      {
+        "key": "F135",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 324800,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 0,
+          "Cleanability": 11,
+          "Reliability": 12,
+          "Kitchen": 8,
+          "Sanitation": 7,
+          "Storage": 8,
+          "Waste": -4
+        },
+        "upkeep": "$13.84",
+        "durability": 89
+      },
+      {
+        "key": "F029",
+        "title": "Refrigerated Prep Table",
+        "tier": "Premium",
+        "price": 395000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 0,
+          "Cleanability": 10,
+          "Reliability": 10,
+          "Kitchen": 8,
+          "Sanitation": 7,
+          "Storage": 10
+        },
+        "upkeep": "$16.99",
+        "durability": 92
+      }
+    ]
+  },
+  {
+    "label": "Expo Pass",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F010",
+        "title": "Heated Pass",
+        "tier": "Core",
+        "price": 188000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Kitchen": 5,
+          "Turnover": 4
+        }
+      },
+      {
+        "key": "F137",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 205900,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -1,
+          "Cleanability": 11,
+          "Reliability": 9,
+          "Kitchen": 5,
+          "Hold": 7,
+          "Quality": 5,
+          "Turnover": 4
+        },
+        "upkeep": "$8.89",
+        "durability": 70
+      },
+      {
+        "key": "F142",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 280300,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 7,
+          "Cleanability": 3,
+          "Reliability": 4,
+          "Kitchen": 5,
+          "Hold": 7,
+          "Quality": 5,
+          "Turnover": 4
+        },
+        "upkeep": "$12.39",
+        "durability": 66
+      },
+      {
+        "key": "F139",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 320300,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 0,
+          "Cleanability": 9,
+          "Reliability": 14,
+          "Kitchen": 6,
+          "Hold": 8,
+          "Quality": 5,
+          "Turnover": 4
+        },
+        "upkeep": "$13.52",
+        "durability": 84
+      },
+      {
+        "key": "F140",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 337500,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 9,
+          "Ambience": 3,
+          "Cleanability": 6,
+          "Reliability": 6,
+          "Kitchen": 6,
+          "Hold": 8,
+          "Quality": 5,
+          "Turnover": 4
+        },
+        "upkeep": "$14.78",
+        "durability": 74
+      },
+      {
+        "key": "F138",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 366100,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 6,
+          "Cleanability": 4,
+          "Reliability": 8,
+          "Kitchen": 6,
+          "Hold": 8,
+          "Quality": 5,
+          "Turnover": 4
+        },
+        "upkeep": "$15.89",
+        "durability": 76
+      },
+      {
+        "key": "F141",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 414700,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 1,
+          "Cleanability": 7,
+          "Reliability": 7,
+          "Kitchen": 8,
+          "Hold": 10,
+          "Quality": 7,
+          "Turnover": 5
+        },
+        "upkeep": "$18.08",
+        "durability": 77
+      },
+      {
+        "key": "F025",
+        "title": "Heated Expo Pass",
+        "tier": "Premium",
+        "price": 420000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 1,
+          "Cleanability": 7,
+          "Reliability": 10,
+          "Kitchen": 12,
+          "Hold": 12,
+          "Quality": 8
+        },
+        "upkeep": "$18.06",
+        "durability": 92
+      }
+    ]
+  },
+  {
+    "label": "Combi Oven",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F143",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 440600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -2,
+          "Cleanability": 12,
+          "Reliability": 7,
+          "Kitchen": 11,
+          "Consistency": 9,
+          "Capacity": 5
+        },
+        "upkeep": "$19.21",
+        "durability": 65
+      },
+      {
+        "key": "F148",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 599800,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 6,
+          "Cleanability": 4,
+          "Reliability": 2,
+          "Kitchen": 11,
+          "Consistency": 9,
+          "Capacity": 5
+        },
+        "upkeep": "$26.75",
+        "durability": 61
+      },
+      {
+        "key": "F145",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 685400,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -1,
+          "Cleanability": 10,
+          "Reliability": 12,
+          "Kitchen": 12,
+          "Consistency": 10,
+          "Capacity": 5
+        },
+        "upkeep": "$29.20",
+        "durability": 79
+      },
+      {
+        "key": "F146",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 722200,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 2,
+          "Cleanability": 7,
+          "Reliability": 4,
+          "Kitchen": 13,
+          "Consistency": 11,
+          "Capacity": 5
+        },
+        "upkeep": "$31.92",
+        "durability": 69
+      },
+      {
+        "key": "F144",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 783400,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 5,
+          "Cleanability": 5,
+          "Reliability": 6,
+          "Kitchen": 12,
+          "Consistency": 10,
+          "Capacity": 5
+        },
+        "upkeep": "$34.31",
+        "durability": 71
+      },
+      {
+        "key": "F147",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 887400,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 0,
+          "Cleanability": 8,
+          "Reliability": 5,
+          "Kitchen": 16,
+          "Consistency": 13,
+          "Capacity": 7
+        },
+        "upkeep": "$39.05",
+        "durability": 72
+      }
+    ]
+  },
+  {
+    "label": "Dish Machine",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F011",
+        "title": "High-Temp Dish Machine",
+        "tier": "Core",
+        "price": 275000,
+        "line": false,
+        "style": "Industrial",
+        "stats": {
+          "Sanitation": 9,
+          "Kitchen": 3
+        }
+      },
+      {
+        "key": "F149",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 393100,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -4,
+          "Cleanability": 14,
+          "Reliability": 9,
+          "Sanitation": 9,
+          "Capacity": 7,
+          "Speed": 5,
+          "Breakage": -3
+        },
+        "upkeep": "$16.98",
+        "durability": 71
+      },
+      {
+        "key": "F154",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 535100,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 4,
+          "Cleanability": 6,
+          "Reliability": 4,
+          "Sanitation": 9,
+          "Capacity": 7,
+          "Speed": 5,
+          "Breakage": -3
+        },
+        "upkeep": "$23.65",
+        "durability": 67
+      },
+      {
+        "key": "F151",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 611500,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -3,
+          "Cleanability": 12,
+          "Reliability": 14,
+          "Sanitation": 10,
+          "Capacity": 8,
+          "Speed": 6,
+          "Breakage": -3
+        },
+        "upkeep": "$25.81",
+        "durability": 85
+      },
+      {
+        "key": "F152",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 644300,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 0,
+          "Cleanability": 9,
+          "Reliability": 6,
+          "Sanitation": 11,
+          "Capacity": 8,
+          "Speed": 6,
+          "Breakage": -3
+        },
+        "upkeep": "$28.22",
+        "durability": 75
+      },
+      {
+        "key": "F150",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 698900,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 3,
+          "Cleanability": 7,
+          "Reliability": 8,
+          "Sanitation": 10,
+          "Capacity": 8,
+          "Speed": 6,
+          "Breakage": -3
+        },
+        "upkeep": "$30.33",
+        "durability": 77
+      },
+      {
+        "key": "F153",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 791700,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": -2,
+          "Cleanability": 10,
+          "Reliability": 7,
+          "Sanitation": 13,
+          "Capacity": 10,
+          "Speed": 8,
+          "Breakage": -4
+        },
+        "upkeep": "$34.52",
+        "durability": 78
+      },
+      {
+        "key": "F033",
+        "title": "High-Temperature Dish Machine",
+        "tier": "Premium",
+        "price": 820000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -2,
+          "Cleanability": 9,
+          "Reliability": 11,
+          "Sanitation": 18,
+          "Capacity": 12,
+          "Speed": 10
+        },
+        "upkeep": "$35.10",
+        "durability": 92
+      }
+    ]
+  },
+  {
+    "label": "Pot-Wash Sink",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F155",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 157000,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -4,
+          "Cleanability": 17,
+          "Reliability": 15,
+          "Sanitation": 6,
+          "Recovery": 5,
+          "Safety": 4
+        },
+        "upkeep": "$6.59",
+        "durability": 84
+      },
+      {
+        "key": "F160",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 213600,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 4,
+          "Cleanability": 9,
+          "Reliability": 10,
+          "Sanitation": 6,
+          "Recovery": 5,
+          "Safety": 4
+        },
+        "upkeep": "$9.18",
+        "durability": 80
+      },
+      {
+        "key": "F157",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 244200,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -3,
+          "Cleanability": 15,
+          "Reliability": 20,
+          "Sanitation": 7,
+          "Recovery": 6,
+          "Safety": 4
+        },
+        "upkeep": "$10.01",
+        "durability": 98
+      },
+      {
+        "key": "F158",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 257200,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 9,
+          "Ambience": 0,
+          "Cleanability": 12,
+          "Reliability": 12,
+          "Sanitation": 7,
+          "Recovery": 6,
+          "Safety": 4
+        },
+        "upkeep": "$10.96",
+        "durability": 88
+      },
+      {
+        "key": "F156",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 279000,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 3,
+          "Cleanability": 10,
+          "Reliability": 14,
+          "Sanitation": 7,
+          "Recovery": 6,
+          "Safety": 4
+        },
+        "upkeep": "$11.77",
+        "durability": 90
+      },
+      {
+        "key": "F034",
+        "title": "Three-Compartment Sink",
+        "tier": "Commercial",
+        "price": 285000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -2,
+          "Cleanability": 12,
+          "Reliability": 14,
+          "Sanitation": 12,
+          "Recovery": 8
+        },
+        "upkeep": "$12.03",
+        "durability": 78
+      },
+      {
+        "key": "F159",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 316100,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": -2,
+          "Cleanability": 13,
+          "Reliability": 13,
+          "Sanitation": 9,
+          "Recovery": 8,
+          "Safety": 5
+        },
+        "upkeep": "$13.40",
+        "durability": 91
+      }
+    ]
+  },
+  {
+    "label": "Mop Basin",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F012",
+        "title": "Utility Sink",
+        "tier": "Core",
+        "price": 54000,
+        "line": false,
+        "style": "Industrial",
+        "stats": {
+          "Sanitation": 5
+        }
+      },
+      {
+        "key": "F161",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 54700,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 1,
+          "Ambience": -5,
+          "Cleanability": 19,
+          "Reliability": 16,
+          "Sanitation": 6,
+          "Spill": 7
+        },
+        "upkeep": "$2.29",
+        "durability": 87
+      },
+      {
+        "key": "F166",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 74500,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 3,
+          "Cleanability": 11,
+          "Reliability": 11,
+          "Sanitation": 6,
+          "Spill": 7
+        },
+        "upkeep": "$3.19",
+        "durability": 83
+      },
+      {
+        "key": "F163",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 85100,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 1,
+          "Ambience": -4,
+          "Cleanability": 17,
+          "Reliability": 20,
+          "Sanitation": 7,
+          "Spill": 8
+        },
+        "upkeep": "$3.49",
+        "durability": 100
+      },
+      {
+        "key": "F164",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 89700,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": -1,
+          "Cleanability": 14,
+          "Reliability": 13,
+          "Sanitation": 7,
+          "Spill": 8
+        },
+        "upkeep": "$3.80",
+        "durability": 91
+      },
+      {
+        "key": "F162",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 97300,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 2,
+          "Cleanability": 12,
+          "Reliability": 15,
+          "Sanitation": 7,
+          "Spill": 8
+        },
+        "upkeep": "$4.09",
+        "durability": 93
+      },
+      {
+        "key": "F165",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 110200,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -3,
+          "Cleanability": 15,
+          "Reliability": 14,
+          "Sanitation": 9,
+          "Spill": 10
+        },
+        "upkeep": "$4.65",
+        "durability": 94
+      }
+    ]
+  },
+  {
+    "label": "Waste Sorter",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F013",
+        "title": "Sorting Station",
+        "tier": "Core",
+        "price": 68000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Sanitation": 3,
+          "Waste": -5
+        }
+      },
+      {
+        "key": "F167",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 80600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -2,
+          "Cleanability": 14,
+          "Reliability": 13,
+          "Sanitation": 5,
+          "Waste": -6,
+          "Organization": 3
+        },
+        "upkeep": "$3.42",
+        "durability": 76
+      },
+      {
+        "key": "F172",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 109800,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 6,
+          "Cleanability": 6,
+          "Reliability": 8,
+          "Sanitation": 5,
+          "Waste": -6,
+          "Organization": 3
+        },
+        "upkeep": "$4.77",
+        "durability": 72
+      },
+      {
+        "key": "F169",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 125400,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -1,
+          "Cleanability": 12,
+          "Reliability": 18,
+          "Sanitation": 5,
+          "Waste": -7,
+          "Organization": 3
+        },
+        "upkeep": "$5.19",
+        "durability": 90
+      },
+      {
+        "key": "F170",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 132200,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 2,
+          "Cleanability": 9,
+          "Reliability": 10,
+          "Sanitation": 5,
+          "Waste": -7,
+          "Organization": 3
+        },
+        "upkeep": "$5.68",
+        "durability": 80
+      },
+      {
+        "key": "F168",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 143400,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 5,
+          "Cleanability": 7,
+          "Reliability": 12,
+          "Sanitation": 5,
+          "Waste": -7,
+          "Organization": 3
+        },
+        "upkeep": "$6.11",
+        "durability": 82
+      },
+      {
+        "key": "F171",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 162400,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 0,
+          "Cleanability": 10,
+          "Reliability": 11,
+          "Sanitation": 7,
+          "Waste": -9,
+          "Organization": 4
+        },
+        "upkeep": "$6.95",
+        "durability": 83
+      }
+    ]
+  },
+  {
+    "label": "Spill Cart",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F173",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 60500,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -2,
+          "Cleanability": 16,
+          "Reliability": 10,
+          "Sanitation": 5,
+          "Spill": 9,
+          "Recovery": 5
+        },
+        "upkeep": "$2.60",
+        "durability": 69
+      },
+      {
+        "key": "F178",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 82300,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 6,
+          "Cleanability": 8,
+          "Reliability": 5,
+          "Sanitation": 5,
+          "Spill": 9,
+          "Recovery": 5
+        },
+        "upkeep": "$3.62",
+        "durability": 65
+      },
+      {
+        "key": "F175",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 94100,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -1,
+          "Cleanability": 14,
+          "Reliability": 15,
+          "Sanitation": 6,
+          "Spill": 10,
+          "Recovery": 5
+        },
+        "upkeep": "$3.95",
+        "durability": 83
+      },
+      {
+        "key": "F176",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 99100,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 9,
+          "Ambience": 2,
+          "Cleanability": 11,
+          "Reliability": 7,
+          "Sanitation": 6,
+          "Spill": 11,
+          "Recovery": 5
+        },
+        "upkeep": "$4.32",
+        "durability": 73
+      },
+      {
+        "key": "F174",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 107500,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 5,
+          "Cleanability": 9,
+          "Reliability": 9,
+          "Sanitation": 6,
+          "Spill": 10,
+          "Recovery": 5
+        },
+        "upkeep": "$4.64",
+        "durability": 75
+      },
+      {
+        "key": "F177",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 121800,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 0,
+          "Cleanability": 12,
+          "Reliability": 8,
+          "Sanitation": 8,
+          "Spill": 13,
+          "Recovery": 7
+        },
+        "upkeep": "$5.29",
+        "durability": 76
+      },
+      {
+        "key": "F042",
+        "title": "Spill Response Station",
+        "tier": "Commercial",
+        "price": 128000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 0,
+          "Cleanability": 13,
+          "Reliability": 12,
+          "Sanitation": 8,
+          "Spill": 12,
+          "Recovery": 6
+        },
+        "upkeep": "$5.45",
+        "durability": 78
+      }
+    ]
+  },
+  {
+    "label": "Dry Storage Rack",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F179",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 66200,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 1,
+          "Ambience": -3,
+          "Cleanability": 14,
+          "Reliability": 16,
+          "Storage": 9,
+          "Organization": 5,
+          "Rotation": 3
+        },
+        "upkeep": "$2.77",
+        "durability": 86
+      },
+      {
+        "key": "F031",
+        "title": "Dry Storage Rack",
+        "tier": "Commercial",
+        "price": 76000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": 0,
+          "Cleanability": 9,
+          "Reliability": 13,
+          "Storage": 12,
+          "Organization": 5
+        },
+        "upkeep": "$3.22",
+        "durability": 78
+      },
+      {
+        "key": "F184",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 90200,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 5,
+          "Cleanability": 6,
+          "Reliability": 11,
+          "Storage": 9,
+          "Organization": 5,
+          "Rotation": 3
+        },
+        "upkeep": "$3.86",
+        "durability": 82
+      },
+      {
+        "key": "F181",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 103000,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 1,
+          "Ambience": -2,
+          "Cleanability": 12,
+          "Reliability": 20,
+          "Storage": 10,
+          "Organization": 5,
+          "Rotation": 3
+        },
+        "upkeep": "$4.22",
+        "durability": 100
+      },
+      {
+        "key": "F182",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 108600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 1,
+          "Cleanability": 9,
+          "Reliability": 13,
+          "Storage": 11,
+          "Organization": 5,
+          "Rotation": 3
+        },
+        "upkeep": "$4.60",
+        "durability": 90
+      },
+      {
+        "key": "F180",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 117800,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 4,
+          "Cleanability": 7,
+          "Reliability": 15,
+          "Storage": 10,
+          "Organization": 5,
+          "Rotation": 3
+        },
+        "upkeep": "$4.95",
+        "durability": 92
+      },
+      {
+        "key": "F183",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 133400,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -1,
+          "Cleanability": 10,
+          "Reliability": 14,
+          "Storage": 13,
+          "Organization": 7,
+          "Rotation": 4
+        },
+        "upkeep": "$5.63",
+        "durability": 93
+      }
+    ]
+  },
+  {
+    "label": "Cold Storage Rack",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F185",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 106600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 1,
+          "Ambience": -3,
+          "Cleanability": 13,
+          "Reliability": 12,
+          "Storage": 8,
+          "Rotation": 6,
+          "Sanitation": 3
+        },
+        "upkeep": "$4.54",
+        "durability": 78
+      },
+      {
+        "key": "F030",
+        "title": "Walk-In Storage Rack",
+        "tier": "Commercial",
+        "price": 112000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -1,
+          "Cleanability": 8,
+          "Reliability": 14,
+          "Storage": 15,
+          "Rotation": 6
+        },
+        "upkeep": "$4.73",
+        "durability": 78
+      },
+      {
+        "key": "F190",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 145000,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 5,
+          "Cleanability": 5,
+          "Reliability": 7,
+          "Storage": 8,
+          "Rotation": 6,
+          "Sanitation": 3
+        },
+        "upkeep": "$6.32",
+        "durability": 74
+      },
+      {
+        "key": "F187",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 165800,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 1,
+          "Ambience": -2,
+          "Cleanability": 11,
+          "Reliability": 17,
+          "Storage": 9,
+          "Rotation": 7,
+          "Sanitation": 3
+        },
+        "upkeep": "$6.90",
+        "durability": 92
+      },
+      {
+        "key": "F188",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 174600,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 1,
+          "Cleanability": 8,
+          "Reliability": 9,
+          "Storage": 10,
+          "Rotation": 7,
+          "Sanitation": 3
+        },
+        "upkeep": "$7.54",
+        "durability": 82
+      },
+      {
+        "key": "F186",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 189400,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 4,
+          "Cleanability": 6,
+          "Reliability": 11,
+          "Storage": 9,
+          "Rotation": 7,
+          "Sanitation": 3
+        },
+        "upkeep": "$8.11",
+        "durability": 84
+      },
+      {
+        "key": "F189",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 214600,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -1,
+          "Cleanability": 9,
+          "Reliability": 10,
+          "Storage": 12,
+          "Rotation": 9,
+          "Sanitation": 4
+        },
+        "upkeep": "$9.23",
+        "durability": 85
+      }
+    ]
+  },
+  {
+    "label": "Linen Cabinet",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F191",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 63400,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -1,
+          "Cleanability": 15,
+          "Reliability": 12,
+          "Storage": 7,
+          "Turnover": 5,
+          "Sanitation": 2
+        },
+        "upkeep": "$2.70",
+        "durability": 75
+      },
+      {
+        "key": "F196",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 86200,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 7,
+          "Cleanability": 7,
+          "Reliability": 7,
+          "Storage": 7,
+          "Turnover": 5,
+          "Sanitation": 2
+        },
+        "upkeep": "$3.76",
+        "durability": 71
+      },
+      {
+        "key": "F193",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 98600,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 0,
+          "Cleanability": 13,
+          "Reliability": 17,
+          "Storage": 8,
+          "Turnover": 5,
+          "Sanitation": 2
+        },
+        "upkeep": "$4.10",
+        "durability": 89
+      },
+      {
+        "key": "F194",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 103800,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 9,
+          "Ambience": 3,
+          "Cleanability": 10,
+          "Reliability": 9,
+          "Storage": 8,
+          "Turnover": 5,
+          "Sanitation": 2
+        },
+        "upkeep": "$4.48",
+        "durability": 79
+      },
+      {
+        "key": "F043",
+        "title": "Linen and Reset Cabinet",
+        "tier": "Commercial",
+        "price": 108000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 1,
+          "Cleanability": 11,
+          "Reliability": 12,
+          "Turnover": 5,
+          "Storage": 6
+        },
+        "upkeep": "$4.60",
+        "durability": 78
+      },
+      {
+        "key": "F192",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 112600,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 6,
+          "Cleanability": 8,
+          "Reliability": 11,
+          "Storage": 8,
+          "Turnover": 5,
+          "Sanitation": 2
+        },
+        "upkeep": "$4.82",
+        "durability": 81
+      },
+      {
+        "key": "F195",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 127600,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 1,
+          "Cleanability": 11,
+          "Reliability": 10,
+          "Storage": 10,
+          "Turnover": 7,
+          "Sanitation": 3
+        },
+        "upkeep": "$5.49",
+        "durability": 82
+      }
+    ]
+  },
+  {
+    "label": "Room Divider",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F197",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 49000,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 4,
+          "Cleanability": 11,
+          "Reliability": 10,
+          "Privacy": 5,
+          "Noise": -4
+        },
+        "upkeep": "$2.11",
+        "durability": 72
+      },
+      {
+        "key": "F202",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 66600,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 12,
+          "Cleanability": 3,
+          "Reliability": 5,
+          "Privacy": 5,
+          "Noise": -4
+        },
+        "upkeep": "$2.93",
+        "durability": 68
+      },
+      {
+        "key": "F037",
+        "title": "Oak Dining Partition",
+        "tier": "Premium",
+        "price": 74000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 5,
+          "Cleanability": 6,
+          "Reliability": 10,
+          "Privacy": 7,
+          "Noise": -3
+        },
+        "upkeep": "$3.18",
+        "durability": 92
+      },
+      {
+        "key": "F199",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 76200,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 5,
+          "Cleanability": 9,
+          "Reliability": 15,
+          "Privacy": 6,
+          "Noise": -4
+        },
+        "upkeep": "$3.20",
+        "durability": 86
+      },
+      {
+        "key": "F200",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 80200,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 9,
+          "Ambience": 8,
+          "Cleanability": 6,
+          "Reliability": 7,
+          "Privacy": 6,
+          "Noise": -4
+        },
+        "upkeep": "$3.50",
+        "durability": 76
+      },
+      {
+        "key": "F198",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 87000,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 11,
+          "Cleanability": 4,
+          "Reliability": 9,
+          "Privacy": 6,
+          "Noise": -4
+        },
+        "upkeep": "$3.76",
+        "durability": 78
+      },
+      {
+        "key": "F201",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 98600,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 6,
+          "Cleanability": 7,
+          "Reliability": 8,
+          "Privacy": 8,
+          "Noise": -5
+        },
+        "upkeep": "$4.28",
+        "durability": 79
+      }
+    ]
+  },
+  {
+    "label": "Planter Feature",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F203",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 53300,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 6,
+          "Cleanability": 6,
+          "Reliability": 5,
+          "Community": 4,
+          "Noise": -2
+        },
+        "upkeep": "$2.35",
+        "durability": 54
+      },
+      {
+        "key": "F038",
+        "title": "Large Indoor Planter",
+        "tier": "Premium",
+        "price": 68000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 6,
+          "Cleanability": 2,
+          "Reliability": 6,
+          "Noise": -2
+        },
+        "upkeep": "$2.98",
+        "durability": 92
+      },
+      {
+        "key": "F015",
+        "title": "Window Herb Wall",
+        "tier": "Core",
+        "price": 72000,
+        "line": false,
+        "style": "Natural",
+        "stats": {
+          "Ambience": 6,
+          "Sanitation": 1
+        }
+      },
+      {
+        "key": "F208",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 72500,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 14,
+          "Cleanability": -2,
+          "Reliability": 0,
+          "Community": 4,
+          "Noise": -2
+        },
+        "upkeep": "$3.26",
+        "durability": 50
+      },
+      {
+        "key": "F205",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 82900,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 7,
+          "Cleanability": 4,
+          "Reliability": 10,
+          "Community": 4,
+          "Noise": -2
+        },
+        "upkeep": "$3.56",
+        "durability": 68
+      },
+      {
+        "key": "F206",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 87300,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 9,
+          "Ambience": 10,
+          "Cleanability": 1,
+          "Reliability": 2,
+          "Community": 4,
+          "Noise": -2
+        },
+        "upkeep": "$3.89",
+        "durability": 58
+      },
+      {
+        "key": "F204",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 94700,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 13,
+          "Cleanability": -1,
+          "Reliability": 4,
+          "Community": 4,
+          "Noise": -2
+        },
+        "upkeep": "$4.19",
+        "durability": 60
+      },
+      {
+        "key": "F207",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 107300,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 8,
+          "Cleanability": 2,
+          "Reliability": 3,
+          "Community": 5,
+          "Noise": -3
+        },
+        "upkeep": "$4.76",
+        "durability": 61
+      }
+    ]
+  },
+  {
+    "label": "Acoustic Light",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F014",
+        "title": "Mustard Pendant Lights",
+        "tier": "Core",
+        "price": 44000,
+        "line": false,
+        "style": "Diner",
+        "stats": {
+          "Ambience": 5
+        }
+      },
+      {
+        "key": "F041",
+        "title": "Dining Pendant Light",
+        "tier": "Premium",
+        "price": 64000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 5,
+          "Cleanability": 7,
+          "Reliability": 9,
+          "Visibility": 3
+        },
+        "upkeep": "$2.76",
+        "durability": 92
+      },
+      {
+        "key": "F209",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 83500,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 5,
+          "Cleanability": 10,
+          "Reliability": 7,
+          "Visibility": 5,
+          "Noise": -5
+        },
+        "upkeep": "$3.64",
+        "durability": 60
+      },
+      {
+        "key": "F214",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 113700,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 13,
+          "Cleanability": 2,
+          "Reliability": 2,
+          "Visibility": 5,
+          "Noise": -5
+        },
+        "upkeep": "$5.07",
+        "durability": 56
+      },
+      {
+        "key": "F211",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 129900,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 6,
+          "Cleanability": 8,
+          "Reliability": 12,
+          "Visibility": 6,
+          "Noise": -6
+        },
+        "upkeep": "$5.53",
+        "durability": 74
+      },
+      {
+        "key": "F212",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 136900,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 9,
+          "Ambience": 9,
+          "Cleanability": 5,
+          "Reliability": 4,
+          "Visibility": 6,
+          "Noise": -6
+        },
+        "upkeep": "$6.05",
+        "durability": 64
+      },
+      {
+        "key": "F210",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 148500,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 12,
+          "Cleanability": 3,
+          "Reliability": 6,
+          "Visibility": 6,
+          "Noise": -6
+        },
+        "upkeep": "$6.50",
+        "durability": 66
+      },
+      {
+        "key": "F213",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 168200,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 7,
+          "Cleanability": 6,
+          "Reliability": 5,
+          "Visibility": 8,
+          "Noise": -8
+        },
+        "upkeep": "$7.40",
+        "durability": 67
+      }
+    ]
+  },
+  {
+    "label": "Manager Desk",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F215",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 89300,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 0,
+          "Cleanability": 11,
+          "Reliability": 11,
+          "Forecast": 5,
+          "Organization": 6
+        },
+        "upkeep": "$3.82",
+        "durability": 74
+      },
+      {
+        "key": "F045",
+        "title": "Owner's Operations Desk",
+        "tier": "Commercial",
+        "price": 98000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 2,
+          "Cleanability": 7,
+          "Reliability": 11,
+          "Forecast": 6,
+          "Organization": 7
+        },
+        "upkeep": "$4.19",
+        "durability": 78
+      },
+      {
+        "key": "F220",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 121500,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 8,
+          "Cleanability": 3,
+          "Reliability": 6,
+          "Forecast": 5,
+          "Organization": 6
+        },
+        "upkeep": "$5.32",
+        "durability": 70
+      },
+      {
+        "key": "F217",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 138900,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 1,
+          "Cleanability": 9,
+          "Reliability": 16,
+          "Forecast": 6,
+          "Organization": 7
+        },
+        "upkeep": "$5.81",
+        "durability": 88
+      },
+      {
+        "key": "F218",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 146300,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 12,
+          "Ambience": 4,
+          "Cleanability": 6,
+          "Reliability": 8,
+          "Forecast": 6,
+          "Organization": 7
+        },
+        "upkeep": "$6.35",
+        "durability": 78
+      },
+      {
+        "key": "F216",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 158700,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 10,
+          "Ambience": 7,
+          "Cleanability": 4,
+          "Reliability": 10,
+          "Forecast": 6,
+          "Organization": 7
+        },
+        "upkeep": "$6.82",
+        "durability": 80
+      },
+      {
+        "key": "F219",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 179800,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 8,
+          "Ambience": 2,
+          "Cleanability": 7,
+          "Reliability": 9,
+          "Forecast": 8,
+          "Organization": 9
+        },
+        "upkeep": "$7.77",
+        "durability": 81
+      },
+      {
+        "key": "F046",
+        "title": "Live Operations Console",
+        "tier": "Premium",
+        "price": 260000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 6,
+          "Ambience": 3,
+          "Cleanability": 6,
+          "Reliability": 9,
+          "Forecast": 12,
+          "Handoff": 8,
+          "Organization": 8
+        },
+        "upkeep": "$11.23",
+        "durability": 92
+      }
+    ]
+  },
+  {
+    "label": "Scheduling Board",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F221",
+        "title": "Essential",
+        "tier": "Value",
+        "price": 61900,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": -1,
+          "Cleanability": 13,
+          "Reliability": 9,
+          "Handoff": 6,
+          "Forecast": 5,
+          "Organization": 5
+        },
+        "upkeep": "$2.67",
+        "durability": 68
+      },
+      {
+        "key": "F226",
+        "title": "Reclaimed",
+        "tier": "Artisan",
+        "price": 84300,
+        "line": true,
+        "style": "Natural",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 7,
+          "Cleanability": 5,
+          "Reliability": 4,
+          "Handoff": 6,
+          "Forecast": 5,
+          "Organization": 5
+        },
+        "upkeep": "$3.73",
+        "durability": 64
+      },
+      {
+        "key": "F223",
+        "title": "Endurance",
+        "tier": "Commercial",
+        "price": 96300,
+        "line": true,
+        "style": "Industrial",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 0,
+          "Cleanability": 11,
+          "Reliability": 14,
+          "Handoff": 7,
+          "Forecast": 5,
+          "Organization": 5
+        },
+        "upkeep": "$4.06",
+        "durability": 82
+      },
+      {
+        "key": "F224",
+        "title": "Hospitality",
+        "tier": "Premium",
+        "price": 101500,
+        "line": true,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 9,
+          "Ambience": 3,
+          "Cleanability": 8,
+          "Reliability": 6,
+          "Handoff": 7,
+          "Forecast": 5,
+          "Organization": 5
+        },
+        "upkeep": "$4.45",
+        "durability": 72
+      },
+      {
+        "key": "F222",
+        "title": "Craftsman",
+        "tier": "Premium",
+        "price": 110100,
+        "line": true,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 7,
+          "Ambience": 6,
+          "Cleanability": 6,
+          "Reliability": 8,
+          "Handoff": 7,
+          "Forecast": 5,
+          "Organization": 5
+        },
+        "upkeep": "$4.78",
+        "durability": 74
+      },
+      {
+        "key": "F225",
+        "title": "Precision",
+        "tier": "Iconic",
+        "price": 124700,
+        "line": true,
+        "style": "Contemporary",
+        "stats": {
+          "Comfort": 5,
+          "Ambience": 1,
+          "Cleanability": 9,
+          "Reliability": 7,
+          "Handoff": 9,
+          "Forecast": 7,
+          "Organization": 7
+        },
+        "upkeep": "$5.44",
+        "durability": 75
+      }
+    ]
+  },
+  {
+    "label": "Wall art",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F016",
+        "title": "Local Print Set",
+        "tier": "Core",
+        "price": 39000,
+        "line": false,
+        "style": "Heritage",
+        "stats": {
+          "Ambience": 4
+        }
+      },
+      {
+        "key": "F039",
+        "title": "Local Artist Feature",
+        "tier": "Iconic",
+        "price": 210000,
+        "line": false,
+        "style": "Heritage",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": 14,
+          "Cleanability": 3,
+          "Reliability": 8,
+          "Community": 8
+        },
+        "upkeep": "$9.11",
+        "durability": 92
+      }
+    ]
+  },
+  {
+    "label": "Chemical cabinet",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F032",
+        "title": "Locked Chemical Cabinet",
+        "tier": "Commercial",
+        "price": 88000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 2,
+          "Ambience": -2,
+          "Cleanability": 12,
+          "Reliability": 13,
+          "Sanitation": 8,
+          "Safety": 10
+        },
+        "upkeep": "$3.73",
+        "durability": 78
+      }
+    ]
+  },
+  {
+    "label": "Glass rack",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F035",
+        "title": "Glass Rack System",
+        "tier": "Premium",
+        "price": 145000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 3,
+          "Ambience": 0,
+          "Cleanability": 10,
+          "Reliability": 12,
+          "Breakage": -8,
+          "Capacity": 8
+        },
+        "upkeep": "$6.18",
+        "durability": 92
+      }
+    ]
+  },
+  {
+    "label": "Floor drain",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F036",
+        "title": "Floor Drain",
+        "tier": "Commercial",
+        "price": 96000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 1,
+          "Ambience": -2,
+          "Cleanability": 15,
+          "Reliability": 15,
+          "Sanitation": 6,
+          "Spill": 8
+        },
+        "upkeep": "$4.03",
+        "durability": 78
+      }
+    ]
+  },
+  {
+    "label": "Acoustic panel",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F040",
+        "title": "Decorative Acoustic Panel",
+        "tier": "Premium",
+        "price": 85000,
+        "line": false,
+        "style": "Modern",
+        "stats": {
+          "Comfort": 4,
+          "Ambience": 4,
+          "Cleanability": 8,
+          "Reliability": 10,
+          "Noise": -8
+        },
+        "upkeep": "$3.66",
+        "durability": 92
+      }
+    ]
+  },
+  {
+    "label": "Market canopy",
+    "kind": "F",
+    "items": [
+      {
+        "key": "F229",
+        "title": "Mustard Market Canopy",
+        "tier": "Core",
+        "price": 69000,
+        "line": false,
+        "style": "Natural",
+        "stats": {
+          "Ambience": 7
+        }
+      }
+    ]
+  },
+  {
+    "label": "Footwear gear",
+    "kind": "I",
+    "items": [
+      {
+        "key": "I001",
+        "title": "Economy Nonslip Shoes",
+        "tier": "Basic",
+        "price": 3500,
+        "line": false,
+        "style": "Footwear",
+        "stats": {
+          "Slip Resistance": 6,
+          "Movement Speed": 1,
+          "Comfort": -2
+        }
+      },
+      {
+        "key": "I002",
+        "title": "Compression Service Shoes",
+        "tier": "Premium",
+        "price": 12800,
+        "line": false,
+        "style": "Footwear",
+        "stats": {
+          "Movement Speed": 3,
+          "Fatigue Resistance": 5,
+          "Comfort": 4,
+          "Cleaning Ease": -1
+        }
+      }
+    ]
+  },
+  {
+    "label": "Management gear",
+    "kind": "I",
+    "items": [
+      {
+        "key": "I008",
+        "title": "Morale Candy Tin",
+        "tier": "Basic",
+        "price": 650,
+        "line": false,
+        "style": "Crew Care",
+        "stats": {}
+      },
+      {
+        "key": "I009",
+        "title": "Incident Seal Kit",
+        "tier": "Specialist",
+        "price": 1450,
+        "line": false,
+        "style": "Compliance",
+        "stats": {}
+      },
+      {
+        "key": "I004",
+        "title": "Service Grid Clipboard",
+        "tier": "Basic",
+        "price": 1800,
+        "line": false,
+        "style": "Operations",
+        "stats": {
+          "Task Planning": 4,
+          "Handoff Clarity": 2,
+          "Movement Speed": -1
+        }
+      },
+      {
+        "key": "I003",
+        "title": "Magnetic Pocket Flashlight",
+        "tier": "Professional",
+        "price": 3200,
+        "line": false,
+        "style": "Utility",
+        "stats": {
+          "Inspection Accuracy": 5,
+          "Visibility": 6,
+          "Hand Availability": -1
+        }
+      },
+      {
+        "key": "I006",
+        "title": "Floor Plan Folio",
+        "tier": "Professional",
+        "price": 4600,
+        "line": false,
+        "style": "Reference",
+        "stats": {
+          "Seating Forecast": 5,
+          "Pathing Insight": 5,
+          "Interaction Speed": -1
+        }
+      },
+      {
+        "key": "I007",
+        "title": "Service Recovery Cards",
+        "tier": "Specialist",
+        "price": 5400,
+        "line": false,
+        "style": "Reference",
+        "stats": {
+          "Recovery Window": 7,
+          "Guest Deescalation": 4,
+          "Improvisation": -2
+        }
+      },
+      {
+        "key": "I005",
+        "title": "Single-Ear Floor Radio",
+        "tier": "Professional",
+        "price": 8900,
+        "line": false,
+        "style": "Communications",
+        "stats": {
+          "Handoff Speed": 7,
+          "Incident Response": 4,
+          "Focus": -2
+        }
+      }
+    ]
+  },
+  {
+    "label": "Ownership gear",
+    "kind": "I",
+    "items": [
+      {
+        "key": "I014",
+        "title": "Letterpress Networking Cards",
+        "tier": "Professional",
+        "price": 900,
+        "line": false,
+        "style": "Relationships",
+        "stats": {}
+      },
+      {
+        "key": "I010",
+        "title": "House Leather Ledger",
+        "tier": "Basic",
+        "price": 3900,
+        "line": false,
+        "style": "Finance",
+        "stats": {
+          "Cashflow Visibility": 5,
+          "Vendor Memory": 3,
+          "Calculation Speed": -1
+        }
+      },
+      {
+        "key": "I015",
+        "title": "Local Market Scout Pass",
+        "tier": "Specialist",
+        "price": 4200,
+        "line": false,
+        "style": "Research",
+        "stats": {}
+      },
+      {
+        "key": "I013",
+        "title": "Concept Tasting Notebook",
+        "tier": "Specialist",
+        "price": 6200,
+        "line": false,
+        "style": "Concept",
+        "stats": {
+          "Concept Coherence": 6,
+          "Menu Insight": 5,
+          "Financial Focus": -1
+        }
+      },
+      {
+        "key": "I012",
+        "title": "Lease Scenario Calculator",
+        "tier": "Professional",
+        "price": 7400,
+        "line": false,
+        "style": "Finance",
+        "stats": {
+          "Lease Accuracy": 8,
+          "Capital Planning": 4,
+          "Creative Risk": -2
+        }
+      },
+      {
+        "key": "I011",
+        "title": "Operations Tablet",
+        "tier": "Premium",
+        "price": 48000,
+        "line": false,
+        "style": "Technology",
+        "stats": {
+          "Remote Visibility": 9,
+          "Analysis Speed": 7,
+          "Guest Presence": -3
+        }
+      }
+    ]
+  },
+  {
+    "label": "Service gear",
+    "kind": "I",
+    "items": [
+      {
+        "key": "I020",
+        "title": "Unscented Palate Mints",
+        "tier": "Basic",
+        "price": 350,
+        "line": false,
+        "style": "Presentation",
+        "stats": {}
+      },
+      {
+        "key": "I021",
+        "title": "Tablecloth Rescue Pen",
+        "tier": "Specialist",
+        "price": 725,
+        "line": false,
+        "style": "Recovery",
+        "stats": {}
+      },
+      {
+        "key": "I016",
+        "title": "Balanced Service Pen",
+        "tier": "Basic",
+        "price": 900,
+        "line": false,
+        "style": "Order Taking",
+        "stats": {
+          "Order Entry Speed": 4,
+          "Order Legibility": 3,
+          "Memory Practice": -1
+        }
+      },
+      {
+        "key": "I017",
+        "title": "Waterproof Order Pad",
+        "tier": "Professional",
+        "price": 3800,
+        "line": false,
+        "style": "Order Taking",
+        "stats": {
+          "Order Accuracy": 7,
+          "Allergy Visibility": 6,
+          "Suggestive Selling": -1
+        }
+      },
+      {
+        "key": "I018",
+        "title": "Double-Hinge Waiter's Corkscrew",
+        "tier": "Professional",
+        "price": 4400,
+        "line": false,
+        "style": "Tableside",
+        "stats": {
+          "Bottle Service": 8,
+          "Tableside Confidence": 3,
+          "Carry Capacity": -1
+        }
+      },
+      {
+        "key": "I019",
+        "title": "High-Grip Cork Tray",
+        "tier": "Specialist",
+        "price": 6800,
+        "line": false,
+        "style": "Carrying",
+        "stats": {
+          "Spill Resistance": 9,
+          "Carry Control": 6,
+          "Carry Capacity": -3
+        }
+      }
+    ]
+  },
+  {
+    "label": "Dishwashing gear",
+    "kind": "I",
+    "items": [
+      {
+        "key": "I026",
+        "title": "Enzymatic Detergent Dose",
+        "tier": "Professional",
+        "price": 525,
+        "line": false,
+        "style": "Chemistry",
+        "stats": {}
+      },
+      {
+        "key": "I027",
+        "title": "Quick Deliming Pouch",
+        "tier": "Specialist",
+        "price": 1850,
+        "line": false,
+        "style": "Maintenance",
+        "stats": {}
+      },
+      {
+        "key": "I023",
+        "title": "Silicone Rack Hook",
+        "tier": "Basic",
+        "price": 2400,
+        "line": false,
+        "style": "Rack Flow",
+        "stats": {
+          "Rack Recovery": 6,
+          "Breakage Resistance": 4,
+          "Load Speed": -1
+        }
+      },
+      {
+        "key": "I022",
+        "title": "Focused Pre-Rinse Nozzle",
+        "tier": "Professional",
+        "price": 7600,
+        "line": false,
+        "style": "Washing",
+        "stats": {
+          "Soil Removal": 8,
+          "Water Efficiency": 3,
+          "Splash Control": -3
+        }
+      },
+      {
+        "key": "I025",
+        "title": "Steam-Shell Gauntlets",
+        "tier": "Premium",
+        "price": 11200,
+        "line": false,
+        "style": "Protective",
+        "stats": {
+          "Heat Resistance": 9,
+          "Chemical Resistance": 8,
+          "Dexterity": -4
+        }
+      },
+      {
+        "key": "I024",
+        "title": "Digital Sanitizer Test Reader",
+        "tier": "Specialist",
+        "price": 15600,
+        "line": false,
+        "style": "Chemistry",
+        "stats": {
+          "Sanitation Accuracy": 10,
+          "Chemical Efficiency": 4,
+          "Test Speed": -2
+        }
+      }
+    ]
+  },
+  {
+    "label": "Chef gear",
+    "kind": "I",
+    "items": [
+      {
+        "key": "I033",
+        "title": "Neutral Palate Rinse",
+        "tier": "Specialist",
+        "price": 875,
+        "line": false,
+        "style": "Palate",
+        "stats": {}
+      },
+      {
+        "key": "I032",
+        "title": "Diamond Sharpening Strip",
+        "tier": "Professional",
+        "price": 1100,
+        "line": false,
+        "style": "Blade Care",
+        "stats": {}
+      },
+      {
+        "key": "I030",
+        "title": "Offset Plating Tweezers",
+        "tier": "Specialist",
+        "price": 6800,
+        "line": false,
+        "style": "Plating",
+        "stats": {
+          "Plate Appearance": 9,
+          "Garnish Precision": 6,
+          "Plating Speed": -3
+        }
+      },
+      {
+        "key": "I029",
+        "title": "Fast-Read Folding Thermometer",
+        "tier": "Professional",
+        "price": 9200,
+        "line": false,
+        "style": "Precision",
+        "stats": {
+          "Temperature Accuracy": 9,
+          "Food Safety": 5,
+          "Plating Speed": -1
+        }
+      },
+      {
+        "key": "I031",
+        "title": "Tasting Spoon Wallet",
+        "tier": "Premium",
+        "price": 12400,
+        "line": false,
+        "style": "Palate",
+        "stats": {
+          "Seasoning Accuracy": 8,
+          "Cross Contamination Resistance": 7,
+          "Carry Weight": -1
+        }
+      },
+      {
+        "key": "I028",
+        "title": "Forged Eight-Inch Chef Knife",
+        "tier": "Professional",
+        "price": 18500,
+        "line": false,
+        "style": "Blade",
+        "stats": {
+          "Prep Precision": 7,
+          "Cut Speed": 5,
+          "Fatigue Resistance": -1
+        }
+      }
+    ]
+  },
+  {
+    "label": "Cook gear",
+    "kind": "I",
+    "items": [
+      {
+        "key": "I038",
+        "title": "Pan Seasoning Wipe",
+        "tier": "Professional",
+        "price": 625,
+        "line": false,
+        "style": "Station Care",
+        "stats": {}
+      },
+      {
+        "key": "I039",
+        "title": "Kitchen Burn Gel Sachet",
+        "tier": "Specialist",
+        "price": 950,
+        "line": false,
+        "style": "Safety",
+        "stats": {}
+      },
+      {
+        "key": "I034",
+        "title": "Flexible Fish Turner",
+        "tier": "Basic",
+        "price": 3600,
+        "line": false,
+        "style": "Station Tool",
+        "stats": {
+          "Delicate Food Control": 8,
+          "Flip Speed": 4,
+          "Heavy Food Control": -3
+        }
+      },
+      {
+        "key": "I036",
+        "title": "Color-Coded Bottle Holster",
+        "tier": "Professional",
+        "price": 4700,
+        "line": false,
+        "style": "Organization",
+        "stats": {
+          "Station Organization": 7,
+          "Sauce Access Speed": 5,
+          "Movement Speed": -1
+        }
+      },
+      {
+        "key": "I035",
+        "title": "Four-Channel Station Timer",
+        "tier": "Professional",
+        "price": 5900,
+        "line": false,
+        "style": "Timing",
+        "stats": {
+          "Parallel Timing": 8,
+          "Burn Prevention": 6,
+          "Focus": -2
+        }
+      },
+      {
+        "key": "I037",
+        "title": "Fine-Mesh Cut Glove",
+        "tier": "Premium",
+        "price": 13800,
+        "line": false,
+        "style": "Protective",
+        "stats": {
+          "Cut Resistance": 10,
+          "Prep Confidence": 4,
+          "Dexterity": -3
+        }
+      },
+      {
+        "key": "T001",
+        "title": "Kitchen tongs",
+        "tier": "Station prop",
+        "line": false,
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Host gear",
+    "kind": "I",
+    "items": [
+      {
+        "key": "I044",
+        "title": "Reset Caddy Refill",
+        "tier": "Basic",
+        "price": 475,
+        "line": false,
+        "style": "Cleaning",
+        "stats": {}
+      },
+      {
+        "key": "I045",
+        "title": "Little Guest Activity Pack",
+        "tier": "Specialist",
+        "price": 775,
+        "line": false,
+        "style": "Guest Care",
+        "stats": {}
+      },
+      {
+        "key": "I040",
+        "title": "Tabbed Reservation Book",
+        "tier": "Basic",
+        "price": 2600,
+        "line": false,
+        "style": "Host Stand",
+        "stats": {
+          "Reservation Recall": 6,
+          "Guest Notes": 4,
+          "Seating Speed": -1
+        }
+      },
+      {
+        "key": "I042",
+        "title": "Brass Crumb Scraper",
+        "tier": "Professional",
+        "price": 3100,
+        "line": false,
+        "style": "Table Reset",
+        "stats": {
+          "Reset Speed": 6,
+          "Table Appearance": 5,
+          "Carry Capacity": -1
+        }
+      },
+      {
+        "key": "I043",
+        "title": "Balanced Bus-Tub Harness",
+        "tier": "Specialist",
+        "price": 8400,
+        "line": false,
+        "style": "Bussing",
+        "stats": {
+          "Carry Capacity": 9,
+          "Breakage Resistance": 5,
+          "Drop Off Speed": -3
+        }
+      },
+      {
+        "key": "I041",
+        "title": "Glare-Free Seating Tablet",
+        "tier": "Premium",
+        "price": 36500,
+        "line": false,
+        "style": "Host Stand",
+        "stats": {
+          "Seating Speed": 9,
+          "Table Forecast": 8,
+          "Guest Warmth": -3
+        }
+      }
+    ]
+  },
+  {
+    "label": "Floor materials",
+    "kind": "B",
+    "items": [
+      {
+        "key": "B001",
+        "title": "Sealed Concrete",
+        "tier": "",
+        "price": 1200,
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B009",
+        "title": "Commercial Vinyl",
+        "tier": "",
+        "price": 1800,
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B002",
+        "title": "Quarry Tile",
+        "tier": "",
+        "price": 2200,
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B011",
+        "title": "Entry Mat System",
+        "tier": "",
+        "price": 2900,
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B003",
+        "title": "White Hex Tile",
+        "tier": "",
+        "price": 3100,
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B012",
+        "title": "Outdoor Paver",
+        "tier": "",
+        "price": 3500,
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B010",
+        "title": "Kitchen Rubber Flooring",
+        "tier": "",
+        "price": 3600,
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B004",
+        "title": "Slate Tile",
+        "tier": "",
+        "price": 4200,
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B005",
+        "title": "Oak Plank",
+        "tier": "",
+        "price": 4800,
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B008",
+        "title": "Patterned Cement Tile",
+        "tier": "",
+        "price": 5600,
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B006",
+        "title": "Walnut Plank",
+        "tier": "",
+        "price": 6600,
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B007",
+        "title": "Terrazzo",
+        "tier": "",
+        "price": 7200,
+        "line": false,
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Walls",
+    "kind": "B",
+    "items": [
+      {
+        "key": "B013",
+        "title": "Painted Plaster · Solid wall",
+        "tier": "",
+        "price": 3500,
+        "line": false,
+        "style": "Solid wall",
+        "stats": {}
+      },
+      {
+        "key": "B018",
+        "title": "Subway Tile · Solid wall",
+        "tier": "",
+        "price": 6500,
+        "line": false,
+        "style": "Solid wall",
+        "stats": {}
+      },
+      {
+        "key": "B023",
+        "title": "Exposed Brick · Solid wall",
+        "tier": "",
+        "price": 8200,
+        "line": false,
+        "style": "Solid wall",
+        "stats": {}
+      },
+      {
+        "key": "B028",
+        "title": "Oak Panel · Solid wall",
+        "tier": "",
+        "price": 11500,
+        "line": false,
+        "style": "Solid wall",
+        "stats": {}
+      },
+      {
+        "key": "B038",
+        "title": "Stainless Kitchen Wall · Solid wall",
+        "tier": "",
+        "price": 12500,
+        "line": false,
+        "style": "Solid wall",
+        "stats": {}
+      },
+      {
+        "key": "B033",
+        "title": "Glass Partition · Solid wall",
+        "tier": "",
+        "price": 14500,
+        "line": false,
+        "style": "Solid wall",
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Doors",
+    "kind": "B",
+    "items": [
+      {
+        "key": "B014",
+        "title": "Painted Plaster · Door",
+        "tier": "",
+        "price": 3500,
+        "line": false,
+        "style": "Door",
+        "stats": {}
+      },
+      {
+        "key": "B019",
+        "title": "Subway Tile · Door",
+        "tier": "",
+        "price": 6500,
+        "line": false,
+        "style": "Door",
+        "stats": {}
+      },
+      {
+        "key": "B024",
+        "title": "Exposed Brick · Door",
+        "tier": "",
+        "price": 8200,
+        "line": false,
+        "style": "Door",
+        "stats": {}
+      },
+      {
+        "key": "B029",
+        "title": "Oak Panel · Door",
+        "tier": "",
+        "price": 11500,
+        "line": false,
+        "style": "Door",
+        "stats": {}
+      },
+      {
+        "key": "B039",
+        "title": "Stainless Kitchen Wall · Door",
+        "tier": "",
+        "price": 12500,
+        "line": false,
+        "style": "Door",
+        "stats": {}
+      },
+      {
+        "key": "B034",
+        "title": "Glass Partition · Door",
+        "tier": "",
+        "price": 14500,
+        "line": false,
+        "style": "Door",
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Service doors",
+    "kind": "B",
+    "items": [
+      {
+        "key": "B015",
+        "title": "Painted Plaster · Service Door",
+        "tier": "",
+        "price": 3500,
+        "line": false,
+        "style": "Service Door",
+        "stats": {}
+      },
+      {
+        "key": "B020",
+        "title": "Subway Tile · Service Door",
+        "tier": "",
+        "price": 6500,
+        "line": false,
+        "style": "Service Door",
+        "stats": {}
+      },
+      {
+        "key": "B025",
+        "title": "Exposed Brick · Service Door",
+        "tier": "",
+        "price": 8200,
+        "line": false,
+        "style": "Service Door",
+        "stats": {}
+      },
+      {
+        "key": "B030",
+        "title": "Oak Panel · Service Door",
+        "tier": "",
+        "price": 11500,
+        "line": false,
+        "style": "Service Door",
+        "stats": {}
+      },
+      {
+        "key": "B040",
+        "title": "Stainless Kitchen Wall · Service Door",
+        "tier": "",
+        "price": 12500,
+        "line": false,
+        "style": "Service Door",
+        "stats": {}
+      },
+      {
+        "key": "B035",
+        "title": "Glass Partition · Service Door",
+        "tier": "",
+        "price": 14500,
+        "line": false,
+        "style": "Service Door",
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Windows",
+    "kind": "B",
+    "items": [
+      {
+        "key": "B016",
+        "title": "Painted Plaster · Window",
+        "tier": "",
+        "price": 3500,
+        "line": false,
+        "style": "Window",
+        "stats": {}
+      },
+      {
+        "key": "B021",
+        "title": "Subway Tile · Window",
+        "tier": "",
+        "price": 6500,
+        "line": false,
+        "style": "Window",
+        "stats": {}
+      },
+      {
+        "key": "B026",
+        "title": "Exposed Brick · Window",
+        "tier": "",
+        "price": 8200,
+        "line": false,
+        "style": "Window",
+        "stats": {}
+      },
+      {
+        "key": "B031",
+        "title": "Oak Panel · Window",
+        "tier": "",
+        "price": 11500,
+        "line": false,
+        "style": "Window",
+        "stats": {}
+      },
+      {
+        "key": "B041",
+        "title": "Stainless Kitchen Wall · Window",
+        "tier": "",
+        "price": 12500,
+        "line": false,
+        "style": "Window",
+        "stats": {}
+      },
+      {
+        "key": "B036",
+        "title": "Glass Partition · Window",
+        "tier": "",
+        "price": 14500,
+        "line": false,
+        "style": "Window",
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Arches",
+    "kind": "B",
+    "items": [
+      {
+        "key": "B017",
+        "title": "Painted Plaster · Arch",
+        "tier": "",
+        "price": 3500,
+        "line": false,
+        "style": "Arch",
+        "stats": {}
+      },
+      {
+        "key": "B022",
+        "title": "Subway Tile · Arch",
+        "tier": "",
+        "price": 6500,
+        "line": false,
+        "style": "Arch",
+        "stats": {}
+      },
+      {
+        "key": "B027",
+        "title": "Exposed Brick · Arch",
+        "tier": "",
+        "price": 8200,
+        "line": false,
+        "style": "Arch",
+        "stats": {}
+      },
+      {
+        "key": "B032",
+        "title": "Oak Panel · Arch",
+        "tier": "",
+        "price": 11500,
+        "line": false,
+        "style": "Arch",
+        "stats": {}
+      },
+      {
+        "key": "B042",
+        "title": "Stainless Kitchen Wall · Arch",
+        "tier": "",
+        "price": 12500,
+        "line": false,
+        "style": "Arch",
+        "stats": {}
+      },
+      {
+        "key": "B037",
+        "title": "Glass Partition · Arch",
+        "tier": "",
+        "price": 14500,
+        "line": false,
+        "style": "Arch",
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Utilities",
+    "kind": "B",
+    "items": [
+      {
+        "key": "B043",
+        "title": "Power connection",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B044",
+        "title": "Gas connection",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B045",
+        "title": "Water connection",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B046",
+        "title": "Drain connection",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "B047",
+        "title": "Ventilation connection",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Uniforms  /  Staff 1",
+    "kind": "C",
+    "items": [
+      {
+        "key": "C001",
+        "title": "Classic · Staff 1",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C005",
+        "title": "Apron · Staff 1",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C009",
+        "title": "Chef Coat · Staff 1",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C013",
+        "title": "Manager Jacket · Staff 1",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C017",
+        "title": "Utility · Staff 1",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Uniforms  /  Staff 2",
+    "kind": "C",
+    "items": [
+      {
+        "key": "C002",
+        "title": "Classic · Staff 2",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C006",
+        "title": "Apron · Staff 2",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C010",
+        "title": "Chef Coat · Staff 2",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C014",
+        "title": "Manager Jacket · Staff 2",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C018",
+        "title": "Utility · Staff 2",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Uniforms  /  Staff 3",
+    "kind": "C",
+    "items": [
+      {
+        "key": "C003",
+        "title": "Classic · Staff 3",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C007",
+        "title": "Apron · Staff 3",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C011",
+        "title": "Chef Coat · Staff 3",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C015",
+        "title": "Manager Jacket · Staff 3",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C019",
+        "title": "Utility · Staff 3",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Uniforms  /  Staff 4",
+    "kind": "C",
+    "items": [
+      {
+        "key": "C004",
+        "title": "Classic · Staff 4",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C008",
+        "title": "Apron · Staff 4",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C012",
+        "title": "Chef Coat · Staff 4",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C016",
+        "title": "Manager Jacket · Staff 4",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "C020",
+        "title": "Utility · Staff 4",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Venues",
+    "kind": "P",
+    "items": [
+      {
+        "key": "P001",
+        "title": "Heritage restaurant",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P002",
+        "title": "Modern restaurant",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P003",
+        "title": "Diner",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P004",
+        "title": "Natural restaurant",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P005",
+        "title": "Industrial restaurant",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P006",
+        "title": "Street Fair Week",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Events",
+    "kind": "P",
+    "items": [
+      {
+        "key": "P007",
+        "title": "Restaurant license",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P008",
+        "title": "Occupied location",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P009",
+        "title": "Found a restaurant",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P010",
+        "title": "Birthday",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P011",
+        "title": "Date night",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P012",
+        "title": "Inspection",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Courses",
+    "kind": "P",
+    "items": [
+      {
+        "key": "P013",
+        "title": "Drinks",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P014",
+        "title": "Appetizers",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P015",
+        "title": "Main course",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P016",
+        "title": "Dessert",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P017",
+        "title": "After the meal",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P018",
+        "title": "Order ticket",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Dish flow",
+    "kind": "P",
+    "items": [
+      {
+        "key": "P019",
+        "title": "Dirty dishes",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P020",
+        "title": "Clean dishes",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P021",
+        "title": "Dish rack",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P022",
+        "title": "Food container",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P023",
+        "title": "Work location",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P024",
+        "title": "Spill",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Supplies",
+    "kind": "P",
+    "items": [
+      {
+        "key": "P025",
+        "title": "Produce",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P026",
+        "title": "Seafood",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P027",
+        "title": "Labor",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P028",
+        "title": "Fuel",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P029",
+        "title": "Sanitation",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P030",
+        "title": "Supply van",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      }
+    ]
+  },
+  {
+    "label": "Service props",
+    "kind": "P",
+    "items": [
+      {
+        "key": "P031",
+        "title": "Water treatment plant",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P032",
+        "title": "Service bell",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P033",
+        "title": "Guest check",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P034",
+        "title": "Cleanup",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P035",
+        "title": "Shift clock",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      },
+      {
+        "key": "P036",
+        "title": "Tips",
+        "tier": "",
+        "line": false,
+        "stats": {}
+      }
+    ]
+  }
+]

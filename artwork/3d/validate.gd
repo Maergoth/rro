@@ -1,6 +1,7 @@
 # Headless import and motion checks. Exit 1 on a missing or misaligned asset.
 extends SceneTree
 const Library = preload("res://library.gd")
+const Work = preload("res://work.gd")
 var lib = Library.new()
 var errors: Array[String] = []
 var meshes := 0
@@ -83,6 +84,29 @@ func run() -> void:
 		if errors.size() > 10:
 			break
 	guest.free()
-	expect(lib.index.size() == 606 and characters == 20 and seats == 310 and gear == 31, "Incomplete catalog")
+	await verify_actions()
+	expect(lib.index.size() == 607 and characters == 20 and seats == 310 and gear == 32, "Incomplete catalog")
 	print(JSON.stringify({"errors":errors.size(), "models":lib.index.size(), "meshes":meshes, "rigs":characters, "equipment":gear, "seats":seats,"quarterTurns":4*seats,"maximumFootDriftMetres":max_drift}))
 	quit(0 if errors.is_empty() else 1)
+
+func verify_actions() -> void:
+	var peaks: Dictionary={}
+	var count:=0
+	for m in lib.data.models:
+		if m.kind!="Furniture":continue
+		for action in Work.for_key(m.key):
+			var work:=Work.new()
+			root.add_child(work)
+			work.start(lib,m.key,action,"C%03d"%(1+count%20),count%6)
+			for j in 49:
+				work.sample(work.time_seconds*j/48.0)
+				peaks[action]=maxf(peaks.get(action,0.0),work.reach_error)
+				for idx in 16:
+					expect(work.rig.get_bone_global_pose(idx).is_finite(),m.key+" "+action)
+			work.free()
+			count+=1
+			if count%16==0:await process_frame
+	print("Station cycles ",count," contact errors in metres ",peaks)
+	expect(peaks.size()==7 and count==106,"Missing station cycle")
+	for action in peaks:
+		expect(peaks[action]<.001,action+" missed the station target")

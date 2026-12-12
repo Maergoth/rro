@@ -10,4 +10,12 @@ echo Open this folder's project.godot with Godot 4.4.1 and press F5.
 pause
 exit /b 1
 :play
-start "" "%ENGINE%" --path . --log-file "%TEMP%\RRO-Model-Studio.log"
+if /i "%~1"=="fit" (
+    start "" "%ENGINE%" --path . --log-file "%TEMP%\RRO-Wardrobe.log" res://fitting.tscn
+    exit /b
+)
+if /i "%~1"=="styles" (
+    start "" "%ENGINE%" --path . --log-file "%TEMP%\RRO-Styles.log" res://fitting.tscn -- --barber
+) else (
+    start "" "%ENGINE%" --path . --log-file "%TEMP%\RRO-Model-Studio.log"
+)

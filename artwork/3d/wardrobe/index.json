@@ -1,0 +1,324 @@
+{
+  "rig": "RRO_Fine_01",
+  "default": [
+    "person",
+    "ines",
+    "hair",
+    "earrings",
+    "oxford",
+    "bib",
+    "wrap",
+    "towel",
+    "slacks",
+    "derby",
+    "tray"
+  ],
+  "bones": [
+    "Pelvis",
+    "Spine",
+    "Head",
+    "UpperArm_R",
+    "Forearm_R",
+    "Hand_R",
+    "UpperArm_L",
+    "Forearm_L",
+    "Hand_L",
+    "Thigh_R",
+    "Shin_R",
+    "Foot_R",
+    "Thigh_L",
+    "Shin_L",
+    "Foot_L"
+  ],
+  "parts": {
+    "ines": {
+      "meshes": 1,
+      "sha256": "50cb1765325bc929bc79734944f30180b6727b045081a16c171111ca0af1fc84"
+    },
+    "mara": {
+      "meshes": 1,
+      "sha256": "ad525e6c46a4d68de4673e1b5e1194f8d64c1c6df71f001f448420bbf405aeca"
+    },
+    "cleo": {
+      "meshes": 1,
+      "sha256": "48d7d722085e1cacf812000d187433a471780f6c398448fef9776bee85c494c6"
+    },
+    "lin": {
+      "meshes": 1,
+      "sha256": "784e38a2ad2bc3418f83bf2082e7086ac217167021b400a64af705ce4dccfaac"
+    },
+    "nora": {
+      "meshes": 1,
+      "sha256": "51d0a710d38479d2084593bf0eb0e76a4274f1ba2c4bbea42877f5613d4c5f35"
+    },
+    "zoya": {
+      "meshes": 1,
+      "sha256": "97a0f07a0c5b5679390e2a43d0593610548830c551554613db7ede5c28de378a"
+    },
+    "eva": {
+      "meshes": 1,
+      "sha256": "ffe51a9a09ce673dc5b927bc8d628b481e3ee224aa2c22b1dc1508b6f338de03"
+    },
+    "sade": {
+      "meshes": 1,
+      "sha256": "8f386075ec0ecb957b6bd20716d69a543780d44218e3798b9a18fd06b5e553d3"
+    },
+    "pia": {
+      "meshes": 1,
+      "sha256": "4aff8c0fbea957016a0099b33f6c1509dfdae8ff2a02dba2fa9c11d9c21dbae8"
+    },
+    "hana": {
+      "meshes": 1,
+      "sha256": "70d5d5bf25700efe593a98bcafbee673f7df0f329f07d174d5eeb01126171ae9"
+    },
+    "luca": {
+      "meshes": 1,
+      "sha256": "ad8b1a81ae1b8008539e0cfffff5501349678749226e8cac83a586c7ebf5c266"
+    },
+    "dev": {
+      "meshes": 1,
+      "sha256": "86f49eef41b79007477de37dc776a713c7716e31b6ef6fb3e3a7d949167b780a"
+    },
+    "raf": {
+      "meshes": 1,
+      "sha256": "6632b3d0883de3476385da234e4c58e5ab02d30296a1699c8330b5924686f67c"
+    },
+    "ken": {
+      "meshes": 1,
+      "sha256": "19d654bd32a1026b106a5da09f16c00310dba0dae666dbf5b883d9dc420366d2"
+    },
+    "emil": {
+      "meshes": 1,
+      "sha256": "30451156a5b04f9536ef900dabc200e992fca5143e4f0b096f553d564cf027b0"
+    },
+    "malik": {
+      "meshes": 1,
+      "sha256": "00fccdaf88a87f3a3d8303d3657949d8e5df2358314ec60bd0ed6573ee2151ca"
+    },
+    "hugo": {
+      "meshes": 1,
+      "sha256": "e605e16ad197a48ee7bcb177af2b5fbbf52b253b99daab028bba9dfbebafa3d1"
+    },
+    "joel": {
+      "meshes": 1,
+      "sha256": "6cbb004f7ae3bde04ce51d53cc07b249eb1cb1a0955df7254f5b29626ec8b4b2"
+    },
+    "noel": {
+      "meshes": 1,
+      "sha256": "922a16a6e556d7e1f69ac90781e6dec54eccf0a73f0c919435a9eece05c8b517"
+    },
+    "ash": {
+      "meshes": 1,
+      "sha256": "257a97baac82ffead9a78ed775bee28fef52030cdaf5b6e2e123a9a15ea44b2f"
+    },
+    "earrings": {
+      "meshes": 1,
+      "sha256": "8f9eb8b4013c2a5887878058d20edef3e9b8b9fb3be8bb13bef086154f318cb7"
+    },
+    "hair": {
+      "meshes": 1,
+      "sha256": "f8e636f83b72229bcf0997657e4ca2f8addacd1b5088bfeba9b3f9ecfff00f7e"
+    },
+    "taper": {
+      "meshes": 1,
+      "sha256": "e48d25543592b909771da122e512299410dae3b51d1111f9a1600977b7d9a933"
+    },
+    "quiff": {
+      "meshes": 1,
+      "sha256": "026dd2d09f0f82be055b3fa2499d0909a8f0f25facfd240c75c446d0fe5bab3b"
+    },
+    "coils": {
+      "meshes": 1,
+      "sha256": "064fcee411d4438c966225d17a90b8b5a7385b934938f04f85f92e6887e8be08"
+    },
+    "bob": {
+      "meshes": 1,
+      "sha256": "e652be87706abafc56d2183086b0917f9a49b3d7c3f959d1b77983d7ac61b317"
+    },
+    "pixie": {
+      "meshes": 1,
+      "sha256": "34e890b1b4064e7c10a21f0080205b87f1ad939e234ca31089d57f187c43bd3c"
+    },
+    "puff": {
+      "meshes": 1,
+      "sha256": "fa83eaa71c77b2e9f2e93a6c957698f129e536ff3b483fb3aab05f0c7233db26"
+    },
+    "part": {
+      "meshes": 1,
+      "sha256": "23a8f84d4faa14d03f891d07f218ff3cd53a82426f963ab4bae42be62c2b7266"
+    },
+    "waves": {
+      "meshes": 1,
+      "sha256": "87b71af6dcefdfe2f91696ab1f7b517110d657b310b9d84b9155a3d88db6ae42"
+    },
+    "twists": {
+      "meshes": 1,
+      "sha256": "e279ac11ad1bea9ccc5d06eb3a0bed9c56c2f5940705edceb0aa85b7bc70942c"
+    },
+    "buzz": {
+      "meshes": 1,
+      "sha256": "ad4ab1512633ea26fefbf28657d76d0e9475b75f6ca6ba1f821a46ebf05a74f9"
+    },
+    "crew": {
+      "meshes": 1,
+      "sha256": "7a07227663004ead70cdcbdc971f0eb482210cfb287c94c0f007dac1f760f05b"
+    },
+    "caesar": {
+      "meshes": 1,
+      "sha256": "35c72e6e1c298cd81f9bd05c4f871d216c3d9dac5f219902d080efcad74061a6"
+    },
+    "curlytop": {
+      "meshes": 1,
+      "sha256": "939256486b8328aa3a17bc226079e076cf6495a0c5360438d1c57bdb98ad0fd6"
+    },
+    "slick": {
+      "meshes": 1,
+      "sha256": "fd6dad4d56aff517b207ea1899b6b4e451758065636f0e4ad0a75ae875551c8b"
+    },
+    "undercut": {
+      "meshes": 1,
+      "sha256": "9735f659a71238ae9a0899bda8f601ffa8f050d9d0b8014f8b15e7056a860e90"
+    },
+    "flow": {
+      "meshes": 1,
+      "sha256": "d47500f425aa933dfde68aa23286511f417b8461c61b0e5e52487156c0d4d963"
+    },
+    "locs": {
+      "meshes": 1,
+      "sha256": "8f16df801c162b41dba812c05f9c4cd04a748b35b012cd175b661acfd0e30fbc"
+    },
+    "hightop": {
+      "meshes": 1,
+      "sha256": "bfe1db775f5f97581256feaa46a04c99e6001c4de78dd8b59d67ee50d1712ea9"
+    },
+    "topknot": {
+      "meshes": 1,
+      "sha256": "697a90f08f5279c0fad07fe0336072fd2a0ce43ecf22f1fc4f559b07b5397bc1"
+    },
+    "person": {
+      "meshes": 5,
+      "sha256": "43298df76dfde0d7023917d50abeda962694104554b6193009d3c375cefcb0b9"
+    },
+    "tray": {
+      "meshes": 1,
+      "sha256": "a1531b3e851f60afb0bc297f64c8c29ec8f013dff9a09cf0a66ef4416232b1ca"
+    },
+    "oxford": {
+      "meshes": 3,
+      "sha256": "275800b7414b2b7a616874e8881542441e5b0d87bacb70bd187c9cf652c4888b"
+    },
+    "oxford_front": {
+      "meshes": 1,
+      "sha256": "9e644aec1425235b54317533376c85ffa81d764b21e39283af4ff125cdd4f983"
+    },
+    "chef": {
+      "meshes": 3,
+      "sha256": "6d1a55e051342c86e95fe22170222a66ffe97e333ce780252ff4aab511846d29"
+    },
+    "chef_front": {
+      "meshes": 1,
+      "sha256": "31862ead2e4de019b38d0237d9794f5565aa066613cc0a8b034697447a9d8f35"
+    },
+    "denim": {
+      "meshes": 3,
+      "sha256": "31af5a28065a8830f9d7960254e2bfd24145885f7bf904fbfc3ebd9ac40ea266"
+    },
+    "denim_front": {
+      "meshes": 1,
+      "sha256": "fc06a913bde8d287e661092f24d3250791742ca961634c4b1c0ce06e4ccfec5a"
+    },
+    "bib": {
+      "meshes": 1,
+      "sha256": "59b17bff0c459b86e7fb104ac4a00582c83fd71550df91f89035565dc2988bc7"
+    },
+    "waist": {
+      "meshes": 1,
+      "sha256": "18d2add84a829eeb53615e50b746aa417c1f206aecb5bb74503b62b0485fe4f4"
+    },
+    "wrap": {
+      "meshes": 1,
+      "sha256": "265b9137956a84cc07f71bb9c1f360b07c75c19aa454fb639b8b36da9c4c77e4"
+    },
+    "slacks_belt": {
+      "meshes": 1,
+      "sha256": "1df1775490c307bf85ab34a8944fee9898d50e79593a7981615c3a6642f0398e"
+    },
+    "chinos_belt": {
+      "meshes": 1,
+      "sha256": "3593e8e28abc83e1683c2d731ef29782d6094a101f5681c65ef810ad9f24d5f5"
+    },
+    "towel": {
+      "meshes": 1,
+      "sha256": "869ba1e6a6d86fddb6aab25028fbbd04c9855fb55faa05480f68f78fe6214897"
+    },
+    "slacks": {
+      "meshes": 2,
+      "sha256": "c56219c5f0edb2bd19391e35f6794f989021af32a02b9848893592b9c7a58c58"
+    },
+    "slacks_upper": {
+      "meshes": 2,
+      "sha256": "b244f66cea5e0a8d6ba98b57c787a97f7e0de2aa74702c9c15ec89d9f0f7559a"
+    },
+    "chinos": {
+      "meshes": 2,
+      "sha256": "763d1ece931f5d04048c4eebe0c8e572ed7fb2f58a8b9b492a6e70b0a9c4f7d7"
+    },
+    "chinos_upper": {
+      "meshes": 2,
+      "sha256": "5ad996c1fbd3379268d1772990043a72610086100a9494b831deb43b6cd16bde"
+    },
+    "derby": {
+      "meshes": 2,
+      "sha256": "f7bdd87a09d6e1823746b8c59ee5e4c1b609bb52a92da8533d1a7410c3be731a"
+    },
+    "trainers": {
+      "meshes": 2,
+      "sha256": "462e0683c9bfb83b3d30322498d37aec4956f7975868f20e6d30f69171f976be"
+    }
+  },
+  "heads": [
+    "ines",
+    "mara",
+    "cleo",
+    "lin",
+    "nora",
+    "zoya",
+    "eva",
+    "sade",
+    "pia",
+    "hana",
+    "luca",
+    "dev",
+    "raf",
+    "ken",
+    "emil",
+    "malik",
+    "hugo",
+    "joel",
+    "noel",
+    "ash"
+  ],
+  "hair": [
+    "hair",
+    "taper",
+    "quiff",
+    "coils",
+    "bob",
+    "pixie",
+    "puff",
+    "part",
+    "waves",
+    "twists",
+    "buzz",
+    "crew",
+    "caesar",
+    "curlytop",
+    "slick",
+    "undercut",
+    "flow",
+    "locs",
+    "hightop",
+    "topknot"
+  ],
+  "headScale": 1.16
+}

@@ -17355,21 +17355,22 @@
       "kind": "Inventory",
       "file": "inventory/I019-server-cork-tray.glb",
       "wearable": true,
+      "gripSpace": true,
       "mounts": [
         "Hand_L"
       ],
       "min": [
-        0.13033,
-        -0.24697,
-        0.4107
+        0.01226,
+        -0.2915,
+        0.8255
       ],
       "max": [
-        0.41419,
-        -0.03632,
-        0.90151
+        0.39226,
+        0.0885,
+        0.8655
       ],
-      "triangles": 564,
-      "sha256": "03341ca80603853a72834bdb0b85b80ce6e522ab0d604c7aed32abd2ab8045f8"
+      "triangles": 3344,
+      "sha256": "d74008122f2b75f2bd912b4fe37d87146164a8e27a1a0fb3b046749bcc1f2322"
     },
     {
       "code": "I020",
@@ -17571,21 +17572,22 @@
       "kind": "Inventory",
       "file": "inventory/I028-chef-forged-knife.glb",
       "wearable": true,
+      "gripSpace": true,
       "mounts": [
         "Hand_R"
       ],
       "min": [
-        -0.26549,
-        -0.20678,
-        0.4609
+        -0.22176,
+        -0.343,
+        0.74225
       ],
       "max": [
-        -0.17407,
-        -0.1357,
-        0.94519
+        -0.18276,
+        -0.03025,
+        0.80562
       ],
-      "triangles": 792,
-      "sha256": "9fe4f94f1e9725cea6316f1c3261decf48d5fd3b45aeb2ff1d6655e2b74eb40c"
+      "triangles": 852,
+      "sha256": "611a2b0387fc3f8ec9c82bf5a1c1593f219e6abd3a79e1d8a5ae1cf57dcfd99f"
     },
     {
       "code": "I029",
@@ -17621,21 +17623,22 @@
       "kind": "Inventory",
       "file": "inventory/I030-chef-plating-tweezers.glb",
       "wearable": true,
+      "gripSpace": true,
       "mounts": [
         "Hand_L"
       ],
       "min": [
-        0.18236,
-        -0.19636,
-        0.60531
+        0.18278,
+        -0.26072,
+        0.76627
       ],
       "max": [
-        0.27078,
-        -0.14771,
-        0.92372
+        0.22175,
+        -0.0305,
+        0.797
       ],
-      "triangles": 220,
-      "sha256": "829a833d4bb76ba44736126c4668b9be4dcb615842d8baaf86f74a6d2ef3a140"
+      "triangles": 248,
+      "sha256": "c6acc723c4bda4117b210b4d40fbe63e9b24d481a3bb59dc4e285f3ae8834c19"
     },
     {
       "code": "I031",
@@ -17715,21 +17718,22 @@
       "kind": "Inventory",
       "file": "inventory/I034-cook-fish-turner.glb",
       "wearable": true,
+      "gripSpace": true,
       "mounts": [
         "Hand_R"
       ],
       "min": [
-        -0.31549,
-        -0.19015,
-        0.5578
+        -0.24951,
+        -0.33625,
+        0.74453
       ],
       "max": [
-        -0.19473,
-        -0.14398,
-        1.01311
+        -0.15501,
+        -0.03025,
+        0.80325
       ],
-      "triangles": 568,
-      "sha256": "69b4d2e39c6e6679d348ed3f7bcb88f7247099677e06ada06ce07ec0022a63f4"
+      "triangles": 472,
+      "sha256": "81a28908f7e1e77eec69d17c2e8cbb1f3cc88c16b73affeede1549219facfb2e"
     },
     {
       "code": "I035",
@@ -17993,6 +17997,33 @@
       ],
       "triangles": 392,
       "sha256": "8f637a78ea5473212b061a08ff69ec2ca3ec5355d08034685df5ed37cb37335d"
+    },
+    {
+      "code": "T001",
+      "key": "T001",
+      "id": "kitchen-tongs",
+      "name": "Kitchen Tongs",
+      "category": "Station tools",
+      "kind": "Inventory",
+      "file": "inventory/T001-kitchen-tongs.glb",
+      "wearable": true,
+      "gripSpace": true,
+      "stationTool": true,
+      "mounts": [
+        "Hand_R"
+      ],
+      "min": [
+        -0.23245,
+        -0.353,
+        0.7465
+      ],
+      "max": [
+        -0.17208,
+        -0.0305,
+        0.797
+      ],
+      "triangles": 592,
+      "sha256": "dc284c9c9d203aa44a22eb292f048baa6770224a54f8e225488b5b8e4f09600b"
     },
     {
       "code": "P001",

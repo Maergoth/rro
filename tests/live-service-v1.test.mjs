@@ -4,6 +4,7 @@ import { signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { LiveService } from "../dist/server/live-service.js";
+import { purchaseInventoryItem, equipInventoryItem, unequipInventoryItem } from "../dist/server/inventory-service.js";
 import { randomUUID } from "node:crypto";
 
 function fixture() {
@@ -28,6 +29,21 @@ function signupAccount(db, registry, label) {
     password: "Production!234",
   }).account;
 }
+
+test("presence includes only the active role's visible gear, and removes it on unequip", () => {
+  const { registry, db, live, account, shift } = fixture();
+  try {
+    const payload = {itemId:"server-click-pen", roleId:"server", slotId:"server-order"};
+    purchaseInventoryItem(db,registry,account,{...payload,quantity:1});
+    equipInventoryItem(db,registry,account,payload);
+    live.join(account,shift.id,{kind:"employee",roleId:"server"});
+    const read = () => live.snapshot(shift.id).presences.find(p=>p.characterId===account.characterId);
+    assert.deepEqual(read().equippedItemIds, [payload.itemId]);
+    assert.equal("inventory" in read(), false);
+    unequipInventoryItem(db,registry,account,payload);
+    assert.deepEqual(read().equippedItemIds, []);
+  } finally { db.close(); }
+});
 
 test("a player takes an NPC duty, performs a three-phase role task, and earns progression", () => {
   const { db, live, account, shift } = fixture();

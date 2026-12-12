@@ -1,6 +1,10 @@
 class_name RestaurantFloor
 extends Control
 
+const IsoRoom = preload("res://scripts/iso_room.gd")
+var iso: IsoRoom
+var status_3d: Label
+
 signal build_action_requested(action: String, payload: Dictionary)
 signal movement_input(direction: Vector2)
 signal object_selected(object_data: Dictionary)
@@ -50,7 +54,45 @@ func set_content(value: Dictionary) -> void:
 func set_snapshot(value: Dictionary) -> void:
 	snapshot = value
 	layout = value.get("layout", {})
+	if is_instance_valid(iso) and iso.visible:refresh_3d()
 	queue_redraw()
+
+func refresh_3d() -> void:
+	iso.update_snapshot(snapshot)
+	var waiting:=0
+	var urgent:=0
+	for party in snapshot.get("parties",[]):
+		if party.state=="waiting":waiting+=1
+		if float(party.patience)<40:urgent+=1
+	status_3d.text="   %d parties   ·   %d waiting   ·   %d impatient     /     Q E rotate   ·   Wheel zoom   ·   Middle drag   ·   Home reset   "%[snapshot.get("parties",[]).size(),waiting,urgent]
+
+func toggle_iso() -> bool:
+	if build_mode or not IsoRoom.available():return false
+	if not is_instance_valid(iso):
+		iso=IsoRoom.new()
+		add_child(iso)
+		iso.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		status_3d=Label.new()
+		status_3d.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		status_3d.position=Vector2(16,14)
+		status_3d.add_theme_color_override("font_color",Color("#ffebbf"))
+		var bg:=StyleBoxFlat.new()
+		bg.bg_color=Color("#0b2422dd")
+		bg.content_margin_top=7
+		bg.content_margin_bottom=7
+		bg.set_corner_radius_all(8)
+		status_3d.add_theme_stylebox_override("normal",bg)
+		add_child(status_3d)
+	else:
+		iso.visible=not iso.visible
+	status_3d.visible=iso.visible
+	if iso.visible:refresh_3d()
+	queue_redraw()
+	return iso.visible
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if is_instance_valid(iso) and iso.visible and event is InputEventKey and event.pressed and not event.echo:
+		iso.key_input(event.keycode)
 
 func set_layout(value: Dictionary) -> void:
 	layout = value
@@ -105,6 +147,7 @@ func _process(delta: float) -> void:
 	movement_send_cooldown -= delta
 	if movement_send_cooldown <= 0.0:
 		var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+		if is_instance_valid(iso) and iso.visible:direction=direction.rotated(-iso.angle)
 		if direction.length() <= 0.05:
 			direction = Vector2.ZERO
 		if direction != last_sent_direction or direction != Vector2.ZERO:
@@ -122,6 +165,9 @@ func _exit_tree() -> void:
 		movement_input.emit(Vector2.ZERO)
 
 func _gui_input(event: InputEvent) -> void:
+	if is_instance_valid(iso) and iso.visible:
+		if iso.camera_input(event):accept_event()
+		return
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		var before := screen_to_grid(event.position)
 		cell_pixels = clampf(cell_pixels * (1.12 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.89), 18.0, 76.0)
@@ -189,6 +235,7 @@ func _gui_input(event: InputEvent) -> void:
 			queue_redraw(); accept_event()
 
 func _draw() -> void:
+	if is_instance_valid(iso) and iso.visible:return
 	draw_rect(Rect2(Vector2.ZERO, size), Color("091114"), true)
 	if layout.is_empty():
 		draw_string(ThemeDB.fallback_font, Vector2(30, 50), "Waiting for authoritative layout…", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("91a1a1"))
