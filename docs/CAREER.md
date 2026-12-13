@@ -550,9 +550,9 @@ Each level costs two sanitation points, capped at six per area. The first level 
 
 ## Friends and food critics
 
-[Look for a badge above the guest](../artwork/review/career-visitors.png). During live service the server rolls once per accepted NPC party. A critic has a fixed 2% chance. Friends start at 1% for each restaurant. Both eat a real meal and use stock and seats. Practice and visits by other players never draw either kind.
+[Friends have a badge. Critics look like ordinary diners](../artwork/review/career-visitors.png). During live service the server rolls once per accepted NPC party. A critic has a fixed 2% chance. Friends start at 1% for each restaurant. Both eat a real meal and use stock and seats. Practice and visits by other players never draw either kind.
 
-- **Food critic.** Food counts for 60% of the review. Service, ambience, value and cleanliness each count for 10%. A review of at least 4.2 stars adds 0.20 to the better of current and ordinary post-review reputation, or 0.13 during dinner rush. The ceiling stays at five stars. A disappointing review follows the ordinary rules with the critic's food weighting.
+- **Food critic.** Keep the visit anonymous until the table leaves its review. The [Critic review notice](../artwork/review/career-guest-report.png) opens Room check with the original table number, stars, food score and rating change. Food counts for 60% of the review. Service, ambience, value and cleanliness each count for 10%. A review of at least 4.2 stars adds 0.20 to the better of current and ordinary post-review reputation, or 0.13 during dinner rush. The ceiling stays at five stars. A disappointing review follows the ordinary rules with the critic's food weighting.
 - **Friend.** The party tips 30% and reviews at least 4.5 stars. Its service generates no spills, surface dirt, chair crumbs or dirty dishes. The team still needs to take the order, cook, serve and clear the table. Friends never raise their own odds.
 - **Earning a friend.** Each extraordinarily happy regular or critic adds **0.1 percentage points** when the table leaves. A party of four with two qualifying diners moves a new restaurant from 1% to 1.2%. There is no second roll. The chance persists at that address and stops at 10%. Open Room check to see the latest increase and the last two special reviews.
 

@@ -606,11 +606,11 @@ for title,shot,intro,parts,fixture in [
       ["Roll once per diner","NPC guests have private expectations. Random variation accounts for 80% of the range and spending power for up to 20%. More critical guests notice dirt more often and weigh unresolved faults more heavily."],
       ["Give the Manager a chance","If anyone notices, record one complaint for the party. Include it in Guest care and the review. Visiting players get performance-based results."]],
       "Give two guests identical chairs and different attention rolls. Verify at most one complaint per party. Reconnect and check that the game keeps the result. Repeat after cleaning and expect no complaint."],
-    ["Friends and food critics","career-guest-report","Open Room check to see who loved the meal, which reviews moved your rating and how likely a friend is to visit.",[
+    ["Friends and food critics","career-guest-report","Critics look like ordinary diners through payment. When a review posts, open Room check to see the table, stars and rating change.",[
       ["Win over a critic","Critics take 2% of NPC bookings. Food counts for 60% of their review. At 4.2 stars or above, add 0.20 reputation above the better of the old and new ratings. Add 0.13 during dinner. Cap at five."],
       ["Earn repeat visits","Friends start at 1%. Each extraordinarily happy regular or critic adds 0.1 percentage points, up to 10%. A 4.7-star review qualifies everyone. At 4.4, only diners with the lowest expectations qualify."],
       ["Catch a break","A friend orders a real meal, tips 30%, leaves at least 4.5 stars and creates no mess. Friends cannot raise their own odds."]],
-      "Seat a pair with standards of 5 and 6. Finish at 4.4 stars. Verify friend chance rises from 1% to 1.1%. Reconnect and check the same result without a second gain."]]:
+      "Reconnect during payment. Verify the critic has ordinary clothes and tickets. Finish the visit and check the review names the original table. Reconnect again and check the rating only moved once."]]:
     page("Crew and kitchen",title,"Playable",0)
     y=para(44,111,intro,524,12.4,"Bold",green)+10
     y=photo(shot,44,y,524,295)+15

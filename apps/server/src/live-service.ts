@@ -1146,6 +1146,8 @@ export class LiveService extends EventEmitter {
         (SELECT json_group_array(i.item_id ORDER BY i.item_id) FROM style_items i WHERE i.character_id=c.id AND i.slot IS NOT NULL) AS carried
         FROM shift_presences p JOIN characters c ON c.id = p.character_id WHERE p.service_shift_id = ? AND p.left_at IS NULL`).all(shiftId) as any[])
         .map(({creator_json,carried,...row}) => ({ ...row,moveSeq:this.motion.seq(shiftId,row.characterId), creator: json(creator_json,null), accessories:json(carried,[]), equippedItemIds: worn.get(row.characterId) ?? [] })),
+      // Only friends identify themselves during service. Critic status stays private
+      // until the completed review appears in specialReviews, including on reconnect.
       parties: (this.db.prepare(`SELECT p.*,pt.object_id AS tableObjectId,o.offered_json,o.bulk,o.quantity,o.menu_id,
         d.perk AS drinks,COALESCE(d.served,EXISTS(
           SELECT 1 FROM service_tasks s WHERE s.party_id=p.id AND s.activity_id=? AND s.state='completed'
@@ -1153,7 +1155,7 @@ export class LiveService extends EventEmitter {
         FROM parties p LEFT JOIN party_tables pt ON pt.party_id=p.id LEFT JOIN party_orders o ON o.party_id=p.id
         LEFT JOIN drink_orders d ON d.party_id=p.id
         WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'
-        ORDER BY p.created_at`).all(BEVERAGE,shiftId) as any[]).map((row) => ({ id: row.id, order:{...orderStatus(this.db,row),bulk:Boolean(row.bulk),mains:json(row.offered_json,["house","special","tasting"]),main:row.menu_id??"house",quantity:row.quantity??1}, recovery: recoveryStatus(this.db,shiftId,row.id), drinks: row.drinks, drinksServed: !!row.drinks_served, platesOnTable: Number(row.unbussed_covers), guestCharacterId: row.guest_character_id, kind: row.party_kind, specialGuest: row.special_guest, size: row.size, state: row.state, servicePhase: row.service_phase, tableLabel:row.tableObjectId?row.table_label:null, tableObjectId:row.tableObjectId, satisfaction: row.satisfaction, patience: row.patience, occasion: row.occasion, traits: json(row.traits_json, []) })),
+        ORDER BY p.created_at`).all(BEVERAGE,shiftId) as any[]).map((row) => ({ id: row.id, order:{...orderStatus(this.db,row),bulk:Boolean(row.bulk),mains:json(row.offered_json,["house","special","tasting"]),main:row.menu_id??"house",quantity:row.quantity??1}, recovery: recoveryStatus(this.db,shiftId,row.id), drinks: row.drinks, drinksServed: !!row.drinks_served, platesOnTable: Number(row.unbussed_covers), guestCharacterId: row.guest_character_id, kind: row.party_kind, specialGuest: row.special_guest==="friend"?"friend":"regular", size: row.size, state: row.state, servicePhase: row.service_phase, tableLabel:row.tableObjectId?row.table_label:null, tableObjectId:row.tableObjectId, satisfaction: row.satisfaction, patience: row.patience, occasion: row.occasion, traits: json(row.traits_json, []) })),
       tasks: (this.db.prepare("SELECT * FROM service_tasks WHERE service_shift_id = ? AND state IN ('open','claimed') ORDER BY priority DESC, due_at").all(shiftId) as any[]).filter(row=>
         row.activity_id!=="dishwasher-clean-inspection" || !inUse(this.db,shiftId,JSON.parse(row.context_json).surface)
       ).map((row) => this.publicTask(row)),

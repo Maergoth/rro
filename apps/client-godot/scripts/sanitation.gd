@@ -63,13 +63,19 @@ func refresh(data: Dictionary) -> void:
 	var friends:=float(data.restaurant.get("friendChanceBp",100))/100.
 	var recent: bool=not reports.is_empty() and data.serverTime-reports[0].at<12000
 	text="Inspector here" if people else "Sanitation  %d%%"%score
-	if not people:
-		if recent:text=("Critic" if reports[0].kind=="critic" else "Friend")+"  %.1f / 5"%float(reports[0].rating)
+	var critic_review: bool=recent and reports[0].kind=="critic"
+	if critic_review:
+		text="Critic review"
+	elif not people:
+		if recent:text="Friend  %.1f / 5"%float(reports[0].rating)
 		elif hours>0:text="Appeal  −50%"
 		elif growth and data.serverTime-growth.at<9000:text="Friends  %.1f%%"%friends
 	tooltip_text="Open room check for sanitation, guest reviews and friend chance."
+	if critic_review:
+		tooltip_text="A food critic reviewed %s   ·   %.1f / 5\n%s\n"%[reports[0].label,reports[0].rating,reports[0].summary]+tooltip_text
+		if people:tooltip_text+="\nAn inspector is also here."
 	if hours>0:tooltip_text+="\nFailed inspection. Appeal halved for up to %d more hours. Pass an inspection to recover early."%hours
-	var accent: Color=UI.GOLD if people or hours>0 or (marks and marks[0].loss>=4) else UI.MINT
+	var accent: Color=UI.GOLD if critic_review or people or hours>0 or (marks and marks[0].loss>=4) else UI.MINT
 	add_theme_color_override("font_color",accent)
 	if not is_instance_valid(card):return
 	var jobs: Dictionary={}
@@ -121,7 +127,7 @@ func refresh(data: Dictionary) -> void:
 		UI.block(card,Rect2(22,y,362,1),UI.RULE)
 		y+=6
 		for r in reports:
-			var name_text: String="Food critic" if r.kind=="critic" else "Friend"
+			var name_text: String="Critic review" if r.kind=="critic" else "Friend"
 			UI.text(card,Rect2(22,y,363,23),"%s    ·    %s    ·    %.1f / 5"%[r.label,name_text,r.rating],16,UI.MINT,740)
 			var note:=UI.text(card,Rect2(22,y+22,366,22),str(r.summary),15,UI.PAPER)
 			note.tooltip_text=str(r.summary)

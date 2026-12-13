@@ -73,14 +73,42 @@ function restaurant(t,performance=.96){
   function meal(kind,mistake=false){
     const before=status(),stock=portions(),id=seat(kind),initial=read();
     const party=initial.parties.find(p=>p.id===id);
-    assert.equal(party.specialGuest,kind);
+    const visible=kind==="friend"?"friend":"regular";
+    assert.equal(party.specialGuest,visible,"the host sees only regular diners and known friends");
+    const prior=live.getRestaurant(house).reviews;
+    const privateVisit=(frame,where)=>{
+      // A previous critic can still be in the two most recent reviews, even
+      // at this same table. Nothing else should identify the current one.
+      const {specialReviews,...service}=frame;
+      assert.deepEqual(specialReviews,initial.specialReviews,"no review before departure");
+      const seated=service.parties.find(p=>p.id===id);
+      assert.equal(seated.specialGuest,visible,where);
+      assert.equal(seated.tableLabel,party.tableLabel);
+      assert.ok(!/critic(?!al)|special_guest/i.test(JSON.stringify(service)),where+" exposed the visit");
+    };
     const phases=new Set();
     let drinks=false,plated=false,missed=false,incoming=0,low=before.sanitation;
     for(let second=0;second<240;second++){
       const state=read();
       const row=state.parties.find(p=>p.id===id);
       if(!row)break;
-      assert.deepEqual(state.specialReviews,initial.specialReviews,"no review before departure");
+      privateVisit(state,"live snapshot at "+row.servicePhase);
+      if(!phases.has(row.servicePhase)){
+        privateVisit(live.view(state,me),"employee tickets at "+row.servicePhase);
+        privateVisit(live.view(state,"observer"),"spectator at "+row.servicePhase);
+        assert.deepEqual(live.getRestaurant(house).reviews,prior,"no early storefront review");
+        if(row.servicePhase==="server-split-payment"){
+          assert.ok(state.tasks.some(task=>task.partyId===id && task.activityId===row.servicePhase));
+          const listing=live.listRestaurants("us-mid-atlantic").find(r=>r.id===house);
+          assert.equal(listing.reviewCount,prior.length);
+          assert.ok(!/critic(?!al)|special_guest/i.test(JSON.stringify(listing)),"district listing exposed the visit");
+          live.leave(account,shiftId);
+          const restored=live.join(account,shiftId,{kind:"employee",roleId:"owner"}).snapshot;
+          privateVisit(restored,"rejoining at payment");
+          assert.equal(restored.parties.find(p=>p.id===id).servicePhase,row.servicePhase);
+          assert.equal(db.prepare("SELECT special_guest FROM parties WHERE id=?").get(id).special_guest,kind);
+        }
+      }
       phases.add(row.servicePhase);
       drinks||=row.drinksServed;
       plated||=row.platesOnTable>0;
@@ -112,8 +140,9 @@ function restaurant(t,performance=.96){
     else assert.deepEqual({...after.specialReviews[0]},{kind,label:party.tableLabel,rating,summary,at});
     const result=status();
     assert.equal(after.restaurant.reviewRating,result.rating);
-    const owner=live.view(after,me);
-    assert.deepEqual(owner.specialReviews,after.specialReviews);
+    assert.deepEqual(live.view(after,me).specialReviews,after.specialReviews,"the employee sees the review on departure");
+    t.mock.timers.tick(5001); // Lead projections may cache paid covers for five seconds.
+    const owner=live.view(read(),me);
     assert.equal(owner.balance.covers,2*db.prepare("SELECT COUNT(*) n FROM parties WHERE service_shift_id=? AND departed_at IS NOT NULL").get(shiftId).n);
     assert.ok(owner.balance.salesCents>0);
     assert.ok(live.getRestaurant(house).reviews.some(r=>r.summary===summary && r.rating===rating));
@@ -148,7 +177,7 @@ test("a friend's whole meal and extra plate leave no dirt, despite the same risk
   assert.equal(regular.after.specialReviews.length,1);
 });
 
-test("a favorable critic's complete dinner lifts the restaurant beyond an ordinary review, with the latest two specials visible",t=>{
+test("a critic stays anonymous through payment and reconnect, then the published review lifts the restaurant",t=>{
   const {meal,read}=restaurant(t);
   const regular=meal("regular");
   assert.equal(regular.result.rating,nextReputation(regular.before.rating,regular.rating));

@@ -12,7 +12,6 @@ var inspector:={}
 const VISIT_SECONDS:=30.
 const VISITORS:={
 	"inspector":["Inspector","manager",Color("99eaff"),109],
-	"critic":["Food critic","guest",Color("ffd589"),113],
 	"friend":["Friend","crew",Color("91f4c9"),89]
 }
 var tables:={}
@@ -102,9 +101,6 @@ func _make(view,identity: String,number: int,queue: int,trainer:=false,special:=
 	elif special=="inspector":
 		style.merge({"casual":false,"top":0,"legs":0,"shoes":0,"earrings":false,"hair":7,
 			"primary":"21446b","secondary":"95d7ef","hair_primary":"64758c","hair_secondary":"cbd2da"},true)
-	elif special=="critic":
-		style.merge({"top":1,"legs":0,"shoes":0,"earrings":true,"hair":15 if style.broad else 4,
-			"primary":"842148","secondary":"f5be66","hair_primary":"241c31","hair_secondary":"6e4559"},true)
 	elif special=="friend":
 		style.merge({"top":2,"legs":1,"shoes":1,"primary":"139578","secondary":"ffb973"},true)
 	var actor=view.wardrobe.new()
@@ -453,7 +449,7 @@ func sync(view,data: Dictionary) -> void:
 			var id: String=str(party.id)+"/"+str(i)
 			seen[id]=true
 			if not guests.has(id):
-				var special:=visitor if i==0 and visitor in ["friend","critic"] else ""
+				var special:="friend" if i==0 and visitor=="friend" else ""
 				guests[id]=_make(view,id,i,arrivals,false,special)
 				guests[id].friend_table=visitor=="friend"
 				arrivals+=1
