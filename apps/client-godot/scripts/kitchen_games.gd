@@ -59,10 +59,12 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	_check_until = 0
 	set_process(false)
 	set_process_input(_game.kind == "sear")
+	var recipe: Dictionary=challenge.get("recipe",{})
 	match _game.kind:
 		"sear":
 			if live_grill:
 				instruction = "Start a pan. Turn when the crust matches."
+				if recipe:instruction = recipe.cut+"    ·    Turn when the crust matches."
 				var turn := _button("Start pan", Rect2(466, 352, 482, 92))
 				turn.pressed.connect(pan_pressed.emit)
 				var check := _button("Check crust", Rect2(12, 12, 430, 432))
@@ -72,15 +74,18 @@ func setup(challenge: Dictionary, phase: int) -> void:
 				queue_redraw()
 				return
 			instruction = "Hold to sear. Check without letting go. Release when the crust matches."
+			if recipe:instruction=recipe.name+"   /   "+recipe.cut+"   ·   Hold and release when the crust matches."
 			var sear := _button("Sear", Rect2(12, 12, 936, 436))
 			sear.button_down.connect(_start_sear)
 			sear.button_up.connect(_release_sear)
 		"prep":
 			instruction = "Tap three ingredients in the recipe order, left to right."
+			if recipe:instruction=recipe.name+"   /   "+recipe.side+"   ·   "+recipe.method
 			for i in INGREDIENTS.size():
 				_button(INGREDIENTS[i], Rect2(12 + i * 190, 233, 176, 210)).pressed.connect(_pick.bind(i))
 		"inspect":
 			instruction = "All three plates should match the order. Tap the incorrect plate."
+			if recipe:instruction=recipe.name+"   /   "+recipe.side+"   ·   Tap the plate with the wrong ingredient."
 			for i in 3:
 				_button("Plate %d" % (i + 1), Rect2(12 + i * 317, 132, 302, 312)).pressed.connect(_pick.bind(i))
 		"rack":
@@ -106,13 +111,14 @@ func _button(title: String, area: Rect2) -> Button:
 
 # During service the clock belongs to the server. This local copy drives
 # only the browning illustration and a manual reading while at the pan.
-func show_pan(scale_ms: float) -> void:
+func show_pan(scale_ms: float,heated_ms:=0) -> void:
 	pan_scale = maxf(1.0, scale_ms)
 	blocked_label = ""
 	buttons[0].name = "Turn now"
 	buttons[0].disabled = false
 	buttons[1].disabled = false
 	_start_sear()
+	_down_at=maxi(0,_down_at-heated_ms)
 
 func burner_status(reason: String) -> void:
 	if _done or _down_at>=0 or not live_grill or blocked_label==reason:return
@@ -130,6 +136,7 @@ func finish_pan() -> void:
 
 func _start_sear() -> void:
 	if _done or _down_at >= 0:return
+	get_tree().call_group("rro_audio","play_effect","sizzle")
 	_down_at = Time.get_ticks_msec()
 	set_process(true)
 	queue_redraw()
@@ -187,6 +194,7 @@ func _release_sear() -> void:
 
 func _pick(index: int) -> void:
 	if _done:return
+	get_tree().call_group("rro_audio","play_effect","chop" if _game.kind=="prep" else "ceramic")
 	_picks.append(index)
 	queue_redraw()
 	if _game.kind == "prep" and _picks.size() < _game.sequence.size():return
@@ -325,7 +333,9 @@ func _draw_prep() -> void:
 			var tip := rect.end - Vector2(-19, 59)
 			_line(tip, tip - Vector2(8, 8), SEA, 4)
 			_line(tip, tip - Vector2(8, -8), SEA, 4)
-	_text(Rect2(12, 180, 936, 51), "Ingredients", 21, MUTED)
+	var tip:="Tap the ingredients below in recipe order, from left to right."
+	if _picks.size()<3:tip="Next    ·    Add "+INGREDIENTS[int(_game.sequence[_picks.size()])]+" from the ingredients below."
+	_text(Rect2(12, 180, 936, 51), tip, 21, MUTED)
 	for i in INGREDIENTS.size():
 		var center := _tile(i, Color("fff7e7"))
 		var food := center - Vector2(0, 18)
@@ -336,7 +346,15 @@ func _draw_prep() -> void:
 func _draw_inspection() -> void:
 	var order: Array[int] = []
 	var step := 1 + (_seed >> 4) % 4
-	for i in 4:order.append((_seed + _variant + i * step) % 5)
+	if _game.has("recipe"):
+		for ingredient in _game.recipe.garnish:order.append(int(ingredient))
+		for i in 5:
+			var substitute:=(_seed+i)%5
+			if substitute not in order:
+				order.append(substitute)
+				break
+	else:
+		for i in 4:order.append((_seed + _variant + i * step) % 5)
 	_box(Rect2(12, 12, 936, 103), Color("e3f4ed"), 26)
 	_text(Rect2(24, 23, 205, 46), "Order", 26)
 	_text(Rect2(24, 65, 205, 35), "3 identical plates", 19, SEA, false)
@@ -504,9 +522,10 @@ func _draw_pan(heat: float, held: bool) -> void:
 		var p := pos + ray * (104 + 13 * sin(i))
 		_disk(p, 2.5 + 1.7 * sin(heat * 68 + i), Color("e9b55a"))
 	_draw_cut(pos, heat)
-	_ingredient(0, pos + Vector2(69, 67), .46, .1)
-	_ingredient(0, pos + Vector2(27, 91), .36, -.3)
-	_ingredient(1, pos + Vector2(-46, -79), .52, -.2)
+	var garnish: Array=_game.get("recipe",{}).get("garnish",[0,0,1])
+	_ingredient(int(garnish[0]), pos + Vector2(69, 67), .46, .1)
+	_ingredient(int(garnish[1]), pos + Vector2(27, 91), .36, -.3)
+	_ingredient(int(garnish[2]), pos + Vector2(-46, -79), .52, -.2)
 	if held:
 		var smoke := smoothstep(.18, .89, heat)
 		var steam := Color(PAPER, .21 + smoke * .39).lerp(Color("887564cf"), smoothstep(.7, .97, heat))

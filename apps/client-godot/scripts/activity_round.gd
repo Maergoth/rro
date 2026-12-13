@@ -48,6 +48,8 @@ var command:=""
 var last_seen: Dictionary
 var finished:=false
 var received:=false
+var pending_inputs: Dictionary={}
+var claim_pending:=""
 
 static func make_station(kind: String) -> Control:
 	var file: String="floor_games"
@@ -72,6 +74,11 @@ func setup(host,task: Dictionary) -> void:
 	var heading: String=TITLES.get(task.get("challengeKind",""),task.label)
 	UI.text(panel,Rect2(111,20,620,53),heading,35,INK,850)
 	var subtitle:=role+"    /    "+str(task.label)
+	if task.context.get("menuId"):
+		var table: String=game.current_task_panel.table_names.get(task.partyId,"House")
+		var dish: String=game.current_task_panel.order_label(task.context)
+		var drink: String={"orange":"Orange fizz","berry":"Berry cooler","lime":"Lime soda"}.get(task.context.get("drinkId"),"")
+		subtitle=table+"    /    "+dish+("    +    "+drink if drink else "")
 	if task.context.get("orderCents"):subtitle+="    ·    $%.2f order"%(task.context.orderCents/100.)
 	UI.text(panel,Rect2(113,69,622,35),subtitle,18,SEA,720)
 	countdown=UI.text(panel,Rect2(548,19,208,56),"",22,SEA,850,CENTER)
@@ -97,6 +104,11 @@ func setup(host,task: Dictionary) -> void:
 		snapshot([task])
 	else:
 		command=game.realtime.send_command("task.claim",game.current_shift_id,{"taskId":task_id,"visual":true})
+		claim_pending=command
+		if task.get("steps"):
+			last_seen=task
+			show_local_step(int(task.phaseIndex))
+			update_burners()
 	watch_other_tickets(game.latest_snapshot.get("tasks",[]))
 
 # Only include a pan if its cook passed the sense check. A burn is a result
@@ -168,7 +180,10 @@ func send_pan(operation: String) -> void:
 	var payload:={"taskId":task_id,"phase":phase}
 	if operation=="turn":payload.action=phase_actions[int(risky)]
 	stepping_away=operation=="leave"
+	if operation=="start":help.text="Starting your pan…"
+	if operation=="turn":help.text="Turning the food…"
 	command=game.realtime.send_command("kitchen."+operation,game.current_shift_id,payload)
+	if stepping_away:close()
 
 func cook_pan() -> void:
 	if not pan_active and not game.latest_snapshot.get("kitchen",{}).get("available"):return
@@ -206,6 +221,12 @@ func snapshot(tasks: Array) -> void:
 	watch_other_tickets(tasks)
 	for task in tasks:
 		if task.id!=task_id:continue
+		# A snapshot can be older than receipts for steps in the preceding
+		# packet. Do not rewind a locally advanced recipe while it catches up.
+		if int(task.phaseIndex)<phase and (pending_inputs or task.claimedByCharacterId==game.bootstrap.character.id):return
+		if claim_pending and not task.claimedByCharacterId:
+			update_burners()
+			return
 		# Once a pan starts the server hides the step target and clock.
 		# Keep this attended illustration alive until an explicit turn or exit.
 		if task.claimedByCharacterId==game.bootstrap.character.id and task.context.get("panActive"):
@@ -234,13 +255,28 @@ func _process(_delta: float) -> void:
 		countdown.text=last_seen.context.kitchenSense
 		countdown.add_theme_color_override("font_color",SEA)
 		return
-	var seconds: float=INF if kitchen else (last_seen.dueAt-Time.get_unix_time_from_system()*1000.-game.current_task_panel.stage.clock_offset)/1000.
+	var server_ms: int=Time.get_ticks_msec()+game.realtime.clock_offset if game.realtime.authenticated else int(game.latest_snapshot.get("serverTime",0))
+	var seconds: float=INF if kitchen or not last_seen.has("dueAt") else (last_seen.dueAt-server_ms)/1000.
 	var subtitle:="Ticket"
 	if deadline_ms!=0 and (deadline_ms-Time.get_ticks_msec())/1000.<=seconds:
 		seconds=(deadline_ms-Time.get_ticks_msec())/1000.
 		subtitle="Step"
 	countdown.text=("%s   %.1fs"%[subtitle,seconds]) if seconds>0. else ("Too late" if subtitle=="Step" else "%.1fs late"%-seconds)
 	countdown.add_theme_color_override("font_color",Color("bb492e") if seconds<3 else SEA)
+
+func show_local_step(index: int) -> void:
+	# Advance through prepared steps immediately. The server still owns
+	# assignment, scoring and payout, and may reject a conflicting claim.
+	last_seen=last_seen.duplicate()
+	last_seen.phaseIndex=index
+	last_seen.phase=last_seen.steps[index]
+	last_seen.challenge=last_seen.phase.challenge
+	received=true
+	waiting=false
+	risk.disabled=false
+	var limit:=int(last_seen.challenge.timeLimitMs)
+	deadline_ms=Time.get_ticks_msec()+limit if limit>0 else 0
+	display_step()
 
 func display_step() -> void:
 	if is_instance_valid(workspace):
@@ -276,15 +312,27 @@ func submit(inputs: Array) -> void:
 	risk.disabled=true
 	command=game.realtime.send_command("task.action",game.current_shift_id,{
 		"taskId":task_id,"phase":phase,"inputs":inputs,"action":phase_actions[int(risky)]})
+	pending_inputs[command]=phase
+	if phase+1<int(last_seen.phaseCount) and last_seen.get("steps") and last_seen.steps[phase+1]:
+		result.text="Step %d entered"%[phase+1]
+		show_local_step(phase+1)
+	elif phase+1==int(last_seen.phaseCount):
+		result.text="Last step entered"
+		release.text="Back to floor"
+
+func reject_input(id: String) -> void:
+	if not finished and (id==command or id==claim_pending or pending_inputs.has(id)):close()
 
 func acknowledge(id: String, data: Dictionary) -> void:
+	if id==claim_pending:claim_pending=""
+	pending_inputs.erase(id)
 	if finished or id!=command:return
 	if data.get("panAway"):
 		close()
 		return
 	if data.get("panActive"):
 		pan_active=true
-		workspace.show_pan(float(data.panScale))
+		workspace.show_pan(float(data.panScale),int(data.get("heatedMs",0)))
 		help.text=data.panLabel+"    /    Turn when the crust matches."
 		pan_tip.text="Step away to work another ticket. Get back to the kitchen before this burns."
 		release.text="Step away"
@@ -320,29 +368,32 @@ func acknowledge(id: String, data: Dictionary) -> void:
 			var r: Dictionary=data.guestResult
 			if r.delta:effect.text+="    ·    %s %+d"%[str(r.dimension).capitalize(),int(r.delta)]
 			if r.cents:effect.text+="\n"+("$%.2f added at checkout."%(r.cents/100.) if r.served else "Order lost. Supplies cost $%.2f."%(r.cents*.008))
-		await get_tree().create_timer(1.85 if data.get("guestResult") else 1.1).timeout
+		await get_tree().create_timer(.85 if data.get("guestResult") else .45).timeout
 		if is_inside_tree():close()
 		return
-	# Snapshot and acknowledgement may arrive in either order.
-	await get_tree().create_timer(.32).timeout
-	if finished or not is_inside_tree():return
 	waiting=false
 	risk.disabled=false
-	snapshot(game.latest_snapshot.get("tasks",[]))
+	# A receipt can precede or follow the snapshot. Keep the predicted step
+	# or display an already received new one. A pan may still need its next
+	# challenge from the server. Never reapply a pre-claim snapshot here.
+	if data.get("nextPhaseIndex")!=null and phase<int(data.nextPhaseIndex) and int(last_seen.phaseIndex)==int(data.nextPhaseIndex):
+		display_step()
 
 func return_ticket() -> void:
 	if stepping_away or release.disabled:return
 	if pan_active:
 		send_pan("leave")
 		return
-	if not finished:
+	if not finished and not (waiting and pending_inputs.has(command) and phase+1==int(last_seen.phaseCount)):
 		game.realtime.send_command("task.release",game.current_shift_id,{"taskId":task_id})
 		game.show_status("Returning ticket to the crew…")
 	close()
 
 func close() -> void:
 	finished=true
-	if is_instance_valid(game.current_floor):game.current_floor.set_process(true)
+	if is_instance_valid(game.current_floor):
+		game.current_floor.set_process(true)
+		game.current_floor.visits_blocked=false
 	if is_instance_valid(game.current_task_panel):
 		game.current_task_panel.selected_task={}
 		game.current_task_panel.show_empty_detail()

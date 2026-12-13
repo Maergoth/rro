@@ -60,6 +60,7 @@ func choice(index: int,rect: Rect2,fill:=PALE) -> Button:
 
 func pick(index: int) -> void:
 	if done or index in inputs:return
+	get_tree().call_group("rro_audio","play_effect",{"seat":"door","reset":"ceramic","dispatch":"page","budget":"credit"}.get(trial.kind,"paper"))
 	inputs.append(index)
 	var b:=buttons[index]
 	b.disabled=true
@@ -135,6 +136,9 @@ func staff() -> void:
 		box(b,Rect2(104,155,94,13),GREEN,7)
 
 func order() -> void:
+	if trial.get("recipe"):
+		order_from_menu(trial.recipe)
+		return
 	instruction="Listen to the guest and match their request to a dish."
 	var requests:=["Something cold and leafy, no bread.","Something warm I can eat with a spoon.","I’d like something crisp from the toaster."]
 	var need:=spin%3
@@ -143,6 +147,48 @@ func order() -> void:
 		var j: int=(need+offset(i)*(1+spin%2))%3
 		var b:=station(i,FOODS[j],"Send order",PALE)
 		tableware(b,Vector2(151,102),j+5)
+
+func order_from_menu(recipe: Dictionary) -> void:
+	const Art=preload("res://scripts/menu_editor.gd")
+	var drinks:=round_id==2
+	var sides:=round_id==1
+	var desired:=int(recipe.drinkIndex if drinks else recipe.mainIndex)
+	var names: Array=["House plate","Chef’s special","Tasting menu"]
+	var clues: Array=["Steak","Steak strips","Steak trio"]
+	var art_ids: Array=["house","special","tasting"]
+	instruction="Match the guest’s cut and side to the main on their order."
+	var request: String="I’d like the "+str(recipe.cut).to_lower()+" with "+recipe.side+"."
+	var part:="MAIN"
+	if sides:
+		names=["Caprese","Red relish","Olive salad"]
+		clues=["Tomato and cheese","Onion and tomato","Olives and basil"]
+		part="SIDE"
+		request="Which side goes with the "+recipe.name+"?"
+		instruction="Match the side on the ticket to its ingredients."
+	elif drinks:
+		names=["Orange fizz","Berry cooler","Lime soda"]
+		clues=["320 ml","240 ml","390 ml"]
+		art_ids=["orange","berry","lime"]
+		part="DRINK"
+		request="I’ll have a "+recipe.drink+" with that."
+		instruction="Confirm the drink that goes on this ticket."
+	banner("guest","GUEST ORDER    /    "+part,"“"+request+"”")
+	for i in 3:
+		var j:=posmod(desired+offset(i)*(1+spin%2),3)
+		var tile:=station(i,names[j],clues[j],PALE)
+		var art
+		if drinks:
+			art=Art.Glass.new()
+			art.drink=art_ids[j]
+			UI.place(tile,art,Rect2(83,28,80,80))
+			art.scale=Vector2(1.7,1.7)
+		else:
+			art=Art.Plate.new()
+			art.dish=art_ids[j]
+			art.side_only=sides
+			UI.place(tile,art,Rect2(72,20,100,100))
+			art.scale=Vector2(1.57,1.57)
+		art.mouse_filter=Control.MOUSE_FILTER_IGNORE
 
 func tableware(parent: Control,p: Vector2,kind: int) -> void:
 	var art:=Control.new()

@@ -42,7 +42,7 @@ async function openAnotherWindow(){
 if(await openAnotherWindow())process.exit(0);
 
 const reg=loadContent(),db=createDatabase(resolve(profile,"career.sqlite"),reg);
-const live=new LiveService(db,reg,10,5,false,true);
+const live=new LiveService(db,reg,1,1,false,true);
 const server=createHttpServer(db,reg,live);
 const ws=attachRealtime(server,db,live);
 server.listen(0,"127.0.0.1");
@@ -65,12 +65,16 @@ function launch(){
   clients.add(slot);
   const token=desktopSession(db,reg,slot);
   const args=["--path","apps/client-godot"];
+  if(test)args.push("--audio-driver","Dummy");
   if(graphics) {
     args.push("--resolution",flags.includes("--4k")?"3840x2160":"1600x900","--position","5000,5000");
     args.push("--script","../../tools/three/check-graphics.gd","--",...flags);
   } else {
     args.push(...(test&&!flags.includes("--render")?["--headless"]:["--resolution",test?"1600x900":"1440x810"]));
-    if(test)args.push("--script","../../tools/three/career-check.gd","--",...flags);
+    if(test){
+      if(flags.includes("--render"))args.push("--position","5000,5000");
+      args.push("--script",flags.includes("--roster")?"../../tools/three/check-characters.gd":"../../tools/three/career-check.gd","--",...flags);
+    }
   }
   const isolated=test?{APPDATA:resolve(profile),LOCALAPPDATA:resolve(profile),HOME:resolve(profile),XDG_DATA_HOME:resolve(profile),XDG_CONFIG_HOME:resolve(profile),XDG_CACHE_HOME:resolve(profile)}:{};
   const game=spawn(process.env.GODOT||"godot",args,{stdio:"inherit",windowsHide:test,

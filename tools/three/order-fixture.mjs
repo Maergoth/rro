@@ -1,5 +1,5 @@
 // Run after building the server and staging the client. Set GODOT to its executable.
-// node tools/three/order-fixture.mjs [--render]
+// node tools/three/order-fixture.mjs [--render] [--network]
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -34,7 +34,7 @@ try {
   const worker=chef.characterId;
   train(db,registry,worker,{starter:true,points:5,strengths:["palate","composure"],
     skills:["chef-fundamental-1","chef-fundamental-2","chef-cuisine-1","chef-cuisine-2","chef-expo-1"]});
-  buyStartingCar(db,registry,worker,{sku:"switchback-rally-hatch-00"});
+  buyStartingCar(db,registry,worker,{walk:true});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(worker);
   db.prepare("INSERT INTO career_paths VALUES(?,?)").run(worker,"solo");
   const house=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();
@@ -51,6 +51,43 @@ try {
   db.prepare("UPDATE service_tasks SET created_at=? WHERE service_shift_id=? AND party_id IS NOT NULL")
     .run(Date.now()+90000,shift.id);
   const {partyId}=live.join(guest,shift.id,{kind:"guest",partySize:2});
+  const network=process.argv.includes("--network");
+  const batches=[];
+  if(network) {
+    // Use an isolated test room with a guaranteed entry and a solid east edge.
+    db.prepare("DELETE FROM object_instances WHERE restaurant_id=? AND definition_id<>'range'").run(house.id);
+    db.prepare("UPDATE object_instances SET grid_x=8,grid_y=4 WHERE restaurant_id=?").run(house.id);
+    db.prepare("DELETE FROM wall_edges WHERE restaurant_id=?").run(house.id);
+    db.prepare("UPDATE floor_cells SET walkable=1 WHERE restaurant_id=?").run(house.id);
+    db.prepare("UPDATE shift_presences SET position_x=5.5,position_y=5.5 WHERE character_id=?").run(guest.characterId);
+    for(const [edge,opening] of [["north","door"],["east","solid"]])
+      db.prepare("INSERT INTO wall_edges(id,restaurant_id,grid_x,grid_y,edge,wall_style_id,opening_type,updated_at) VALUES(?,?,2,2,?,'plain',?,?)")
+        .run(randomUUID(),house.id,edge,opening,Date.now());
+    const handle=live.resolveFrame.bind(live);
+    const delayed=new WeakSet();
+    live.resolveFrame=(id,packets,publish)=>{
+      for(const {socket,commands} of packets) {
+        batches.push(commands);
+        // Hold the claim reply into the next input interval. A
+        // snapshot may already have arrived but inputs must stay playable.
+        if(socket && !delayed.has(socket)) {
+          delayed.add(socket);
+          const send=socket.send.bind(socket);
+          socket.send=(text,...rest)=>{
+            const packet=JSON.parse(text);
+            if(packet.type==="commands.ack" && packet.replies.some(r=>r.result && r.commandId.startsWith("task.claim-")))
+              setTimeout(()=>send(text,...rest),450);
+            else send(text,...rest);
+          };
+        }
+      }
+      return handle(id,packets,publish);
+    };
+  } else {
+    // As on a 1 Hz host, send acknowledgments before the next snapshot.
+    const resolve=live.resolveFrame.bind(live);
+    live.resolveFrame=(id,packets)=>resolve(id,packets,false);
+  }
   db.prepare("UPDATE parties SET table_label='T4' WHERE id=?").run(partyId);
   const party=()=>db.prepare("SELECT * FROM parties WHERE id=?").get(partyId);
   const review=()=>db.prepare("SELECT COUNT(*) n FROM review_evidence WHERE party_id=?").get(partyId).n;
@@ -67,15 +104,16 @@ try {
   assert.deepEqual(orderTotals(db,shift.id),{sales:0,supplies:0});
   // Publish the live timer on the normal snapshot channel. NPC handoff begins
   // after the Godot worker has defended the ticket, regardless of load time.
-  pulse=setInterval(()=>live.emitSnapshot(shift.id),200);
+  pulse=setInterval(()=>live.emitSnapshot(shift.id),1000);
   http.listen(0,"127.0.0.1");
   await once(http,"listening");
   const render=process.argv.includes("--render");
   if(render)mkdirSync("run/models",{recursive:true});
   const game=spawn(process.env.GODOT || "godot",[
+    ...(process.argv.includes("--verbose")?["--verbose"]:[]),
     ...(render?["--resolution","1600x900","--position","4000,4000","--disable-vsync"]:["--headless"]),
     "--path","apps/client-godot","--log-file",join(scratch,"order.log"),
-    "--script","../../tools/three/check-order.gd","--",shift.id,request.taskId
+    "--script","../../tools/three/check-order.gd","--",shift.id,request.taskId,...(network?["--network"]:[])
   ],{windowsHide:true,timeout:40000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,
     HOME:scratch,XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch,
     RRO_CAREER_TOKEN:sessionToken,RRO_CAREER_URL:"http://127.0.0.1:"+http.address().port}});
@@ -86,6 +124,21 @@ try {
   assert.equal(status,0,"Godot tasting fixture failed "+(signal??""));
   assert.doesNotMatch(output,/SCRIPT ERROR/);
   assert.match(output,/Verified timed tasting/);
+  if(network) {
+    assert.match(output,/Verified predicted movement/);
+    assert.match(output,/Verified delayed claim/);
+    assert.ok(batches.some(b=>b.filter(c=>c.type==="task.action").length===3));
+    assert.ok(batches.some(b=>b.some(c=>c.type==="move" && c.payload.runs.length>=2)));
+    assert.deepEqual(batches.at(-2).map(c=>c.type),["task.claim","task.action","move"]);
+    assert.deepEqual(batches.at(-1).map(c=>c.type),["move"]);
+    assert.equal(batches.at(-2).at(-1).payload.seq+1,batches.at(-1)[0].payload.seq);
+    assert.ok(batches.flat().every(c=>Number.isSafeInteger(c.issuedAt)));
+    const [claim,...steps]=batches.flat().filter(c=>c.payload.taskId===request.taskId);
+    assert.equal(claim.type,"task.claim");
+    assert.ok(steps[0].issuedAt-claim.issuedAt>=440 && steps[0].issuedAt-claim.issuedAt<900);
+    assert.ok(steps[2].issuedAt-steps[0].issuedAt<125);
+    console.log("Verified compact movement and three ordered actions in one WebSocket packet.");
+  }
   const task=db.prepare("SELECT * FROM service_tasks WHERE id=?").get(request.taskId);
   const context=JSON.parse(task.context_json), history=JSON.parse(task.history_json);
   assert.equal(task.state,"completed");

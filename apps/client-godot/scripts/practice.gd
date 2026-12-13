@@ -35,6 +35,7 @@ var sample: Dictionary
 var outcome: Dictionary
 var kind: String
 var again: Button
+var selection: Dictionary={}
 
 func setup(host,id: String) -> void:
 	ui=host
@@ -111,20 +112,20 @@ func start(key: String) -> void:
 	back.text="All stations"
 	heading.text=Round.TITLES[kind]
 	caption.text="Setting up…"
-	ui.game.api.post_json(ROUTE,{"roleId":role,"kind":key},begin.bind(area))
+	ui.game.api.post_json(ROUTE,{"roleId":role,"kind":key}.merged(selection),begin.bind(area))
 
 func begin(ok: bool,data: Dictionary,_code: int,view) -> void:
 	if not is_instance_valid(view) or view!=area:return
 	busy=false
 	if not ok:
-		caption.text="Couldn’t load this station."
+		caption.text=data.get("error",{}).get("message","Couldn’t load this station.")
 		again.show()
 		return
 	sample=data
 	workspace=Round.make_station(kind)
 	UI.place(area,workspace,Rect2(0,0,960,460))
 	workspace.played.connect(check_inputs)
-	workspace.setup(data.challenge,0)
+	workspace.setup(data.challenge,int(selection.get("phase",0)))
 	caption.text=workspace.instruction
 	note.size.x=952
 	note.text=data.challenge.assist
@@ -133,12 +134,13 @@ func check_inputs(inputs: Array) -> void:
 	if busy:return
 	busy=true
 	var body:={"roleId":role,"kind":kind,"example":sample.example,"started":sample.started,"inputs":inputs}
-	ui.game.api.post_json(ROUTE,body,feedback.bind(area))
+	ui.game.api.post_json(ROUTE,body.merged(selection),feedback.bind(area))
 
 func feedback(ok: bool,data: Dictionary,_code: int,view) -> void:
 	if not is_instance_valid(view) or view!=area:return
 	busy=false
 	again.show()
 	outcome=data
+	get_tree().call_group("rro_audio","play_effect","complete" if ok and data.get("modifier",0)>=0 else "miss")
 	note.size.x=716
-	note.text=(data.outcome+"    ·    %+d to action score"%data.modifier) if ok else "Try once more."
+	note.text=(data.outcome+"    ·    %+d to action score"%data.modifier) if ok else data.get("error",{}).get("message","Try once more.")

@@ -8,6 +8,8 @@ Use `party.order.mains` for the menu offered on arrival, `main` for the selected
 
 Select a ticket to preview its game. Press **Start activity** for your station, **Start cover** to help another station or **Resume** for a ticket you already hold. Finish all three steps or use **Return ticket** or Esc to hand off the remaining work. Your score uses your training for the task’s role and includes a coverage penalty when your assigned role differs. A server can stay at dish to clear a rush, but a trained dishwasher can usually clear a larger batch.
 
+At home, use [Training](../artwork/review/career-menu-school.png) to pair one enabled meal and drink. Try the order, prep, grill, inspection, pour and tray stations before joining. Live tickets retain the party’s saved menu and show the dish, ingredients and sequence. See [the recipe table](CAREER.md#choose-which-order-to-save) for each target. Practice does not consume a ticket, supplies or shift time.
+
 ## Notice a table and take a repeat order
 
 A visitor can call for another dish from the end of the greeting until payment starts. High-touch NPCs ask once for another of their main after the first delivery. **Order more** and **Challenge** have separate rules.
@@ -37,7 +39,7 @@ The due time of a Cook or Chef ticket stays on the server. Add **Station Setup**
 
 [At the grill](../artwork/review/career-pan-start.png), compare the browning cut to the plated example. In live service tap **Start pan**, then **Turn now**. Practice remains a single hold-and-release drill. Neither shows the numeric target.
 
-**Start.** A worker with a claimed visual sear sends `kitchen.start {taskId,phase}`. The server checks the shared kitchen when the pan starts. Claiming a ticket alone reserves no space. Bind the pan to a free appliance and position, assign the lowest unused display number, stamp the server time and return the pan label and scale. Reject a duplicate start, stale phase or a start without a free working burner. An attended sear occupies the active work slot. A live sear cannot be scored through ordinary `task.action`.
+**Start.** A worker with a claimed visual sear sends `kitchen.start {taskId,phase}`. The server checks the shared kitchen when the pan starts. Claiming a ticket alone reserves no space. Bind the pan to a free appliance and position, assign the lowest unused display number, stamp the accepted start time and return the pan label and scale. Reject a duplicate start, stale phase or a start without a free working burner. An attended sear occupies the active work slot. A live sear cannot be scored through ordinary `task.action`.
 
 **Shared capacity.** Sum the installed furniture definitions’ `burners` values. Only operational or worn equipment below 100 wear contributes. Both six-burner range models provide six each. Two cooks on one range can start three each or divide the six however they like. A pan stays on the same appliance and keeps its display number even when another range is sold. Moving or selling a hot appliance fails. Turning, burning, expiring or abandoning a pan releases that position. NPC sears require a free burner and resolve in one simulation pass.
 
@@ -63,18 +65,27 @@ Test with `node --test tests/reorders.test.mjs tests/rivalry-v1.test.mjs` after 
 
 Join via `POST /v1/shifts/{id}/join`, then authenticate and subscribe on `/v1/realtime`. Read `snapshot.tasks[]` and `snapshot.cleanup`. Use one command ID per input submission. Retry an unacknowledged command with the same ID. On validation failure, read the latest snapshot before submitting a corrected command.
 
+Use the [synchronized clock and packet rules](ARCHITECTURE.md#realtime-contract). The example packs a claim, a prep sequence and a handoff within one second. Move inputs keep their order relative to station checks. The client renders from the ticket’s prepared steps while the [action bar](../artwork/review/career-network.png) awaits confirmation.
+
 ```json
-{"type":"command","command":{"id":"job-41","type":"task.claim","shiftId":"shift_id","payload":{"taskId":"task_id","visual":true}}}
-{"type":"command","command":{"id":"job-42","type":"task.action","shiftId":"shift_id","payload":{"taskId":"task_id","phase":0,"inputs":[2,0,4]}}}
-{"type":"command","command":{"id":"job-43","type":"task.release","shiftId":"shift_id","payload":{"taskId":"task_id"}}}
+{
+  "type":"commands","shiftId":"shift_id","sentAt":1800000001000,
+  "commands":[
+    {"id":"job-41","issuedAt":1800000000120,"type":"task.claim","shiftId":"shift_id","payload":{"taskId":"task_id","visual":true}},
+    {"id":"job-42","issuedAt":1800000000680,"type":"task.action","shiftId":"shift_id","payload":{"taskId":"task_id","phase":0,"inputs":[2,0,4]}},
+    {"id":"job-43","issuedAt":1800000000910,"type":"task.release","shiftId":"shift_id","payload":{"taskId":"task_id"}}
+  ]
+}
 ```
+
+The host merges individual inputs by accepted click time. First valid click wins each contested resource. The 150 ms collection allowance does not extend a cooking or scoring window. Resolve receipts independently. On a lost claim, discard predictions for that ticket and show one warning. Retain other actions. Test with `node --test tests/first-input.test.mjs tests/input-batches.test.mjs tests/burners.test.mjs`.
 
 1. Preview `task.challengeKind`, `ownerRoleId`, `primary`, `phaseIndex`, `phaseCount`, `context.cleanup` and optional `handoff`. The table deadline `dueAt` already runs in the queue. Preview never starts a step timer or claims work.
 2. A visual claim returns `{taskId, claimed, offRole, rolePenalty, phaseIndex, challenge}`. The claimed task also exposes the challenge in snapshots. A character can actively work one ticket and leave other pans cooking while the crew has enough burners. An attended pan uses both one active work slot and one shared burner. Claiming the same phase again keeps the original clock and target. If a perk reserved the ticket, the owner must still claim it visually before playing. A perk such as Drink Forgiveness can instead defer the step until food arrives.
-3. Read `challenge` as `{kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist}`. Seed ranges from 0 to 999999 and variant from 0 to 2. The ticket ID and step determine the target. A new worker changes the assistance. All three steps use the same game. The server chooses new values after each accepted step.
+3. Read `challenge` as `{kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist}`. Seed ranges from 0 to 999999 and variant from 0 to 2. The ticket ID and step determine the target. A new worker changes the assistance. All three steps use the same game. Use the visible ticket’s prepared steps to draw the next challenge. The server checks each submitted phase.
 4. Send the current zero-based `phase` and an array of whole numbers. The optional `action` must be one of the current phase’s actions. Omitting it chooses the first, controlled action. Choosing the second takes a risk. Neither changes the required inputs. The server checks ownership, elapsed time and the submitted inputs.
 5. Replies include `success`, `score`, `outcome`, `softened`, `challengeModifier`, `pressure`, `completed`, `nextPhaseIndex` and score components. An accepted miss advances the phase. A stale phase, another worker’s claim, an impossible hold or malformed input does not. Read the next challenge from the current snapshot. A completed ticket disappears and the final reply includes `growth`. Table results also include `guestResult` with `dimension`, `delta`, `cents` and `served`.
-6. Release or clock out to let someone else resume. A release retains earned step scores, phase, due time and visual mode. The next claimant starts a fresh clock for the remaining step. NPCs can complete unclaimed work during service. A paid order or rivalry challenge requires a visual claim in career play. Legacy controls remain available only for ordinary tickets that have never been claimed visually.
+6. Release or clock out to let someone else resume. A release retains earned step scores, phase, due time and visual mode. The next claimant retains the existing deadline. NPCs can complete unclaimed work during service. A paid order or rivalry challenge requires a visual claim in career play. Legacy controls remain available only for ordinary tickets that have never been claimed visually.
 
 ### Input and scoring
 

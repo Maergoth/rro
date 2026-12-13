@@ -267,8 +267,21 @@ export function paintFloor(db: Database, registry: ContentRegistry, account: Aut
   const surfaceId = String(body.surfaceId ?? "");
   const surface = registry.content.construction.surfaces.find((item) => item.id === surfaceId);
   if (!surface) throw new ApiError(400, "Unknown floor surface.");
-  const input = Array.isArray(body.cells) ? body.cells.slice(0, 512) : [];
+  const input = Array.isArray(body.cells) ? body.cells : [];
+  if (input.length > 4096) throw new ApiError(400, "Select at most 4096 floor cells.");
   const unique = new Map<string, CellInput>();
+  // A single stroke buys the entire rectangle or nothing, including large floors.
+  if (body.area !== undefined) {
+    if (input.length || !body.area || typeof body.area !== "object") throw new ApiError(400,"Choose a single floor area.");
+    const area = body.area as Record<string,unknown>;
+    const left=integer(area.x,"x"), top=integer(area.y,"y"), w=integer(area.width,"width"), h=integer(area.height,"height");
+    if(w<1 || h<1) throw new ApiError(400,"Select a positive floor area.");
+    ensureInside(restaurant,left,top,w,h);
+    for(let y=top;y<top+h;y++)for(let x=left;x<left+w;x++)unique.set(`${x}:${y}`,{x,y});
+    const existing=db.prepare("SELECT grid_x,grid_y FROM floor_cells WHERE restaurant_id=? AND surface_id=?").all(restaurantId,surfaceId);
+    for(const row of existing)unique.delete(`${row.grid_x}:${row.grid_y}`);
+    if (!unique.size) throw new ApiError(409,"That area already has this flooring.");
+  }
   for (const value of input as any[]) {
     const cell = { x: integer(value.x, "cell x"), y: integer(value.y, "cell y") };
     ensureInside(restaurant, cell.x, cell.y);
@@ -300,22 +313,38 @@ export function upsertWall(db: Database, registry: ContentRegistry, account: Aut
   if (!style) throw new ApiError(400, "Unknown wall style.");
   const opening = String(body.openingType ?? "solid");
   if (!["solid", "door", "service-door", "window", "arch"].includes(opening)) throw new ApiError(400, "Unknown wall opening.");
-  for (const c of connections(db,restaurantId)){
-    const back=c.edge==="east"?"west":"north";
-    if(x===c.nx && y===c.ny && edge===back) throw new ApiError(409,"Edit this section door from its original side.");
-    if(x===c.x && y===c.y && edge===c.edge && !["door","service-door","arch"].includes(opening))
-      throw new ApiError(409,"A section connection must stay open.");
+  const length=integer(body.length??1,"wall length");
+  if(length<1 || length>64)throw new ApiError(400,"Choose 1–64 wall segments.");
+  const across=edge==="north"||edge==="south";
+  ensureInside(restaurant,x,y,across?length:1,across?1:length);
+  const doors=connections(db,restaurantId);
+  const sections:{cx:number;cy:number}[]=[];
+  const existing=db.prepare("SELECT wall_style_id,opening_type FROM wall_edges WHERE restaurant_id=? AND grid_x=? AND grid_y=? AND edge=?");
+  for (let i=0;i<length;i++){
+    const cx=x+(across?i:0), cy=y+(across?0:i);
+    for(const c of doors){
+      const back=c.edge==="east"?"west":"north";
+      if(cx===c.nx && cy===c.ny && edge===back) throw new ApiError(409,"Edit this section door from its original side.");
+      if(cx===c.x && cy===c.y && edge===c.edge && !["door","service-door","arch"].includes(opening))
+        throw new ApiError(409,"A section connection must stay open.");
+    }
+    const current=existing.get(restaurantId,cx,cy,edge);
+    if(current?.wall_style_id!==styleId || current.opening_type!==opening)sections.push({cx,cy});
   }
-  if (restaurant.treasury_cents < style.costCents) throw new ApiError(409, "Restaurant treasury cannot cover this wall purchase.");
+  if (!sections.length)throw new ApiError(409,"This wall is already in place.");
+  const costCents=style.costCents*sections.length;
+  if (restaurant.treasury_cents < costCents) throw new ApiError(409, "Restaurant treasury cannot cover this wall purchase.");
   const now = Date.now();
   transaction(db, () => {
-    db.prepare(`INSERT INTO wall_edges (id, restaurant_id, grid_x, grid_y, edge, wall_style_id, opening_type, rotation, updated_at)
+    const put=db.prepare(`INSERT INTO wall_edges (id, restaurant_id, grid_x, grid_y, edge, wall_style_id, opening_type, rotation, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(restaurant_id, grid_x, grid_y, edge) DO UPDATE SET wall_style_id = excluded.wall_style_id, opening_type = excluded.opening_type, rotation = excluded.rotation, updated_at = excluded.updated_at`)
-      .run(newId("wall"), restaurantId, x, y, edge, styleId, opening, normalizeRotation(body.rotation), now);
-    db.prepare("UPDATE restaurants SET treasury_cents = treasury_cents - ? WHERE id = ?").run(style.costCents, restaurantId);
+      ON CONFLICT(restaurant_id, grid_x, grid_y, edge) DO UPDATE SET wall_style_id = excluded.wall_style_id, opening_type = excluded.opening_type, rotation = excluded.rotation, updated_at = excluded.updated_at`);
+    for (const {cx,cy} of sections)put.run(newId("wall"),restaurantId,cx,cy,edge,styleId,opening,normalizeRotation(body.rotation),now);
+    db.prepare("UPDATE restaurants SET treasury_cents = treasury_cents - ? WHERE id = ?").run(costCents, restaurantId);
+    db.prepare("INSERT INTO ledger_entries (id, restaurant_id, character_id, category, amount_cents, reference_type, reference_id, created_at) VALUES (?, ?, ?, 'construction', ?, 'wall', ?, ?)")
+      .run(newId("ledger"), restaurantId, account.characterId, -costCents, styleId, now);
   });
-  return { costCents: style.costCents, layout: getLayout(db, registry, restaurantId) };
+  return { costCents, changed:sections.length, layout: getLayout(db, registry, restaurantId) };
 }
 
 export function placeObject(db: Database, registry: ContentRegistry, account: AuthenticatedAccount, restaurantId: string, body: Record<string, unknown>): Record<string, unknown> {
@@ -400,6 +429,13 @@ export function sellObject(db: Database, registry: ContentRegistry, account: Aut
 export function expandRestaurant(db: Database, registry: ContentRegistry, account: AuthenticatedAccount, restaurantId: string, body: Record<string, unknown>): Record<string, unknown> {
   const restaurant = assertOwner(db, restaurantId, account);
   ensureLayout(db,registry,restaurantId);
+  if ((body.fromWidth!==undefined && body.fromWidth!==restaurant.build_width) || (body.fromHeight!==undefined && body.fromHeight!==restaurant.build_height))
+    throw new ApiError(409,"The room changed. Reopen the studio to refresh the estimate.");
+  function recordBuild(width:number,height:number,amount:number) {
+    db.prepare(`INSERT INTO ledger_entries (id, restaurant_id, character_id, category, amount_cents, reference_type, reference_id, created_at)
+      VALUES (?, ?, ?, 'construction', ?, 'building', ?, ?)`)
+      .run(newId("ledger"),restaurantId,account.characterId,-amount,`${width}x${height}`,Date.now());
+  }
   if(restaurant.build_width===0){
     const w=integer(body.width,"width"), h=integer(body.height,"height");
     if(w<8||h<8)throw new ApiError(400,"A starter room needs at least 4 × 4 metres.");
@@ -409,6 +445,7 @@ export function expandRestaurant(db: Database, registry: ContentRegistry, accoun
       if(!db.prepare("UPDATE restaurants SET build_width=?,build_height=?,treasury_cents=treasury_cents-? WHERE id=? AND treasury_cents>=? AND build_width=0").run(w,h,costCents,restaurantId,costCents).changes)
         throw new ApiError(409,"Choose a smaller or more affordable first room.");
       ensureLayout(db,registry,restaurantId,true);
+      recordBuild(w,h,costCents);
     });
     return {costCents,layout:getLayout(db,registry,restaurantId)};
   }
@@ -473,6 +510,7 @@ export function expandRestaurant(db: Database, registry: ContentRegistry, accoun
         edge(0,y,"west"); edge(width-1,y,"east");
       }
     }
+    recordBuild(width,height,cost);
   });
   return { width, height, costCents: cost, layout: getLayout(db, registry, restaurantId) };
 }

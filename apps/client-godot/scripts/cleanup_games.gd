@@ -45,11 +45,13 @@ func setup(challenge: Dictionary, phase: int) -> void:
 
 func _choose(i: int) -> void:
 	if _done:return
+	get_tree().call_group("rro_audio","play_effect","bin" if _kind=="trash" else "wrench")
 	_inputs.append(i)
 	_finish()
 
 func _wipe(i: int) -> void:
 	if _done:return
+	get_tree().call_group("rro_audio","play_effect","splash")
 	var step := _inputs.size()
 	_effects.append({"p":_spots[i],"time":_time,"ok":i==_sequence[step]})
 	buttons[_sequence[step]].disabled = true

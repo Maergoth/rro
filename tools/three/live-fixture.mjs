@@ -22,7 +22,7 @@ try {
     starter:true,points:5,strengths:["memory","empathy"],
     skills:["server-fundamental-1","server-fundamental-2","server-timing-1","server-timing-2","server-sales-1"]
   });
-  buyStartingCar(db,content,account.characterId,{sku:"riviera-open-speedster-00"});
+  buyStartingCar(db,content,account.characterId,{walk:true});
   const r=db.prepare("SELECT id,region_id FROM restaurants WHERE id=(SELECT restaurant_id FROM service_shifts WHERE id=?)").get(shift.id);
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)").run(randomUUID(),account.characterId,r.id,r.region_id,"server",Date.now());
   const item={itemId:"server-click-pen",slotId:"server-order",roleId:"server"};

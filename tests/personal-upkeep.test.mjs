@@ -35,7 +35,7 @@ function fixture(t,file=false) {
   const count=()=>db.prepare("SELECT COUNT(*) n FROM personal_statements WHERE character_id=?").get(id).n;
   assert.equal(cash(),1_000_000);
   assert.deepEqual(info(),{period:worldDate().period,totalCents:0,items:[],last:null});
-  train(db,reg,id,starter);
+  train(db,reg,id,starter,"test61"); // Fixed lot containing the six-year-old Switchback.
   buyStartingCar(db,reg,id,car);
   assert.equal(info().totalCents,7600);
   return {db,account,id,cash,info,count,
@@ -139,17 +139,16 @@ test("employee solvency uses the post-upkeep balance, and a failed close rolls b
   assert.equal(careerStatus(db,id).streak,1);
 });
 
-test("month-end upkeep leaves enough for a required first car on a legacy wardrobe",t=>{
+test("walking is free and an unresolved transport choice reserves no cash",t=>{
   const {db,id,cash,info,at}=fixture(t);
   startOver(db,reg,id,{generation:1,confirm:"START OVER"});
   db.prepare("INSERT INTO style_items(character_id,item_id,price_cents) VALUES(?,'towel',0)").run(id);
-  db.prepare("UPDATE characters SET cash_cents=450010 WHERE id=?").run(id);
+  db.prepare("UPDATE characters SET cash_cents=180010 WHERE id=?").run(id);
   train(db,reg,id,starter);
   at("2027-02-01T05:00:00Z");
-  assert.equal(info().last.billedCents,60);
-  assert.equal(info().last.paidCents,10);
-  assert.equal(cash(),450000);
-  buyStartingCar(db,reg,id,car);
-  assert.equal(cash(),0);
-  assert.equal(info().totalCents,7660);
+  assert.equal(info().last.paidCents,60);
+  assert.equal(cash(),179950);
+  buyStartingCar(db,reg,id,{walk:true});
+  assert.equal(cash(),179950);
+  assert.equal(info().totalCents,60);
 });

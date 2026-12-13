@@ -57,16 +57,15 @@ test("five friends choose builds before purchase, cover different seats together
   };
   const roles=["cook","owner","server","host-busser","chef"];
   const originals=["manager","server","chef","dishwasher","cook"];
-  const cars=[["riviera-open-speedster-00",550000],["highpass-trail-suv-00",500000],["switchback-rally-hatch-00",450000]];
   const init=await Promise.all(group.map(async(_,i)=>{
     const payload=await api(i,"bootstrap");
     assert.equal(payload.character.cashCents,1000000);
     await api(i,"character/set-region",{regionId});
     const build=await api(i,"character/train",starter(originals[i]));
-    const [sku,price]=cars[i%cars.length];
+    const {sku,priceCents:price}=payload.character.firstCars[i%2];
     const driver=await api(i,"character/starting-car",{sku});
     assert.equal(driver.cashCents,1000000-price);
-    return build;
+    return {...build,price};
   }));
   assert.equal(new Set(init.map(r=>r.classLabel)).size,5);
   const {invite}=await api(0,"crew",{action:"create"});
@@ -90,7 +89,7 @@ test("five friends choose builds before purchase, cover different seats together
     const player=(await api(i,"bootstrap")).character;
     assert.equal(player.training.classLabel,init[i].classLabel);
     wallets.push(player.cashCents);
-    assert.equal(player.cashCents,1000000-cars[i%cars.length][1]-(i===0?Math.ceil(inn.priceCents/5):0));
+    assert.equal(player.cashCents,1000000-init[i].price-(i===0?Math.ceil(inn.priceCents/5):0));
     if(i===2)await api(i,"shifts/"+shift.id+"/join",{kind:"employee",roleId:"chef"},"POST",409);
     const joined=await api(i,"shifts/"+shift.id+"/join",{kind:"employee",roleId:roles[i]});
     assert.equal(joined.roleId,roles[i]);
@@ -147,6 +146,9 @@ function room(t){
   const active=party=>live.snapshot(shift).tasks.find(t=>t.partyId===party && !t.incidentId);
   const drinks=()=>{
     const party=live.createParty(shift,"npc",null,3);
+    // This drill exercises a single course. A random high-touch diner can
+    // issue a hidden reorder before payment, which requires a separate visit.
+    db.prepare("UPDATE parties SET traits_json=? WHERE id=?").run(JSON.stringify(["quiet"]),party);
     complete(active(party));complete(active(party));
     return active(party);
   };

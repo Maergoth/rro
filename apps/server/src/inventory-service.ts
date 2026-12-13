@@ -98,7 +98,7 @@ export function getInventoryCatalog(db: Database, registry: ContentRegistry, acc
     slots: registry.content.roleEquipment.slots,
     roleSlots: registry.content.roleEquipment.roleSlots,
     roleProgress,
-    items: registry.content.roleEquipment.items.map((item) => ({
+    items: registry.content.roleEquipment.items.filter(item=>!item.lootOnly || quantities.has(item.id)).map((item) => ({
       ...item,
       ownedQuantity: quantities.get(item.id) ?? 0,
       eligibleRoleIds: item.allowedRoleIds.filter((roleId) => (levels.get(roleId) ?? 0) >= item.requiredRoleLevel),
@@ -116,8 +116,30 @@ export function purchaseInventoryItem(
   const roleId = requiredString(body, "roleId");
   const quantity = positiveInteger(body, "quantity", 1, MAX_PURCHASE_QUANTITY);
   const item = itemDefinition(registry, itemId);
+  if (item.lootOnly) throw new ApiError(403, "This item is only available through an end-of-shift offer.");
   assertRoleEligibility(db, registry, account, item, roleId);
-  const totalCostCents = item.priceCents * quantity;
+  return acquireItem(db,account,item,roleId,quantity,item.priceCents,"shop");
+}
+
+// Trusted server calls only. The caller resolves the offer and marks it redeemed
+// in the same transaction. An offer never changes role or equip requirements.
+export function grantShiftLoot(
+  db: Database, registry: ContentRegistry, account: AuthenticatedAccount,
+  itemId: string, roleId: string, priceCents: number,
+) {
+  const item=itemDefinition(registry,itemId);
+  if (!item.allowedRoleIds.includes(roleId)) throw new ApiError(403, "That role cannot receive this item.");
+  if (!Number.isSafeInteger(priceCents) || priceCents<0 || priceCents>item.priceCents)
+    throw new ApiError(400, "Invalid end-of-shift offer price.");
+  return acquireItem(db,account,item,roleId,1,priceCents,"shift");
+}
+
+function acquireItem(
+  db: Database, account: AuthenticatedAccount, item: RoleEquipmentDefinition,
+  roleId: string, quantity: number, unitPriceCents: number, source: "shop" | "shift",
+) {
+  const itemId=item.id;
+  const totalCostCents = unitPriceCents * quantity;
   if (!Number.isSafeInteger(totalCostCents)) throw new ApiError(400, "Purchase total is outside the supported range.");
 
   return transaction(db, () => {
@@ -133,7 +155,7 @@ export function purchaseInventoryItem(
       VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(character_id, item_id) DO UPDATE SET quantity = excluded.quantity, updated_at = excluded.updated_at
     `).run(account.characterId, itemId, nextQuantity, now, now);
-    recordEvent(db, account.characterId, itemId, roleId, "purchase", quantity, -totalCostCents, { unitPriceCents: item.priceCents });
+    recordEvent(db, account.characterId, itemId, roleId, "purchase", quantity, -totalCostCents, { unitPriceCents, source });
     const balance = db.prepare("SELECT cash_cents AS cashCents FROM characters WHERE id = ?").get(account.characterId) as { cashCents: number };
     return { ok: true, itemId, roleId, purchasedQuantity: quantity, quantity: nextQuantity, totalCostCents, cashCents: balance.cashCents };
   });

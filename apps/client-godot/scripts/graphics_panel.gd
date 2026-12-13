@@ -39,6 +39,8 @@ var rows := {}
 var presets := {}
 var tabs := {}
 var section := "Display"
+var audio_button: Button
+var mixer
 var scene
 var monitor_time := 0.0
 var shade := ColorRect.new()
@@ -57,7 +59,10 @@ func _ready() -> void:
 	border.shadow_size = 22
 	border.shadow_color = Color("04191e72")
 	card.add_theme_stylebox_override("panel",border)
-	UI.text(card,Rect2(43,21,445,76),"Graphics",48,CREAM,770,HORIZONTAL_ALIGNMENT_LEFT,true)
+	UI.text(card,Rect2(43,21,263,76),"Graphics",48,CREAM,770,HORIZONTAL_ALIGNMENT_LEFT,true)
+	audio_button=UI.button(card,Rect2(311,36,131,48),"Sound",open_mixer,18)
+	UI.skin(audio_button,Color("214a50"),Color("548185"),Color("38656c"),24)
+	audio_button.visible=get_tree().has_group("rro_audio")
 	badge = UI.text(card,Rect2(448,37,232,50),"",18,GOLD,740,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in GROUPS.size():
 		var name_key: String = GROUPS.keys()[i]
@@ -134,7 +139,21 @@ func open(preview := true) -> void:
 	switch("Display")
 	tabs[section].grab_focus()
 
+func open_mixer() -> void:
+	if is_instance_valid(mixer):return
+	mixer=preload("res://scripts/sound_panel.gd").new()
+	UI.place(layout,mixer,Rect2(0,0,1600,900))
+	mixer.dismissed.connect(close_mixer)
+
+func close_mixer() -> void:
+	mixer.queue_free()
+	mixer=null
+	audio_button.grab_focus()
+
 func close() -> void:
+	if is_instance_valid(mixer):
+		close_mixer()
+		return
 	if is_instance_valid(scene):
 		scene.queue_free()
 		scene = null

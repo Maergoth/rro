@@ -1,6 +1,7 @@
 extends Control
 ## Owned equipment and carry bonuses have separate slots and server receipts.
 const UI = preload("res://scripts/atlas_ui.gd")
+const Gear = preload("res://scripts/work_gear.gd")
 const Grid = preload("res://scripts/carry_grid.gd")
 const Tile = preload("res://scripts/creator_tile.gd")
 const INK := Color("103e5d")
@@ -152,7 +153,7 @@ func show_section(kind: String) -> void:
 		boutique()
 	controls.back = btn(layer, Rect2(36, 743, 233, 58), "Back" if section != "bag" else "Work gear", back if section != "bag" else open_gear.bind(""), ICE,19)
 	if section == "bag":
-		controls.continue_button = btn(layer,Rect2(285,743,566,58),"Next   ·   Crew" if pending else "Done",finish,LIME,21)
+		controls.continue_button = btn(layer,Rect2(285,743,566,58),"Create character   ·   Save & continue" if pending else "Save gear" if guide.inventory_entry else "Review changes",finish,LIME,21)
 	controls.active = section
 
 func back() -> void:
@@ -163,14 +164,14 @@ func back() -> void:
 	if section != route:
 		show_section(route)
 	elif pending:
-		inform("Use Next to keep your remaining cash and choose a crew.")
+		inform("Choose Create character to save. Your remaining cash stays in your wallet.")
 	else:
 		finish()
 
 func finish() -> void:
 	if locked():return
-	if pending:
-		send({"action":"continue"})
+	if pending or guide.inventory_entry:
+		guide.checkout.finish(guide,base)
 	else:
 		edit.look = base.duplicate()
 		guide.close_store()
@@ -237,13 +238,13 @@ func bag() -> void:
 		y += 48
 	if chosen.is_empty():
 		text(layer,Rect2(400,628,450,52),"Select an item to see its bonus.",18,MUTED,600)
-		inform("Keep any unspent money. Tap your wallet for monthly costs.")
+		inform("This is a draft. You only pay when you save. Tap your wallet for monthly costs.")
 		return
 	var item: Dictionary = catalog[chosen]
 	var packed: bool = chosen in state.equipped
 	var own: bool = chosen in state.owned
 	text(layer,Rect2(400,632,451,38),item.effect,18,SEA,710)
-	var verb := "Store" if packed else "Pack" if own else "Buy   ·   " + dollars(item.priceCents)
+	var verb := "Store" if packed else "Pack" if own else "Add   ·   " + dollars(item.priceCents)
 	current_action = btn(layer,Rect2(400,673,450,55),verb,bonus_action,LIME,20)
 	current_action.disabled = not own and shop.wallet.cashCents < item.priceCents
 	inform(dollars(item.monthlyCents)+" / mo   ·   "+("In your bag" if packed else "Select an empty cell or use Pack" if own else "Purchase puts this item in storage"))
@@ -277,14 +278,7 @@ func bonus_action() -> void:
 	send({"action":action,"itemId":chosen})
 
 func icon(parent: Control, item: Dictionary, rect: Rect2) -> void:
-	var path: String = "res://assets/items/" + item.iconId.replace(".","-") + ".png"
-	if not ResourceLoader.exists(path):return
-	var image := TextureRect.new()
-	image.texture = load(path)
-	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	image.mouse_filter = MOUSE_FILTER_IGNORE
-	UI.place(parent,image,rect)
+	Gear.icon(parent,item,rect)
 
 func open_gear(slot_id: String) -> void:
 	if locked():return
@@ -304,8 +298,26 @@ func select_gear(i: int) -> void:
 	gear_index = i
 	show_section("gear")
 
+func reveal_item(role_id: String,item_id: String) -> void:
+	for i in shop.roles.item_count:
+		if shop.roles.get_item_metadata(i)==role_id:
+			shop.roles.select(i)
+			shop.select_role(i)
+			break
+	var index: int=shop.goods.find_custom(func(item):return item.id==item_id)
+	if index<0:return
+	gear_slot=""
+	gear_index=index
+	list_offset=maxi(0,(index-2)*81)
+	show_section("gear")
+
 func equipment() -> void:
-	header("Primary slots", "Work gear")
+	header("", "Work gear")
+	var x:=38
+	for key in Gear.GRADES:
+		var grade: Array=Gear.GRADES[key]
+		var l:=text(layer,Rect2(x,22,131,33),grade[0],16,grade[1],800)
+		x+=ceili(l.get_theme_font("font").get_string_size(grade[0],HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)+19
 	for i in shop.roles.item_count:
 		var id: String = shop.roles.get_item_metadata(i)
 		var name_text := role_label(id) if id!="host-busser" else "Host"
@@ -329,9 +341,9 @@ func equipment() -> void:
 		b.custom_minimum_size = Vector2(379,74)
 		guide.paint(b,ICE,i==gear_index)
 		icon(b,item,Rect2(10,8,58,58))
-		text(b,Rect2(77,3,293,37),item.name,17)
+		text(b,Rect2(77,3,293,37),item.name,17,Gear.tint(item),760)
 		var mark: String = "Equipped" if item.id in shop.equipment() else "Owned" if shop.owned(item.id) else dollars(item.priceCents)
-		text(b,Rect2(77,36,286,28),mark + "   ·   Lv %d" % item.requiredRoleLevel,16,SEA)
+		text(b,Rect2(77,36,295,28),Gear.grade(item) + "   ·   " + mark + "   ·   Lv %d" % item.requiredRoleLevel,15,MUTED)
 	if gear_index < 0:
 		inform("No items fit this slot. Select a role to see its full catalog.")
 		return
@@ -340,8 +352,10 @@ func equipment() -> void:
 	shop.show_item(gear_index)
 	var gear: Dictionary = shop.goods[gear_index]
 	icon(layer,gear,Rect2(582,189,142,142))
-	text(layer,Rect2(449,336,397,45),gear.name,20,INK,780,CENTER)
-	var details := text(layer,Rect2(452,390,392,122),shop.details.text,17,MUTED,590,CENTER)
+	text(layer,Rect2(449,336,397,45),gear.name,20,Gear.tint(gear),780,CENTER)
+	var grade: String=Gear.grade(gear)+("   ·   Shift exclusive" if gear.lootOnly else "   ·   "+gear.kind.capitalize())
+	text(layer,Rect2(451,378,395,32),grade,17,Gear.tint(gear),760,CENTER)
+	var details := text(layer,Rect2(452,411,392,100),gear.description,17,MUTED,590,CENTER)
 	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var mods := text(layer,Rect2(451,515,395,95),bonus(gear) + "\nRoles   ·   " + roles_for(gear) + "\n" + gear_usage(gear),16,SEA,680,CENTER)
 	mods.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -351,7 +365,8 @@ func equipment() -> void:
 		controls.equip.disabled = shop.wear.disabled
 	controls.buy = btn(layer,Rect2(534,743,317,58),shop.buy.text,transact_gear.bind("purchase"),LIME,19)
 	controls.buy.disabled = shop.buy.disabled
-	inform("Purchases use your personal wallet. Your role can change every shift.")
+	controls.buy.visible = not gear.lootOnly
+	inform("Earned from a shift. Save your gear to apply changes." if gear.lootOnly else "Epic and Legendary items come from shift loot. Purchases use shared cash when you save.")
 	for use in shop.wallet.get("queuedBoosts",[]):
 		if use.roleId==shop.role:
 			for item in shop.goods:
@@ -361,19 +376,13 @@ func equipment() -> void:
 
 func transact_gear(action: String) -> void:
 	if locked():return
-	inform("Updating gear…")
-	shop.transact(action)
-
-func after_gear(result: String) -> void:
-	# Refresh the monthly bill as well as the four role slots after the receipt.
-	busy = true
-	edit.api.get_json("/v1/bootstrap",func(ok: bool,data: Dictionary,_code: int):
-		busy = false
-		if ok:
-			edit.session.character = data.character
-			load_profile()
-		show_section("gear")
-		inform(result if ok else "Reopen gear to check your balance.",not ok))
+	var error: String=guide.checkout.gear(shop,action)
+	if error:
+		inform(error,true)
+		return
+	shop.refresh()
+	show_section("gear")
+	inform("Added to your draft. Save to apply your changes.")
 
 func boutique() -> void:
 	header("Personal wardrobe   /   All roles", "Casual clothes")
@@ -414,9 +423,9 @@ func try_style(id: String) -> void:
 	hide_box()
 	var own: bool = id in state.owned
 	var worn: bool = base[active_item.field]==active_item.value
-	current_action.text = ("Remove style" if worn else "Wear now") if own else "Buy   ·   " + dollars(active_item.priceCents)
+	current_action.text = ("Remove style" if worn else "Wear now") if own else "Add   ·   " + dollars(active_item.priceCents)
 	current_action.disabled = not own and active_item.priceCents > shop.wallet.cashCents
-	inform("Currently worn" if worn else "In your wardrobe" if own else "Buy once, then select Wear now to activate the bonus.")
+	inform("Currently worn" if worn else "In your wardrobe" if own else "Add to your draft, then choose Wear now.")
 
 func style_action() -> void:
 	if locked() or edit.first_setup or preview.is_empty():return
@@ -427,61 +436,35 @@ func style_action() -> void:
 
 func send(request: Dictionary) -> void:
 	if locked() or edit.first_setup:return
-	busy = true
-	inform("Updating…")
-	edit.api.post_json("/v1/character/style-shop",request,receipt.bind(request))
-
-func receipt(ok: bool, data: Dictionary, _code: int, request: Dictionary) -> void:
-	busy = false
-	if not ok:
-		inform(data.get("error",{}).get("message","Unable to update equipment."),true)
-		return
-	edit.session.character = data
-	shop.wallet.cashCents = data.cashCents
-	edit.session.inventory.cashCents = data.cashCents
-	load_profile()
-	if request.action == "continue":
-		edit.finished.emit()
+	var error: String=guide.checkout.style(self,request)
+	if error:
+		inform(error,true)
 		return
 	var item: Dictionary = catalog[request.itemId]
 	if item.kind=="accessory":
 		edit.Look.apply_accessories(base,state.equipped)
-		edit.Look.apply_accessories(guide.saved,state.equipped)
 		show_section("bag")
 		guide.celebrate("Stored" if request.action!="equip" else "In bag")
-		if request.action=="buy":inform("Stored. Pack to activate the bonus.")
+		if request.action=="buy":inform("Added to draft. Pack to activate the bonus.")
 	else:
-		if request.action!="buy":
-			base[item.field] = int(data.appearance.creator[item.field])
-			guide.saved[item.field] = base[item.field]
 		show_section(item.kind)
 		if request.action!="unequip":try_style(item.id)
-		inform("Purchased. Choose Wear now to equip." if request.action=="buy" else "Wardrobe updated.")
+		inform("Added to draft. Choose Wear now to equip." if request.action=="buy" else "Wardrobe updated.")
 
 func role_label(id: String) -> String:
-	return "Business" if id=="owner" else "Host / Busser" if id=="host-busser" else id.capitalize()
+	return Gear.role(id)
 
 func roles_for(item: Dictionary) -> String:
-	if not item.has("allowedRoleIds") or item.allowedRoleIds.size()==shop.stock.roleSlots.size():
-		return "All roles"
-	var labels := PackedStringArray()
-	for id in item.allowedRoleIds:labels.append(role_label(id))
-	return ", ".join(labels)
+	return Gear.roles(item,shop.stock)
 
 func slot_for(item: Dictionary) -> String:
 	if item.kind=="accessory":return "Bag   ·   %d × %d cells" % [item.w,item.h]
 	if item.kind=="clothes":return {"top":"Shirt","legs":"Trousers","shoes":"Shoes"}[item.field]
-	if item.kind=="consumable":return "Single use"
-	for slot in shop.stock.slots:
-		if slot.id in item.equipSlots and slot.id in shop.stock.roleSlots[shop.role]:return slot.label
-	return "Work gear"
+	return Gear.slot(item,shop.stock,shop.role)
 
 func bonus(item: Dictionary) -> String:
 	if item.has("effect"):return item.effect
-	var boosts: Dictionary=item.roleStats[shop.role]
-	var key: String=boosts.keys()[0]
-	var stat: String="Mechanical Sense" if key=="mechanical" else key.capitalize()
-	return "+%d %s   ·   %s" % [boosts[key],stat,role_label(shop.role)]
+	return Gear.bonus(item,shop.role)
 
 func gear_usage(item: Dictionary) -> String:
 	if item.kind=="consumable":return "Use to boost your next " + role_label(shop.role) + " action."
@@ -519,8 +502,8 @@ func show_box(source: Control, item: Dictionary) -> void:
 	hover_card.add_theme_stylebox_override("panel",style)
 	UI.place(self,hover_card,Rect2(59,403,540,338))
 	var name_text: String=item.get("name",item.get("label",""))
-	var quality: String=item.get("qualityTier","Personal")
-	var tint: Color={"premium":GOLD,"specialist":Color("ddb6ff"),"professional":Color("91dcff")}.get(quality,PAPER)
+	var quality: String=Gear.grade(item) if item.has("rarity") else "Personal"
+	var tint: Color=Gear.tint(item,true) if item.has("rarity") else PAPER
 	var kind: String="Casual" if item.kind=="clothes" else item.kind.capitalize()
 	text(hover_card,Rect2(26,16,413,33),quality.to_upper()+"   /   "+kind.to_upper(),15,GOLD,820)
 	text(hover_card,Rect2(25,45,439,45),name_text,23,tint,820)
@@ -535,4 +518,5 @@ func show_box(source: Control, item: Dictionary) -> void:
 	if item.has("requiredRoleLevel"):
 		text(hover_card,Rect2(350,192,162,35),"Level %d"%item.requiredRoleLevel,18,GOLD,710,HORIZONTAL_ALIGNMENT_RIGHT)
 	UI.block(hover_card,Rect2(26,278,488,1),Color("786a53"))
-	text(hover_card,Rect2(26,284,490,42),dollars(item.priceCents)+"    ·    "+dollars(item.monthlyCents)+" / month",19,GOLD,780)
+	var price: String="Shift exclusive" if item.get("lootOnly",false) else dollars(item.priceCents)
+	text(hover_card,Rect2(26,284,490,42),price+"    ·    "+dollars(item.monthlyCents)+" / month",19,GOLD,780)

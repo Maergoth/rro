@@ -12,23 +12,28 @@ Open **[Play.cmd](Play.cmd)** on Windows with Node 24+ and Godot 4.4.1. The port
 
 ![Rush & Revenue Online title menu](artwork/review/career-title.png)
 
-Select **Play** to create a character or resume a career. **Options** opens a [rotatable restaurant preview](artwork/review/career-lighting-High.png). In the creator, **Back to title** returns you to the landing screen. Cancel to keep editing or confirm to discard pending changes. **Play** resumes from your last saved step. [Graphics](artwork/review/career-creator-settings.png) applies changes directly to your character. At home use **Settings → Graphics & display**. Choices save locally as you change them. Esc closes the panel.
+On a fresh account **Play** opens the creator. On return, [Your characters](artwork/review/career-characters.png) lets you select a worker or create another. Each account starts with $10,000. Its characters share cash and pay for their own vehicles and gear from that balance. Skills, equipment, cars and jobs stay with the individual. **Options** opens a [rotatable restaurant preview](artwork/review/career-lighting-High.png). In the creator, **Back to title** returns you to the landing screen. Cancel to keep editing or confirm to discard pending changes. Name the worker at **Review**. Appearance, strengths, skills, commute and purchases stay in a local draft until **Create character · Save & continue** on [Starting gear](artwork/review/career-start-gear.png). Later customization waits for **Save**. [Graphics](artwork/review/career-creator-settings.png) applies changes directly to your character. At home use **Settings → Graphics & display**. Choices save locally as you change them. Esc closes the panel.
 
 - [Display](artwork/review/career-display.png) controls windowed, fullscreen or windowed fullscreen mode, window size, frame cap and VSync.
 - [Quality](artwork/review/career-lighting-High.png) offers Performance, Balanced, High and Ultra. High starts at native resolution with 4× MSAA, local shadows and subtle occlusion. Ultra draws at 150% per axis. Compare [native 4K](artwork/review/career-creator-4k.png) with [Ultra at 4K](artwork/review/career-creator-ultra-4k.png). See [preset settings and rendering limits](docs/CAREER.md#graphics-and-display).
 - [Appearance](artwork/review/career-cel.png) controls ink width, cel shading and rim light. Changing quality keeps your look. Each tab has its own reset.
+- [Sound](artwork/review/career-sound.png) has separate music and effects levels. **F8** toggles game audio.
 
 1. **Make your character.** Follow one appearance category at a time. Try a tile to see the change and a short reaction. Lock favorites before **Randomize**. **Undo** restores the previous look. Open any row on **Review** to change it. Hair is free. Clothing purchases come after training.
 2. **Choose a direction.** Pick a role, then a preset. On **Stats**, hover or focus a tile to see its effect and choose two strengths. Edit five skill points on the separate **Skills** screen. Mix branches if you like. The biggest investment names your class. Any class can work any duty.
-3. **Buy a car and pack for work.** Spend $4,500, $5,000 or $5,500 of your $10,000 wallet on the first car. All other shopping is optional. Compare a tool’s slot, roles, bonus and upkeep on the item card. Use four primary slots per role, fit accessories into the shared 4 × 3 bag and choose casual clothes. Stored purchases still cost monthly upkeep. Restaurant stock has a separate budget.
+3. **Choose your commute and pack for work.** Compare six random [starter car offers](docs/CAREER.md#choose-a-car-and-gear) or walk for free. At least two cars cost $4,500 or less. Newer cars cost more up front and less each month. Each Form or Function point adds 1% personal XP for the first hour of a shift. Compare a tool’s slot, roles, bonus and upkeep on the item card. Use four primary slots per role, fit accessories into the shared 4 × 3 bag and choose casual clothes. Stored purchases still cost monthly upkeep. Restaurant stock has a separate budget.
 4. **Create a crew, join with a code or continue solo.** Choose your home region on the globe. Gray countries are unavailable. A crew leader can buy a restaurant. Pick a furnished property for the fastest opening. Only the owner pays the deposit and signs for the loan.
 5. **Group up.** Share the code with friends in the same world. Each picks a duty and presses Ready. The owner chooses the number of hours and opens. Friends clock in. NPCs fill gaps. Open Play again for another local profile. On separate PCs, configure [a shared world](docs/CAREER.md#play-a-five-person-opening). A crew code alone cannot connect different servers.
 6. **Scout and work.** Select a building on the district map to see its rating, guest draw and staff. NPC restaurants have stable generated rosters. From home try **Skills → Role → Practice** for a no-stakes sample. During service, click a ticket or use Tab to preview it. Only **Start activity** or **Start cover** takes it. **Esc** returns unfinished work to the crew except on a hot pan, where it leaves the food cooking.
 7. **Close together.** Use **Show cleanup** to find dishes, trash, spills and repairs. A backlog lowers Cook and Chef scores. Batch size depends on performance. When the doors close, the facility costs $2/min plus $1/min for each employee still here. A server can wash a load or clock out. The restaurant pays for relief time on any remaining work after the last exit.
 
-[Direction](artwork/review/career-direction.png) · [Presets](artwork/review/career-presets.png) · [Stats](artwork/review/career-stat.png) · [First car](artwork/review/career-car.png) · [Bag](artwork/review/career-bag.png) · [Work gear](artwork/review/career-item.png) · [Neighborhood](artwork/review/career-jobs.png)
+[Direction](artwork/review/career-direction.png) · [Presets](artwork/review/career-presets.png) · [Stats](artwork/review/career-stat.png) · [Commute](artwork/review/career-car.png) · [Bag](artwork/review/career-bag.png) · [Work gear](artwork/review/career-item.png) · [Neighborhood](artwork/review/career-jobs.png)
 
 ![Career skill tree with the Drinks primary and its two specialization paths](artwork/review/career-drinks.png)
+
+**[Roll for shift loot](artwork/review/career-recap.png).** Perform a scored step, then clock out. Green offers are 35% off and blue offers are 25% off. Purple and orange gear comes only from this roll. A Server can find an $18 pen with +22 Memory. A Cook can find a $27 timer with +30 Composure. Buy one, pass, or close and return through **Shift loot** at home before the next roll. [All 14 exclusives and odds](docs/CAREER.md#shift-loot) · [Legendary example](artwork/review/career-loot-exclusive.png) · [Receipt](artwork/review/career-loot-receipt.png) · [Equip an item](artwork/review/career-loot-gear.png) · [Server rules](apps/server/src/shift-loot.ts).
+
+**Play through the server tick.** Walk with WASD or click a destination. The client already knows the walls, furniture and openings. It samples walking at 60 Hz and sends all pending inputs together once a second. The [action bar](artwork/review/career-network.png) shows pending work. You can play the next step while the server verifies your claim. Two players can split two tickets in one batch. The earliest valid click on each ticket wins. Exact ties use arrival order. A 150 ms allowance covers packets in transit. Once settled, a result stands.
 
 **Earn action ranks.** The 89 activities feed 28 primary skills. Every 100 XP on a primary earns one skill point for that path. The 196 passives and 14 active examples all have three ranks. Try five drink orders, then open Skills → Server → Drinks. Drink Forgiveness delays drinks until the mains without a penalty. Floater upgrades every drink and adds $4 per guest on departure. Activate before the first input. A rank buys one use per shift.
 
@@ -46,9 +51,11 @@ Select **Play** to create a character or resume a career. **Options** opens a [r
 
 ### Set the menu and defend a review
 
-Select **Edit menu** in Group up as the owner, or on the live floor as the owner or Chef. Offer any combination of the house plate, Chef’s special and tasting menu. Turning on doubles gives new NPC parties a one-in-five chance of ordering two plates. Two cooks can split the work. Both plates must be ready for inspection. Already seated parties keep their orders.
+Select [**Edit menu**](artwork/review/career-menu-editor.png) in Group up as the owner, or on the live floor as the owner or Chef. Offer at least one main and one drink. Choose from the House plate, Chef’s special and Tasting menu alongside orange fizz, berry cooler and lime soda. Turning on doubles gives new NPC parties a one-in-five chance of ordering two plates. Two cooks can split the work. Both plates must be ready for inspection. Already seated parties keep their orders.
 
-![Owner menu and double orders](artwork/review/career-menu.png)
+**Learn the menu before clocking in.** Select [**Training**](artwork/review/career-menu-home.png) at your workplace. Pick a meal and drink, then try taking the order, preparing the side, grilling, inspecting plates, pouring the drink or loading the tray. The recipe on the ticket tells you what to make and why each step matters. For the Chef’s special, [combine onion, tomato and olives](artwork/review/career-menu-prep.png) for the red relish. [Load the steak strips first](artwork/review/career-menu-tray.png) to balance the tray. Practicing costs nothing and awards no pay or XP.
+
+![Practice stations for a restaurant’s selected menu](artwork/review/career-menu-school.png)
 
 **Order more.** A [seated visitor](artwork/review/career-reorder.png) can buy another round after the greeting. The [two-minute clock](artwork/review/career-reorder-wait.png) starts when the guest calls. The first worker to check in or take the order stops it. A second order can follow delivery until the check. High-touch NPCs ask for an extra plate too.
 
@@ -68,6 +75,12 @@ A $25 tasting plate commits $20 in supplies. Serve it on time, average at least 
 
 ### Implementation handoff
 
+- [Shift loot](apps/server/src/shift-loot.ts) is private to a character. Verify `node --test tests/loot-table.test.mjs tests/shift-loot.test.mjs`, then `node tools/three/career.mjs --test --loot --render` for a purchase or add `--pass` to decline. Keep `lootOnly` items out of normal sales, including draft checkout.
+- Start with the [realtime contract](docs/ARCHITECTURE.md#realtime-contract). Keep one ordered stream across movement, claims and activity steps. Build the server and run `node --test tests/first-input.test.mjs tests/input-batches.test.mjs tests/burners.test.mjs`. With Godot staged, run `node tools/three/order-fixture.mjs --network --render` to check local play, collision and a lost contest.
+- [Character drafts](apps/client-godot/scripts/character_draft.gd) submit one [server checkout](apps/server/src/character-checkout.ts). Use `node --test tests/account-roster.test.mjs tests/starting-car.test.mjs tests/commute-xp.test.mjs`, then `node tools/three/career.mjs --test --roster --render` to check three characters on one account.
+- [Training](artwork/review/career-menu-school.png) uses the workplace menu. Run `node tools/three/menu-fixture.mjs --render`. For the [restaurant studio](artwork/review/career-studio-overview.png), run `node --test tests/studio.test.mjs`.
+- The three instrumental loops and 22 effects ship as Ogg files. [sound.gd](apps/client-godot/scripts/sound.gd) mixes locally. Regenerate them with `python tools/audio/compose.py` in an environment with NumPy and SoundFile. The game needs neither Python nor external sound downloads.
+
 - [Repeat orders](apps/server/src/reorders.ts) handle the seated menu and first response. [Perception](apps/server/src/perception.ts) gives each worker a separate view. Preserve the filter on join, subscription, broadcasts and snapshot requests. Run `node --test tests/reorders.test.mjs` after compiling the server. Test a handoff with a trained and an untrained character.
 - For the local Windows ZIP, import `apps/client-godot` with Godot 4.4.1 after staging the art. Set `GODOT` to the Windows executable and run `python tools/three/pack-alpha.py` after the server build and PDF export. The packer checks the source and compiled hashes for every texture and font. Extract the result to a new writable folder and launch `Play.cmd` there. Keep saves, editor settings and local credentials out of the archive.
 
@@ -78,13 +91,16 @@ A $25 tasting plate commits $20 in supplies. Serve it on time, average at least 
 ## Open and build a restaurant
 
 - **Explore properties** compares City, Suburbs and Rural sites. Choose vacant land, a shell or a furnished property. Inspect the obstacles, personal deposit, upkeep, opening treasury and debt before opting in.
-- In **My restaurant**, select pulsing anchors for a radial picker. Mint installs, gold replaces, red quotes removal and blue adds a room or wing. Drag loose pieces from the tray. **R** rotates the preview. **Esc** cancels it. **Q / E**, wheel and **Home** control the camera.
-- Mark a bay, add one front wheel stop and choose a side fitting. Fit a centerpiece on an Oak or Walnut Four-Top. Expand east or south to open a connecting door. Keep both sides clear. Use **Floor plan & furniture** for interior purchases and floor painting.
+- Only the owner can build. Open [**My restaurant**](artwork/review/career-studio-overview.png) and use **Build & furnish** beside the isometric property. On vacant land click **Build first room**. Search across categories, then click or drag a piece into place. Select an installed item to move, turn, repair or sell it. Use **R** to rotate a preview and **Esc** to cancel.
+- [Drag a mint edge](artwork/review/career-studio-east.png) east or south. Check the price and new area, then release to build. Leave both sides of the automatic door clear. Choose **Floors** to [paint a rectangle](artwork/review/career-studio-floor.png), or **Walls** to drag a row of partitions. Click an edge with a door, window or arch selected to place that opening.
+- Click a [parking bay](artwork/review/career-studio-parking.png) to mark it **Standard** ($48) or **Accessible** ($85). A parked vehicle blocks removal. See [the studio controls and checks](docs/CAREER.md#design-the-restaurant).
 - Return home for the **Personal garage** or **Restaurant supply**. Use a sports car to deliver lunch even if the restaurant has no fleet. The driver earns 70% of gross minus upkeep. The restaurant receives 30%. Choose a sign, display piece, commercial vehicle or cleaning tool with the treasury.
 
 ![Three generated properties in the Suburbs](artwork/review/career-market.png)
 
-[Vacant parcel](artwork/review/plot.png) · [Furnished lot](artwork/review/lot.png) · [Radial picker](artwork/review/radial.png) · [Placement](artwork/review/placement.png) · [Tabletop](artwork/review/tabletop.png) · [Connected rooms](artwork/review/sections.png) · [Crew and draw](artwork/review/crew.png)
+[Studio](artwork/review/career-studio-overview.png) · [Extension preview](artwork/review/career-studio-east.png) · [Floor brush](artwork/review/career-studio-floor.png) · [Parking](artwork/review/career-studio-parking.png)
+
+Run `node tools/three/try-restaurant.mjs --test --design --render` after staging and importing Godot. It uses a disposable owner to test parking, wall expansion from two camera angles, blocked land, door connections, flooring, partitions, search and drag placement. Run `node --test tests/studio.test.mjs` after building the server to check charges and rollback.
 
 ### Compare designs
 
@@ -100,7 +116,7 @@ A $25 tasting plate commits $20 in supplies. Serve it on time, average at least 
 
 ## Character creator
 
-Career opens [Build](artwork/review/career-creator.png) after **Play** for a fresh profile. The model can [salute](artwork/review/career-salute.png), wave, nod, turn or stand tall. [Face choices](artwork/review/career-faces.png) use the player's current look. Drag to turn. Choose colors with a swatch or the disk and brightness bar. [Review](artwork/review/career-review.png) lets you revisit any choice. After training and the first car purchase, use **Shop & equipment** to update your kit.
+Career opens [Build](artwork/review/career-creator.png) after **Play** for a fresh profile. The model can [salute](artwork/review/career-salute.png), wave, nod, turn or stand tall. [Face choices](artwork/review/career-faces.png) use the player's current look. Drag to turn. Choose colors with a swatch or the disk and brightness bar. [Review](artwork/review/career-review.png) lets you revisit any choice. After choosing your skills and commute, use **Shop & equipment** to update your kit.
 
 The game uses [creator.gd](apps/client-godot/scripts/creator.gd), [static previews](apps/client-godot/scripts/creator_tile.gd) and [wardrobe.gd](artwork/3d/wardrobe.gd). Edit the source in `artwork/3d`, then run `node tools/three/stage.mjs` to refresh the client copy. Run `node tools/three/career.mjs --test --render` after import to exercise selection, locks, undo, color cancellation, review and save.
 

@@ -31,6 +31,8 @@ const BEARDS := ["Clean shaven", "Stubble", "Moustache", "Goatee", "Short beard"
 const PAIRS := ["Café", "Oxblood", "Navy", "Charcoal", "Cream", "Plum"]
 
 var edit
+var checkout
+var name_field: LineEdit
 var sky
 var inventory_entry := false
 var loadout
@@ -137,7 +139,7 @@ func setup(host) -> void:
 	edit.shop.listing.custom_minimum_size.y = 164
 	leave_dialog = ConfirmationDialog.new()
 	leave_dialog.title = "Leave the creator?"
-	leave_dialog.dialog_text = "Discard your changes to appearance?"
+	leave_dialog.dialog_text = "Discard your unsaved choices? Nothing will be charged."
 	leave_dialog.ok_button_text = "Discard changes"
 	leave_dialog.confirmed.connect(exit_creator)
 	add_child(leave_dialog)
@@ -184,7 +186,19 @@ func blocked() -> bool:
 func forward() -> void:
 	if blocked():return
 	if step == REVIEW:
-		edit.save_look()
+		if edit.first_setup:
+			var chosen_name:=name_field.text.strip_edges()
+			if chosen_name.length()<2 or "<" in chosen_name or ">" in chosen_name:
+				edit.status.text="Choose a name of 2–40 characters."
+				name_field.grab_focus()
+				return
+			for other in checkout.game.other_names:
+				if chosen_name.nocasecmp_to(other)==0:
+					edit.status.text="Another character already uses that name."
+					return
+			edit.session.character.name=chosen_name
+			checkout.next_role(edit.look)
+		else:checkout.finish(self,edit.look)
 	elif step == SHOP or reviewing:
 		go_to(REVIEW)
 	else:
@@ -202,7 +216,7 @@ func back() -> void:
 		go_to(REVIEW)
 	elif step == BUILD or (step == REVIEW and edit.session.character.appearance.get("creator")):
 		returning_to_title = false
-		if saved == edit.look:exit_creator()
+		if saved == edit.look and not checkout.changed():exit_creator()
 		else:leave_dialog.popup_centered()
 	else:
 		go_to(step - 1)
@@ -215,7 +229,7 @@ func request_title() -> void:
 		draft = loadout.base
 	elif blocked():return
 	returning_to_title = true
-	if saved == draft:exit_creator()
+	if saved == draft and not checkout.changed():exit_creator()
 	else:leave_dialog.popup_centered()
 
 func exit_creator() -> void:
@@ -243,7 +257,7 @@ func go_to(index: int, direct := false) -> void:
 	var next: Button = edit.continue_button
 	next.position.x = 219 if previous.visible else 43
 	next.size.x = 392 if previous.visible else 568
-	if step == REVIEW:next.text = "Next   ·   Choose direction" if edit.first_setup else "Save appearance"
+	if step == REVIEW:next.text = "Next   ·   Choose direction" if edit.first_setup else "Save changes"
 	elif direct or step == SHOP:next.text = "Done"
 	else:next.text = "Next   ·   " + NAMES[step + 1]
 	shuffle_button.disabled = step == SHOP
@@ -488,7 +502,24 @@ func summary() -> void:
 	if not edit.first_setup:
 		controls.shop = button(body, Rect2(0, 404, 568, 62), "Shop & equipment    ·    " + edit.shop.money(edit.shop.wallet.cashCents), open_store.bind("bag"), Color("ffecbe"), 19)
 	else:
-		UI.text(body, Rect2(0, 369, 568, 65), "Next, choose a starting direction.", 18, FADED, 600, CENTER)
+		hint.text="Your character saves after you finish choosing gear."
+		UI.text(body,Rect2(1,391,132,59),"Name",19,BLUE,720)
+		name_field=LineEdit.new()
+		UI.place(body,name_field,Rect2(132,391,434,59))
+		name_field.max_length=40
+		name_field.placeholder_text="Enter a character name"
+		name_field.add_theme_font_override("font",UI.font(690))
+		name_field.add_theme_font_size_override("font_size",20)
+		name_field.add_theme_color_override("font_color",BLUE)
+		name_field.add_theme_color_override("caret_color",TEAL)
+		name_field.add_theme_color_override("font_placeholder_color",FADED)
+		var name_style:=UI.box(PALE,Color("bfdfed"),21,2)
+		name_style.content_margin_left=19
+		name_field.add_theme_stylebox_override("normal",name_style)
+		name_field.add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,TEAL,21,3))
+		name_field.text=edit.session.character.name
+		name_field.text_changed.connect(func(value: String):edit.session.character.name=value)
+		name_field.text_submitted.connect(func(_value: String):forward())
 
 func sync() -> void:
 	if is_instance_valid(loadout):return
@@ -546,6 +577,7 @@ func restore() -> void:
 	celebrate("Restored")
 
 func celebrate(text: String) -> void:
+	get_tree().call_group("rro_audio","play_effect","select")
 	var pool := ["nod","turn"] if target > .8 else ["wave","salute","proud","nod","turn"]
 	pool.erase(reaction)
 	pending = pool.pick_random()

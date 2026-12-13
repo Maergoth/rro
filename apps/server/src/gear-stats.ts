@@ -54,6 +54,7 @@ const priorities: Record<string, string[]> = {
 };
 
 export function gearStats(item: RoleEquipmentDefinition, roles: ReadonlyMap<string, RoleDefinition>): RoleEquipmentDefinition["roleStats"] {
+  if (item.lootOnly) return item.roleStats;
   return Object.fromEntries(item.allowedRoleIds.map(roleId => {
     const weights = roles.get(roleId)!.attributeWeights;
     const stat = priorities[item.id]?.find(id => (weights[id] ?? 0) > 0)

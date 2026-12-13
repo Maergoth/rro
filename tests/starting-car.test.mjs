@@ -7,7 +7,7 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
-import {buyStartingCar,startingCar} from "../dist/server/starting-car.js";
+import {buyStartingCar,startingCar,previewCars,previewNewCars} from "../dist/server/starting-car.js";
 import {assertCanShop} from "../dist/server/style-shop.js";
 import {train} from "../dist/server/training.js";
 
@@ -16,7 +16,7 @@ const training={starter:true,points:5,strengths:["memory","empathy"],
   skills:["cook-fundamental-1","server-fundamental-1","server-fundamental-2","cook-fundamental-2","owner-fundamental-1"]};
 const signupBody={username:"garage_test",email:"cars@example.invalid",displayName:"Scout",password:"Restaurant2026!"};
 
-test("starting car purchase is required after training, bills once and selects a real personal vehicle",async t=>{
+test("a starting transport choice follows training and selects a real personal vehicle when purchased",async t=>{
   const db=createDatabase(":memory:",registry);
   const live=new LiveService(db,registry,10,5);
   const server=createHttpServer(db,registry,live);
@@ -35,22 +35,25 @@ test("starting car purchase is required after training, bills once and selects a
   };
   const character=async ()=>(await request("bootstrap")).character;
   const route="character/starting-car";
-  assert.equal((await character()).startingCar.pending,false);
+  const preview=await character();
+  assert.equal(preview.startingCar.pending,false);
   await request(route,{sku:"switchback-rally-hatch-00"},409);
   await request("character/train",training);
   const initial=await character();
   const {pending,choices}=initial.startingCar;
   assert.equal(pending,true);
-  assert.deepEqual(choices.map(c=>[c.priceCents,c.form,c.function,c.monthlyCents]),[
-    [450000,4,4,7600],[500000,3,6,8650],[550000,7,1,9200]
-  ]);
+  assert.deepEqual(choices,preview.firstCars);
   for(const choice of choices)assert.ok(choice.priceCents<choice.listCents);
+  await request(route,{sku:choices[5].sku,priceCents:1},409);
   const {sku,priceCents,monthlyCents}=choices[1];
   await request("character/garage",{action:"buy",sku},409);
   await request("character/inventory/purchase",{itemId:"shoes"},409);
   await request("character/style-shop",{action:"continue"},409);
   await request("crew",{action:"solo"},409);
   await request(route,{sku:"highpass-trail-suv-01"},400);
+  const unavailable=previewNewCars(registry,255000,"another").concat(previewNewCars(registry,1000000,"test61"))
+    .find(c=>!choices.some(offered=>offered.sku===c.sku));
+  await request(route,{sku:unavailable.sku},400);
   assert.deepEqual((await character()).startingCar,initial.startingCar);
   db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(priceCents-1,account.characterId);
   await request(route,{sku},409);
@@ -67,6 +70,18 @@ test("starting car purchase is required after training, bills once and selects a
   assert.deepEqual(garage.items,[{sku,parkedAt:null,bay:"personal"}]);
   await request("character/style-shop",{action:"continue"});
   assert.equal((await character()).startingCar.pending,false);
+  const second=await character();
+  const car=second.newCharacterCars[1];
+  assert.ok(car.priceCents<=second.cashCents);
+  const creator={head:2,hair:6,tone:2,beard:0,top:0,apron:2,legs:0,shoes:0,
+    primary:"333333",secondary:"222222",hair_primary:"abcdef",hair_secondary:"123456",broad:true,earrings:false,towel:false};
+  const next={newCharacter:true,name:"Blair",revision:second.draftRevision,creator,training,changes:[],finishSetup:true};
+  await request("character/checkout",{...next,car:{sku:second.newCharacterCars[5].sku}},409);
+  assert.deepEqual((await character()).newCharacterCars,second.newCharacterCars);
+  await request("character/checkout",{...next,car:{sku:car.sku}});
+  const saved=await character();
+  assert.equal(saved.cashCents,second.cashCents-car.priceCents);
+  assert.equal(saved.personalUpkeep.items.find(line=>line.id===car.sku).monthlyCents,car.monthlyCents);
 });
 
 test("existing builds remain playable, a fresh restart earns a new offer",t=>{
@@ -81,6 +96,44 @@ test("existing builds remain playable, a fresh restart earns a new offer",t=>{
     startOver(db,registry,id,{confirm:"START OVER",generation:careerStatus(db,id).generation});
     train(db,registry,id,training);
     assert.equal(startingCar(db,registry,id).pending,true);
-    buyStartingCar(db,registry,id,{sku:"switchback-rally-hatch-00"});
+    buyStartingCar(db,registry,id,{sku:startingCar(db,registry,id).choices[0].sku});
   }
+});
+
+test("walking costs nothing on any balance and an exact budget buys the city car",t=>{
+  for(const [cash,sku] of [[179999,null],[1000000,null],[180000,"puddlejumper-city-car-01"]]){
+    const db=createDatabase(":memory:",registry);
+    t.after(()=>db.close());
+    const id=signup(db,registry,signupBody).account.characterId;
+    db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(cash,id);
+    const choices=previewCars(db,registry,id);
+    assert.equal(choices.length,6);
+    train(db,registry,id,training);
+    assert.equal(startingCar(db,registry,id).pending,true);
+    if(sku){
+      assert.throws(()=>assertCanShop(db,id),{status:409});
+      buyStartingCar(db,registry,id,{sku});
+      assert.equal(db.prepare("SELECT sku FROM personal_vehicles WHERE character_id=? AND selected=1").get(id).sku,sku);
+    } else {
+      assert.throws(()=>buyStartingCar(db,registry,id,{walk:true,sku:choices[0].sku}),{status:400});
+      buyStartingCar(db,registry,id,{walk:true});
+      assert.equal(db.prepare("SELECT * FROM personal_vehicles WHERE character_id=?").get(id),undefined);
+    }
+    assert.equal(db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(id).cash_cents,sku?0:cash);
+    assertCanShop(db,id);
+  }
+});
+
+test("offers vary by draft and are stable across reloads with two budget cars and lower maintenance on newer models",()=>{
+  const lots=new Set();
+  for(let i=0;i<64;i++) {
+    const choices=previewNewCars(registry,1000000,"sample"+i);
+    assert.deepEqual(choices,previewNewCars(registry,1000000,"sample"+i));
+    assert.equal(new Set(choices.map(c=>c.sku)).size,6);
+    assert.ok(choices[1].priceCents<=1000000);
+    assert.ok(previewNewCars(registry,255000,"sample"+i)[1].priceCents<=255000);
+    for(let j=1;j<choices.length;j++)assert.ok(choices[j].monthlyCents<choices[j-1].monthlyCents);
+    lots.add(JSON.stringify(choices));
+  }
+  assert.ok(lots.size>20);
 });

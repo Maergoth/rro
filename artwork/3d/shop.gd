@@ -68,7 +68,7 @@ func setup(host, session: Dictionary, connection) -> void:
 
 func select_role(index: int) -> void:
 	role=roles.get_item_metadata(index)
-	goods=stock.items.filter(func(item):return role in item.allowedRoleIds)
+	goods=stock.items.filter(func(item):return role in item.allowedRoleIds and (not item.get("lootOnly",false) or owned(item.id)>0))
 	active=0
 	refresh()
 	if not ui.bodies.is_empty():ui.dress()
@@ -78,6 +78,13 @@ func equipment() -> Array:
 	for link in wallet.loadouts:
 		if link.roleId==role:selected.append(link.itemId)
 	return selected
+
+func equipped_art() -> Array:
+	var selected:=equipment()
+	var art: Array=[]
+	for item in goods:
+		if item.id in selected:art.append(item.get("artId",item.id))
+	return art
 
 func owned(id: String) -> int:
 	for row in wallet.ownedItems:
@@ -124,7 +131,8 @@ func show_item(i: int) -> void:
 	if item.get("upkeepCents",0)>0:lines.append("Upkeep  "+money(item.upkeepCents)+" / task")
 	stats.text="   ·   ".join(lines)
 	var locked: bool=levels.get(role,1)<item.requiredRoleLevel
-	buy.disabled=busy or locked or count>=item.stackLimit or wallet.cashCents<item.priceCents
+	buy.visible=not item.get("lootOnly",false)
+	buy.disabled=not buy.visible or busy or locked or count>=item.stackLimit or wallet.cashCents<item.priceCents
 	buy.text="Level %d  ·  %s"%[item.requiredRoleLevel,money(item.priceCents)] if locked else "Owned" if count>=item.stackLimit else "Buy  "+money(item.priceCents)
 	var consumable: bool=api!=null and item.kind=="consumable" and count>0
 	wear.visible=slot!="" or consumable
@@ -185,4 +193,3 @@ func finish(message: String) -> void:
 	refresh()
 	ui.dress()
 	ui.status.text=message
-	if ui.guide and is_instance_valid(ui.guide.loadout):ui.guide.loadout.after_gear(message)

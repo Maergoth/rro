@@ -1,17 +1,20 @@
 import {equipmentUpkeep,itemMonthlyCents} from "../../apps/server/src/ratings.ts";
+import {compileWorkItems} from "../../apps/server/src/work-gear.ts";
 // Offline dressing-room stock is a projection of the same content as bootstrap.
 import fs from "node:fs";
 import assert from "node:assert/strict";
 
 const pack = id => JSON.parse(fs.readFileSync("packages/game-data/core/"+id+".json","utf8"));
-const {items,roleSlots} = pack("role-equipment");
+const {items:stock,roleSlots,shiftRewards} = pack("role-equipment");
+const catalog=compileWorkItems(stock,shiftRewards);
+const items=catalog.filter(item=>!item.lootOnly);
 const {startingCashCents} = pack("world-rules").player;
 const models = JSON.parse(fs.readFileSync("artwork/3d/models/catalog.json","utf8")).models;
 assert.equal(items.length,45);
-for (const item of items) {
+for (const item of catalog) {
   item.upkeepCents=equipmentUpkeep(item);
   item.monthlyCents=itemMonthlyCents(item.priceCents);
-  const m = models.find(m => m.id===item.id && m.key.startsWith("I"));
+  const m = models.find(m => m.id===item.artId && m.key.startsWith("I"));
   assert.ok(m && (item.kind!=="equipment" || m.mounts.length),item.id);
   assert.ok(fs.existsSync("apps/client-godot/assets/items/"+item.iconId.replaceAll(".","-")+".png"),item.iconId);
 }
@@ -19,4 +22,4 @@ const target = "artwork/3d/shop.json";
 const bytes = JSON.stringify({startingCashCents,roleSlots,items},null,2)+"\n";
 if(process.argv.includes("--check"))assert.equal(fs.readFileSync(target,"utf8"),bytes,"Run node tools/three/shop.mjs");
 else fs.writeFileSync(target,bytes);
-console.log("Matched",items.length,"purchasable items to icons and 3D models.", Object.keys(roleSlots).length,"roles.");
+console.log("Matched",items.length,"shop items and",shiftRewards.length,"shift rewards to icons and 3D models.", Object.keys(roleSlots).length,"roles.");

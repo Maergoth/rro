@@ -77,7 +77,7 @@ def page(section,title,code,level=1):
     rect(44,50,524,1,sand)
     txt(44,93,title,"Title",23,ink,524)
     rect(44,745,524,1,sand)
-    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  05","Bold",9,muted)
+    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  06","Bold",9,muted)
     txt(417,765,"CONTENTS","Bold",9,green)
     c.linkRect("", "p2", (410,18,480,42),relative=0,thickness=0)
     txt(528,766,"%03d"%c.getPageNumber(),"Bold",12,ink)
@@ -139,7 +139,7 @@ def case(y,source,role):
 
 chapters=["World and service boundaries","Addresses and ownership","Booking and ready checks","Disconnects and dispatch",
           "Party sequence and scoring","Paid challenges and defense","Rating and demand","Failure and settlement",
-          "Characters and job rewards","Property and acquisition","Buildings and sockets","Stat choices and floors",
+          "Characters and job rewards","Property and acquisition","Expand and furnish in 3D","Stat choices and floors",
           "Parking and dispatch","Delivery and interruptions","Replication and controls","Release gates and opponents",
           "PvP access and world scale"]
 # Links follow actual page groups. Single closing exercises share the loadout page.
@@ -153,7 +153,7 @@ c.bookmarkPage("p1")
 c.addOutlineEntry("Rush & Revenue Online","p1",0)
 rect(0,0,W,H,ink)
 rect(43,46,62,5,gold)
-txt(43,79,"DESIGN     /     05                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
+txt(43,79,"DESIGN     /     06                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
 txt(40,156,"Rush & Revenue","Title",50,cream)
 txt(44,199,"ONLINE","Bold",21,gold)
 para(44,235,"A team war game disguised as a restaurant simulator. Hold a base, compete for a finite crowd and send players to rival restaurants. Every shift changes what the crew can do next.",516,17,"Text",paper,1.22)
@@ -161,33 +161,27 @@ photo("career-start",0,333,612,345)
 txt(44,711,"34 SYSTEM CONTRACTS     /     89 ACTIVITIES     /     47 TEST CASES","Bold",12,gold)
 txt(44,747,"Career identifies playable rules. Build identifies proposed mechanics.","Text",12,cream)
 c.showPage()
-page("Design 05","Implementation index","Start here",0)
+page("Design 06","Implementation index","Start here",0)
 y=para(44,117,"Start with the regional campaign. Career describes current play. Build identifies proposed mechanics. Each contract names a decision, the state it changes and a test.",524,12.7)+20
 txt(44,y,"SYSTEMS     /     TWO PER PAGE","Bold",10,green)
 txt(314,y,"MARKET AND DUTY TABLES","Bold",10,green)
-for i,title in enumerate(chapters):link(44,y+25+i*23,i+3+len(briefs),title)
+for i,title in enumerate(chapters):link(44,y+25+i*20,i+3+len(briefs),title)
 link(314,y+25,20+len(briefs),"Region and license matrix")
-for i,(num,role,_) in enumerate(plan):link(314,y+48+i*23,num,role["label"])
-y+=232
+for i,(num,role,_) in enumerate(plan):link(314,y+48+i*20,num,role["label"])
+y+=202
 txt(314,y,"THE REGIONAL CAMPAIGN","Bold",10,green)
 for i,brief in enumerate(briefs):
-    link(314,y+26+i*24,i+3,brief[0].split(" | ")[1])
-para(315,y+132,"C01 defines the strategic loop. C02 and C03 trace a contested arrival and a paid visit. C04 turns the next design questions into two-crew tests.",237,11.6,"Text",muted)
-link(44,596,54,"Career walkthrough")
-link(314,596,57,"Active ability examples")
-link(44,616,58,"Owner calendar")
-link(314,616,59,"A day on the floor")
-rect(44,627,524,1,sand)
-link(44,647,60,"Last call and the relief crew")
-link(314,647,61,"Restaurant flow experiments")
-link(44,667,62,"Set the menu")
-link(314,667,63,"Service recovery")
-link(44,687,64,"Compete as a guest")
-link(314,687,65,"Repeat orders and table calls")
-link(44,707,66,"Read the kitchen")
-link(314,707,67,"Check in person or step away")
-link(44,727,68,"Shared burners")
-link(314,727,69,"Graphics and display")
+    link(314,y+26+i*21,i+3,brief[0].split(" | ")[1])
+para(315,y+111,"C01 defines the strategic loop. C02 and C03 trace a contested arrival and a paid visit. C04 turns the next design questions into two-crew tests.",237,11.6,"Text",muted)
+appendix=["Career walkthrough","Active ability examples","Owner calendar","A day on the floor",
+    "Last call and the relief crew","Restaurant flow experiments","Set the menu","Service recovery",
+    "Compete as a guest","Repeat orders and table calls","Read the kitchen","Check in person or step away",
+    "Shared burners","Graphics and display","Who clicked first?","One wallet, separate workers",
+    "Build from the lot","Learn the house menu","The end-of-shift offer","Shift exclusives"]
+# Pages 55 and 56 continue the walkthrough.
+rect(44,534,524,1,sand)
+for i,title in enumerate(appendix):
+    link(44+(i%2)*270,552+(i//2)*19,54 if i==0 else i+56,title)
 end(733)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
@@ -238,7 +232,7 @@ for start,role,items in plan:
     assert c.getPageNumber()==start
     label=role["label"]
     page("Loadout    /    "+role["id"],label,"Role catalog",0)
-    specific=[o for o in kits if o["allowedRoleIds"]==[role["id"]]]
+    specific=[o for o in kits if not o.get("lootOnly") and o["allowedRoleIds"]==[role["id"]]]
     shared=[o for o in kits if len(o["allowedRoleIds"])>1 and role["id"] in o["allowedRoleIds"]]
     y=para(44,114,"Branches    /    "+"    •    ".join(("Drinks" if role["id"]=="server" and v["id"]=="timing" else v["label"]) for v in role["branches"]),524,12.4,"Bold",green)+10
     y=para(44,y,"Match a role, level and slot. Equipped gear improves the listed stat. A queued consumable affects the next matching action. Monthly upkeep applies to each personal item owned.",524,11.6)+14
@@ -263,10 +257,10 @@ for start,role,items in plan:
 assert len(seen)==len(lookup)==89 and sum(len(items) for _,_,items in plan)==47
 assert c.getPageNumber()==50+len(briefs)
 for title,shot,intro,parts,fixture in [
-    ("Create a worker","career-stat","Start with $10,000. Choose a look, then pick one of seven roles and a preset. Stats and Skills are separate screens.",[
+    ("Create a worker","career-stat","A new account has $10,000. Choose a look, then pick one of seven roles and a preset. Stats and Skills are separate screens.",[
     ("Appearance and training","Lock favorites before randomizing. Choose two strengths at 75 on Stats. Focus a tile to inspect its effect. On Skills, edit the five suggested skill points. Highest investment sets the class label."),
-    ("Personal purchases","Buy a first car for $4,500 to $5,500. Further shopping is optional. Compare upkeep and roles. Use four work slots per duty and a shared 4 × 3 bag. Casual clothes work across roles.")],
-    "Save the appearance and close the game. Resume at role selection. Choose Cook skills and take a Server seat."),
+    ("Personal purchases","Walk or choose one of six cars. Pay only on final save. Compare upkeep and roles. Use four work slots per duty and a shared 4 × 3 bag. Casual clothes work across roles.")],
+    "Discard the draft at Starting gear. Verify no charge. Create a Cook, save at checkout and take a Server seat."),
     ("Open with four friends","career-path","Use a single world. The leader creates a crew and sends a code. Friends join with independent wallets, appearances and training.",[
     ("Purchase and reserve","Choose a home region. The leader buys a property. Each worker accepts a job with Ready. A seat is held for ten minutes. A duplicate seat request must leave the first reservation intact."),
     ("Open and clock in","The owner opens a shift for one or more hours. Five workers can play five different duties with five NPC seats. A teammate covering Business cannot change ownership, the calendar or the loan.")],
@@ -405,6 +399,56 @@ for name,detail in [
     txt(44,y,name,"Bold",12.1,green)
     y=para(44,y+7,detail,524,11.3)+16
 end(check(y,"At 3840 × 2160 change High to Ultra. The creator draws 5760 × 3240 pixels. Clicking the same visible thumbnail still selects the same build."))
+for title,shot,intro,parts,fixture in [
+    ("Who clicked first?","career-network","Two employees want the same ticket. Show both players the first step immediately. The bar tracks confirmation while play continues.",[
+    ("Collect one second of inputs","At sign-in, estimate server time using the midpoint of the round trip. Timestamp each action on the local monotonic clock. Send up to 32 inputs together at each whole server second. Leave later clicks for the next batch."),
+    ("Decide each contest","Allow 150 ms for transit. Bound timestamps, merge actions across the shift and apply the earliest valid click first. Exact ties keep arrival order. Reject only the lost ticket’s steps. Late packets cannot undo a settled claim."),
+    ("Keep moving","Send collision with the room. Sample controls at 60 Hz and bundle runs of the same direction. Apply the same collision and speed limits on the host. Replay only movement after the last confirmed frame.")],
+    "A clicks at 120 ms, B at 165 ms. B’s packet arrives first. A wins. B wins a second ticket at 260 ms ahead of A at 290 ms. A late replay grants no second payout."),
+    ("One wallet, separate workers","career-characters","Give a fresh account $10,000. On return, choose a worker or start a new one with the remaining account balance.",[
+    ("Confirm once","Choose a name, look, role, two strengths, five skill points, commute and gear locally. Save the whole draft from Starting gear. A failed validation or cancelled checkout leaves the previous roster and wallet intact."),
+    ("Choose a commute","Draw six offers with two at $4,500 or less. Walking costs nothing. Newer cars cost less to maintain. Lock in 1% personal XP per Form and Function point for the first real hour from clock-in. Rejoining cannot restart it."),
+    ("Switch workers","Keep skills, car, jobs and equipment per character. Credit pay and charge all personal upkeep to the account. Prevent switches during service. A restart on a multi-character account preserves the wallet.")],
+    "Spend $1,800 on the first character’s car. Start a second character with $8,200, then choose Walk. The first character still owns the car and both see $8,200."),
+    ("Build from the lot","career-studio-overview","Keep the restaurant and parking visible in the same 3D view. Show the footprint, cost and any conflict before charging the owner.",[
+    ("Extend an edge","Drag the east or south arrow up to six metres. Snap in half-metre steps. Release to buy the full extension. Reject overlap with another bay, obstacle or lot boundary. Keep the new doorway clear on both sides."),
+    ("Paint and place","Drag a floor rectangle or draw walls along grid lines. Charge once for changed cells. Search by item, category or tier. Click or drag a card to place. Press R to rotate or Esc to cancel."),
+    ("Mark parking","Select a space for a $48 standard or $85 accessible bay. Preserve existing equipment until removal. Require the vehicle to leave before unmarking its bay. Keep wheel stops out of the placement flow.")],
+    "Block one cell of an extension. Reject the entire quote and leave the treasury untouched. Clear the obstruction, retry and walk through the generated door."),
+    ("Learn the house menu","career-menu-school","Choose Training at the workplace. Pair a main and a drink. Each station uses that order, so a new hire can practice the same recipe they will see during service.",[
+    ("Take the order","Show the cut, side and drink before asking for input. For the Chef’s special, prepare red relish by selecting onion, tomato and olives in order. Show each ingredient and label it."),
+    ("Prepare the plate","Match the grill reference for that dish. At inspection compare all three plates against the recipe and find the substitution. The tasting menu uses olive salad with olives, basil and cheese."),
+    ("Pour and deliver","Orange fizz starts at 320 ml, berry cooler at 240 ml and lime soda at 390 ml. Short and tall glasses adjust the pour by 30 ml. Load the main, the side and then the drink.")],
+    "Complete all six drills. The worker earns no money or XP, holds no ticket and consumes no supplies. A later menu change affects new parties only."),
+    ("The end-of-shift offer","career-recap","One scored step as a working employee earns one private offer. Covering another duty counts. The first step determines the reward pool.",[
+    ("Draw a grade, then an item","Use 55% green, 30% blue, 12% purple and 3% orange. Give 35% off green and 25% off blue. Purple and orange have exclusive prices and are never sold through regular checkout."),
+    ("Buy, pass or wait","Show the stat, eligible role, upkeep, price and cash. A purchase adds one item to the worker’s inventory. Passing costs nothing. Close to return from home until the next qualifying roll replaces the offer."),
+    ("Keep one result","Save the offer on clock-out or settlement, including for a disconnected worker. Exclude owned single-copy items. Neither reconnecting nor changing roles rerolls it. Recheck funds and ownership on purchase.")],
+    "Submit the same Buy twice. Confirm one inventory event and one debit. Attempt the same offer on a second character and reject it. Practice and guest visits earn no offer.")]:
+    page("Career systems",title,"Playable",0)
+    y=para(44,111,intro,524,12.4,"Bold",green)+10
+    y=photo(shot,44,y,524,295)+15
+    for name,detail in parts:
+        txt(44,y,name,"Bold",12,green)
+        y=para(44,y+6,detail,524,11.2)+15
+    end(check(y,fixture))
+
+page("Career systems","Shift exclusives","Playable",0)
+y=para(44,112,"All fourteen pieces can appear at level one. Purple grants 22 points and orange grants 30. Match the duty and equip the item to activate its bonus.",524,12.4,"Bold",green)+17
+bounds=[52,138,220,381,479,518]
+widths=[80,74,154,93,34,47]
+y=row(y,["Duty","Grade","Item","Stat","Cost","Month"],bounds,widths,1)
+exclusive=[item for item in kits if item.get("lootOnly")]
+assert len(exclusive)==14
+for i,item in enumerate(exclusive):
+    role=item["allowedRoleIds"][0]
+    label=next(r["label"] for r in roles if r["id"]==role)
+    stat,value=next(iter(item["roleStats"][role].items()))
+    grade=item["rarity"]
+    y=row(y,[label,grade.capitalize(),item["name"],("Mech. sense" if stat=="mechanical" else stat.title())+" +"+str(value),"$%d"%(item["priceCents"]/100),"$%.2f"%(item["monthlyCents"]/100)],bounds,widths,2 if (i//2)%2 else 0)
+    rect(128,y-19,4,12,"#80489E" if grade=="purple" else "#CB5D10",1)
+y=para(44,y+17,"If a pool is empty, try green, blue, purple and orange in that order. Prefer the duty worked. When every eligible item for that duty is at its ownership limit, try another duty’s level-one gear. If the whole inventory is full, close without a charge.",524,11.7)+14
+end(check(y,"Offer a Cook the $27 Pulse Timer. Check for +30 Composure while equipped and $0.54 monthly upkeep even when stored. The shop must reject a direct purchase."))
 assert not overflow,overflow
 count=c.getPageNumber()-1
 c.save()

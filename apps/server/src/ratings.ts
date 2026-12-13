@@ -18,9 +18,10 @@ export function floorRatings(s:Stats) {
 
 // Cents per completed task for tools worn in the working role.
 // Short-lived stationery costs more per dollar of purchase price than durable kit.
-export function equipmentUpkeep(i:{id:string;kind:string;priceCents:number;durability?:number}) {
+export function equipmentUpkeep(i:{id:string;artId?:string;kind:string;priceCents:number;durability?:number}) {
   if (i.kind!=="equipment")return 0;
-  const usesPerPoint=i.id==="server-click-pen"?2:/pad|notebook|book|cards/.test(i.id)?8:45;
+  const model=i.artId??i.id;
+  const usesPerPoint=model==="server-click-pen"?2:/pad|notebook|book|cards/.test(model)?8:45;
   return Math.max(1,Math.round(i.priceCents/(Math.max(1,i.durability??50)*usesPerPoint)));
 }
 

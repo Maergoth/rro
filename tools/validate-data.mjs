@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { compileWorkItems } from "../apps/server/src/work-gear.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DATA = resolve(ROOT, "packages/game-data");
@@ -23,6 +24,7 @@ const productionFurniture = read("core/furniture-production.json");
 const seasonalFurniture = read("seasonal/summer-street-fair/furniture.json");
 const furniture = [...coreFurniture, ...productionFurniture, ...seasonalFurniture];
 const roleEquipment = read("core/role-equipment.json");
+const allEquipment = compileWorkItems(roleEquipment.items, roleEquipment.shiftRewards);
 const construction = read("core/construction.json");
 const appearance = read("core/appearance.json");
 const attributes = read("core/attributes.json");
@@ -67,6 +69,15 @@ for (const role of baseRoles) {
   const roleActivities = activities.filter((activity) => activity.roleId === role.id);
   assert.ok(roleActivities.length >= 10, `${role.id} needs at least ten continuous activities.`);
   const equipmentChoices = roleEquipment.items.filter((item) => item.allowedRoleIds.includes(role.id));
+  const starter = allEquipment.filter(item=>item.allowedRoleIds.includes(role.id) && item.requiredRoleLevel===1);
+  assert.deepEqual([...new Set(starter.map(item=>item.rarity))].sort(),["blue","green","orange","purple"]);
+  assert.ok(starter.some(item=>item.kind==="consumable" && !item.lootOnly),role.id+" needs a starter consumable.");
+  const rewards=starter.filter(item=>item.lootOnly);
+  assert.equal(rewards.length,2);
+  for(const item of rewards) {
+    assert.ok(item.equipSlots.some(slot=>roleEquipment.roleSlots[role.id].includes(slot)),item.id);
+    assert.ok(role.attributeWeights[Object.keys(item.roleStats[role.id])[0]]>0,item.id);
+  }
   assert.ok(equipmentChoices.length >= 9, `${role.id} needs at least nine personal equipment/consumable choices.`);
   assert.equal((roleEquipment.roleSlots[role.id] ?? []).length, 4, `${role.id} needs four persistent loadout slots.`);
 }
@@ -75,6 +86,8 @@ assert.equal(progression.roles.reduce((sum, role) => sum + role.fundamentals.len
 assert.equal(activities.length, 89);
 assert.equal(roleEquipment.schemaVersion, 1);
 assert.equal(roleEquipment.items.length, 45);
+assert.equal(allEquipment.length,59);
+assert.ok(allEquipment.some(i=>i.rarity==="orange" && i.priceCents<3000));
 assert.equal(roleEquipment.items.filter((item) => item.kind === "equipment").length, 31);
 assert.equal(roleEquipment.items.filter((item) => item.kind === "consumable").length, 14);
 for (const activity of activities) {
@@ -143,4 +156,4 @@ for (const event of events) {
   assert.ok(Date.parse(event.startsAt) < Date.parse(event.endsAt));
 }
 
-console.log(JSON.stringify({ ok: true, countries: world.length, regions: regions.length, seededRestaurants: restaurants.length, capacity, occupancy: restaurants.length / capacity, roles: baseRoles.length, skills: 196, activities: activities.length, furniture: furniture.length, roleEquipment: roleEquipment.items.length, surfaces: construction.surfaces.length, events: events.length }, null, 2));
+console.log(JSON.stringify({ ok: true, countries: world.length, regions: regions.length, seededRestaurants: restaurants.length, capacity, occupancy: restaurants.length / capacity, roles: baseRoles.length, skills: 196, activities: activities.length, furniture: furniture.length, roleEquipment: allEquipment.length, shopItems: roleEquipment.items.length, shiftRewards: roleEquipment.shiftRewards.length, surfaces: construction.surfaces.length, events: events.length }, null, 2));

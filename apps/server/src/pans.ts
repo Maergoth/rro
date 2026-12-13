@@ -42,7 +42,7 @@ export function panReading(challenge:Challenge, started:number, now:number, manu
   return manual ? "Still pale" : "";
 }
 
-export function startPan(db:Database, registry:ContentRegistry, shift:string, worker:string, payload:Record<string,unknown>) {
+export function startPan(db:Database, registry:ContentRegistry, shift:string, worker:string, payload:Record<string,unknown>, inputAt=Date.now()) {
   const task = db.prepare(`SELECT t.*, p.table_label FROM service_tasks t LEFT JOIN parties p ON t.party_id=p.id
     WHERE t.id=? AND t.service_shift_id=? AND t.state='claimed' AND t.claimed_by_character_id=?`)
     .get(String(payload.taskId??""),shift,worker) as any;
@@ -53,10 +53,10 @@ export function startPan(db:Database, registry:ContentRegistry, shift:string, wo
     throw new ApiError(409,"Choose a sear that has not started.");
   const place = freeBurner(db,registry,shift);
   const panLabel = "Pan "+place.burner+(task.table_label ? " · "+task.table_label : "");
-  const panAt = Date.now();
+  const panAt = Math.max(inputAt, Number(context.visualStartedAt));
   db.prepare("UPDATE service_tasks SET context_json=?, updated_at=? WHERE id=?")
     .run(JSON.stringify({...context,panAt,...place,panLabel,panAttended:true}),panAt,task.id);
-  return {taskId:task.id,panActive:true,panScale:panScale(challenge),panLabel};
+  return {taskId:task.id,panActive:true,panScale:panScale(challenge),panLabel,heatedMs:Math.max(0,Date.now()-panAt)};
 }
 
 export function leavePan(db:Database, shift:string, worker:string, payload:Record<string,unknown>) {

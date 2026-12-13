@@ -28,7 +28,7 @@ try {
   const worker = account.characterId;
   train(db,registry,worker,{starter:true,points:5,strengths:["memory","empathy"],
     skills:["manager-fundamental-1","manager-fundamental-2","manager-flow-1","manager-flow-2","manager-people-1"]});
-  buyStartingCar(db,registry,worker,{sku:"switchback-rally-hatch-00"});
+  buyStartingCar(db,registry,worker,{walk:true});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(worker);
   db.prepare("INSERT INTO career_paths VALUES(?,?)").run(worker,"solo");
   const house = db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();

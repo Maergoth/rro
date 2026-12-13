@@ -78,7 +78,9 @@ for(const capability of ["targetTaskId","intensity","guest.challenge","purchase.
 const floor = readFileSync(resolve(CLIENT, "scripts/restaurant_floor.gd"), "utf8");
 for (const interaction of ["MOUSE_BUTTON_RIGHT", "MOUSE_BUTTON_MIDDLE", "build_action_requested", "movement_input", "draw_incident", "draw_avatar"]) assert.ok(floor.includes(interaction), `Floor implementation is missing ${interaction}.`);
 const builder = readFileSync(resolve(CLIENT, "scripts/builder_palette.gd"), "utf8");
-for (const interaction of ["repair_selected_requested", "wear", "state"]) assert.ok(builder.includes(interaction), `Builder implementation is missing ${interaction}.`);
+for (const interaction of ["select_catalog", "arm.bind", "search"]) assert.ok(builder.includes(interaction), `Builder is missing ${interaction}.`);
+const site = readFileSync(resolve(CLIENT, "scripts/site_editor.gd"), "utf8");
+for (const interaction of ["repair","wear","state","start_expansion","update_stroke"]) assert.ok(site.includes(interaction), `Site editor is missing ${interaction}.`);
 const minigames = readFileSync(resolve(CLIENT, "scripts/minigame_stage.gd"), "utf8");
 for (const grammar of ["dialogue", "orchestration", "allocation", "scheduling", "evidence", "diagnosis", "memory", "precision", "packing", "route", "process", "construction"]) assert.ok(minigames.includes(`draw_${grammar}`), `Minigame grammar ${grammar} is missing.`);
 

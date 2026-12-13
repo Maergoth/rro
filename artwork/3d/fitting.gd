@@ -502,7 +502,7 @@ func dress() -> void:
 		var data:=look.duplicate()
 		if mode==4:data.head=i
 		if mode==7:data.hair=i
-		var kit: Array=shop.equipment() if mode not in [4,7] else []
+		var kit: Array=shop.equipped_art() if mode not in [4,7] else []
 		gear.prepare(data,kit)
 		var ids:=Wardrobe.outfit(data)
 		if not body.equip(ids):return

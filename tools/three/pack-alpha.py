@@ -61,6 +61,7 @@ def package_imports(z):
 
 with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
     for name,pattern in [("apps/client-godot/assets","*.png"),("apps/client-godot/assets","*.svg"),
+                         ("apps/client-godot/assets/sound","*.ogg"),
                          ("apps/client-godot/assets/atlas","*.ttf"),("apps/client-godot/assets/atlas","*.txt"),
                          ("apps/client-godot/assets/atlas","*.gdshader"),
                          ("apps/client-godot/scripts","*.gd"),("apps/client-godot/runtime3d","*.gd"),
@@ -73,10 +74,11 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
     package_imports(z)
     for item in ("apps/client-godot/main.tscn","apps/client-godot/project.godot","package.json",
                  "tools/three/career.mjs","tools/three/career-check.gd","tools/three/check-graphics.gd",
+                 "tools/three/check-characters.gd",
                  "tools/three/check-render-scale.gd","tools/three/check-lighting.gd","tools/three/expand-region.mjs"):
         z.write(item,base+item)
     z.write("output/pdf/RRO-Game-Design.pdf",base+"Game design.pdf")
-    for doc in ["CAREER","ACTIVITIES","design/RESTAURANT_FLOW","design/SERVICE_RECOVERY","design/SERVICE","design/CAMPAIGN"]:
+    for doc in ["CAREER","ACTIVITIES","ARCHITECTURE","design/RESTAURANT_FLOW","design/SERVICE_RECOVERY","design/SERVICE","design/CAMPAIGN"]:
         z.write("docs/"+doc+".md",base+"docs/"+doc+".md")
     z.write("THIRD_PARTY_NOTICES.md",base+"THIRD_PARTY_NOTICES.md")
     z.write(node,base+"bin/node.exe")
@@ -94,27 +96,48 @@ Appearance sets ink, cel shading and rim light. These choices survive preset cha
 Reset applies to the current tab. Esc closes Options.
 Open Graphics in the creator or through Career settings at home.
 Back to title leaves setup. Confirm to discard unfinished edits or cancel to stay.
-Play resumes at the last saved step. Discord is unavailable.
+Sound has separate levels for music and effects. F8 toggles game audio.
+Play opens Your characters on a returning account. Discord is unavailable.
 Follow each appearance step. Lock favorites before Randomize, or undo a change.
 Review the look, choose a role and a preset. Edit two strengths under Stats.
-Spend five skill points on Skills. Buy a first car out of the $10,000 wallet.
-Equipment, accessories and casual clothes are optional. Compare monthly costs.
+Spend five skill points on Skills. Pick one of six cars or Walk for free.
+Newer cars cost less to maintain. Each point of Form or Function adds 1%
+personal XP during the first hour of a shift. Gear and clothes are optional.
+Choose Create character on Starting gear to save and pay for the entire draft.
+All characters spend from one account wallet, initially $10,000. Each has
+their own skills, equipment, cars and job. Leaving setup discards its changes.
 Create or join a crew, or continue solo. Pick a home on the globe.
 Gray countries are unavailable. Drag to rotate,
 scroll to zoom, right-click to recenter. District map shows rivals and free sites.
 
 Click your name for your look. Click a building to see staff and guest demand.
 To try ownership quickly, choose a furnished property, confirm the terms and buy.
+The owner opens My restaurant to build. Use Build first room on a vacant site.
+Drag the mint east or south edge outward. Check the price and release to build.
+Keep the automatic door clear. Click a bay for Standard or Accessible parking.
+Search Build & furnish, then click or drag a card onto the 3D floor. R turns
+the preview. Esc cancels. Click furniture to move, sell or repair it.
+Choose Floors to drag a rectangle or Walls to draw along the grid.
+Focus restaurant zooms in. Middle-drag pans. Q and E rotate. Home resets.
 Group up holds a ready seat for ten minutes. Only the owner signs for the loan.
 Each worker can cover a new duty. Five table orders grant 100 XP on that path.
 Every 100 XP earns one skill point on that path. Spend it in Skills.
 Try Skills > a role > Practice for a sample without XP or pay.
+Training at your workplace lets you rehearse a meal and a drink before work.
+Try order, prep, grill, inspection, pour or tray. No costs, XP or pay.
 Hours are whole hours of real time. Click or Tab to preview a ticket.
 Only Start activity or Start cover takes it. Activate perks before step one.
+Act as soon as the next step appears. A short bar shows pending actions.
+Inputs travel together once per second. The first valid click wins a contest.
+If someone else gets that ticket, your other actions can still succeed.
 Esc or Return ticket hands off unfinished work. Show cleanup filters the queue.
 Dishes, waste, spills and repairs can slow the kitchen. After closing, the
 restaurant pays $2/min plus $1/min for each employee until they clock out.
 Help finish cleanup or clock out. Any remaining work adds relief time.
+Perform a scored step to earn one offer on clock-out. Green gives 35% off
+and blue gives 25% off. Purple and orange gear is exclusive to shift loot.
+Buy for the displayed price or pass. Close the card to keep it available
+at home until the next offer. Gear belongs to the worker who bought it.
 The owner can Edit menu in Group up. Either owner or Chef can change it
 during service. Only new tables use changes. A double needs both Cook
 tickets before inspection. Priced extras require 70+, no misses and on-time
@@ -155,6 +178,9 @@ https://github.com/nodejs/node/blob/{version}/LICENSE
 """)
 with zipfile.ZipFile(dest) as archive:
     assert archive.testzip() is None
+    assert sum(s.endswith(".ogg") for s in archive.namelist())==25
+    for feature in ["shift-loot","character-checkout","movement","commute-xp"]:
+        assert base+"dist/server/"+feature+".js" in archive.namelist()
     assert sum(s.endswith(".bin") for s in archive.namelist())>930
 digest=hashlib.sha256(dest.read_bytes()).hexdigest()
 dest.with_suffix(".zip.sha256").write_text(digest+"  "+dest.name+"\n",encoding="ascii")

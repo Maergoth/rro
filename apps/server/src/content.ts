@@ -1,5 +1,6 @@
 import { equipmentUpkeep, itemMonthlyCents, furnitureUpkeep, furnitureRatings, floorRatings } from "./ratings.js";
 import { gearStats } from "./gear-stats.js";
+import { compileWorkItems, type ShiftReward } from "./work-gear.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -43,6 +44,7 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
   const rawRoles = new Map<string, Record<string, unknown>>();
   const furniture = new Map<string, FurnitureDefinition>();
   const roleEquipment = new Map<string, RoleEquipmentDefinition>();
+  const shiftRewards: ShiftReward[] = [];
   const roleEquipmentSlots = new Map<string, RoleEquipmentSlotDefinition>();
   const roleEquipmentRoleSlots = new Map<string, Set<string>>();
   const events = new Map<string, SeasonalEventDefinition>();
@@ -51,7 +53,7 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     for (const role of readOptional<Array<Record<string, unknown>>>(resolve(directory, "roles.json"), [])) rawRoles.set(String(role.id), role);
     for (const item of readOptional<FurnitureDefinition[]>(resolve(directory, "furniture.json"), [])) furniture.set(item.id, item);
     for (const item of readOptional<FurnitureDefinition[]>(resolve(directory, "furniture-production.json"), [])) furniture.set(item.id, item);
-    const equipmentCatalog = readOptional<RoleEquipmentCatalog>(resolve(directory, "role-equipment.json"), { schemaVersion: 1, slots: [], roleSlots: {}, items: [] });
+    const equipmentCatalog = readOptional<RoleEquipmentCatalog & {shiftRewards?:ShiftReward[]}>(resolve(directory, "role-equipment.json"), { schemaVersion: 1, slots: [], roleSlots: {}, items: [] });
     if (equipmentCatalog.schemaVersion !== 1) throw new Error(`${pack.id} has an unsupported role-equipment schema.`);
     for (const slot of equipmentCatalog.slots) roleEquipmentSlots.set(slot.id, slot);
     for (const [roleId, slotIds] of Object.entries(equipmentCatalog.roleSlots)) {
@@ -60,6 +62,7 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
       roleEquipmentRoleSlots.set(roleId, merged);
     }
     for (const item of equipmentCatalog.items) roleEquipment.set(item.id, item);
+    shiftRewards.push(...(equipmentCatalog.shiftRewards ?? []));
     for (const event of readOptional<SeasonalEventDefinition[]>(resolve(directory, "events.json"), [])) events.set(event.id, event);
   }
 
@@ -115,7 +118,7 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     schemaVersion: 1,
     slots: [...roleEquipmentSlots.values()],
     roleSlots: Object.fromEntries([...roleEquipmentRoleSlots.entries()].map(([roleId, slots]) => [roleId, [...slots]])),
-    items: [...roleEquipment.values()],
+    items: compileWorkItems([...roleEquipment.values()],shiftRewards),
   };
   for(const item of roleEquipmentCatalog.items){
     item.upkeepCents=equipmentUpkeep(item);
@@ -133,7 +136,7 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
   for (const item of roleEquipmentCatalog.items) {
     if (!item.id || !item.name || !item.iconId) throw new Error("Role-equipment items require stable ids, names, and iconIds.");
     if (!/^[a-z0-9][a-z0-9.-]*$/.test(item.iconId)) throw new Error(`${item.id} has an invalid stable iconId.`);
-    if (iconIds.has(item.iconId)) throw new Error(`Duplicate role-equipment iconId ${item.iconId}.`);
+    if (!item.lootOnly && iconIds.has(item.iconId)) throw new Error(`Duplicate role-equipment iconId ${item.iconId}.`);
     iconIds.add(item.iconId);
     if (item.kind !== "equipment" && item.kind !== "consumable") throw new Error(`${item.id} has an invalid role-equipment kind.`);
     if (!["basic", "professional", "specialist", "premium"].includes(item.qualityTier)) throw new Error(`${item.id} has an invalid quality tier.`);
@@ -152,6 +155,9 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     for (const [effect, value] of Object.entries(item.useEffects ?? {})) if (!effect || !Number.isFinite(value)) throw new Error(`${item.id} has an invalid use effect.`);
     for (const roleId of item.allowedRoleIds) {
       const compatibleSlots = roleEquipmentCatalog.roleSlots[roleId] ?? [];
+      for (const stat of Object.keys(item.roleStats[roleId]!)) {
+        if (!(resolved.get(roleId)!.attributeWeights[stat]! > 0)) throw new Error(`${item.id} has an unused stat for ${roleId}.`);
+      }
       if (item.kind === "equipment" && !item.equipSlots.some((slotId) => compatibleSlots.includes(slotId))) throw new Error(`${item.id} has no compatible slot for ${roleId}.`);
     }
   }

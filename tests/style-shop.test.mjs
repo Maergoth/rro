@@ -14,7 +14,7 @@ const look={head:13,hair:23,tone:6,broad:true,beard:2,primary:"985512",secondary
   hair_primary:"4b2818",hair_secondary:"66330a",top:0,apron:2,legs:0,shoes:0,earrings:false,towel:false};
 const starter={starter:true,points:5,strengths:["memory","empathy"],
   skills:["cook-fundamental-1","server-fundamental-1","server-fundamental-2","cook-fundamental-2","owner-fundamental-1"]};
-const car={sku:"switchback-rally-hatch-00"};
+const car={walk:true};
 
 async function fixture(t) {
   const db=createDatabase(":memory:",registry);
@@ -70,9 +70,10 @@ test("training assigns the first strongest role, spending persists and clothing 
   await request("character/appearance",{hairStyle:" cut-23"},400,"PATCH");
   await request("character/train",starter);
   await shop("buy","towel",{},409);
-  const trained=await request("character/starting-car",car);
-  assert.equal(trained.cashCents,initial.cashCents-450000);
-  assert.equal(trained.personalUpkeep.totalCents,7600);
+  const offer=initial.firstCars[0];
+  const trained=await request("character/starting-car",{sku:offer.sku});
+  assert.equal(trained.cashCents,initial.cashCents-offer.priceCents);
+  assert.equal(trained.personalUpkeep.totalCents,offer.monthlyCents);
   assert.equal(trained.training.classLabel,"All-rounder");
   assert.equal(trained.styleShop.roleId,"cook");
   assert.equal(trained.activeRoleId,"cook");
@@ -84,7 +85,7 @@ test("training assigns the first strongest role, spending persists and clothing 
   await shop("buy","apron-1",{},404);
   const bought=await shop("buy","top-1",{priceCents:0});
   assert.equal(bought.cashCents,trained.cashCents-9500);
-  assert.equal(bought.personalUpkeep.totalCents,7790);
+  assert.equal(bought.personalUpkeep.totalCents,offer.monthlyCents+190);
   assert.deepEqual(bought.appearance.creator,look);
   await shop("buy","top-1",{},409);
   assert.deepEqual((await read()).styleShop.owned,["top-1"]);
@@ -96,7 +97,7 @@ test("training assigns the first strongest role, spending persists and clothing 
   const basic=await shop("unequip","top-1");
   assert.deepEqual(basic.appearance.creator,{...look,hair:19,head:9});
   assert.equal(basic.cashCents,trained.cashCents-9500);
-  assert.equal(basic.personalUpkeep.totalCents,7790);
+  assert.equal(basic.personalUpkeep.totalCents,offer.monthlyCents+190);
   assert.equal((await read()).styleShop.pending,true);
   await shop("continue");
   assert.equal((await read()).styleShop.pending,false);

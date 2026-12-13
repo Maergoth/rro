@@ -31,6 +31,7 @@ var first_home:=false
 var controls: Dictionary={}
 var home: Dictionary
 var sheet: Control
+var loot_card
 var training_view
 var team_room
 var must_train:=false
@@ -244,6 +245,10 @@ func money(cents: float) -> String:
 	return ("−" if cents<0 else "")+"$"+whole+".%02d"%(int(absf(cents))%100)
 
 func dashboard() -> void:
+	if data.get("loot"):
+		var accent:=preload("res://scripts/work_gear.gd").tint(data.loot.item,true)
+		controls.loot=button(self,Rect2(583,35,225,54),"    Shift loot",show_loot,accent,DEEP,19,"bag")
+		controls.loot.tooltip_text=data.loot.item.name
 	var chara: Dictionary=data.character
 	var job=data.employment
 	var business=data.ownedRestaurants[0] if data.ownedRestaurants.size() else null
@@ -260,15 +265,16 @@ func dashboard() -> void:
 	label(right,Rect2(44,28,342,31),"MY CAREER",16,SEA,830)
 	label(right,Rect2(42,61,354,54),home.name,34,DEEP,850)
 	label(right,Rect2(410,28,246,31),"WALLET",16,SEA,830,HORIZONTAL_ALIGNMENT_RIGHT)
-	label(right,Rect2(393,61,263,54),money(chara.cashCents),31,DEEP,840,HORIZONTAL_ALIGNMENT_RIGHT)
+	controls.shared_cash=label(right,Rect2(393,61,263,54),money(chara.cashCents),31,DEEP,840,HORIZONTAL_ALIGNMENT_RIGHT)
 	var work:=panel(right,Rect2(34,135,631,168),Color("e0f8f3"),32)
 	mark(work,26,26,66,"chef" if job==null else str(job.roleId),Color("a3ebdd"),BLUE)
 	label(work,Rect2(108,15,493,43),"Work with friends" if not job else job.restaurantName,27,BLUE,850)
 	label(work,Rect2(109,55,500,30),"Start a crew, join one or find a job" if not job else str(job.roleId).capitalize()+"   ·   %.1f rating"%job.rating,17,MID,590)
 	if job:
-		controls.work=button(work,Rect2(24,97,267,52),"Clock in",game.clock_in_to_job.bind(job),LIME,BLUE,19)
-		controls.team=button(work,Rect2(304,97,144,52),"Group up",open_team)
-		button(work,Rect2(461,97,144,52),"Quit job",confirm_quit,WHITE,CORAL)
+		controls.work=button(work,Rect2(22,97,152,52),"Clock in",game.clock_in_to_job.bind(job),LIME,BLUE,19)
+		controls.train_menu=button(work,Rect2(185,97,140,52),"Training",open_menu_training.bind(job.restaurantId,job.restaurantName),WHITE,SEA)
+		controls.team=button(work,Rect2(336,97,137,52),"Group up",open_team)
+		button(work,Rect2(484,97,124,52),"Quit job",confirm_quit,WHITE,CORAL)
 	else:
 		controls.team=button(work,Rect2(25,98,284,51),"Group up",open_team,LIME,BLUE,19,"player")
 		controls.work=button(work,Rect2(320,98,285,51),"Find work",game.navigate_to.bind(game.show_find_work),WHITE,BLUE,19,"arrow")
@@ -279,8 +285,12 @@ func dashboard() -> void:
 	if has_business:caption="Treasury %s   ·   Loan %s"%[money(business.treasuryCents),money(data.career.debtCents)]
 	label(shop,Rect2(108,55,506,30),caption,17,MID,600)
 	if has_business:
-		controls.owner=button(shop,Rect2(24,98,300,53),"My restaurant",game.navigate_to.bind(game.show_my_restaurant),AMBER)
-		controls.hours=button(shop,Rect2(337,98,269,53),"Open today" if data.opening.open else "Closed today",hours)
+		controls.owner=button(shop,Rect2(24,98,194,53),"My restaurant",game.navigate_to.bind(game.show_my_restaurant),AMBER)
+		if job and job.restaurantId==business.id:
+			controls.edit_menu=button(shop,Rect2(232,98,150,53),"Edit menu",game.open_menu.bind(business.id),WHITE,SEA)
+		else:
+			controls.train_house=button(shop,Rect2(232,98,150,53),"Training",open_menu_training.bind(business.id,business.name),WHITE,SEA)
+		controls.hours=button(shop,Rect2(396,98,209,53),"Open today" if data.opening.open else "Closed today",hours)
 		controls.hours.tooltip_text="Edit opening days and date overrides"
 	else:
 		controls.owner=button(shop,Rect2(25,98,580,53),"Explore properties",game.navigate_to.bind(game.show_found_restaurant),AMBER,BLUE,19,"arrow")
@@ -318,8 +328,17 @@ func modal(title: String) -> Panel:
 	controls.dismiss=button(pad,Rect2(632,30,53,53),"",dismiss,PALE,BLUE,16,"close")
 	return pad
 
-func dismiss() -> void:
+func dismiss(open_gear:=false) -> void:
 	if must_train and is_instance_valid(sheet):return
+	if is_instance_valid(loot_card):
+		if loot_card.busy:return
+		if loot_card.result:
+			# Reload the draft revision, upkeep and account wallet together.
+			var focus: Dictionary={}
+			if open_gear and loot_card.result=="buy":
+				focus={"role":loot_card.offer.roleId,"item":loot_card.item.id,"character":data.character.id}
+			game.load_bootstrap(false,focus)
+		loot_card=null
 	if is_instance_valid(sheet):
 		remove_child(sheet)
 		sheet.queue_free()
@@ -376,11 +395,12 @@ func confirm_quit() -> void:
 
 func settings() -> void:
 	var box:=modal("Career settings")
-	paragraph(box,91,"Progress saves automatically. The calendar follows New York time.",61)
-	controls.graphics=button(box,Rect2(44,147,638,54),"Graphics & display",game.show_graphics,PALE)
+	paragraph(box,91,"Character edits save on confirmation. Service progress saves automatically.",61)
+	controls.graphics=button(box,Rect2(44,147,310,54),"Graphics & sound",game.show_graphics,PALE)
+	controls.characters=button(box,Rect2(372,147,310,54),"Switch character",game.show_roster,PALE)
 	controls.title=button(box,Rect2(44,211,638 if game.desktop_career else 310,58),"Return to title",game.show_title,PALE)
 	if not game.desktop_career:button(box,Rect2(372,211,310,58),"Log out",game.log_out,PALE)
-	paragraph(box,288,"Starting from scratch gives you a new career with no loan penalty. It closes your business and erases your current job, skills, inventory, cars, appearance and cash.",120,CORAL)
+	paragraph(box,288,"Starting over closes this business and clears this character’s job, skills, equipment and cars. Your account keeps its cash if you have other characters.",120,CORAL)
 	controls.reset=button(box,Rect2(44,440,638,58),"Start from scratch…",confirm_reset,PALE,CORAL)
 	button(box,Rect2(44,548,638,60),"Return to career",dismiss,LIME)
 
@@ -484,8 +504,22 @@ func save_hours() -> void:
 			schedule_error.text=game.status_label.text
 			controls.save_hours.disabled=false)
 
+func show_loot(recap_panel: Panel=null) -> void:
+	if not data.get("loot"):return
+	var x:=467
+	if recap_panel:
+		controls.dismiss.hide()
+		recap_panel.position.x=85
+		x=849
+	else:overlay()
+	loot_card=preload("res://scripts/loot_card.gd").new()
+	UI.place(sheet,loot_card,Rect2(x,118,666,664))
+	loot_card.setup(self,recap_panel!=null)
+
 func show_recap(record: Dictionary) -> void:
 	var box:=modal("Shift complete" if record.finished else "Clocked out")
+	if data.get("loot") and data.loot.shiftId==record.get("shiftId"):
+		show_loot(box)
 	var banner:=panel(box,Rect2(43,109,642,119),Color("ddf8f0"),32)
 	mark(banner,22,22,75,"owner",LIME,BLUE)
 	label(banner,Rect2(117,13,487,48),record.restaurant,27,BLUE,860)
@@ -518,6 +552,12 @@ func open_training() -> void:
 	training_view=preload("res://scripts/training.gd").new() if data.character.training.starter else preload("res://scripts/mastery.gd").new()
 	UI.place(parent,training_view,Rect2(0,0,1600,900))
 	training_view.setup(self)
+
+func open_menu_training(house: String,venue: String) -> void:
+	var parent:=overlay()
+	training_view=preload("res://scripts/menu_training.gd").new()
+	UI.place(parent,training_view,Rect2(0,0,1600,900))
+	training_view.setup_menu(self,house,venue)
 
 func open_team(house:="",initial:="server",owner:=false,duration:=1) -> void:
 	var parent:=overlay()
@@ -570,17 +610,10 @@ func start_steps(parent) -> void:
 const TEAL_START=Color("a6ebd8")
 func leave_training() -> void:
 	if training_view.saving:return
-	if training_view.direction=="":
+	if training_view.direction=="" and not game.character_draft.changed():
 		game.show_title()
 		return
-	var confirm:=ConfirmationDialog.new()
-	confirm.title="Return to title?"
-	confirm.dialog_text="Your saved appearance will stay. Discard the unfinished role, stats and skills?"
-	confirm.ok_button_text="Discard and leave"
-	confirm.confirmed.connect(game.show_title)
-	confirm.canceled.connect(confirm.queue_free)
-	add_child(confirm)
-	confirm.popup_centered()
+	game.character_draft.leave_setup()
 
 func choose_path(action: String) -> void:
 	if refreshing:return

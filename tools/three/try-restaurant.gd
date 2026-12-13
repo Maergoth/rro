@@ -52,6 +52,8 @@ func open_lot() -> void:
 	game.show_status("Practice funds    ·    Back for Personal garage or Restaurant supply    ·    Closing resets this restaurant")
 	print("Practice restaurant ready")
 	if "--test" in OS.get_cmdline_user_args():
+		if "--design" in OS.get_cmdline_user_args():
+			if not await test_design(game):return
 		game.free()
 		await process_frame
 		quit(0)
@@ -129,6 +131,123 @@ func test_market(game: Demo) -> void:
 	game.free()
 	await process_frame
 	quit(0)
+
+func click(site,pos: Vector2,down: bool) -> void:
+	var button:=InputEventMouseButton.new()
+	button.position=pos
+	button.button_index=MOUSE_BUTTON_LEFT
+	button.pressed=down
+	site._gui_input(button)
+
+func move(site,pos: Vector2) -> void:
+	var ev:=InputEventMouseMotion.new()
+	ev.position=pos
+	site._gui_input(ev)
+
+func pointer(pos: Vector2,stage: String,previous:=Vector2.ZERO) -> void:
+	var ev: InputEventMouse
+	if stage in ["press","release"]:
+		var click_event:=InputEventMouseButton.new()
+		click_event.button_index=MOUSE_BUTTON_LEFT
+		click_event.pressed=stage=="press"
+		ev=click_event
+	else:
+		var motion:=InputEventMouseMotion.new()
+		motion.relative=pos-previous
+		ev=motion
+	ev.position=pos
+	ev.global_position=pos
+	ev.button_mask=MOUSE_BUTTON_MASK_LEFT if stage in ["press","drag"] else 0
+	root.push_input(ev,true)
+	await process_frame
+
+func test_design(game: Demo) -> bool:
+	var site=game.current_site
+	var catalog=game.current_builder
+	var original: int=site.plan.treasuryCents
+	site.rebuild_pins()
+	await shot("studio")
+	if site.pins.any(func(p):return p.slot in ["front","side"]):fail("Unneeded parking fittings");return false
+	var bay=site.pins.filter(func(p):return p.slot=="space" and p.ref==2)[0]
+	click(site,bay.point,true)
+	click(site,bay.point,false)
+	await shot("studio-parking")
+	if site.choices.size()!=2:fail("Unmarked bay should offer exactly two choices");return false
+	site.action_choice(site.choices[1])
+	while site.pending:await process_frame
+	if site.plan.parking[2].space!="accessible-parking-bay-00":fail("Accessible parking");return false
+	if site.plan.treasuryCents!=original-8500:fail("Parking price");return false
+	for axis in ["east","south"]:
+		site.rebuild_pins()
+		var start: Vector2=site.pins.filter(func(p):return p.slot==axis)[0].point
+		var delta:=Vector2(3,0) if axis=="east" else Vector2(0,2)
+		var finish: Vector2=start+site.grid_pixel(delta)-site.grid_pixel(Vector2.ZERO)
+		var funds: int=site.plan.treasuryCents
+		click(site,start,true)
+		move(site,finish)
+		if not site.ok or site.brush!=axis or site.pending or funds!=site.plan.treasuryCents:fail("Local wall preview");return false
+		var expected: int=site.price
+		await shot("studio-"+axis)
+		click(site,finish,false)
+		while site.pending:await process_frame
+		if funds-site.plan.treasuryCents!=expected:fail("Expansion price");return false
+		site.iso.key_input(KEY_E)
+		site.frame()
+	if site.plan.width!=27 or site.plan.height!=18 or site.plan.connections.size()!=2:fail("Expanded footprint or connecting doors");return false
+	site.iso.key_input(KEY_HOME)
+	site.frame()
+	var funds: int=site.plan.treasuryCents
+	site.rebuild_pins()
+	var south: Vector2=site.pins.filter(func(p):return p.slot=="south")[0].point
+	var end: Vector2=south+site.grid_pixel(Vector2(0,8))-site.grid_pixel(Vector2.ZERO)
+	click(site,south,true)
+	move(site,end)
+	if site.ok or not site.reason.contains("parking"):fail("Blocked expansion should name a bay");return false
+	click(site,end,false)
+	if site.pending or site.plan.treasuryCents!=funds:fail("Charged for blocked room");return false
+	catalog.choose_group("Floors")
+	catalog.tiles["floor/quarry-tile"].pressed.emit()
+	var a: Vector2=site.grid_pixel(Vector2(2.5,1.5))
+	var b: Vector2=site.grid_pixel(Vector2(8.5,3.5))
+	click(site,a,true)
+	move(site,b)
+	await shot("studio-floor")
+	click(site,b,false)
+	while site.pending:await process_frame
+	if site.plan.cells.filter(func(cell):return cell.surfaceId=="quarry-tile").size()!=21:fail("Rectangle flooring");return false
+	catalog.choose_group("Walls")
+	catalog.tiles["wall/exposed-brick"].pressed.emit()
+	a=site.grid_pixel(Vector2(5.5,.01))
+	b=site.grid_pixel(Vector2(8.5,.01))
+	click(site,a,true)
+	move(site,b)
+	await shot("studio-wall")
+	click(site,b,false)
+	while site.pending:await process_frame
+	if site.plan.walls.filter(func(w):return w.wallStyleId=="exposed-brick").size()!=4:fail("Wall stroke");return false
+	var count: int=site.plan.objects.size()
+	catalog.search.text="two-top"
+	catalog.refresh()
+	catalog.tiles["object/table-two"].pressed.emit()
+	a=site.grid_pixel(Vector2(10,2))
+	move(site,a)
+	await shot("studio-place")
+	click(site,a,true)
+	while site.pending:await process_frame
+	if site.plan.objects.size()!=count+1:fail("Furniture placement");return false
+	await process_frame
+	var tile: Button=catalog.tiles["object/table-two"]
+	var from:=tile.get_global_rect().get_center()
+	var to: Vector2=site.global_position+site.grid_pixel(Vector2(6,2))
+	await pointer(from,"hover")
+	await pointer(from,"press")
+	await pointer(from+Vector2(30,0),"drag",from)
+	await pointer(to,"drag",from+Vector2(30,0))
+	await pointer(to,"release")
+	while site.pending:await process_frame
+	if site.plan.objects.size()!=count+2:fail("Native catalog drag and drop");return false
+	print("3D studio passed: bay, 2-axis drag, doors, blocked expansion, floor rectangle, wall stroke, search, click and drag placement.")
+	return true
 
 func fail(message: String) -> void:
 	push_error(message)

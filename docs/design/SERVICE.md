@@ -146,7 +146,7 @@ Every eight seconds, select a restaurant and assign a party from its regional po
 
 At New York midnight settle yesterday, then bill personal upkeep once for the month just ended.
 
-**Failure** Bill stored and equipped items under S23. Cap payment at available personal cash. Count consecutive month-ends at zero or below in the owner's treasury or worker's wallet, including months away. A positive balance resets the count. At twelve, free any site and fund a fresh wallet. Preserve skills and gear.
+**Failure** Bill stored and equipped items under S23. Cap payment at available personal cash. Count consecutive month-ends at zero or below in the owner's treasury or worker's wallet, including months away. A positive balance resets the count. At twelve, free the site. Preserve skills and gear. Refill only a sole worker’s wallet.
 
 **Credit** Each failed owner run adds 1 percentage point of annual interest. Capitalize round(debt cents × annual basis points / 120000) monthly. Start over clears credit history, skills, gear and appearance after typed confirmation outside service.
 
@@ -164,11 +164,11 @@ Resolve actual service, unattended service or a closed day for each property.
 
 ## S17 | Create and equip a character | Career
 
-Appearance → role → preset → stats → skills → first car → equipment → crew.
+Appearance → role → preset → stats → skills → commute → gear → save → crew.
 
 **Draft** Start with basic casual clothes and 24 free hair choices. No shop during creation. Show work descriptions before stats. Each role has three branch presets. Edit two strengths at 75, leaving six attributes at 50. On Skills, use Other roles to mix trees. Share five skill points. Show three nodes per branch because the fourth costs six in total.
 
-**Equipment** Commit strengths and skills together. Buy one starter car under S26. Open four work slots for the most invested duty. Validate role, level, ownership and slot. Worn overshirt, denim, chinos and court shoes add 1 on controlled, risky, guest and house actions respectively. Pack accessories in a 4 × 3 bag to activate them.
+**Equipment** Keep the draft local. Commit it and charge the shared wallet at checkout. Open four work slots for the most invested duty. Validate role, level, ownership and slot. Worn overshirt, denim, chinos and court shoes add 1 on controlled, risky, guest and house actions respectively. Pack accessories in a 4 × 3 bag to activate them.
 
 **Check** Reject a towel purchase before training. Buy the $4,500 hatch and $30 towel. Expect $5,470 left. Packing the 2 × 2 towel adds 3 to house actions. Storing it removes the bonus. Both states incur upkeep.
 
@@ -204,23 +204,23 @@ Confirm owner role, region, address, plot ID and financing. The server recalcula
 
 ## S21 | Expand the footprint | Career
 
-Choose an edge and extension size → preview cost, shared door and blocked cells → build.
+Owner drags a mint edge in My restaurant → preview area and price → release to build.
 
-**Rules** Half-meter cells cost $18 each for the shell. The current builder grows south or east from the initial footprint. Add a connector with a walkable cell on both sides. Check boundaries, marked parking, obstacles, existing furniture and doors before withdrawing funds.
+**Rules** East and south extensions add 1–12 half-meter strips at $18 per new cell. Validate the starting dimensions, property limits, obstacles, marked bays and funds. Add a connecting door with clear approaches on both sides or reject the edit.
 
 **Build** For free-form room modules, flood-fill traversable cells from the entrance through all new connectors. Require every service socket and paid seat to be reachable. Reject the entire edit on disconnection. Mark the first unreachable destination.
 
-**Check** An 8 × 8 opening costs $1,152. Place a parking marking across the proposed wing. Reject. Remove it and rebuild. Verify the new shared edge is traversable.
+**Check** Add three columns to a 24 × 16 building for $864. Drag south across a marked bay. Reject the entire extension without charging. Remove the bay and try again.
 
 ## S22 | Reserve sockets and place objects | Career + build
 
-Drag free furniture by its footprint or click a compatible socket to swap its attachment.
+Search Build & furnish. Drag furniture into place, or click a card and then a location.
 
-**Placement** Resolve rotation before collision tests. A socket is identified by parent object and slot. An occupied socket offers a swap. A car space can accept one front stop. Another marking must have a distinct ID. Loose objects cannot use attachment-only definitions.
+**Placement** R rotates the preview. Esc cancels. Reject overlaps and blocked door approaches. Click a placed piece to move, turn, repair or sell it. A tabletop attachment follows the table. The owner can swap it at full price.
 
 **Build** Reserve chair, approach cell and seat independently. On sit, align the pelvis to the seat anchor and hands to the table. On exit release the claim after the character clears the chair. Swapping a reserved chair waits for departure.
 
-**Check** Two clients request the same attachment. Return one successful purchase. Rotate the parent through four orientations and preserve the stop's position relative to the front.
+**Check** Two clients request the same tabletop socket. Return one successful purchase. Rotate the table four times and check that its centerpiece stays attached.
 
 ## S23 | Price Form, Function and Upkeep | Career + build
 
@@ -234,7 +234,7 @@ Select an item → compare effects, charge unit and net gain before buying.
 
 ## S24 | Choose floors under a budget | Career + build
 
-Paint a region of the lot. Quote unique cells, check treasury and apply the chosen surface once per cell.
+Drag a floor rectangle or a row of walls. Quote only changed cells or edges. Reject a stroke that seals a connecting door. Click an edge to place a single opening.
 
 **Live cost** Twelve sealed concrete cells cost $144, quarry tile $264 and rubber $432. An allowance of $500 leaves $356, $236 or $68. Furniture costs and surface costs are separate. Report the affected cell count before confirming.
 
@@ -244,21 +244,21 @@ Paint a region of the lot. Quote unique cells, check treasury and apply the chos
 
 ## S25 | Allocate parking and frontage | Career
 
-Reserve land for a bay, assign a vehicle and attach a compatible fitting.
+Click a bay for Standard ($48) or Accessible ($85). Replacing the marking costs full price.
 
-**Conflict** Each bay competes with construction for the same cells. A parked car cannot be assigned a second space or a second concurrent trip. An owner can trade a future extension for added delivery capacity. Remove linked fittings before deleting the parent.
+**Conflict** Construction and parking compete for land. Keep occupied bays in place. Removing an empty one also clears old fittings without a refund. Block overlapping debris and outdoor furniture before charging.
 
 **Effects** A parked personal display contributes Form percentage points to other delivery offers. Dispatching that car removes its display availability. Lock origin, driver, route and payout terms when dispatch is accepted.
 
-**Check** Try to dispatch two orders with one car. Only one leaves. Inspect the free bay during transit and the restored availability after return. Replaying return yields no second payout.
+**Check** Dispatch two orders with one car. Only one leaves. Its bay stays reserved while the car is away. Restore its display on return. Replaying the return yields no second payout.
 
 ## S26 | Trade speed for capacity | Career
 
-Buy the first personal car after training. Dispatch a personal car or business vehicle with sufficient Function.
+Walk or choose one of six offers after training. Dispatch requires sufficient Function.
 
 **Offers** Neighborhood 1 / $27 / 120s, office 4 / $62 / 210s, wedding 7 / $145 / 360s, desserts 10 / $194 / 450s. These are fixed offers. Deduct per-trip upkeep from the correct owner. A future transport job should reserve actual prepared stock.
 
-**Decision** First cars by price, Form and Function are Switchback ($4,500, 4 / 4), Highpass ($5,000, 3 / 6) and Riviera ($5,500, 7 / 1). The Riviera leaves $4,500 for equipment and land. It qualifies only for neighborhood deliveries. The Highpass can also deliver office lunches.
+**Decision** Include two offers at $4,500 or less. A used car generally costs more each month. A Riviera ($5,500, Form 7, Function 1) can do neighborhood deliveries. A Highpass ($5,000, 3 / 6) can also do office lunches. Each point adds 1% personal XP for the first shift hour.
 
 **Check** A Riviera lunch without a frontage bonus takes 120 seconds. The house gets $8.10. The driver keeps $11.40 after $7.50 trip upkeep. Reject an office lunch before changing either balance or starting a timer.
 
@@ -338,6 +338,6 @@ Open a new region when placement pressure rises. Keep the same per-shift seat li
 
 **Sizing exercise** At 20% seeding, a 50-address board starts with ten NPCs and 40 free plots. Twenty active houses could host up to 200 working players in twenty independent instances. Validate throughput separately under load.
 
-**Test plan** Simulate 1,000 map viewers, 20 concurrent shifts and 100 competing purchases of one address. Measure p95 time to publish a placement, per-shift tick duration and snapshot bytes. Initial targets are two seconds for maps and under 100 ms per 10 Hz service tick.
+**Test plan** Simulate 1,000 map viewers, 20 concurrent shifts and 100 competing purchases of one address. Measure p95 time to publish a placement, per-shift tick duration and snapshot bytes. Initial targets are two seconds for maps and under 100 ms of processing per one-second service tick.
 
 **Check** Exactly one contested sale commits. Adding spectators creates zero duty slots and zero NPC parties. Disconnect one service process. Other regions continue, and its already committed demand stays spent.

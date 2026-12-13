@@ -451,7 +451,4 @@ func toggle_skill(key: String) -> void:
 func submit() -> void:
 	if saving or strengths.size()!=2 or remaining()!=0:return
 	saving=true
-	ui.game.api.post_json("/v1/character/train",{"starter":true,"points":profile.skillPoints,"skills":choices,"strengths":strengths},func(ok: bool,result: Dictionary,_status: int):
-		saving=false
-		if ok:ui.game.load_bootstrap()
-		else:tip.text=result.error.message)
+	ui.game.character_draft.select_skills(self)

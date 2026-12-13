@@ -64,7 +64,14 @@ export function changeMount(db:Database,reg:ContentRegistry,id:string,body:Recor
   let cost=0, sku="";
   if(body.remove===true){
     if(!bay[slot]) throw new ApiError(409,"Nothing to remove.");
-    if(slot==="space" && (bay.vehicle||bay.front||bay.side)) throw new ApiError(409,"Release the vehicle and remove both fittings first.");
+    if(slot==="space"){
+      if(bay.vehicle)throw new ApiError(409,"Release the vehicle first.");
+      if (bay.front||bay.side){
+        if(body.clearFittings!==true)throw new ApiError(409,"Release the vehicle and remove both fittings first.");
+        // Older saves may have individual fittings. Clear them only on explicit whole-bay removal.
+        db.prepare("DELETE FROM parking_mounts WHERE restaurant_id=? AND bay_index=? AND slot IN ('front','side')").run(id,index);
+      }
+    }
   } else {
     const option=bayOptions(reg).find(o=>o.sku===body.sku);
     if(!option || option.slot!==slot)throw new ApiError(400,"This item cannot attach here.");

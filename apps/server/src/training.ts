@@ -42,7 +42,7 @@ export function training(db:Database,reg:ContentRegistry,id:string){
 
 // The client can mix all seven trees. Check the complete ordered purchase before
 // writing any skills, so the character cannot lose a point on partial failure.
-export function train(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>){
+export function train(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>,carSeed?:string){
   return transaction(db,()=>{
     const profile=training(db,reg,id);
     if(!profile.starter)throw new ApiError(409,"Spend action points from your skill tree.");
@@ -69,7 +69,7 @@ export function train(db:Database,reg:ContentRegistry,id:string,body:Record<stri
       db.prepare("UPDATE character_attributes SET value=CASE WHEN attribute_id IN (?,?) THEN 75 ELSE 50 END WHERE character_id=?")
         .run(strengths[0],strengths[1],id);
       db.prepare("INSERT INTO starting_builds VALUES(?,?)").run(id,Date.now());
-      offerStartingCar(db,id);
+      offerStartingCar(db,id,carSeed);
       // Stable sort preserves the first chosen tree when two roles tie on cost.
       const investment=new Map<string,number>();
       for(const p of purchases)investment.set(p.role,(investment.get(p.role)??0)+p.cost);

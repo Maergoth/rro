@@ -39,15 +39,15 @@ The packaged configuration is `config\server.v1.json`:
   "host": "127.0.0.1",
   "port": 8788,
   "database": "data/rro-v1.sqlite",
-  "tickRate": 10,
-  "snapshotRate": 5,
+  "tickRate": 1,
+  "snapshotRate": 1,
   "autoOpenNpcShifts": true,
   "logLevel": "info"
 }
 ```
 
 - Keep `host` on `127.0.0.1` for a private local world.
-- `tickRate` accepts 2–30 Hz.
+- `tickRate` accepts 1–30 Hz. The default is one simulation step per second. Local walking runs at 60 Hz and inputs travel together each second. See the [realtime contract](ARCHITECTURE.md#realtime-contract).
 - `snapshotRate` must be at least 1 and no greater than `tickRate`.
 - A port change also requires a client configuration/code change in this alpha.
 - `autoOpenNpcShifts` ensures each seeded region has a public NPC-covered shift.

@@ -31,7 +31,7 @@ try{
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
   live.start(market);
-  const game=spawn(process.env.GODOT||"godot",["--path","apps/client-godot",...(headless?["--headless"]:["--resolution","1440x900"]),
+  const game=spawn(process.env.GODOT||"godot",["--path","apps/client-godot",...(headless?["--headless"]:["--resolution","1440x900",...(test?["--position","5000,5000"]:[])]),
     "--script","../../tools/three/try-restaurant.gd","--","http://127.0.0.1:"+server.address().port,...process.argv.slice(2)],
     {windowsHide:test,stdio:"inherit",env:{...process.env,RRO_DEMO_TOKEN:sessionToken},...(test?{timeout:42000}:{})});
   const [status]=await once(game,"exit");

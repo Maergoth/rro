@@ -4,7 +4,7 @@ import { signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { LiveService } from "../dist/server/live-service.js";
-import { purchaseInventoryItem, equipInventoryItem, unequipInventoryItem, useInventoryItem, getInventoryState } from "../dist/server/inventory-service.js";
+import { purchaseInventoryItem, equipInventoryItem, unequipInventoryItem, useInventoryItem, getInventoryState, grantShiftLoot } from "../dist/server/inventory-service.js";
 import { careerStatus, startOver } from "../dist/server/career.js";
 import { randomUUID } from "node:crypto";
 
@@ -44,6 +44,23 @@ test("presence includes only the active role's visible gear, and removes it on u
     unequipInventoryItem(db,registry,account,payload);
     assert.deepEqual(read().equippedItemIds, []);
   } finally { db.close(); }
+});
+
+test("a limited edition keeps its own gameplay ID and bonus while wearing the compatible model",t=>{
+  const {registry, db, live, account, shift}=fixture();
+  t.after(()=>{live.stop();db.close()});
+  const roleId="server",itemId="server-orbit-tray",slotId="server-carry";
+  const item=registry.roleEquipmentById.get(itemId);
+  grantShiftLoot(db,registry,account,itemId,roleId,item.priceCents);
+  equipInventoryItem(db,registry,account,{itemId,roleId,slotId});
+  const {snapshot}=live.join(account,shift.id,{kind:"employee",roleId});
+  const wearer=snapshot.presences.find(p=>p.characterId===account.characterId);
+  assert.deepEqual(wearer.equippedItemIds,["server-cork-tray"]);
+  assert.equal(getInventoryState(db,account).loadouts[0].itemId,itemId);
+  const task=snapshot.tasks.find(task=>task.ownerRoleId===roleId);
+  const step=live.handleCommand(account,{id:randomUUID(),type:"task.action",shiftId:shift.id,
+    payload:{taskId:task.id,action:task.phase.actions[0]}});
+  assert.deepEqual(step.gearStats,{coordination:30});
 });
 
 test("wearing a pen improves the weighted score only while equipped and leaves the underlying attributes alone", t => {

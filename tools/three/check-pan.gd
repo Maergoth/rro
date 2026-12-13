@@ -74,7 +74,12 @@ func start_pan(id: String):
 func step_away(id: String,round_view) -> void:
 	round_view.release.pressed.emit()
 	round_view.release.pressed.emit()
-	while is_instance_valid(screen.activity_window) or task(id).context.get("panAttended"):await process_frame
+	if is_instance_valid(screen.activity_window):
+		fail("Step away must immediately return to the floor")
+		return
+	# The start receipt may have arrived before the first hot snapshot.
+	# Wait for confirmation of both the start and the exit before checking.
+	while not task(id).context.get("panActive") or task(id).context.get("panAttended"):await process_frame
 	var pan:=task(id)
 	if not pan.context.get("panActive") or pan.claimedByCharacterId!=screen.bootstrap.character.id or pan.phaseIndex!=0:
 		fail("A pan was released or scored early")
@@ -94,6 +99,8 @@ func shared_burners(args: PackedStringArray) -> void:
 	while board.kitchen.available!=6:await process_frame
 	stage="another cook fills the range while Reese is choosing a pan"
 	var cold=await start(own[0])
+	# The local recipe can now open before the shared claim arrives.
+	while task(own[0]).state!="claimed":await process_frame
 	print("Maya takes six burners")
 	while board.kitchen.available!=0:await process_frame
 	if board.kitchen.occupied!=6 or not cold.workspace.buttons[0].disabled or cold.release.disabled:
@@ -175,6 +182,8 @@ func shared_burners(args: PackedStringArray) -> void:
 		fail("Only the selected burner should free up")
 		return
 	print("Verified shared burners, no heat, six-slot contention, seven personal pans and a second-page turn")
+	screen.free()
+	await create_timer(.25).timeout
 	quit(0)
 
 func run() -> void:
@@ -225,6 +234,7 @@ func run() -> void:
 	round_view=await start_pan(other_id)
 	await step_away(other_id,round_view)
 	round_view=await start_pan(third_id)
+	while not task(third_id).context.get("panActive"):await process_frame
 	for id in [pan_id,other_id,third_id]:
 		if not task(id).context.get("panActive"):
 			fail("Concurrent pan vanished")
@@ -240,7 +250,7 @@ func run() -> void:
 		return
 	await capture("career-pan-cue.png")
 	round_view.release.pressed.emit()
-	while task(prep_id).state!="open":await process_frame
+	# Return and the kitchen walk can share one input packet.
 	while screen.current_floor.visits_blocked:await process_frame
 
 	stage="choosing a specific pan at the stove"
@@ -286,4 +296,6 @@ func run() -> void:
 		return
 	await capture("career-pan-burn.png")
 	print("Verified concurrent pans, a manual reading, two turns, skilled sensing and an independent burn")
+	screen.free()
+	await create_timer(.25).timeout
 	quit(0)

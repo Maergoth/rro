@@ -1,6 +1,5 @@
 import type {ContentRegistry} from "./content.js";
 import {vehicleMonthlyCents} from "./ratings.js";
-import {pendingCar,startingCarReserve} from "./starting-car.js";
 import {styleCatalog} from "./style-shop.js";
 import type {Database} from "./types.js";
 
@@ -22,13 +21,17 @@ export function personalCosts(db:Database,reg:ContentRegistry,id:string) {
     const quantity=Number(row.quantity);
     if (item?.monthlyCents) items.push({id:item.id,kind:"gear",label:item.name,quantity,monthlyCents:item.monthlyCents*quantity});
   }
-  for (const row of db.prepare("SELECT sku FROM personal_vehicles WHERE character_id=? ORDER BY sku").all(id)) {
+  for (const row of db.prepare(`SELECT v.sku,t.monthly_cents,t.age_years FROM personal_vehicles v
+      LEFT JOIN starting_car_offers o ON o.character_id=v.character_id AND o.sku=v.sku
+      LEFT JOIN starting_car_terms t ON t.character_id=o.character_id
+      WHERE v.character_id=? ORDER BY v.sku`).all(id)) {
     for (const model of reg.supplies) {
       if (model.bay!=="personal") continue;
       const variant=model.variants.find(v=>v.key===row.sku);
       if (!variant) continue;
-      items.push({id:variant.key,kind:"vehicle",label:model.name+" · "+variant.tier+" "+variant.style,
-        quantity:1,monthlyCents:vehicleMonthlyCents(variant.priceCents)});
+      items.push({id:variant.key,kind:"vehicle",label:model.name+" · "+(row.age_years==null?variant.tier+" "+variant.style:
+        row.age_years===0?"New":row.age_years+" yr"),
+        quantity:1,monthlyCents:Number(row.monthly_cents??vehicleMonthlyCents(variant.priceCents))});
       break;
     }
   }
@@ -50,9 +53,7 @@ export function personalUpkeep(db:Database,reg:ContentRegistry,id:string) {
 // recorded on that month's receipt and never becomes a lien against a house.
 export function settlePersonal(db:Database,id:string,generation:number,period:number,
     wallet:number,bill:ReturnType<typeof personalCosts>) {
-  // A player with a legacy wardrobe may still be choosing a mandatory car.
-  const reserve=pendingCar(db,id)?startingCarReserve:0;
-  const paid=Math.min(Math.max(0,wallet-reserve),bill.totalCents);
+  const paid=Math.min(Math.max(0,wallet),bill.totalCents);
   const closing=wallet-paid;
   db.prepare(`INSERT INTO personal_statements
     (character_id,generation,period,billed_cents,paid_cents,closing_cents,items_json)

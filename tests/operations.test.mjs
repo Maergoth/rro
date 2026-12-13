@@ -51,11 +51,12 @@ test("appearance survives login, rejects unowned items and never changes the sta
   });
   assert.equal(training.status,200);
   assert.equal((await call("character/inventory/purchase","POST",item)).status,409);
-  const car=await call("character/starting-car","POST",{sku:"highpass-trail-suv-00"});
+  const {sku,priceCents}=before.character.firstCars[0];
+  const car=await call("character/starting-car","POST",{sku});
   assert.equal(car.status,200);
-  assert.equal((await car.json()).cashCents,500000);
+  assert.equal((await car.json()).cashCents,1000000-priceCents);
   const receipt=await(await call("character/inventory/purchase","POST",item)).json();
-  assert.equal(receipt.cashCents,500000-receipt.totalCostCents);
+  assert.equal(receipt.cashCents,1000000-priceCents-receipt.totalCostCents);
   assert.equal((await call("character/inventory/equip","POST",item)).status,200);
   const login=await(await call("auth/login","POST",{login:"bistro",password:"test123456"})).json();
   const loaded=await(await call("bootstrap","GET",undefined,login.sessionToken)).json();

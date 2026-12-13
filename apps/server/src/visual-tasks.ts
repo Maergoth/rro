@@ -1,6 +1,7 @@
 import { createHash, randomInt } from "node:crypto";
 import { isRivalryMetadata, RIVALRY_INTENSITIES } from "./rivalry.js";
 import { ApiError } from "./types.js";
+import { mains, drinks, ingredients } from "./menu.js";
 
 const games = {
   server: ["order", "tray", "pour"],
@@ -51,6 +52,18 @@ export interface Challenge {
   assist: string;
   senseRank?: number;
   senseRoll?: number;
+  recipe?: NonNullable<ReturnType<typeof ticketRecipe>>;
+}
+
+function ticketRecipe(context: Record<string, unknown>, phase: number) {
+  const dish=mains.find(d=>d.id===context.menuId);
+  if (!dish) return;
+  const drink=drinks.find(d=>d.id===context.drinkId)??drinks[0]!;
+  return {
+    id:dish.id, name:dish.label, side:dish.side, cut:dish.cut, crust:dish.crust, method:dish.method,
+    garnish:dish.garnish.slice(), mainIndex:mains.indexOf(dish), drink:drink.label,
+    drinkIndex:drinks.indexOf(drink), ml:drink.ml, note:drink.note, phase,
+  };
 }
 
 // Targets depend on the ticket and step, never on which worker opens it or
@@ -60,7 +73,8 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   const phase = task.phase_index;
   const hash = createHash("sha256").update("activity-v1/" + task.id).digest();
   const seed = (hash.readUInt32LE(0) + phase * 7919) % 1_000_000;
-  const variant = (hash[4]! + phase) % 3;
+  let variant = (hash[4]! + phase) % 3;
+  const recipe = ticketRecipe(context,phase);
   const mastery = Number(context.visualMastery ?? 0);
   const rival = isRivalryMetadata(context.rivalry) && context.rivalry.status === "active" ? context.rivalry : null;
   const rank = rival ? RIVALRY_INTENSITIES[rival.intensity].rank : 0;
@@ -73,6 +87,13 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   let assist = mastery ? `Miss penalty reduced by ${mastery}` : "Exact match";
   if (kind === "pour" || kind === "sear") {
     target = 950 + (hash.readUInt16LE(6) + phase * 397) % 1151;
+    if (recipe) {
+      variant=kind==="pour" ? recipe.drinkIndex : recipe.mainIndex;
+      // Standard, short and tall pours. Grill variation stays inside the
+      // learned crust band, including plates with a stricter time limit.
+      target=kind==="pour" ? (recipe.ml+[0,-30,30][phase]!)*5
+        : mains[recipe.mainIndex]!.sear+[0,-70,70][phase]!;
+    }
     const extra = Math.round(7.5 * mastery);
     tolerance = 230 + extra - (rival?.dimension === "precision" ? 20 * rank : 0) - 15 * tier;
     assist = kind === "sear" ? "Watch the crust as it browns" : `Hold window ±${tolerance} ms${extra ? " (+" + extra + " ms)" : ""}`;
@@ -84,6 +105,12 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
     }
     const length = kind === "scrub" || kind === "spill" || kind === "reset" ? 4 + (hash[13]! + phase) % 2 : 3;
     sequence = order.slice(phase).concat(order.slice(0, phase)).slice(0, length);
+    if (recipe && kind==="prep") sequence=recipe.garnish.slice();
+    // Each pick names a physical item. The tray always starts with the
+    // heaviest cut and ends with the glass, even when the counter rotates.
+    if (recipe && kind==="tray") {
+      sequence=[recipe.mainIndex,3,4].map(index=>(index+phase+seed)%5);
+    }
     target = sequence[0]!;
     if (kind === "scrub" || kind === "spill") {
       tolerance = 5600 + mastery * 150;
@@ -94,7 +121,7 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   const timer = timeLimitMs ? ` · ${timeLimitMs / 1000}s per step` : "";
   assist = titles[task.owner_role_id] + timer + " · " + assist + (chance ? ` · ${chance}% chance to halve a miss` : "");
   const senses = kind === "sear" ? {senseRank:Number(context.visualSenseRank ?? 0), senseRoll:hash.readUInt32LE(16+4*phase) % 100} : {};
-  return { kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist, ...senses };
+  return { kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist, ...senses, ...(recipe ? {recipe} : {}) };
 }
 
 export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number, resist: number) {
@@ -123,12 +150,21 @@ export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number
     if (errors) {
       penalty = 24 + Math.round(30 * errors / length);
       outcome = `${length - errors} of ${length} in order`;
+      if(challenge.recipe && (kind==="prep" || kind==="tray")) {
+        const missed=sequence.findIndex((index,i)=>inputs[i]!==index);
+        const wanted=kind==="prep" ? ingredients[sequence[missed]!] :
+          [challenge.recipe.cut,challenge.recipe.side,challenge.recipe.drink][missed];
+        outcome=`Pick ${missed+1} needed ${wanted}`;
+      }
     } else if ((kind === "scrub" || kind === "spill") && elapsed > tolerance) {
       return { success: true, modifier: -10, softened: false, outcome: "Clean, but slow" };
     } else outcome = "Perfect order";
   } else if (inputs[0] !== target) {
     penalty = 40;
     outcome = "Wrong choice";
+    const recipe=challenge.recipe;
+    if(recipe && kind==="order")outcome="Guest wanted "+[recipe.name,recipe.side,recipe.drink][recipe.phase];
+    if(recipe && kind==="inspect")outcome=`Check plate ${target+1} for the substitution`;
   }
   if (!penalty) return { success: true, modifier: 8, softened: false, outcome };
   if (!hold && kind !== "scrub" && kind !== "spill") penalty -= tolerance;

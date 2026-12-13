@@ -39,6 +39,78 @@
     "cook": ["cook-station", "cook-precision", "cook-attire", "cook-utility"],
     "host-busser": ["host-desk", "host-reset", "host-attire", "host-utility"]
   },
+  "shiftRewards": [
+    {
+      "id": "manager-rush-board", "artId": "manager-service-clipboard",
+      "name": "Rush Board", "rarity": "purple", "stat": "organization", "priceCents": 3600,
+      "description": "Slide a ticket under the brass clip for each station that needs a hand."
+    },
+    {
+      "id": "manager-clear-channel", "artId": "manager-radio-headset",
+      "name": "Clear Channel Radio", "rarity": "orange", "stat": "composure", "priceCents": 14200,
+      "description": "The earpiece cuts through the noise of a full house, even beside the dish pit."
+    },
+    {
+      "id": "owner-carbon-ledger", "artId": "owner-leather-ledger",
+      "name": "Carbon Copy Ledger", "rarity": "purple", "stat": "memory", "priceCents": 5400,
+      "description": "A second copy of every invoice stays bound in the spine for quick reference."
+    },
+    {
+      "id": "owner-forecast-tablet", "artId": "owner-operations-tablet",
+      "name": "Forecast Tablet", "rarity": "orange", "stat": "organization", "priceCents": 18500,
+      "description": "Reservations, supplier deliveries and payroll share a single rolling calendar."
+    },
+    {
+      "id": "server-signed-pen", "artId": "server-click-pen",
+      "name": "Regular’s Lucky Pen", "rarity": "purple", "stat": "memory", "priceCents": 1800,
+      "description": "A departing regular engraved the barrel with their usual order."
+    },
+    {
+      "id": "server-orbit-tray", "artId": "server-cork-tray",
+      "name": "Orbit Tray", "rarity": "orange", "stat": "coordination", "priceCents": 4900,
+      "description": "Concentric cork rings show where to place each glass for an even load."
+    },
+    {
+      "id": "dish-tide-hook", "artId": "dish-silicone-rack-hook",
+      "name": "High Tide Rack Hook", "rarity": "purple", "stat": "coordination", "priceCents": 2900,
+      "description": "The curved lip catches the edge of a rack on the first pull."
+    },
+    {
+      "id": "dish-turbine-nozzle", "artId": "dish-high-pressure-nozzle",
+      "name": "Turbine Nozzle", "rarity": "orange", "stat": "mechanical", "priceCents": 12300,
+      "description": "A rotating spray head sweeps baked sauce from the tight corners of hotel pans."
+    },
+    {
+      "id": "chef-sampler-roll", "artId": "chef-tasting-spoon-wallet",
+      "name": "Sampler’s Spoon Roll", "rarity": "purple", "stat": "palate", "priceCents": 5700,
+      "description": "A row of identical tasting spoons makes subtle changes between batches stand out."
+    },
+    {
+      "id": "chef-pinpoint-probe", "artId": "chef-folding-thermometer",
+      "name": "Pinpoint Probe", "rarity": "orange", "stat": "composure", "priceCents": 16400,
+      "description": "The display holds the last reading while the next plate moves onto the pass."
+    },
+    {
+      "id": "cook-spring-turner", "artId": "cook-fish-turner",
+      "name": "Spring Steel Turner", "rarity": "purple", "stat": "coordination", "priceCents": 4500,
+      "description": "The flexible edge slips under a delicate crust without breaking it."
+    },
+    {
+      "id": "cook-pulse-timer", "artId": "cook-four-channel-timer",
+      "name": "Pulse Timer", "rarity": "orange", "stat": "composure", "priceCents": 2700,
+      "description": "Each burner has its own rhythm, easy to distinguish over the hiss of the grill."
+    },
+    {
+      "id": "host-gilt-book", "artId": "host-reservation-book",
+      "name": "Gilt Guest Book", "rarity": "purple", "stat": "empathy", "priceCents": 3800,
+      "description": "Wide margins leave room for birthdays, quiet tables and favorite booths."
+    },
+    {
+      "id": "host-counterweight", "artId": "host-bus-tub-harness",
+      "name": "Counterweight Harness", "rarity": "orange", "stat": "stamina", "priceCents": 6500,
+      "description": "The padded sling keeps a heavy bus tub close on the walk back to the kitchen."
+    }
+  ],
   "items": [
     {
       "id": "economy-nonslip-shoes",
@@ -137,7 +209,7 @@
       "priceCents": 4600,
       "stackLimit": 1,
       "allowedRoleIds": ["manager"],
-      "requiredRoleLevel": 2,
+      "requiredRoleLevel": 1,
       "equipSlots": ["manager-reference"],
       "modifiers": { "seatingForecast": 5, "pathingInsight": 5, "interactionSpeed": -1 },
       "durability": 90,
@@ -343,7 +415,7 @@
       "priceCents": 4400,
       "stackLimit": 1,
       "allowedRoleIds": ["server"],
-      "requiredRoleLevel": 2,
+      "requiredRoleLevel": 1,
       "equipSlots": ["server-carry"],
       "modifiers": { "bottleService": 8, "tablesideConfidence": 3, "carryCapacity": -1 },
       "durability": 82,
@@ -755,7 +827,7 @@
       "priceCents": 3100,
       "stackLimit": 1,
       "allowedRoleIds": ["host-busser"],
-      "requiredRoleLevel": 2,
+      "requiredRoleLevel": 1,
       "equipSlots": ["host-reset"],
       "modifiers": { "resetSpeed": 6, "tableAppearance": 5, "carryCapacity": -1 },
       "durability": 94,

@@ -32,7 +32,11 @@ var painting := false
 var paint_cells: Dictionary = {}
 var dragging_object: Dictionary = {}
 var drag_preview_cell := Vector2i.ZERO
-var movement_send_cooldown := 0.0
+const Movement = preload("res://scripts/movement.gd")
+var motion := Movement.new()
+var local_id := ""
+var local_actor: Dictionary = {}
+var step_time := 0.
 var last_sent_direction := Vector2.ZERO
 var texture_cache: Dictionary = {}
 
@@ -59,8 +63,20 @@ func set_content(value: Dictionary) -> void:
 	queue_redraw()
 
 func set_snapshot(value: Dictionary) -> void:
-	snapshot = value
+	# Keep the authoritative snapshot immutable for ticket and presence logic.
+	snapshot = value.duplicate()
 	layout = value.get("layout", {})
+	local_actor={}
+	if local_id and layout.has("collision"):
+		snapshot.presences=value.presences.duplicate()
+		for i in snapshot.presences.size():
+			if snapshot.presences[i].characterId!=local_id:continue
+			local_actor=snapshot.presences[i].duplicate()
+			snapshot.presences[i]=local_actor
+			motion.reconcile(layout.collision,local_actor)
+			local_actor.x=motion.position.x
+			local_actor.y=motion.position.y
+			break
 	if is_instance_valid(iso) and iso.visible:refresh_3d()
 	if is_instance_valid(visits):visits.update_state(snapshot)
 	queue_redraw()
@@ -192,27 +208,39 @@ func object_at(cell: Vector2i) -> Dictionary:
 	return {}
 
 func _process(delta: float) -> void:
-	if build_mode or visits_blocked:
-		return
-	movement_send_cooldown -= delta
-	if movement_send_cooldown <= 0.0:
-		var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-		if is_instance_valid(iso) and iso.visible:direction=direction.rotated(-iso.angle)
-		if direction.length() <= 0.05:
-			direction = Vector2.ZERO
+	if build_mode or visits_blocked or not local_actor:return
+	var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if is_instance_valid(iso) and iso.visible:direction=direction.rotated(-iso.angle)
+	if direction.length()<=.05:direction=Vector2.ZERO
+	step_time+=minf(.1,delta)
+	var changed:=false
+	while step_time>=1./Movement.HZ:
+		step_time-=1./Movement.HZ
 		if direction != last_sent_direction or direction != Vector2.ZERO:
 			movement_input.emit(direction)
 			last_sent_direction = direction
-		movement_send_cooldown = 0.1
+			changed=true
+	if changed:show_prediction(direction)
+
+func show_prediction(direction: Vector2) -> void:
+	if not local_actor:return
+	local_actor.x=motion.position.x
+	local_actor.y=motion.position.y
+	local_actor.directionX=direction.x
+	local_actor.directionY=direction.y
+	snapshot.walkingTo=""
+	if is_instance_valid(visits):visits.update_state(snapshot)
+	if is_instance_valid(iso) and iso.visible:
+		iso.predict(local_id,motion.position,direction)
+	else:queue_redraw()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not build_mode and last_sent_direction != Vector2.ZERO:
-		last_sent_direction = Vector2.ZERO
 		movement_input.emit(Vector2.ZERO)
+		last_sent_direction = Vector2.ZERO
 
 func _exit_tree() -> void:
-	if not build_mode and last_sent_direction != Vector2.ZERO:
-		movement_input.emit(Vector2.ZERO)
+	last_sent_direction=Vector2.ZERO
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and can_visit():

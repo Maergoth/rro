@@ -165,9 +165,17 @@ func run() -> void:
 	edit.continue_button.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.training_view),"training"):return
 	game.career_view.controls.title.pressed.emit()
+	await process_frame
+	if not is_instance_valid(game.character_draft.leaving):push_error("Missing draft warning");quit(1);return
+	game.character_draft.leaving.get_ok_button().pressed.emit()
 	if not await check(func():return is_instance_valid(game.title_screen),"back to title from training"):return
 	game.title_screen.play.pressed.emit()
-	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.training_view),"resume training"):return
+	if not await check(func():return is_instance_valid(game.current_editor),"discarded start"):return
+	guide=game.current_editor.guide
+	if guide.step!=guide.BUILD or game.bootstrap.character.appearance.creator:push_error("Draft persisted early");quit(1);return
+	guide.go_to(guide.REVIEW)
+	guide.forward()
+	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.training_view),"fresh training"):return
 	await shot("career-direction")
 	var train=game.career_view.training_view
 	if train.role_id!="" or train.stat_buttons or train.nodes or train.save:quit(1);return
@@ -212,12 +220,16 @@ func run() -> void:
 	await shot("career-skill-info")
 	train.save.pressed.emit()
 	if not await check(func():return is_instance_valid(game.car_picker),"first car"):return
-	game.car_picker.buttons[1].pressed.emit()
+	var first_pick:=0
+	for i in game.car_picker.choices.size():
+		if game.car_picker.choices[i].priceCents<game.car_picker.choices[first_pick].priceCents:first_pick=i
+	game.car_picker.buttons[first_pick].pressed.emit()
+	var car_balance: int=1000000-game.car_picker.choices[first_pick].priceCents
 	await shot("career-car")
 	game.car_picker.buy.pressed.emit()
 	if not await check(func():return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout),"starting gear"):return
 	var store=game.current_editor.guide.loadout
-	if store.shop.wallet.cashCents!=500000 or store.shop.role!="cook" or not store.pending:quit(1);return
+	if store.shop.wallet.cashCents!=car_balance or store.shop.role!="cook" or not store.pending:quit(1);return
 	await shot("career-start-gear")
 	for id in ["earring-pair","towel","nose-ring"]:
 		store.buttons[id].pressed.emit()
@@ -241,6 +253,7 @@ func run() -> void:
 	if store.base.top!=1:quit(1);return
 	store.back()
 	store.buttons["cook-station"].pressed.emit()
+	if store.shop.goods.any(func(item):return item.lootOnly):push_error("An exclusive appeared in the shop");quit(1);return
 	store.buttons["cook-fish-turner"].grab_focus()
 	await shot("career-item")
 	if not is_instance_valid(store.hover_card):quit(1);return
@@ -254,8 +267,22 @@ func run() -> void:
 	store.toggle_ledger()
 	await shot("career-ledger")
 	store.toggle_ledger()
+	var before_checkout: Dictionary={}
+	game.api.get_json("/v1/bootstrap",func(ok: bool,body: Dictionary,_status: int):
+		if ok:before_checkout.merge(body.character))
+	if not await check(func():return before_checkout.has("training"),"draft isolation"):return
+	if before_checkout.appearance.creator or not before_checkout.training.starter or before_checkout.cashCents!=1000000 or before_checkout.styleShop.owned:
+		push_error("Draft changed server before checkout")
+		quit(1)
+		return
+	var balance_due: int=store.shop.wallet.cashCents
 	store.controls.continue_button.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("solo"),"starter"):return
+	if game.bootstrap.character.cashCents!=balance_due or not game.bootstrap.character.appearance.creator or game.bootstrap.character.training.starter:
+		push_error("Draft checkout failed")
+		quit(1)
+		return
+	print("Character, skill points, vehicle, bag and gear saved in one checkout")
 	await shot("career-path")
 	game.career_view.controls.solo.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.first_home,"world"):return
@@ -276,6 +303,8 @@ func run() -> void:
 	await process_frame
 	if not is_instance_valid(game.title_screen) or not game.bootstrap.is_empty():quit(1);return
 	game.title_screen.play.pressed.emit()
+	if not await check(func():return is_instance_valid(game.roster),"character list"):return
+	game.roster.resume.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Skills"),"resume"):return
 	if game.bootstrap.character.homeRegionId!=region:quit(1);return
 	game.show_creator()
@@ -289,6 +318,8 @@ func run() -> void:
 	guide.leave_dialog.get_ok_button().pressed.emit()
 	if not await check(func():return is_instance_valid(game.title_screen),"leave shop"):return
 	game.title_screen.play.pressed.emit()
+	if not await check(func():return is_instance_valid(game.roster),"return to character list"):return
+	game.roster.resume.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Skills"),"resume after shop"):return
 	game.career_view.controls.Skills.pressed.emit()
 	await shot("career-skills")
@@ -415,11 +446,69 @@ func run() -> void:
 	if not await check(func():return game.shift_tasks_completed>0 and not is_instance_valid(game.activity_window),"voluntary ticket payout"):return
 	await create_timer(.4).timeout
 	if tickets.selected_task or is_instance_valid(game.activity_window):push_error("Unwanted next ticket");quit(1);return
+	var worked: String=game.current_shift_id
 	game.request_leave_shift()
 	if not await check(func():return game.current_shift_id=="","departure"):return
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("done"),"earnings"):return
+	if "--loot" in OS.get_cmdline_user_args() and "--render" in OS.get_cmdline_user_args():
+		root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+		root.content_scale_size=Vector2i(1600,900)
 	await shot("career-recap")
+	if not await check_loot(worked):quit(1);return
 	print("Title, options, resume, creator locks, wheel, 21 presets, separate stats and skills, starter car, inventory, clothes, item cards, upkeep, crew selection, globe, property, schedule, crew seat, map, employee roster, preview, explicit start, release, visual play and payout passed.")
 	game.free()
-	await process_frame
+	await create_timer(.2).timeout
 	quit(0)
+
+func check_loot(worked: String) -> bool:
+	var screen=game.career_view
+	var offer: Dictionary=game.bootstrap.loot
+	if not is_instance_valid(screen.loot_card) or offer.shiftId!=worked or not screen.loot_card.photo.texture:
+		push_error("The shift offer or its artwork is missing")
+		return false
+	var before: int=game.bootstrap.character.cashCents
+	screen.controls.done.pressed.emit()
+	if is_instance_valid(screen.sheet) or not screen.controls.loot.visible or game.bootstrap.character.cashCents!=before:
+		push_error("Closing the recap must keep the offer and cash")
+		return false
+	if not "--loot" in OS.get_cmdline_user_args():return true
+	if "--render" in OS.get_cmdline_user_args():
+		# Preview an exclusive using the same catalog. No decision is sent for the preview.
+		var pool: Array=game.bootstrap.content.roleEquipment.items.filter(func(row):return row.rarity=="orange" and "owner" in row.allowedRoleIds)
+		if pool.size()!=1:return false
+		var example: Dictionary=pool.front()
+		screen.data.loot={"roleId":"owner","item":example,"priceCents":example.priceCents,"listPriceCents":example.priceCents,
+			"monthlyCents":example.monthlyCents,"discountPercent":0}
+		screen.show_loot()
+		await shot("career-loot-exclusive")
+		screen.dismiss()
+		screen.data.loot=offer
+	screen.controls.loot.pressed.emit()
+	await shot("career-loot")
+	var card=screen.loot_card
+	if card.offer.id!=offer.id:return false
+	if "--pass" in OS.get_cmdline_user_args() or card.buy.disabled:
+		card.decline.pressed.emit()
+		if not await check(func():return card.result=="pass","decline offer"):return false
+		return not game.bootstrap.loot and game.bootstrap.character.cashCents==before
+	card.buy.pressed.emit()
+	if not await check(func():return card.result=="buy","purchase loot"):return false
+	await shot("career-loot-receipt")
+	if game.bootstrap.loot or game.bootstrap.character.cashCents!=before-int(offer.priceCents):return false
+	card.buy.pressed.emit()
+	if not await check(func():return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout),"open won gear"):return false
+	var store=game.current_editor.guide.loadout
+	var item: Dictionary=offer.item
+	if store.shop.owned(item.id)<1 or store.shop.goods[store.gear_index].id!=item.id or store.shop.role!=offer.roleId:return false
+	if item.lootOnly and store.controls.buy.visible:return false
+	await shot("career-loot-gear")
+	if item.kind=="equipment":
+		if store.controls.equip.disabled:return false
+		store.controls.equip.pressed.emit()
+		if item.id not in store.shop.equipment() or item.artId not in store.shop.equipped_art():return false
+		store.back()
+		store.controls.continue_button.pressed.emit()
+		if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Gear"),"save won gear"):return false
+		if game.bootstrap.loot or not game.bootstrap.inventory.loadouts.any(func(row):return row.itemId==item.id):return false
+	print("Shift loot verified ",item.rarity," ",item.id)
+	return true

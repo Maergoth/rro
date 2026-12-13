@@ -7,6 +7,7 @@ import { createDatabase } from "../dist/server/database.js";
 import { foundRestaurant, getLayout, placeObject, moveObject, repairObject, sellObject } from "../dist/server/layout-service.js";
 import { LiveService } from "../dist/server/live-service.js";
 import { generatePlots } from "../dist/server/plots.js";
+import { visualChallenge } from "../dist/server/visual-tasks.js";
 
 const registry=loadContent();
 function kitchen(t,structure="Furnished") {
@@ -49,6 +50,41 @@ function kitchen(t,structure="Furnished") {
   };
   return {db,live,owner,house,shiftId,hire,send,ticket,read,status,claim,place,cookAway};
 }
+
+test("a delayed turn is scored at the accepted click even if expiry is due at settlement",t=>{
+  const {live,owner,shiftId,read,claim}=kitchen(t);
+  const payload=claim(owner);
+  const frame=(type,issuedAt)=>live.resolveFrame(shiftId,[{account:owner,commands:[
+    {id:randomUUID(),type,shiftId,payload,issuedAt,ageMs:Date.now()-issuedAt},
+  ]}])[0][0];
+  const started=Date.now();
+  assert.equal(frame("kitchen.start",started).result.panActive,true);
+  const row=read(payload.taskId);
+  const {target,tolerance}=visualChallenge(row,JSON.parse(row.context_json));
+  const duration=(target+tolerance+300)*8;
+  // Miss the first collection window. The food is overdone on click,
+  // but an extra second in transit must not convert that miss to a burn.
+  t.mock.timers.tick(duration+1250);
+  const turn=frame("kitchen.turn",started+duration-10);
+  assert.equal(turn.error,undefined);
+  const history=JSON.parse(read(payload.taskId).history_json);
+  assert.equal(history.length,1);
+  assert.equal(history[0].at,started+duration-10);
+  assert.notEqual(history[0].visual.outcome,"Burnt");
+});
+
+test("last call uses the click, even when the batch spans the closing time",t=>{
+  const {live,db,owner,shiftId,ticket,read}=kitchen(t);
+  const taskId=ticket("chef-plate-inspection");
+  const claim=at=>({id:randomUUID(),type:"task.claim",shiftId,payload:{taskId,visual:true},issuedAt:at,ageMs:Date.now()-at});
+  const close=Date.now()+700;
+  db.prepare("UPDATE service_shifts SET closes_at=? WHERE id=?").run(close,shiftId);
+  t.mock.timers.tick(1000);
+  const [[before,after]]=live.resolveFrame(shiftId,[{account:owner,commands:[claim(close-1),claim(close+1)]}],false);
+  assert.equal(before.result.claimed,true);
+  assert.ok(after.error);
+  assert.notEqual(read(taskId).state,"claimed");
+});
 
 test("only installed sear surfaces count, including the starter and NPC ranges",t=>{
   const {db,live,house,status}=kitchen(t);

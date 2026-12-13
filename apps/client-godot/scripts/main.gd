@@ -6,6 +6,10 @@ var api: RroApiClient
 var realtime: RroRealtimeClient
 var store := RroSessionStore.new()
 var bootstrap: Dictionary = {}
+var character_draft
+var roster
+var other_names: Array=[]
+var sound:=preload("res://scripts/sound.gd").new()
 var current_shift_id := ""
 var current_restaurant_id := ""
 var current_role_id := ""
@@ -30,34 +34,44 @@ var wallet_label: Label
 var current_builder: BuilderPalette
 var treasury_label: Label
 var current_site
-var grid_toggle: Button
 var repay: Button
 var owner_shift: Button
 var open_new_site:=false
 var current_inventory_panel: InventoryPanel
 var pending_inventory_catalog: Dictionary = {}
-var selected_builder_object: Dictionary = {}
 var status_label: Label
 var screen_root: Control
 var shift_tasks_completed := 0
 var shift_start_cash := 0
 var shift_start_xp := 0
+var car_xp: Dictionary={}
 var shift_label: Label
 var recap: Dictionary={}
 var debug_console: Control
 var debug_log: RichTextLabel
 var debug_visible := false
 
+func _enter_tree() -> void:
+	if not sound.get_parent():add_child(sound)
+
 func _ready() -> void:
 	get_window().title = "Rush & Revenue Online"
 	preload("res://scripts/video_settings.gd").load_display(get_window())
 	api = RroApiClient.new()
+	api.request_failed.connect(func(_msg: String):sound.play_effect("miss"))
 	add_child(api)
 	api.request_failed.connect(func(msg: String) -> void: show_status(msg); log_debug("[API] " + msg))
 	realtime = RroRealtimeClient.new()
+	realtime.command_rejected.connect(func(_id: String,_message: String):sound.play_effect("miss"))
 	add_child(realtime)
 	realtime.snapshot_received.connect(on_realtime_snapshot)
 	realtime.command_acknowledged.connect(on_command_ack)
+	realtime.command_rejected.connect(func(id: String,msg: String):
+		if is_instance_valid(care_window) and care_window.command==id:care_window.close()
+		if is_instance_valid(guest_orders) and guest_orders.pending==id:guest_orders.failed()
+		if is_instance_valid(activity_window):activity_window.reject_input(id)
+		show_status(msg)
+		log_debug("[WS] "+msg))
 	realtime.realtime_error.connect(func(msg: String):
 		if is_instance_valid(care_window):care_window.close()
 		if is_instance_valid(guest_orders):guest_orders.failed()
@@ -90,7 +104,10 @@ func show_graphics() -> void:
 	video_panel.open(not is_instance_valid(current_editor))
 
 func show_title() -> void:
+	sound.music("awning")
 	clear_screen()
+	character_draft=null
+	other_names=[]
 	nav_stack.clear()
 	bootstrap = {}
 	title_screen = preload("res://scripts/title_screen.gd").new()
@@ -142,6 +159,8 @@ func try_connect() -> void:
 			log_debug("[color=#75c5a7]Server online[/color] — protocol rro.v1")
 			if api.session_token.is_empty():
 				show_login()
+			elif is_instance_valid(title_screen):
+				show_roster()
 			else:
 				load_bootstrap()
 		else:
@@ -211,9 +230,10 @@ func make_theme() -> Theme:
 
 func clear_screen() -> void:
 	for child in get_children():
-		if child != api and child != realtime and child != debug_console: child.queue_free()
+		if child != api and child != realtime and child != debug_console and child != sound: child.queue_free()
 	screen_root = null
 	title_screen = null
+	roster=null
 	career_view=null
 	current_editor=null
 	car_picker=null
@@ -281,7 +301,7 @@ func labeled_rule(label: String) -> HBoxContainer:
 	var row := HBoxContainer.new(); var left := HSeparator.new(); left.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(left); var text := Label.new(); text.text = label; text.add_theme_font_size_override("font_size", 11); text.add_theme_color_override("font_color", Color("819193")); row.add_child(text); var right := HSeparator.new(); right.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(right); return row
 
 func accept_session(data: Dictionary) -> void:
-	api.session_token = str(data.get("sessionToken", "")); store.save_server_url(api.server_url); store.save_token(api.session_token); load_bootstrap()
+	api.session_token = str(data.get("sessionToken", "")); store.save_server_url(api.server_url); store.save_token(api.session_token); show_roster()
 
 var nav_stack: Array[Callable] = []
 var first_character:=false
@@ -291,7 +311,28 @@ var open_team_after_home:=false
 const SUPPLY_PATH="res://runtime3d/supplier.gd"
 const CREATOR_PATH="res://runtime3d/fitting.gd"
 
-func load_bootstrap() -> void:
+func show_roster() -> void:
+	api.get_json("/v1/characters",func(ok: bool,listing: Dictionary,code: int):
+		if not ok:
+			if code in [401,403]:
+				store.clear()
+				api.session_token=""
+				show_login()
+			elif is_instance_valid(title_screen):title_screen.retry("Couldn’t load characters. Press Play to retry.")
+			else:show_status("Couldn’t load characters.")
+			return
+		other_names=[]
+		if listing.characters.size()==1 and listing.characters[0].starter and not listing.characters[0].appearance.get("creator"):
+			load_bootstrap()
+			return
+		clear_screen()
+		nav_stack.clear()
+		bootstrap={}
+		roster=preload("res://scripts/character_list.gd").new()
+		add_child(roster)
+		roster.setup(self,listing))
+
+func load_bootstrap(new_character:=false, gear: Dictionary={}) -> void:
 	api.get_json("/v1/bootstrap", func(ok: bool, data: Dictionary, code: int) -> void:
 		if not ok:
 			if code in [401, 403]:
@@ -302,15 +343,14 @@ func load_bootstrap() -> void:
 				show_login(); show_status("Could not load the game right now. Your saved session was kept; retry when the server is available.")
 			return
 		bootstrap = data
+		character_draft=preload("res://scripts/character_draft.gd").new(self)
+		if new_character:character_draft.start_new()
 		var character: Dictionary = bootstrap.get("character", {})
 		if (first_character or (character.training.starter and not character.appearance.creator)) and ResourceLoader.exists(CREATOR_PATH):
 			first_character=false
 			show_creator()
 		elif character.get("startingCar",{}).get("pending",false):
-			clear_screen()
-			car_picker=preload("res://scripts/starting_car.gd").new()
-			add_child(car_picker)
-			car_picker.setup(self)
+			choose_starting_car()
 		elif character.get("styleShop",{}).get("pending",false) and not character.training.starter:
 			open_studio(CREATOR_PATH,false,true)
 		elif character.training.starter or character.chooseTeam:
@@ -323,7 +363,17 @@ func load_bootstrap() -> void:
 			show_region_select()
 		else:
 			show_home()
+			if gear and gear.character==character.id:
+				navigate_to(show_inventory)
+				if is_instance_valid(current_editor) and is_instance_valid(current_editor.guide.loadout):
+					current_editor.guide.loadout.reveal_item(gear.role,gear.item)
 	)
+
+func choose_starting_car() -> void:
+	clear_screen()
+	car_picker=preload("res://scripts/starting_car.gd").new()
+	add_child(car_picker)
+	car_picker.setup(self)
 
 func show_start_steps() -> void:
 	clear_screen()
@@ -365,6 +415,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if is_instance_valid(roster):
+			roster.leave()
+			get_viewport().set_input_as_handled()
+			return
 		if bootstrap.is_empty():
 			show_title()
 			get_viewport().set_input_as_handled()
@@ -387,6 +441,7 @@ func show_region_select() -> void:
 	show_market_screen(true)
 
 func show_market_screen(first_home: bool) -> void:
+	sound.music("awning")
 	clear_screen()
 	career_view=preload("res://scripts/career_view.gd").new()
 	add_child(career_view)
@@ -398,6 +453,7 @@ func set_home_region(region_id: String) -> void:
 	)
 
 func show_home() -> void:
+	sound.music("awning")
 	if not bootstrap.character.homeRegionId:
 		show_region_select()
 		return
@@ -457,6 +513,7 @@ func join_shift(shift_id: String, kind: String, role_id: String) -> void:
 		guest_restriction = data.get("guestRestriction","")
 		timed_shift = data.get("timedService",false)
 		shift_uses=data.get("uses",{})
+		car_xp=data.carXp if data.get("carXp") else {}
 		current_shift_id = shift_id; current_restaurant_id = str(data.get("restaurantId", "")); presence_kind = kind; current_role_id = "" if kind=="guest" else str(data.get("roleId",role_id)); latest_snapshot = data.get("snapshot", {})
 		realtime.connect_world(api.server_url, api.session_token); realtime.subscribe(shift_id); show_shift()
 	)
@@ -499,17 +556,16 @@ func begin_activity(ticket: Dictionary) -> void:
 
 
 func show_shift() -> void:
+	sound.music("service")
+	sound.play_effect("door")
 	var title := str(latest_snapshot.get("restaurant", {}).get("name", "Live restaurant"))
 	var root := make_shell(title)
+	var action_bar:=preload("res://scripts/action_bar.gd").new()
+	add_child(action_bar)
+	action_bar.setup(realtime)
 	var strip := HBoxContainer.new(); strip.name="ServiceStrip"; root.add_child(strip)
 	var state := Label.new(); state.name="Clock"; state.text = duty_clock(); state.size_flags_horizontal = Control.SIZE_EXPAND_FILL; state.add_theme_color_override("font_color", Color("80cdb1")); strip.add_child(state)
 	shift_label=state
-	if RestaurantFloor.IsoRoom.available():
-		var switch_view:=Button.new()
-		switch_view.text="Overhead floor"
-		switch_view.pressed.connect(func() -> void:
-			switch_view.text="Overhead floor" if current_floor.toggle_iso() else "3D floor")
-		strip.add_child(switch_view)
 	if presence_kind=="employee" and (current_role_id=="chef" or latest_snapshot.restaurant.ownerCharacterId==bootstrap.character.id):
 		var menu:=Button.new()
 		menu.text="Edit menu"
@@ -518,7 +574,14 @@ func show_shift() -> void:
 	if presence_kind=="employee":strip.add_child(crew_button(current_restaurant_id))
 	var leave := Button.new(); leave.text = "Clock out" if presence_kind=="employee" else "Leave"; leave.pressed.connect(request_leave_shift); strip.add_child(leave)
 	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(split)
-	current_floor = RestaurantFloor.new(); current_floor.custom_minimum_size = Vector2(600, 480); current_floor.size_flags_horizontal = Control.SIZE_EXPAND_FILL; current_floor.set_content(bootstrap.get("content", {})); current_floor.set_snapshot(latest_snapshot); current_floor.movement_input.connect(send_movement); split.add_child(current_floor)
+	current_floor = RestaurantFloor.new()
+	current_floor.local_id=str(bootstrap.character.id)
+	current_floor.custom_minimum_size = Vector2(600, 480)
+	current_floor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	current_floor.set_content(bootstrap.get("content", {}))
+	current_floor.set_snapshot(latest_snapshot)
+	current_floor.movement_input.connect(send_movement)
+	split.add_child(current_floor)
 	if RestaurantFloor.IsoRoom.available():current_floor.toggle_iso()
 	var panel := PanelContainer.new(); panel.custom_minimum_size.x = 390; split.add_child(panel)
 	if presence_kind == "employee":
@@ -550,22 +613,36 @@ func show_shift() -> void:
 
 
 func duty_clock() -> String:
-	return ("Guest" if presence_kind=="guest" else "Employee   ·   "+current_role_id.capitalize())+"    ·    "+shift_clock()
+	var clock:=("Guest" if presence_kind=="guest" else "Employee   ·   "+current_role_id.capitalize())+"    ·    "+shift_clock()
+	if car_xp and presence_kind=="employee":
+		var left:=int(car_xp.until)-int(latest_snapshot.get("serverTime",0))
+		if left>0:clock+="    ·    Car +%d%% character XP   %dm"%[car_xp.percent,ceili(left/60000.)]
+	return clock
 
 func shift_clock() -> String:
 	if latest_snapshot.get("shift",{}).get("state")=="closing":
 		var work: Dictionary=latest_snapshot.cleanup
 		return "Closing    ·    %d on duty    ·    $%.2f/min    ·    $%.2f extra"%[work.workers,work.perMinuteCents/100.,work.overtimeCents/100.]
 	var closes:=int(latest_snapshot.get("shift",{}).get("closesAt",0))
-	var left:=maxi(0,ceili((closes-Time.get_unix_time_from_system()*1000.0)/1000.0))
+	var now: int=Time.get_ticks_msec()+realtime.clock_offset if realtime.authenticated else int(latest_snapshot.get("serverTime",0))
+	var left:=maxi(0,ceili((closes-now)/1000.0))
 	return "%02d:%02d:%02d remaining"%[floori(left/3600.),floori(left/60.)%60,left%60]
 
 func send_movement(direction: Vector2) -> void:
-	if not current_shift_id.is_empty(): realtime.send_command("move", current_shift_id, {"x": direction.x, "y": direction.y})
+	if current_shift_id.is_empty() or not is_instance_valid(current_floor) or not realtime.connection_started:return
+	var motion=current_floor.motion
+	if motion.pending.size()>=180:return
+	if direction==Vector2.ZERO and current_floor.last_sent_direction==Vector2.ZERO:return
+	var before: Vector2=motion.position
+	motion.sample(direction)
+	sound.footsteps(before.distance_to(motion.position))
+	realtime.queue_motion(current_shift_id,direction,motion.sequence)
+	if direction==Vector2.ZERO:current_floor.last_sent_direction=Vector2.ZERO
 
 func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	if str(snapshot.get("shift", {}).get("id", "")) != current_shift_id: return
 	latest_snapshot = snapshot
+	sound.warnings(snapshot,bootstrap.character.id)
 	if is_instance_valid(shift_label):
 		shift_label.text=duty_clock()
 		if snapshot.shift.state=="closing":
@@ -599,6 +676,9 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 		if not current_task_panel.selected_task.is_empty():current_task_panel.select_task(current_task_panel.selected_task)
 	if result.has("score"):
 		var score := int(result.get("score", 0))
+		if result.get("growth",{}).get("rankUp"):sound.play_effect("rank")
+		elif score<55:sound.play_effect("miss")
+		elif result.get("completed"):sound.play_effect("complete")
 		var grade := "S" if score >= 95 else ("A" if score >= 85 else ("B" if score >= 70 else ("C" if score >= 55 else "F")))
 		if bool(result.get("completed", false)): shift_tasks_completed += 1
 		var progress:=""
@@ -611,20 +691,37 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 				node.rank=g.rank
 				progress="    ·    +%d %s XP    ·    %d / 100 XP"%[g.amount,node.label,int(g.xp)%100]
 				if g.rankUp:progress+="    ·    +1 skill point"
+		if result.get("carBonus"):progress+="    ·    Car +%d character XP"%result.carBonus
 		show_status("%s  %d/100   ·   %s"%[grade,score,result.get("outcome","resolved")]+progress)
 		log_debug("[TASK] Score %d (%s) — %s" % [score, grade, result.get("outcome", "")])
 	elif result.has("message"): show_status(str(result.message))
 	elif result.has("error"): show_status(str(result.get("error", {}).get("message", "Error")))
 
+var leaving_shift:=false
+
 func request_leave_shift() -> void:
+	if leaving_shift:return
 	if current_shift_id.is_empty(): leave_shift_ui(); return
+	# A final action cannot race the HTTP leave and lose the player's payout.
+	var leaving:=current_shift_id
+	leaving_shift=true
+	if is_instance_valid(current_floor):current_floor.set_process(false)
+	var until:=Time.get_ticks_msec()+4000
+	while realtime.has_inputs() and Time.get_ticks_msec()<until:
+		await get_tree().process_frame
+	if leaving!=current_shift_id:
+		leaving_shift=false
+		return
 	api.post_json("/v1/shifts/%s/leave" % current_shift_id, {}, func(ok: bool, _data: Dictionary, _code: int) -> void:
+		leaving_shift=false
+		if is_instance_valid(current_floor):current_floor.set_process(true)
 		if ok: show_shift_summary()
 	)
 
 func show_shift_summary(finished:=false) -> void:
 	if current_shift_id.is_empty():return
-	recap={"finished":finished,"role":current_role_id if current_role_id!="" else presence_kind,
+	sound.play_effect("credit")
+	recap={"shiftId":current_shift_id,"finished":finished,"role":current_role_id if current_role_id!="" else presence_kind,
 		"restaurant":latest_snapshot.get("restaurant",{}).get("name","Restaurant"),
 		"closing":latest_snapshot.get("shift",{}).get("state")=="closing","cleanup":latest_snapshot.get("cleanup",{}),
 		"tasks":shift_tasks_completed,"cash":shift_start_cash,"xp":shift_start_xp}
@@ -637,6 +734,7 @@ func leave_shift_ui() -> void:
 	realtime.close(); current_shift_id = ""; current_restaurant_id = ""; latest_snapshot = {}; load_bootstrap()
 
 func show_my_restaurant() -> void:
+	sound.music("blueprint")
 	var owned: Array = bootstrap.get("ownedRestaurants", [])
 	if owned.is_empty(): show_found_restaurant(); return
 	var restaurant: Dictionary = owned[0]; current_restaurant_id = str(restaurant.get("id", ""))
@@ -664,28 +762,22 @@ func show_my_restaurant() -> void:
 	)
 	service_actions.add_child(owner_shift)
 	service_actions.add_child(crew_button(current_restaurant_id))
-	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(split)
-	current_floor = RestaurantFloor.new(); current_floor.custom_minimum_size = Vector2(580, 440); current_floor.size_flags_horizontal = Control.SIZE_EXPAND_FILL; current_floor.set_content(bootstrap.get("content", {})); current_floor.set_build_mode(true); current_floor.build_action_requested.connect(handle_build_action)
-	current_floor.object_selected.connect(func(object: Dictionary) -> void:
-		selected_builder_object = object
-		if is_instance_valid(current_builder): current_builder.set_selected_object(object)
-	)
-	split.add_child(current_floor)
-	var panel := PanelContainer.new(); panel.custom_minimum_size.x = 390; split.add_child(panel); current_builder = BuilderPalette.new(); current_builder.set_content(bootstrap.get("content", {})); current_builder.tool_selected.connect(func(tool: String, id: String) -> void: current_floor.select_tool(tool, id)); current_builder.repair_selected_requested.connect(repair_selected_builder_object); current_builder.sell_selected_requested.connect(sell_selected_builder_object); current_builder.expand_requested.connect(expand_builder); panel.add_child(current_builder)
+	var studio:=HBoxContainer.new()
+	studio.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	studio.add_theme_constant_override("separation",10)
+	root.add_child(studio)
+	var palette:=PanelContainer.new()
+	studio.add_child(palette)
 	current_site=preload("res://scripts/site_editor.gd").new()
-	current_site.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	current_site.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	current_site.custom_minimum_size=Vector2(670,420)
 	current_site.edit.connect(handle_build_action)
-	root.add_child(current_site)
-	split.visible=false
-	grid_toggle=Button.new()
-	grid_toggle.text="Floor plan & furniture"
-	grid_toggle.pressed.connect(func():
-		current_site.visible=not current_site.visible
-		split.visible=not current_site.visible
-		grid_toggle.text="Floor plan & furniture" if current_site.visible else "3D property"
-		if current_site.visible:current_site.frame.call_deferred())
-	service_actions.add_child(grid_toggle)
+	studio.add_child(current_site)
+	current_builder=BuilderPalette.new()
+	current_builder.content=bootstrap.content
+	current_builder.site=current_site
+	current_builder.tool_selected.connect(current_site.pick_tool)
+	palette.add_child(current_builder)
 	var borrow:=Button.new()
 	borrow.text="Borrow $1,000   ·   %.1f%% APR"%(bootstrap.career.aprBps/100.)
 	borrow.pressed.connect(func():current_site.apply_edit("lot",{"action":"borrow"}))
@@ -694,7 +786,7 @@ func show_my_restaurant() -> void:
 	repay.pressed.connect(func():current_site.apply_edit("lot",{"action":"repay"}))
 	service_actions.add_child(repay)
 	api.get_json("/v1/restaurants/%s/layout" % current_restaurant_id, func(ok: bool, data: Dictionary, _code: int) -> void:
-		if ok and is_instance_valid(current_floor): update_plan(data)
+		if ok and is_instance_valid(current_site): update_plan(data)
 	)
 
 var property_market
@@ -719,6 +811,7 @@ func handle_build_action(action: String, payload: Dictionary) -> void:
 		"parking","lot","expand":api.post_json("/v1/restaurants/%s/layout/%s"%[current_restaurant_id,action],payload,build_response)
 		"fitting":api.post_json("/v1/restaurants/%s/layout/objects/%s/fitting"%[current_restaurant_id,payload.id],payload,build_response)
 		"sell":api.delete_json("/v1/restaurants/%s/layout/objects/%s"%[current_restaurant_id,payload.id],build_response)
+		"repair":repair_selected_builder_object(payload.id)
 		"floor": api.patch_json("/v1/restaurants/%s/layout/floor" % current_restaurant_id, payload, build_response)
 		"wall": api.put_json("/v1/restaurants/%s/layout/walls" % current_restaurant_id, payload, build_response)
 		"place": api.post_json("/v1/restaurants/%s/layout/objects" % current_restaurant_id, payload, build_response)
@@ -727,21 +820,23 @@ func handle_build_action(action: String, payload: Dictionary) -> void:
 
 func update_plan(data: Dictionary) -> void:
 	if not is_instance_valid(current_builder):return
-	current_floor.set_layout(data)
 	current_builder.set_layout(data)
 	if is_instance_valid(current_site):
-		current_site.apply_layout(data,bootstrap.content.furniture)
+		current_site.apply_layout(data,bootstrap.content.furniture,bootstrap.content.construction)
 		owner_shift.disabled=data.width==0 or (bootstrap.opening!=null and not bootstrap.opening.open)
 		if bootstrap.opening and not bootstrap.opening.open:owner_shift.text="Closed today"
-		grid_toggle.disabled=data.width==0
 		repay.disabled=data.debtCents==0
 		repay.text="Repay $%.2f"%(minf(100000.,data.debtCents)/100.)
 		treasury_label.text="%s    ·    %s    ·    Form %d    Function %d    ·    Treasury $%.2f    ·    Owner debt $%.2f"%[bootstrap.ownedRestaurants[0].name,data.lot.area,data.lot.form,data.lot.function,data.treasuryCents/100.,data.debtCents/100.]
 
 func build_response(ok: bool, data: Dictionary, _code: int) -> void:
-	if ok and is_instance_valid(current_floor):
+	if ok:sound.play_effect("build")
+	if ok and is_instance_valid(current_site):
 		update_plan(data.get("layout", data))
-		show_status("Layout saved.")
+		var total: int=data.get("costCents",-data.get("refundCents",0))
+		var summary: String="Treasury   ·   −"+current_site.cash(total) if total>0 else "Treasury   ·   +"+current_site.cash(-total) if total<0 else "Layout saved"
+		current_site.say(summary)
+		show_status("")
 	elif not ok:
 		var msg: String=data.get("error",{}).get("message","Could not save layout.")
 		show_status(msg)
@@ -749,23 +844,8 @@ func build_response(ok: bool, data: Dictionary, _code: int) -> void:
 			current_site.pending=false
 			current_site.say(msg)
 
-func sell_selected_builder_object() -> void:
-	if selected_builder_object.is_empty(): show_status("Select a placed object first."); return
-	api.delete_json("/v1/restaurants/%s/layout/objects/%s" % [current_restaurant_id, selected_builder_object.get("id", "")], func(ok: bool, data: Dictionary, _code: int) -> void:
-		if ok: selected_builder_object = {}; update_plan(data.get("layout", {})); show_status("Object sold back at its wear-adjusted recovery value.")
-	)
-
-func repair_selected_builder_object() -> void:
-	if selected_builder_object.is_empty(): show_status("Select a worn or broken object first."); return
-	api.post_json("/v1/restaurants/%s/layout/objects/%s/repair" % [current_restaurant_id, selected_builder_object.get("id", "")], {}, func(ok: bool, data: Dictionary, _code: int) -> void:
-		if ok:
-			selected_builder_object = {}
-			update_plan(data.get("layout", {}))
-			show_status("Furniture restored for $%.2f from restaurant treasury." % (float(data.get("costCents", 0)) / 100.0))
-	)
-
-func expand_builder(add_width: int, add_height: int) -> void:
-	api.post_json("/v1/restaurants/%s/layout/expand" % current_restaurant_id, {"addWidth": add_width, "addHeight": add_height}, build_response)
+func repair_selected_builder_object(id: String) -> void:
+	api.post_json("/v1/restaurants/%s/layout/objects/%s/repair" % [current_restaurant_id, id], {}, build_response)
 
 func show_creator() -> void:
 	open_studio(CREATOR_PATH)
@@ -774,6 +854,7 @@ func show_supplier() -> void:
 	open_studio(SUPPLY_PATH)
 
 func open_studio(path: String, garage:=false, loadout:=false) -> void:
+	sound.music("blueprint")
 	clear_screen()
 	var canvas:=preload("res://scripts/studio_canvas.gd").new()
 	add_child(canvas)
@@ -786,6 +867,7 @@ func open_studio(path: String, garage:=false, loadout:=false) -> void:
 	if path==CREATOR_PATH:
 		editor.first_setup=bootstrap.character.training.starter
 		editor.guide=preload("res://scripts/creator.gd").new()
+		editor.guide.checkout=character_draft
 		editor.guide.inventory_entry=loadout
 		editor.guide.leave.connect(show_title)
 		editor.guide.graphics_requested.connect(show_graphics)

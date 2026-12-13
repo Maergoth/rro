@@ -87,6 +87,7 @@ export interface FurnitureDefinition {
 
 export type RoleEquipmentKind = "equipment" | "consumable";
 export type RoleEquipmentTier = "basic" | "professional" | "specialist" | "premium";
+export type WorkRarity = "green" | "blue" | "purple" | "orange";
 
 export interface RoleEquipmentSlotDefinition {
   id: string;
@@ -96,6 +97,9 @@ export interface RoleEquipmentSlotDefinition {
 
 export interface RoleEquipmentDefinition {
   id: string;
+  artId: string;
+  rarity: WorkRarity;
+  lootOnly: boolean;
   name: string;
   description: string;
   iconId: string;

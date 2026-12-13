@@ -4,6 +4,12 @@ Career is the only player flow. The shared world owns the addresses, competing r
 
 Use [the regional campaign](design/CAMPAIGN.md) to trace how a station task changes the next contested arrival. [Restaurant flow](design/RESTAURANT_FLOW.md) proposes how to connect the roles more closely. A visitor today joins an open restaurant in their region of employment. The travel timer in C04 is a design experiment.
 
+## Account and save rules
+
+A new account receives $10,000. **Play** opens creation on the first run and [Your characters](../artwork/review/career-characters.png) on return. Switch from home through Settings, after leaving any live shift. Each worker keeps their own appearance, equipment, vehicles, XP, job and property. Every personal purchase, monthly item bill and paycheck changes the account balance. A new character can spend prior earnings. Adding a worker never grants another starting balance. Restaurant funds belong to the business.
+
+Name the character on **Review**. Changes stay on the client through skills, commute and shopping. The amount shown while shopping is a projection. **Create character · Save & continue** submits all choices together. Later customization has its own Save. Rejecting any item, name, draft revision or final appearance rolls back the transaction. A rejected draft stays editable. Leaving without saving restores the prior server state. Display and [sound](../artwork/review/career-sound.png) preferences save separately on the device. F8 mutes only the game.
+
 ## Graphics and display
 
 Open **Options** on the title screen, **Graphics** in the creator or **Settings → Graphics & display** from home. Rotate the preview to see whether a chair casts a shadow across the boards. In the creator the current outfit stays visible. Adjustments apply immediately and persist in `user://display.cfg` independently of the career database.
@@ -23,10 +29,10 @@ Up to four point lights use pendant positions where available, with overhead lig
 
 ## Play a five-person opening
 
-1. Open **Play.cmd** and select **Play** on the title screen. A fresh profile opens at character creation. A returning profile resumes its career. Repeat on this PC for another local profile in this world. Each active window has its own profile. The next window takes the first available slot. Closing the last window stops the process. The world and profiles persist in `data/career.sqlite`.
-2. **Appearance** previews one category at a time on the live model at 150% head scale. Choose from two builds, 14 skin tones, 20 numbered faces and 24 free hair choices. Hair and casual clothes each have primary and secondary colors. Lock fields to preserve them during randomization. Use **Undo** or edit a row in **Review**. Save the look with the full $10,000 wallet. There is no shop during creation. **Back to title** is available throughout setup. Cancel the dialog to keep editing or confirm to discard unfinished edits. Play resumes from the last saved step.
-3. **Starting role** shows seven kinds of work. Pick one before seeing stats. Choose one of its three presets, edit two strengths on **Stats**, then spend the five shared skill points on **Skills**. **Other roles** lets a player mix trees. Confirm the draft once. See [starting builds](#draft-a-starting-build).
-4. **First car** is required for a fresh character. After that purchase, **Starting gear** opens for the duty with the largest investment. Compare the effects and monthly costs of work gear, casual clothing and accessories. Continue to the crew step even if you buy nothing else. See [personal equipment](#choose-a-car-and-gear).
+1. Open **Play.cmd** and select **Play** on the title screen. A fresh profile opens at character creation. A returning player selects a character or creates another. Repeat on this PC for another local profile in this world. Each active window has its own profile. The next window takes the first available slot. Closing the last window stops the process. The world and profiles persist in `data/career.sqlite`.
+2. **Appearance** previews one category at a time on the live model at 150% head scale. Choose from two builds, 14 skin tones, 20 numbered faces and 24 free hair choices. Hair and casual clothes each have primary and secondary colors. Lock fields to preserve them during randomization. Use **Undo** or edit a row in **Review**. Enter the name on Review. Shopping follows skills. **Back to title** lets you discard unfinished changes or keep editing.
+3. **Starting role** shows seven kinds of work. Pick one before seeing stats. Choose one of its three presets, edit two strengths on **Stats**, then spend the five shared skill points on **Skills**. **Other roles** lets a player mix trees. Keep the choices in the draft until gear selection ends. See [starting builds](#draft-a-starting-build).
+4. **Choose your commute** compares six randomly selected cars. **Walk** keeps all your cash at any balance. After choosing a commute, **Starting gear** opens for the duty with the largest investment. Compare the effects and monthly costs of work gear, casual clothing and accessories. Confirm the draft here before choosing a crew, even if you buy nothing. See [personal equipment](#choose-a-car-and-gear).
 5. One person selects **Create crew**, picks a home region, then clicks the invite code to copy it. The other four choose **Join crew** and enter it. Pick the same home region for local work and regular visits. A solo starter can use **Group up** at home later. Joining keeps each person's wallet, vehicle and gear separate.
 6. On **World**, choose a region and open **Explore** or **District map**. Select a building to compare its staff and guest draw. The leader can select a vacant home address and use **Explore this site** to buy a property. A furnished rural site costs at most $3,194 down. A financed purchase takes 20% rounded up to a cent. Only the owner signs for the balance. Confirm the address, then check opening days. A vacant plot needs a room before service.
 7. In **Group up**, review the restaurant and select a duty. **Ready** accepts a job for a teammate and holds one seat for ten minutes. The owner opens a whole-hour shift. Each ready friend presses **Clock in**. A missing person never blocks the start. A player may clock out and return on a different free duty. **Change duty** releases a reservation. Leaving a group and quitting a job are separate operations.
@@ -44,6 +50,19 @@ Read the building's rating, sanitation and guest draw alongside the number of NP
 **Staff** lists jobs. A player house lists its owner and active hires. Each NPC house starts with a stable named owner, Cook and Server. Its concept and floor area determine additional roles. A human hire replaces a generated employee in the matching role where possible. Quitting restores the original staff when no other hire fills that job. Clocking out or temporarily covering a different duty leaves the public job unchanged. Open **Group up** for reservations and use the shift itself to check live duty coverage.
 
 An unemployed worker can select **Choose a job**, pick one of six employee roles and accept it immediately. Joining a different employer first requires quitting the current one. A worker can **Clock in** at their own workplace. An owner opens **My restaurant**. **Visit as guest** requires a serving venue. Joining a visit and paying for pressure are separate actions. See [the visitor rules](design/SERVICE.md#s11--purchase-a-rival-challenge--career).
+
+## Design the restaurant
+
+The owner opens **My restaurant**. A friend covering Business can run service while the owner works another station. Construction rights and loan controls stay with the owner. Each successful edit affects the restaurant treasury. Dragging a preview costs nothing. Releasing a valid placement commits the edit. **Esc** or right-click cancels a preview.
+
+1. On vacant land use **Build first room** to choose a size. The smallest is 4 × 4 m, or 64 half-metre cells at $18 each. Select a red obstacle to see the clearance price. Click the quoted option to pay.
+2. Drag a mint edge or its arrow east or south to add up to 6 m in half-metre steps. Check added area and cost before releasing. A blocked preview names the obstacle, bay or property limit. Keep both approaches to the automatic connecting door clear.
+3. **Focus restaurant** brings the interior closer. Use the wheel to zoom, middle-drag to pan, **Q / E** to rotate, and **Home** or **Fit** to reframe the property. **Anchors** toggles the attachment markers.
+4. Choose **Floors** and drag a rectangle. Choose **Walls** and draw along a grid line. An opening tool places one door, arch or window per click. Only changed tiles and wall segments count toward the price. Painting across a protected doorway fails as one transaction.
+5. Search **Build & furnish** by name, category or tier. Click an item and then a location, or drag the card onto the floor. **R** turns the preview. The footprint turns red on a conflict. Click an installed piece for move, turn, repair when needed, or sale at the quoted refund. The kitchen count reflects working equipment. Choose **Patio** for outside items. Click for styles, or drag to place the base style.
+6. Click a parking space and choose **Standard** for $48 or **Accessible** for $85. Changing the designation costs the new marking price. **Remove bay** frees the land without a refund and clears any older fittings together. Move the vehicle home first if the space is occupied.
+
+**Acceptance check.** Start with a 24 × 16 building. Drag east by 1.5 m. The preview adds 48 cells, or 12 m², for $864. Release and check for the new connection. Drag south across a marked bay. Verify the blocked preview, unchanged treasury and original footprint. Run `node tools/three/try-restaurant.mjs --test --design --render` in a staged source checkout for this check and catalog placement.
 
 ## Play or return a ticket
 
@@ -98,23 +117,67 @@ Read the preset names left to right. The [training screen](../apps/client-godot/
 
 1. **Stats** shows the chosen duty's five weighted stats plus mastery. Pick two strengths from the five. Selecting a third replaces the oldest. The two strengths start at 75 and the remaining six character attributes start at 50. Role level and skill investment determine mastery.
 2. **Skills** shows Fundamentals and the three branches. Show only the first three nodes per branch. Their costs are 1, 1 and 2 skill points. Reaching the fourth would cost six in total. Removing a prerequisite removes its dependent selections. Keep choices when switching trees with **Other roles**. All trees draw from the same five skill points. **Clear skills** refunds the draft. **Restore preset** reloads its skill selections without changing the two strengths.
-3. **Next → First car** submits both strengths and all skill IDs in prerequisite order. Reject duplicates, missing prerequisites, a stale budget or a total other than five. A rejection spends nothing. The duty with the most skill points becomes the starting duty. On a tie the first selected tied duty opens in the shop and the class reads All-rounder. Any available duty remains playable.
+3. **Next → First car** keeps both strengths and all skill IDs in the local draft. Check prerequisites again at final checkout. Reject duplicates, missing prerequisites, a stale budget or a total other than five. A rejection spends nothing. The duty with the most skill points becomes the starting duty. On a tie the first selected tied duty opens in the shop and the class reads All-rounder. Any available duty remains playable.
 
 For a mixed build, select the first two Cook fundamentals, the first two Server fundamentals and the first Business fundamental. Expect two skill points in Cook, two in Server and one in Business. The gear screen starts on Cook. The player can still clock in as a Dishwasher.
 
 ## Choose a car and gear
 
-The [first car](../apps/server/src/starting-car.ts) is a one-time discounted purchase. Store the selected model in the personal garage. The monthly charge uses the regular list price. A parked car contributes Form to other delivery offers. Dispatching it removes that display bonus until it returns. Function determines route access and travel time.
+Each new character sees six [first car offers](../apps/server/src/starting-car.ts), sorted by price. A server seed keeps the offers stable across reloads. Draw two cars up to $4,500, three more up to $10,000 and one new car above $10,000. Prioritize two affordable picks if the account has spent some of its starting funds. With only $1,800 to $2,549.99 left, include the city car. An account with savings can fund the premium model. Validate the selected offer and the wallet again at final checkout.
 
-| Car | Price | Wallet after purchase | Form / Function | Monthly | Per delivery |
+| Car | Price | Age in years | Monthly maintenance | Form / Function | Per delivery |
 | --- | --- | --- | --- | --- | --- |
-| Switchback rally hatch | $4,500 | $5,500 | 4 / 4 | $76 | $4.45 |
-| Highpass trail SUV | $5,000 | $5,000 | 3 / 6 | $86.50 | $6.45 |
-| Riviera open speedster | $5,500 | $4,500 | 7 / 1 | $92 | $7.50 |
+| Puddlejumper city car | $1,800 | 15 | $175 | 2 / 2 | $1.90 |
+| Boardwalk surf wagon | $2,550 | 13 | $153 | 4 / 5 | $4.80 |
+| Nightshift street coupe | $3,200 | 11 | $131 | 5 / 2 | $5.25 |
+| Redline muscle coupe | $3,900 | 9 | $109 | 5 / 3 | $8.20 |
+| Switchback rally hatch | $4,500 | 6 | $76 | 4 / 4 | $4.45 |
+| Highpass trail SUV | $5,000 | 5 | $65 | 3 / 6 | $6.45 |
+| Riviera open speedster | $5,500 | 4 | $54 | 7 / 1 | $7.50 |
+| Stardust finned cruiser | $6,750 | 3 | $43 | 6 / 2 | $7.60 |
+| Comet electric fastback | $8,000 | 2 | $32 | 5 / 4 | $2.25 |
+| Meridian grand tourer | $9,650 | 1 | $21 | 6 / 3 | $6.40 |
+| Vesper wedge supercar | $12,800 | 0 | $10 | 8 / 1 | $10.30 |
+| Zenith track special | $18,500 | 0 | $10 | 9 / 1 | $12.54 |
 
-Resume an outstanding car offer or the unfinished gear step on return. Existing builds keep their vehicles. An older character who already owns a car or lacks the minimum $4,500 at first training skips the offer. The gear step allows three independent choices.
+**Walk** is a free option at any balance. A walker can buy a personal car later in the garage. Until then they have no vehicle bill, personal deliveries or commute bonus. A purchased starter car costs $10 per month plus $11 for each year of age at purchase. Save this rate with the car. Existing builds keep their vehicles and rates.
 
-**Work gear.** The catalog has 45 items. Each duty has four primary slots. Check ownership, eligible duty, required level and slot. Read the item's `roleStats` for the ticket's duty, including when covering another station. Each item raises one of that duty's five stats. Basic gives +8, professional +10, specialist +13 and premium +16. A shared tool can affect a different stat on another duty. Equipped items apply on each matching action.
+At the first clock-in of each shift, record the selected personal car. Each Form and Function point adds 1% personal XP for work completed during that employee’s first hour. A Switchback adds 8%. Carry fractional rewards between tasks. Changing cars, switching roles or reconnecting keeps the original rate and deadline. A parked car contributes Form to other delivery offers. Dispatching it removes that display bonus until it returns. Function determines route access and travel time.
+
+The gear step allows three independent choices.
+
+**Work gear.** The [catalog](../packages/game-data/core/role-equipment.json) has 45 shop items and 14 limited editions. Each duty has four primary slots. Check ownership, eligible duty, required level and slot. Read the item's `roleStats` for the duty performing the action, including when covering another station. A shared tool can affect a different stat on another duty. Basic items are green (+8). Blue items are professional (+10), specialist (+13) or premium (+16).
+
+### Shift loot
+
+A working player earns one [private offer](../artwork/review/career-recap.png) per shift by performing at least one scored step. Helping another station counts. The first step sets the duty used to pick the item. A miss still counts if the player performed the action. An automatic burn or an abandoned pan alone does not qualify. Guests, idle workers, practice and rehearsals earn no offers.
+
+| Grade | Base chance | Purchase |
+| --- | ---: | --- |
+| Green · Uncommon | 55% | 35% off normal gear |
+| Blue · Rare | 30% | 25% off normal gear |
+| Purple · Epic | 12% | Exclusive item with +22 to a duty stat |
+| Orange · Legendary | 3% | Exclusive item with +30 to a duty stat |
+
+Clock out to see the offer next to pay and XP. **Buy** charges the shared wallet and adds one item to this character. **Pass** declines it permanently. Close the panel to decide later through **Shift loot** at home. The next earned offer replaces it. The item costs no money until purchase. Upkeep uses the list price.
+
+The [server](../apps/server/src/shift-loot.ts) draws a grade, then an eligible item within it. Exclude items at their ownership limit and unmet duty levels. If that grade is exhausted, try green, blue, purple, then orange. If the duty is exhausted, use another duty’s level-one gear. A completely full inventory closes without a charge. Use the unique shift and character pair to prevent rerolls on reconnect. Clock-out or logout reveals the roll. If the connection drops, reveal at settlement unless the worker returns and clocks out first. Starting over clears outstanding offers.
+
+Read `loot` on the selected character's bootstrap. Send `POST /v1/character/loot` with `{id, action}` using `buy` or `pass`. The client supplies no price, item or quantity. A retry of the same decision returns current inventory without a second debit. A conflicting choice, stale offer or another character’s offer fails. Insufficient cash leaves the offer open. Run `node --test tests/loot-table.test.mjs tests/shift-loot.test.mjs` and `node tools/three/career.mjs --test --loot --render`.
+
+**Limited editions.** Only end-of-shift offers unlock purple and orange gear. Each role has one of each at level 1. Buying adds a single item to that worker's inventory. Equip it through the usual slot. Unequipping removes the stat bonus but keeps ownership and monthly costs. Prices below are list prices.
+
+| Duty | Purple (+22) | Orange (+30) |
+| --- | --- | --- |
+| Manager | Rush Board · Organization · $36 | Clear Channel Radio · Composure · $142 |
+| Owner | Carbon Copy Ledger · Memory · $54 | Forecast Tablet · Organization · $185 |
+| Server | Regular’s Lucky Pen · Memory · $18 | Orbit Tray · Coordination · $49 |
+| Dishwasher | High Tide Rack Hook · Coordination · $29 | Turbine Nozzle · Mechanical Sense · $123 |
+| Chef | Sampler’s Spoon Roll · Palate · $57 | Pinpoint Probe · Composure · $164 |
+| Cook | Spring Steel Turner · Coordination · $45 | Pulse Timer · Composure · $27 |
+| Host / Busser | Gilt Guest Book · Empathy · $38 | Counterweight Harness · Stamina · $65 |
+
+Use `id` to track ownership, `artId` to render the corresponding shop model and `iconId` for its icon. [Compile the catalog](../apps/server/src/work-gear.ts) before filtering it. Skip unowned `lootOnly` entries in normal shops and reject all direct purchase attempts there and in character drafts. The [inventory service](../apps/server/src/inventory-service.ts) charges the offered price once and keeps list-price upkeep.
 
 **Consumables.** Using a consumable moves the selected quantity from inventory into a queue for that duty. Each accepted matching action spends one use, oldest first. Wrong-duty actions, rejected inputs and repeated command IDs leave the queue unchanged.
 
@@ -134,7 +197,7 @@ Resume an outstanding car offer or the unfinished gear step on return. Existing 
 
 Pack the towel, notebook, pair, nose ring and coin. All 12 cells are occupied. Fitting the timer requires giving up another bonus and making two adjacent horizontal cells available. Storing the towel reduces every house action's score by three. Adding the timer restores two on controlled house actions alone.
 
-**Monthly bill.** At the New York month boundary, bill the personal wallet once for every owned unit, including stored items. Charge 2% of the price of each garment, accessory and work item, plus 1% of each personal vehicle's list price. Round per unit to cents. The receipt records the line items, amount due, amount paid, shortfall and closing wallet. Limit payment to available cash and reserve $4,500 while a required car choice is pending. Unpaid amounts expire that month. Keep the restaurant treasury untouched. Settle skipped months in order. Existing saves begin billing with the upgrade month.
+**Monthly bill.** At the New York month boundary, bill the personal wallet once for every owned unit, including stored items. Charge 2% of the price of each garment, accessory and work item, plus the quoted monthly maintenance for each starter car. Charge 1% of list price for other personal vehicles. Round per unit to cents. The receipt records the line items, amount due, amount paid, shortfall and closing wallet. Limit payment to available cash. Unpaid amounts expire that month. Keep the restaurant treasury untouched. Settle skipped months in order. Existing saves begin billing with the upgrade month.
 
 **Wallet test.** Start with $10,000. Buy the Switchback, a $9 Server pen, the overshirt and the towel. Expect $5,366 left and $78.68 in monthly charges. Keep the towel stored through the first close. With no other transactions the wallet is $5,287.32. Restart twice that day. Both the receipt and balance must stay unchanged.
 
@@ -160,7 +223,7 @@ Add the attribute score, qualifying clothing and bag bonuses and furniture suppo
 
 ## Choose which order to save
 
-**Set the menu.** Before opening, the owner selects **Group up → Edit menu**. During service the owner or on-duty Chef can select **Edit menu**. Pick at least one main, choose whether to **Allow double orders** and press **Save menu**. New tables use the saved menu. Tables already in the restaurant keep the dishes offered on arrival, their order and its quantity. Cancel discards the draft.
+**Set the menu.** Before opening, the owner selects **Group up → Edit menu**. During service the owner or on-duty Chef can select **Edit menu**. Pick at least one main and one drink in the [menu editor](../artwork/review/career-menu-editor.png), choose whether to **Allow double orders** and press **Save menu**. New tables use the saved menu. Tables already in the restaurant keep the dishes offered on arrival, their order and its quantity. Cancel discards the draft.
 
 | Main | NPC weight | First plate | Second plate | Supplies on a completed pair |
 | --- | --- | --- | --- | --- |
@@ -168,7 +231,17 @@ Add the attribute score, qualifying clothing and bag bonuses and furniture suppo
 | Chef's special | 22 | +$8 | +$8 | $12.80 extra |
 | Tasting menu | 8 | +$25 | +$25 | $40 extra |
 
-The default has all three dishes and no doubles. Draw a main once per NPC party in proportion to enabled weights. Remove House and a Tasting menu becomes 8 in 30 instead of 8 in 100. With doubles enabled, 20% of these orders receive two of the same main. Player visitors get a single House plate if offered. Otherwise use the same draw as NPCs. Visitors can request a special or tasting only if their table had that option on arrival.
+The default has all three dishes, all three drinks and no doubles. Draw one drink uniformly from the enabled options when the party arrives. Store it with the order until departure. Draw a main once per NPC party in proportion to enabled weights. Remove House and a Tasting menu becomes 8 in 30 instead of 8 in 100. With doubles enabled, 20% of these orders receive two of the same main. Player visitors get a single House plate if offered. Otherwise use the same draw as NPCs. Visitors can request a special or tasting only if their table had that option on arrival.
+
+**Train a new hire.** Open **Training** beside **Clock in** on the [career dashboard](../artwork/review/career-menu-home.png). Owners also have access on the business card when they work elsewhere. In [Menu training](../artwork/review/career-menu-school.png), pair an available main with a drink. Practice any of six stations off the clock. Each drill uses the live station and the character’s current skills. It creates no ticket and grants no pay or XP. Reopening the menu loads the current offerings.
+
+| Main | Grill target | Side | [Prep sequence](../artwork/review/career-menu-prep.png) |
+| --- | --- | --- | --- |
+| House plate | Steak, golden crust | Caprese | Tomato → cheese → basil |
+| Chef’s special | Steak strips, deep sear | Red relish | Onion → tomato → olives |
+| Tasting menu | Steak trio, light sear | Olive salad | Olives → basil → cheese |
+
+**Use the order.** Match the guest’s cut, side and drink. Follow the side’s recipe during prep. Grill to the pictured crust. At inspection find the plate with a substituted ingredient. Standard pours are 320 ml orange fizz, 240 ml berry cooler and 390 ml lime soda. Short and tall glasses adjust that target by −30 and +30 ml. [Load the tray](../artwork/review/career-menu-tray.png) with the heavy plate first, followed by the side and the glass. The same recipe drives related tickets, including repeat orders. Each station can be practiced separately.
 
 **Coordinate the kitchen.** Doubles create two Cook tickets in parallel. Either can finish first. One completion leaves **Other plate pending**. The second opens exactly one Chef inspection. Score each Cook ticket separately. A second House plate adds $8 even if Chef's special is off the menu. During reset, wait for unfinished extra requests before posting the review.
 
@@ -248,7 +321,7 @@ Use the [shared settlement formula](../apps/server/src/settlement.ts) for staffe
 - A live shift lasts 1–24 real hours. Check every touched date before opening. Opening again returns the existing shift. Its operating base is $620 per hour plus cover costs, cleaning, repair reserve and unresolved incidents. Settle revenue and expenses at shift end. Fixed costs post once per covered date, even across midnight. Repay the lesser of $250, principal and remaining positive treasury funds per live close.
 - On an open, built day without a shift, simulate one NPC hour. Use twelve five-minute budgets, subtract live NPC covers at player venues, then divide the remainder by rating squared, sanitation and plot attraction among eligible venues. Cap an unattended restaurant at 90 covers. Apply the operating formula at quality 80 plus cleaning and a repair reserve. No live perk bonuses, human skill gains, rivalry clears or personal pay.
 - A closed day or unbuilt site collects no sales, customers, shift payroll or active wear. Only passive land, display and furniture upkeep posts. At local startup, the server settles all elapsed dates in order. Offline expenses and NPC earnings apply even if no one connects. The displayed calendar summarizes the latest day. The database keeps all dates.
-- Settle personal upkeep first. An owner's treasury or a worker's wallet at or below zero at a real month-end adds one strike. A positive month-end clears the count. At twelve, a failed restaurant releases its address and ends employment there. Historical receipts stay. Workers keep their own money. The failed character receives the starting wallet and retains their build and gear. Each business failure adds one percentage point of annual interest on future borrowing. Interest capitalizes monthly at `round(principal cents × basis points / 120000)`. Initial APR is zero.
+- Settle personal upkeep first. An owner's treasury or a worker's wallet at or below zero at a real month-end adds one strike. A positive month-end clears the count. At twelve, a failed restaurant releases its address and ends employment there. Historical receipts stay. A sole character receives a fresh starting wallet. A multi-character account keeps its shared balance on failure or manual reset of one worker. Failure preserves the build and gear. Each business failure adds one percentage point of annual interest on future borrowing. Interest capitalizes monthly at `round(principal cents × basis points / 120000)`. Initial APR is zero.
 - **Settings → Start from scratch** requires explicit confirmation and the current career generation. It clears personal progression, appearance, vehicle and equipment ownership and loan history, and releases an owned address. No reset during an active shift. The next run begins at appearance.
 - Only an operator can add land. After a server build, `node tools/three/expand-region.mjs data/career.sqlite us-mid-atlantic 70 1` expects 70 plots and appends one row of ten. Substitute the real world database and current capacity. Repeating a stale request fails. Existing coordinates, assignments and rival wins survive.
 
@@ -256,14 +329,15 @@ Use the [shared settlement formula](../apps/server/src/settlement.ts) for staffe
 
 | Operation | Contract |
 | --- | --- |
-| Start | `PATCH /v1/character/appearance` saves the creator record. `POST /v1/character/train` takes two strengths, ordered skill IDs, starter flag and expected skill point balance. `GET /v1/bootstrap` exposes training, skill web, first car, shop, personal upkeep and career state. |
-| First car | `POST /v1/character/starting-car` takes the selected SKU from `character.startingCar.choices`. Reject a repeat purchase. Resolve `startingCar.pending` before `styleShop.pending` and then `chooseTeam`. |
+| Characters | `GET /v1/characters` lists the account’s workers. `POST /v1/characters/select` changes the current session after ownership and shift checks. Read `GET /v1/bootstrap` for the selected character, draft revision, projected offers and current funds. |
+| Start or edit | `POST /v1/character/checkout` takes `revision`, an ordered list of shopping `changes`, and applicable `creator`, `training`, `car`, `name`, `newCharacter` and `finishSetup` fields. Use the single checkout from the creator. Direct mutation endpoints below remain for older clients and individual transactions. |
+| First car | `POST /v1/character/starting-car` takes either the selected SKU from `character.startingCar.choices` or `{walk:true}`. Reject a repeat purchase. Resolve `startingCar.pending` before `styleShop.pending` and then `chooseTeam`. |
 | Clothing and bag | `POST /v1/character/style-shop` accepts buy, equip, unequip or continue. Pass `itemId` for item actions. Optional zero-based integer `x,y` sets a bag item's top left. Omitting both auto-fits a new item in row order. Only owned clothes can be saved as worn. |
 | Work gear | `POST /v1/character/inventory/purchase` takes `roleId`, `itemId` and `quantity`. The `equip` and `unequip` endpoints use `slotId`. Send consumables to `use` and verify the effect on the next matching phase. An unrelated duty's stats stay unchanged. |
 | Group up | `GET /v1/crew` returns the private party. `POST /v1/crew` supports create, join, solo, ready, unready and leave. Only the leader sees the invite. Pass the house ID and duty to ready. |
-| Menu | `GET /v1/restaurants/:id/menu` returns choices, mains and bulk. POST the draft to that route with unique enabled IDs in `mains` and boolean `bulk`. Reject empty menus, unknown dishes and unauthorized editors without changing the saved menu. Check each party's `order` on the shift snapshot. See [menu rules](../apps/server/src/menu.ts). |
+| Menu | `GET /v1/restaurants/:id/menu` returns the `choices`, `drinkChoices` and `ingredients` catalogs plus selected `mains`, `drinks` and `bulk`. POST the draft with unique enabled IDs in each list and a boolean `bulk`. Legacy requests that omit `drinks` preserve the current selection. Reject empty lists, unknown IDs and unauthorized editors without changing the saved menu. Check each party's `order` on the shift snapshot. See [menu rules](../apps/server/src/menu.ts). |
 | Scout | `GET /v1/regions/:id/restaurants` joins the public venue, district cell, market, service status and staff. Each staff entry contains only `name`, `roleId` and `npc`. `POST /v1/restaurants/:id/apply` takes `roleId` and creates active employment. |
-| Practice | `POST /v1/character/practice` takes `roleId` to list stations. Include `kind` to receive an example. Send both fields with `example`, `started` and `inputs` to check the result without writing a live score. |
+| Practice | `POST /v1/character/practice` takes `roleId` to list stations. Include `kind` to receive an example. For menu drills include `restaurantId`, `menuId`, `drinkId` and zero-based `phase`. Repeat the same fields with `example`, `started` and `inputs` to check the result without writing a live score. Reopen Training if the restaurant no longer serves that pairing. |
 | Play | Send `task.claim` with the chosen task ID and `visual: true`. Submit `task.action` with the same task ID, zero-based phase, listed action and inputs. `task.release` takes the task ID. Check the claimant and current phase before accepting input. |
 | Earn and spend | The final `task.action` acknowledgement returns growth. `POST /v1/character/specialize` takes node, perk and expected current level. Stale, mismatched and underspecified purchases reject before spending. |
 | Activate | Send `task.perk` with shift ID, unique command ID, task ID and perk ID. Check the returned use count. Replaying a command returns its original receipt. |
@@ -273,4 +347,4 @@ Use the [shared settlement formula](../apps/server/src/settlement.ts) for staffe
 
 Run `npm run build:server`, then `node --test tests/*.test.mjs`. The crew mastery tests connect five clients over HTTP and WebSockets and test all seven perk pairs. The starting car, style shop, inventory and personal upkeep tests cover payment, ownership, scoring and calendar boundaries. [Roster tests](../tests/region-roster.test.mjs) check stable names, hires and privacy. [Visual ticket tests](../tests/visual-tasks.test.mjs) check all 89 mappings, handoffs, input limits and assistance.
 
-Run `node tools/three/career.mjs --test --render` with a staged and imported Godot project. It uses an isolated database and preferences. Review appearance, training, car, equipment, crew, district, schedule and ticket captures in `run/models`. Add `--graphics` to test live rendering and persistence or `--graphics --4k` to test 4K output and pointer alignment. The additional mechanics in [the drills](design/DRILLS.md), recurring invitations, automatic reconnection and large-scale hosting remain future work.
+Run `node tools/three/career.mjs --test --render` with a staged and imported Godot project. It uses an isolated database and preferences. Review appearance, training, car, equipment, crew, district, schedule and ticket captures in `run/models`. Add `--graphics` to test live rendering and persistence or `--graphics --4k` to test 4K output and pointer alignment. For the six menu stations, run `node tools/three/menu-fixture.mjs --render` with `GODOT` pointing to the executable. This test edits the restaurant menu, checks the pictured items, exercises all six drills and verifies that the worker received no pay or XP. The additional mechanics in [the drills](design/DRILLS.md), recurring invitations, automatic reconnection and large-scale hosting remain future work.

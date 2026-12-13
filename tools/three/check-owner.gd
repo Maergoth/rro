@@ -107,25 +107,24 @@ func run() -> void:
 	while site.plan.is_empty():await process_frame
 	await frames()
 	site.rebuild_pins()
-	var front=site.pins.filter(func(a):return a.slot=="front" and a.ref==1)[0]
+	var bay=site.pins.filter(func(a):return a.slot=="space" and a.ref==1)[0]
 	await capture("online-lot")
-	tap(site,front.point)
+	tap(site,bay.point)
 	await frames()
 	await capture("online-ring")
-	check(site.choices.size()==6,"Six wheel stops")
-	site.action_choice(site.choices[0])
+	check(site.choices.size()==3,"Standard, accessible and remove bay")
+	site.action_choice(site.choices[1])
 	while site.pending:await process_frame
-	check(site.plan.parking[1].front=="wheel-stop-00","Stop installed")
+	check(site.plan.parking[1].space=="accessible-parking-bay-00","Accessible bay marked")
 	check(site.iso.parked.has("driver1"),"Commuter parked")
 	await frames()
 	site.rebuild_pins()
-	site.place_ring(site.pins.filter(func(a):return a.slot=="east")[0])
-	site.action_choice(site.choices[0])
+	var edge=site.pins.filter(func(a):return a.slot=="east")[0]
+	click_at(site,edge.point)
+	click_at(site,edge.point+site.grid_pixel(Vector2.RIGHT)-site.grid_pixel(Vector2.ZERO),false)
 	while site.pending:await process_frame
 	check(site.plan.width==25 and site.plan.connections.size()==1,"Automatic door")
-	screen.grid_toggle.pressed.emit()
 	await capture("online-sections")
-	screen.grid_toggle.pressed.emit()
 	await frames()
 	site.rebuild_pins()
 	var anchor=site.pins.filter(func(a):return a.slot=="tabletop")[0]
@@ -154,6 +153,7 @@ func run() -> void:
 	while garage.pending:await process_frame
 	check(garage.ledger.order.vehicle=="riviera-open-speedster-00","Send personal vehicle")
 	screen.free()
-	await process_frame
+	# Allow the headless mixer to release its final audio buffers before shutdown.
+	await create_timer(.15).timeout
 	print("Verified owner session, errors ",errors)
 	quit(int(errors>0))

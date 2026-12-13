@@ -6,8 +6,8 @@ const PALE=Color("f4eee0")
 const MINT=Color("70e3bd")
 const GOLD=Color("ffc267")
 const RED=Color("ff8670")
-const FRONT=["space","front","side"]
-const LABELS={"clear":"Clear land","build":"First room","space":"Marking","front":"Wheel stop","side":"Side fitting","tabletop":"Tabletop","outdoor":"Patio","indoor":"Furniture","east":"East wing","south":"South wing"}
+signal tool_changed(tool: String,id: String)
+const LABELS={"clear":"Clear land","build":"First room","space":"Parking","tabletop":"Tabletop","outdoor":"Patio","indoor":"Furniture","east":"East wing","south":"South wing"}
 signal edit(action: String,payload: Dictionary)
 var iso:=Room.new()
 var plan: Dictionary={}
@@ -34,6 +34,18 @@ var expiry:=0.
 var snap_visible:=true
 var hover: Dictionary={}
 var dragging_mouse:=false
+var catalog_drag:=false
+var brush:=""
+var brush_id:=""
+var stroke: Dictionary={}
+var caption:=""
+var reason:=""
+var price:=0
+var bounds:=Rect2i()
+var tiles: Dictionary={}
+var edges: Dictionary={}
+var dividers: Array=[]
+var materials: Dictionary={}
 
 func _ready() -> void:
 	clip_contents=true
@@ -53,10 +65,21 @@ func _ready() -> void:
 				thumbs[item.code]=ImageTexture.create_from_image(img)
 	visibility_changed.connect(cancel)
 
-func apply_layout(data: Dictionary,furniture: Array) -> void:
+func apply_layout(data: Dictionary,furniture: Array,construction: Dictionary={}) -> void:
 	cancel()
 	pending=false
 	plan=data
+	tiles={}
+	edges={}
+	for c in plan.cells:tiles[Vector2i(c.x,c.y)]=c.surfaceId
+	dividers=[]
+	for w in plan.walls:
+		edges[Vector3i(w.x,w.y,["north","east","south","west"].find(w.edge)*90)]=w
+		var axis:=Vector2.RIGHT if w.edge in ["north","south"] else Vector2.DOWN
+		var start:=Vector2(w.x,w.y)+Vector2(int(w.edge=="east"),int(w.edge=="south"))
+		if (axis==Vector2.RIGHT and start.y>0 and start.y<plan.height) or (axis==Vector2.DOWN and start.x>0 and start.x<plan.width):
+			dividers.append([start,start+axis,w.openingType in ["door","service-door","arch"]])
+	for item in construction.get("surfaces",[])+construction.get("wallStyles",[]):materials[item.id]=item
 	if catalog.is_empty():
 		for item in furniture:catalog[item.id]=item
 	iso.update_snapshot({"layout":data,"restaurant":{"frontage":data.frontage}})
@@ -66,13 +89,12 @@ func apply_layout(data: Dictionary,furniture: Array) -> void:
 func frame() -> void:
 	iso.refresh_camera()
 	if size.y<1:return
-	# Reserve room on screen for the tool tray and lot controls.
-	iso.lens.size*=size.y/maxf(size.y-90.,250.)
-	var shift:=iso.on_floor(size*.5+Vector2(0,30))-iso.on_floor(size*.5)
-	iso.lens.position+=shift
+	iso.lens.size*=size.y/maxf(size.y-68.,250.)
+	iso.lens.position+=iso.on_floor(size*.5-Vector2(0,16))-iso.on_floor(size*.5)
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_RESIZED and is_node_ready():frame.call_deferred()
+	if what==NOTIFICATION_WM_WINDOW_FOCUS_OUT and is_node_ready():cancel()
 
 func _process(dt: float) -> void:
 	if not is_visible_in_tree():return
@@ -88,7 +110,11 @@ func cancel() -> void:
 	held={}
 	preview={}
 	dragging_mouse=false
+	catalog_drag=false
+	brush=""
+	stroke={}
 	ok=false
+	tool_changed.emit("select","")
 
 func say(message: String) -> void:
 	status=message
@@ -99,6 +125,179 @@ func apply_edit(action: String,data: Dictionary) -> void:
 	cancel()
 	pending=true
 	edit.emit(action,data)
+
+func pick_tool(tool: String, id: String) -> void:
+	if pending:return
+	cancel()
+	expiry=0
+	if tool=="select":return
+	if tool=="object":
+		begin_drag({"slot":"indoor","sku":id,"ref":""},false)
+		ghost.hide()
+	elif tool=="prop":
+		for item in tray:
+			if item.id==id:
+				place_ring({"slot":"outdoor","sku":"","ref":"","point":size*.5},item)
+				break
+	else:
+		brush=tool
+		brush_id=id
+	tool_changed.emit(tool,id)
+
+func start_drag(tool: String,id: String,pos: Vector2) -> void:
+	if pending:return
+	if tool=="object":
+		pick_tool(tool,id)
+	else:
+		for item in tray:
+			if item.id==id:
+				begin_drag({"slot":"outdoor","sku":item.variants[0].key,"ref":""},false)
+				tool_changed.emit(tool,id)
+				ghost.hide()
+				break
+	catalog_drag=true
+	pointer=get_global_transform_with_canvas().affine_inverse()*pos
+	refresh_drag(pointer)
+
+func floor_grid(pos: Vector2) -> Vector2:
+	var p:=ground(pos)
+	return Vector2(p.x,p.z)*2.
+
+func grid_pixel(v: Vector2) -> Vector2:
+	return at(Vector3(v.x,0,v.y)*.5)
+
+func edge_points(axis: String) -> PackedVector2Array:
+	var e:=axis=="east"
+	return PackedVector2Array([grid_pixel(Vector2(plan.width,0) if e else Vector2(0,plan.height)),grid_pixel(Vector2(plan.width,plan.height))])
+
+func start_expansion(axis: String) -> void:
+	held={}
+	brush=axis
+	expiry=0
+	update_stroke(pointer)
+
+func issue(w: int,h: int) -> String:
+	if w>mini(64,int(plan.lot.width)) or h>mini(64,int(plan.lot.height)-2):return "Past the lot or entry limit"
+	for ob in plan.lot.obstacles:
+		if ob.x-ob.span*.5<w*.5+.4 and ob.z-ob.span*.5<h*.5+.95:return "Clear the "+str(ob.kind).to_lower()+" first"
+	for b in plan.parking:
+		if b.space and w>b.index*8 and h*.5>iso.street:return "Remove parking bay %d first"%(b.index+1)
+	for obj in plan.outside:
+		var r:=outdoor_rect(obj)
+		if r.position.x<w*.5+.4 and r.position.y<h*.5+.95:return "Move outdoor furniture first"
+	return ""
+
+func update_stroke(pos: Vector2) -> void:
+	var g:=floor_grid(pos)
+	var extent:=Vector2i(plan.width,plan.height)
+	var limit:=extent-Vector2i.ONE
+	var end:=Vector2i(g.floor()).clamp(Vector2i.ZERO,limit)
+	stroke={}
+	reason=""
+	price=0
+	if brush in ["east","south"]:
+		var east:=brush=="east"
+		var delta:=g-floor_grid(origin)
+		var n:=clampi(roundi(delta.x if east else delta.y),0,12)
+		var add:=Vector2i(n,0) if east else Vector2i(0,n)
+		stroke={"addWidth":add.x,"addHeight":add.y,"fromWidth":plan.width,"fromHeight":plan.height}
+		bounds=Rect2i(Vector2i(extent.x,0) if east else Vector2i(0,extent.y),Vector2i(n,extent.y) if east else Vector2i(extent.x,n))
+		price=bounds.get_area()*int(plan.lot.buildRate)
+		reason=issue(extent.x+add.x,extent.y+add.y)
+		if n==0:reason="Drag outward along the arrow"
+		caption="+%.1f m   ·   +%.2f m²   ·   %s   ·   Door included"%[n*.5,bounds.get_area()*.25,cash(price)]
+	elif brush=="floor":
+		var start:=Vector2i(floor_grid(origin).floor()).clamp(Vector2i.ZERO,limit)
+		bounds=Rect2i(start.min(end),abs(start-end)+Vector2i.ONE)
+		stroke={"surfaceId":brush_id,"area":{"x":bounds.position.x,"y":bounds.position.y,"width":bounds.size.x,"height":bounds.size.y}}
+		var changed:=0
+		for x in range(bounds.position.x,bounds.end.x):
+			for y in range(bounds.position.y,bounds.end.y):
+				if tiles.get(Vector2i(x,y))!=brush_id:changed+=1
+		price=changed*int(materials[brush_id].costCents)
+		if changed==0:reason="Those tiles already match"
+		caption="%d new tiles   ·   %.2f m²    ·    %s"%[changed,changed*.25,cash(price)]
+	else:
+		var first:=floor_grid(origin).clamp(Vector2.ZERO,Vector2(extent))
+		var across:=absf(first.y-roundf(first.y))<=absf(first.x-roundf(first.x))
+		var line:=roundi(first.y if across else first.x)
+		var anchor:=clampi(floori(first.x if across else first.y),0,limit.x if across else limit.y)
+		var last: int=(end.x if across else end.y) if brush=="wall" else anchor
+		var n:=absi(last-anchor)+1
+		var begin:=mini(last,anchor)
+		var x:=begin if across else maxi(line-1,0)
+		var y:=maxi(line-1,0) if across else begin
+		var side: String=("north" if line==0 else "south") if across else ("west" if line==0 else "east")
+		var opening: String="solid" if brush=="wall" else brush
+		bounds=Rect2i(Vector2i(begin,line) if across else Vector2i(line,begin),Vector2i(n,0) if across else Vector2i(0,n))
+		stroke={"x":x,"y":y,"length":n,"edge":side,"openingType":opening,"wallStyleId":brush_id,"rotation":["north","east","south","west"].find(side)*90}
+		var changed:=0
+		for i in n:
+			var pos3:=Vector3i(x+(i if across else 0),y+(0 if across else i),int(stroke.rotation))
+			var old: Dictionary=edges.get(pos3,{})
+			if old.get("wallStyleId")!=brush_id or old.get("openingType")!=opening:changed+=1
+			for c in plan.connections:
+				if c.x==pos3.x and c.y==pos3.y and c.edge==side and not opening in ["door","service-door","arch"]:reason="Keep the connecting door open"
+		price=changed*int(materials[brush_id].costCents)
+		if changed==0:reason="This wall already matches"
+		caption="%d new segments   ·   %.1f m   ·   %s"%[changed,n*.5,cash(price)]
+	if price>plan.treasuryCents:reason="Need "+cash(price-plan.treasuryCents)+" more"
+	if not Rect2(Vector2.ZERO,size).has_point(pos):reason="Outside the editor"
+	ok=reason.is_empty()
+
+func finish_stroke() -> void:
+	if not ok:
+		say(reason+"   ·   No charge")
+		cancel()
+		return
+	var action: String="expand" if brush in ["east","south"] else "floor" if brush=="floor" else "wall"
+	apply_edit(action,stroke)
+
+func draw_work() -> void:
+	if plan.width==0:return
+	# The near walls are cut away by the camera. Keep their partitions legible at floor level.
+	for segment in dividers:
+		var start:=grid_pixel(segment[0])
+		var end:=grid_pixel(segment[1])
+		draw_line(start,end,INK,5.,true)
+		draw_line(start,end,MINT if segment[2] else Color("e1bd91"),3.,true)
+	if not drag and not choices:
+		for c in plan.connections:
+			var a:=grid_pixel(Vector2(c.x+.5,c.y+.5))
+			var b:=grid_pixel(Vector2(c.nx+.5,c.ny+.5))
+			draw_line(a,b,MINT,3,true)
+			draw_circle(a,3,MINT)
+			draw_circle(b,3,MINT)
+	if not brush and not drag and not choices:
+		for key in ["east","south"]:
+			var line:=edge_points(key)
+			var hot: bool=hover.get("slot")==key
+			var locked: bool=plan.width>=plan.lot.width if key=="east" else plan.height>=plan.lot.height-2
+			if not locked:draw_line(line[0],line[1],GOLD if hot else Color(MINT,.75),5 if hot else 3,true)
+		return
+	if not brush:return
+	if not brush in ["east","south"]:
+		var pale:=Color(.9,1.,1.,.27)
+		for x in int(plan.width)+1:draw_line(grid_pixel(Vector2(x,0)),grid_pixel(Vector2(x,plan.height)),pale,1,true)
+		for y in int(plan.height)+1:draw_line(grid_pixel(Vector2(0,y)),grid_pixel(Vector2(plan.width,y)),pale,1,true)
+	if not stroke:return
+	var tone:=MINT if ok else RED
+	var a:=Vector2(bounds.position)
+	var b:=Vector2(bounds.end)
+	if bounds.has_area():
+		var c: Vector2=(a+b)*.25
+		outline(shape(Vector3(c.x,.02,c.y),bounds.size.x*.5,bounds.size.y*.5),tone,3.)
+	elif not brush in ["east","south"]:
+		var start:=grid_pixel(a)
+		var stop:=grid_pixel(b)
+		var height:=at(Vector3(0,1.75,0))-at(Vector3.ZERO)
+		outline(PackedVector2Array([start,stop,stop+height,start+height]),tone,2.)
+		draw_line(start,stop,tone,5,true)
+	var note: String=caption if ok else reason+"   ·   No charge"
+	var w:=maxf(214,ThemeDB.fallback_font.get_string_size(note,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+40)
+	var p:=Vector2(clampf(pointer.x,w*.5+6,size.x-w*.5-6),clampf(pointer.y-44,82,size.y-30))
+	box(Rect2(p-Vector2(w*.5,19),Vector2(w,38)),INK,19,tone)
+	text_at(p,note,16,tone,w-12)
 
 func at(p: Vector3) -> Vector2:
 	return iso.project_to_floor(p)
@@ -160,17 +359,14 @@ func rebuild_pins() -> void:
 	for b in plan.parking:
 		if b.blocked:continue
 		pin(Vector3(b.x,.02,z+(7.93 if b.space else 4.6)),"space",int(b.index),b.space)
-		if b.space:
-			pin(Vector3(b.x,.14,z+b.frontZ),"front",int(b.index),b.front)
-			pin(Vector3(b.sideX,.34,z+b.frontZ),"side",int(b.index),b.side)
 	for obj in plan.objects:
 		if obj.has("tabletop") and iso.placed.has(obj.id):
 			pin(iso.placed[obj.id].global_position+Vector3.UP*(obj.tabletop.height+.14),"tabletop",obj.id,obj.tabletop.sku)
 	if plan.width==0:
 		pin(Vector3(2.,0,2.),"build",0,"")
 		return
-	if plan.width<plan.lot.width:pin(Vector3(iso.map_size.x+.35,.14,iso.map_size.y*.5),"east",0,"")
-	if plan.height+2<plan.lot.height:pin(Vector3(iso.map_size.x*.31,.08,iso.map_size.y+.39),"south",0,"")
+	if plan.width<plan.lot.width:pin(Vector3(iso.map_size.x+.52,0,iso.map_size.y*.5),"east",0,"")
+	if plan.height+2<plan.lot.height:pin(Vector3(iso.map_size.x*.5,0,iso.map_size.y+.52),"south",0,"")
 
 func object_hit(pos: Vector2) -> Dictionary:
 	var p:=ground(pos)
@@ -212,6 +408,14 @@ func hit_at(pos: Vector2) -> Dictionary:
 				result=a
 				closest=delta
 		if result:return result
+	for p in pins:
+		if p.slot in ["east","south"]:
+			var line:=edge_points(p.slot)
+			if Geometry2D.get_closest_point_to_segment(pos,line[0],line[1]).distance_to(pos)<7:return p
+			var visible_wall:=sin(iso.angle)<0 if p.slot=="east" else cos(iso.angle)<0
+			if visible_wall:
+				var h:=at(Vector3(0,2.25,0))-at(Vector3.ZERO)
+				if Geometry2D.is_point_in_polygon(pos,PackedVector2Array([line[0],line[1],line[1]+h,line[0]+h])):return p
 	var hit:=object_hit(pos)
 	if hit:return hit
 	if snap_visible:
@@ -247,6 +451,16 @@ func draw_pins() -> void:
 		var hot: bool=hover==a
 		var wing: bool=a.slot in ["east","south","build"]
 		var color:=RED if a.slot=="clear" else GOLD if used else Color("cee5fd") if wing else MINT
+		if a.slot in ["east","south"]:
+			var axis: Vector2=(at(Vector3.RIGHT if a.slot=="east" else Vector3.BACK)-at(Vector3.ZERO)).normalized()
+			var side:=axis.orthogonal()
+			var tone:=GOLD if hover.get("slot")==a.slot else MINT
+			draw_circle(p,17,INK,true,-1,true)
+			draw_arc(p,16,0,TAU,32,tone,2,true)
+			draw_line(p-axis*9,p+axis*9,tone,2.7,true)
+			for k in [-1.,1.]:
+				draw_line(p+axis*9,p+axis*2+side*6*k,tone,2.7,true)
+			continue
 		if not used:draw_arc(p,13+5*pulse,0,TAU,36,Color(color,.58-pulse*.45),1.8,true)
 		draw_circle(p,14 if hot else 11,INK,true,-1,true)
 		draw_arc(p,13 if hot else 10,0,TAU,36,color,1.8,true)
@@ -273,7 +487,6 @@ func button_at(rect: Rect2,label: String,action: String,active:=false,locked:=fa
 func draw_toolbar() -> void:
 	buttons=[]
 	var cx:=size.x*.5
-	var y:=size.y-87.
 	var count:=0
 	for b in plan.parking:
 		if b.space:count+=1
@@ -290,7 +503,7 @@ func draw_toolbar() -> void:
 	button_at(Rect2(size.x-158,12,43,36),"↶","left")
 	button_at(Rect2(size.x-110,12,43,36),"↷","right")
 	button_at(Rect2(size.x-62,12,46,36),"Fit","reset")
-	var hint: String="Click a ring   ·   Drag to move   ·   Wheel to zoom"
+	var hint: String="Drag a mint edge to expand   ·   Click a bay to mark it"
 	if hover:
 		var label: String=LABELS[hover.slot]
 		if hover.slot=="clear":label=hover.ob.kind+"   ·   Clear for "+cash(hover.ob.costCents)
@@ -298,33 +511,24 @@ func draw_toolbar() -> void:
 			var item: Dictionary=catalog[hover.sku]
 			label=item.name+("   ·   %d shared burners"%item.burners if item.get("burners") else "   ·   Drag or click")
 		elif hover.sku:label=item_for(hover.sku).name+"   ·   Click to change"
-		elif hover.slot in FRONT:label="Bay %d   /   %s"%[hover.ref+1,label]
+		elif hover.slot=="space":label="Bay %d   ·   Click to choose a parking type"%(hover.ref+1)
+		elif hover.slot in ["east","south"]:label="Drag outward to expand    ·    A door is included"
 		hint=label
 	if drag:hint="Drop to place   ·   R turns   ·   Esc cancels" if ok else "Blocked   ·   R turns   ·   Esc cancels"
-	if expiry>elapsed:hint=status
+	if brush:
+		if brush in ["east","south"]:hint="Drag outward and release to build    ·    Esc cancels"
+		elif brush=="floor":hint="Drag a rectangle of tiles    ·    Esc cancels"
+		elif brush=="wall":hint="Drag along a grid edge    ·    Esc cancels"
+		else:hint="Click a wall edge to add the opening    ·    Esc cancels"
+	if expiry>elapsed and not drag and not stroke:hint=status
 	if pending:hint="Saving…"
 	var width:=minf(size.x-559.,470.)
 	if width>170:
 		box(Rect2(cx-width*.5,13,width,34),Color("0c201ef5"),9)
 		text_at(Vector2(cx,30),hint,13,MINT if not drag or ok else RED,width-12)
-	var stride:=minf(128,(size.x-38)/6.)
-	var start:=cx-stride*3.
-	box(Rect2(start-6,y-7,6*stride+12,93),Color("0a211ff7"),14,Color("355451"))
-	for i in tray.size():
-		var item: Dictionary=tray[i]
-		var r:=Rect2(start+i*stride+3,y,stride-6,78)
-		var hot:=r.has_point(pointer)
-		var v: Dictionary=item.variants[0]
-		box(r,PALE,9,GOLD if hot else Color.TRANSPARENT)
-		thumbnail(item,0,Rect2(r.get_center().x-27,y+1,54,44))
-		text_at(r.get_center()+Vector2(0,13),item.name,12,INK,r.size.x)
-		text_at(r.get_center()+Vector2(0,29),cash(v.priceCents),12,Color("336263"),r.size.x)
-		buttons.append({"rect":r,"action":"prop","item":item,"locked":false})
-		if hot:
-			var label: String="Drag to place   ·   Click for styles"
-			var x:=clampf(r.get_center().x,129,size.x-129)
-			box(Rect2(x-121,y-40,242,28),INK)
-			text_at(Vector2(x,y-26),label,13,PALE,232)
+	button_at(Rect2(14,size.y-49,154,36),"Focus restaurant","focus",false,plan.width==0)
+	box(Rect2(size.x-354,size.y-49,338,36),INK,12)
+	text_at(Vector2(size.x-185,size.y-31),"Wheel zoom   ·   Middle drag to pan   ·   Q / E rotate",13,PALE,328)
 
 func place_ring(hit: Dictionary,group: Dictionary={}) -> void:
 	target=hit
@@ -337,14 +541,29 @@ func place_ring(hit: Dictionary,group: Dictionary={}) -> void:
 		for dims in [[8,8],[10,12],[16,12],[20,16],[24,16],[28,20]]:
 			var cost: int=dims[0]*dims[1]*plan.lot.buildRate
 			choices.append({"title":"%d × %d m"%[dims[0]/2,dims[1]/2],"sub":cash(cost),"action":"build","value":dims,"locked":not room_ok(dims[0],dims[1]) or cost>plan.treasuryCents})
-	elif slot in ["east","south"]:
-		for n in [1,2,4,8]:
-			var cost: int=n*plan.lot.buildRate*(plan.height if slot=="east" else plan.width)
-			choices.append({"title":"+%.1f m"%(n*.5),"sub":cash(cost),"action":"extend","value":n,"locked":cost>plan.treasuryCents or not room_ok(plan.width+(n if slot=="east" else 0),plan.height+(n if slot=="south" else 0))})
+	elif slot=="space":
+		var bay: Dictionary=plan.parking[hit.ref]
+		for item in iso.supply_goods.values():
+			if item.get("socket","")!="bay":continue
+			var v: Dictionary=item.variants[0]
+			var installed: bool=hit.sku.begins_with(item.id+"-")
+			var note: String=parking_issue(bay)
+			choices.append({"title":"Accessible" if item.id=="accessible-parking-bay" else "Standard",
+				"sub":"Current" if installed else note if note else cash(v.priceCents),
+				"action":"fit","sku":v.key,"item":item,"index":0,"locked":installed or not note.is_empty() or v.priceCents>plan.treasuryCents})
+		if hit.sku:
+			choices.append({"title":"Remove bay","sub":"Vehicle parked" if bay.vehicle else "Includes fittings" if bay.side or bay.front else "No refund","action":"remove","locked":not str(bay.vehicle).is_empty()})
 	elif slot=="indoor":
 		choices=[{"title":"Move","action":"move"},{"title":"Turn 90°","action":"turn"}]
 		if hit.entry.has("tabletop"):choices.append({"title":"Tabletop","action":"tabletop"})
-		choices.append({"title":"Sell","sub":"40% less wear","action":"sell"})
+		var def: Dictionary=catalog[hit.sku]
+		var wear: float=clampf(hit.entry.wear,0.,100.)
+		if wear or hit.entry.state!="operational":
+			var base: int=maxi(1,roundi(def.get("repairCostCents",def.costCents*.22)))
+			var repair: int=maxi(1,roundi(base*(1. if hit.entry.state=="broken" else maxf(.05,wear/100.))))
+			choices.append({"title":"Repair   ·   %d%%"%wear,"sub":cash(repair),"action":"repair","locked":repair>plan.treasuryCents})
+		var refund:=roundi(def.costCents*.4*(1.-wear/150.))
+		choices.append({"title":"Sell","sub":"+"+cash(refund),"action":"sell"})
 	elif group:
 		for j in 6:
 			var v: Dictionary=group.variants[j]
@@ -357,7 +576,7 @@ func place_ring(hit: Dictionary,group: Dictionary={}) -> void:
 	else:
 		var allowed: Array=[]
 		for item in iso.supply_goods.values():
-			if item.get("socket","")==("bay" if slot=="space" else slot):allowed.append(item)
+			if item.get("socket","")==slot:allowed.append(item)
 		if allowed.size()==1:
 			place_ring(hit,allowed[0])
 			return
@@ -367,9 +586,15 @@ func place_ring(hit: Dictionary,group: Dictionary={}) -> void:
 	if choices.is_empty():cancel()
 
 func can_remove() -> bool:
-	if target.slot!="space":return true
-	var bay: Dictionary=plan.parking[target.ref]
-	return not (bay.vehicle or bay.front or bay.side)
+	return target.slot!="space" or not plan.parking[target.ref].vehicle
+
+func parking_issue(bay: Dictionary) -> String:
+	var footprint:=Rect2(bay.index*4.,iso.street,4.,8.6)
+	for ob in plan.lot.obstacles:
+		if footprint.intersects(Rect2(ob.x-ob.span*.5,ob.z-ob.span*.5,ob.span,ob.span)):return "Clear "+str(ob.kind).to_lower()+" first"
+	for o in plan.outside:
+		if footprint.intersects(outdoor_rect(o)):return "Move furniture"
+	return ""
 
 func draw_ring() -> void:
 	hits=[]
@@ -418,7 +643,6 @@ func action_choice(opt: Dictionary) -> void:
 	match opt.action:
 		"clear":apply_edit("lot",{"action":"clear","id":ref})
 		"build":apply_edit("expand",{"width":opt.value[0],"height":opt.value[1]})
-		"extend":apply_edit("expand",{"addWidth":opt.value if slot=="east" else 0,"addHeight":opt.value if slot=="south" else 0})
 		"style":place_ring(target,item_for(key))
 		"family":place_ring(target,opt.item)
 		"tabletop":
@@ -434,11 +658,11 @@ func action_choice(opt: Dictionary) -> void:
 				refresh_drag(pointer,true)
 				if ok:finish_drag()
 				else:say("No turning space. Move or cancel.")
-		"sell":apply_edit("sell",{"id":ref})
+		"sell","repair":apply_edit(opt.action,{"id":ref})
 		"fit","remove":
 			var payload:={"sku":opt.get("sku",""),"replaceSku":key,"remove":opt.action=="remove"}
-			if slot in FRONT:
-				payload.merge({"bay":ref,"slot":slot})
+			if slot=="space":
+				payload.merge({"bay":ref,"slot":slot,"clearFittings":true})
 				apply_edit("parking",payload)
 			elif slot=="tabletop":
 				payload.merge({"id":ref,"slot":slot})
@@ -450,15 +674,7 @@ func action_choice(opt: Dictionary) -> void:
 				apply_edit("lot",payload)
 
 func room_ok(w: int,h: int) -> bool:
-	if w>plan.lot.width or h>plan.lot.height-2:return false
-	for ob in plan.lot.obstacles:
-		if ob.x-ob.span*.5<w*.5+.4 and ob.z-ob.span*.5<h*.5+.95:return false
-	for b in plan.parking:
-		if b.space and w>b.index*8 and h*.5>iso.street:return false
-	for obj in plan.outside:
-		var r:=outdoor_rect(obj)
-		if r.position.x<w*.5+.4 and r.position.y<h*.5+.95:return false
-	return true
+	return issue(w,h).is_empty()
 
 func outdoor_rect(o: Dictionary) -> Rect2:
 	var d: Array=item_for(o.sku).ground
@@ -496,6 +712,8 @@ func begin_drag(hit: Dictionary,by_mouse: bool) -> void:
 	dragging_mouse=by_mouse
 	if drag.slot=="outdoor":
 		ghost=iso.mounted_art(iso.room,drag.sku,Vector3.ZERO)
+	elif drag.ref=="":
+		ghost=iso.place(iso.room,iso.ids[drag.sku],Vector3.ZERO)
 	else:
 		ghost=iso.placed[drag.ref].duplicate()
 		iso.room.add_child(ghost)
@@ -525,20 +743,24 @@ func refresh_drag(pos: Vector2,stay:=false) -> void:
 		ghost.position=Vector3(r.get_center().x,0,r.get_center().y)*.5
 		ok=clear_floor(preview,r)
 		drag.span=d*.5
-	if not stay and (pos.y>=size.y-95 or not Rect2(Vector2.ZERO,size).has_point(pos)):ok=false
-	ghost.visible=pos.y<size.y-88 or stay
+		if drag.ref=="":
+			preview.definitionId=drag.sku
+			ok=ok and catalog[drag.sku].costCents<=plan.treasuryCents
+	if not stay and not Rect2(Vector2.ZERO,size).has_point(pos):ok=false
+	ghost.visible=Rect2(Vector2.ZERO,size).has_point(pos) or stay
 
 func finish_drag() -> void:
-	if ok:apply_edit("lot" if drag.slot=="outdoor" else "move",preview)
+	if ok:apply_edit("lot" if drag.slot=="outdoor" else "place" if drag.ref=="" else "move",preview)
 	else:
 		cancel()
-		say("Choose open ground. No charge.")
+		say("Choose open space. No charge.")
 
 func _draw() -> void:
 	if plan.is_empty() or not is_instance_valid(iso):return
 	rebuild_pins()
-	hover={} if choices or drag or pointer.y>size.y-94 else hit_at(pointer)
-	if snap_visible and not drag:
+	hover={} if choices or drag or brush else hit_at(pointer)
+	draw_work()
+	if snap_visible and not drag and not brush:
 		for b in plan.parking:
 			if b.blocked or b.space:continue
 			var poly:=shape(Vector3(b.x,0,iso.street+4.3),3.85,8.35)
@@ -564,13 +786,19 @@ func _gui_input(event: InputEvent) -> void:
 					return
 			cancel()
 		return
+	if catalog_drag:return
 	if iso.camera_input(event):
 		frame()
+		if stroke:update_stroke(pointer)
 		if drag:refresh_drag(pointer)
 		return
 	if event is InputEventMouseMotion:
+		if stroke:
+			update_stroke(pointer)
+			return
 		if held and pointer.distance_to(origin)>6:
 			if held.slot in ["outdoor","indoor"]:begin_drag(held,true)
+			elif held.slot in ["east","south"]:start_expansion(held.slot)
 		if drag:refresh_drag(pointer)
 		return
 	if not event is InputEventMouseButton or event.button_index!=MOUSE_BUTTON_LEFT:return
@@ -579,35 +807,60 @@ func _gui_input(event: InputEvent) -> void:
 			refresh_drag(pointer)
 			finish_drag()
 		return
+	if not event.pressed and stroke:
+		update_stroke(pointer)
+		finish_stroke()
+		return
 	if event.pressed:
 		origin=pointer
 		for button in buttons:
 			if not button.rect.has_point(pointer):continue
+			if button.locked:return
 			match button.action:
+				"focus":
+					iso.zoom=clampf(maxf(iso.map_size.x/iso.site_width,iso.map_size.y/iso.site_depth)*.94,.25,1.)
+					iso.pan=Vector3(iso.map_size.x*.5,1.27,iso.map_size.y*.5)-iso.focus
+					frame()
 				"pins":snap_visible=not snap_visible
 				"left","right","reset":
 					iso.key_input(KEY_HOME if button.action=="reset" else KEY_Q if button.action=="left" else KEY_E)
 					frame()
-				"prop":
-					held={"slot":"outdoor","sku":button.item.variants[0].key,"ref":"","point":pointer}
+			return
+		if brush:
+			if Rect2(Vector2.ZERO,Vector2(plan.width,plan.height)).grow(.22).has_point(floor_grid(pointer)):update_stroke(pointer)
+			else:say("Start inside the building")
 			return
 		held=hit_at(pointer)
 	elif held:
 		var hit:=held
 		held={}
-		if hit.slot=="outdoor" and hit.ref=="":place_ring(hit,item_for(hit.sku))
+		if hit.slot in ["east","south"]:
+			if pointer.distance_to(origin)>6:
+				start_expansion(hit.slot)
+				finish_stroke()
+			else:say("Drag the arrow outward to expand")
+		elif hit.slot=="outdoor" and hit.ref=="":place_ring(hit,item_for(hit.sku))
 		else:place_ring(hit)
 
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:return
-	if event.keycode==KEY_ESCAPE and (choices or drag or held):
+	if not is_visible_in_tree() or pending:return
+	if catalog_drag and event is InputEventMouse:
+		pointer=get_global_transform_with_canvas().affine_inverse()*event.position
+		refresh_drag(pointer)
+		if event is InputEventMouseButton:
+			if not event.pressed and event.button_index==MOUSE_BUTTON_LEFT:finish_drag()
+			elif event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:cancel()
+		return
+	if not event is InputEventKey or not event.pressed or event.echo:return
+	if get_viewport().gui_get_focus_owner() is LineEdit:return
+	if event.keycode==KEY_ESCAPE and (choices or drag or held or brush):
 		cancel()
 		get_viewport().set_input_as_handled()
 	elif event.keycode==KEY_R and drag:
 		drag.rotation=(int(drag.rotation)+90)%360
 		refresh_drag(pointer)
 		get_viewport().set_input_as_handled()
-	elif event.keycode in [KEY_Q,KEY_E,KEY_HOME] and not choices:
+	elif event.keycode in [KEY_Q,KEY_E,KEY_HOME] and not choices and not stroke:
 		iso.key_input(event.keycode)
 		frame()
 		if drag:refresh_drag(pointer)

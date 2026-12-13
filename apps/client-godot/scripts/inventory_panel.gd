@@ -1,5 +1,6 @@
 class_name InventoryPanel
 extends Control
+const Gear=preload("res://scripts/work_gear.gd")
 
 signal action_requested(action: String, payload: Dictionary)
 
@@ -46,7 +47,7 @@ func build_interface() -> void:
 	role_option.item_selected.connect(on_role_selected)
 	toolbar.add_child(role_option)
 	var balance := Label.new()
-	balance.text = "Personal cash  $%.2f" % (float(inventory_state.get("cashCents", 0)) / 100.0)
+	balance.text = "Shared cash  $%.2f" % (float(inventory_state.get("cashCents", 0)) / 100.0)
 	balance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	balance.add_theme_color_override("font_color", Color("efbc54"))
@@ -143,7 +144,7 @@ func render_items() -> void:
 	for item_value in catalog.get("items", []):
 		var item: Dictionary = item_value
 		if not selected_role_id in item.get("allowedRoleIds", []): continue
-		if is_instance_valid(owned_only) and owned_only.button_pressed and int(item.get("ownedQuantity", 0)) <= 0: continue
+		if int(item.get("ownedQuantity",0))<=0 and (item.get("lootOnly",false) or (is_instance_valid(owned_only) and owned_only.button_pressed)):continue
 		add_item_card(item)
 		shown += 1
 	if shown == 0:
@@ -172,7 +173,7 @@ func add_loadout_slot(slot_id: String) -> void:
 	var item_name := Label.new()
 	item_name.text = str(item.get("name", "Empty slot"))
 	item_name.add_theme_font_size_override("font_size", 17)
-	item_name.add_theme_color_override("font_color", Color("f1ecda") if not item.is_empty() else Color("687b7d"))
+	item_name.add_theme_color_override("font_color", Gear.tint(item,true) if not item.is_empty() else Color("687b7d"))
 	info.add_child(item_name)
 	if not item.is_empty():
 		var remove := Button.new()
@@ -200,9 +201,9 @@ func add_item_card(item: Dictionary) -> void:
 	title.add_theme_color_override("font_color", Color("f1ecda"))
 	title_box.add_child(title)
 	var meta := Label.new()
-	meta.text = "%s  ·  %s  ·  LV %d" % [str(item.get("qualityTier", "basic")).capitalize(), str(item.get("kind", "equipment")).capitalize(), int(item.get("requiredRoleLevel", 1))]
+	meta.text = "%s  ·  %s  ·  LV %d" % [Gear.grade(item), str(item.get("kind", "equipment")).capitalize(), int(item.get("requiredRoleLevel", 1))]
 	meta.add_theme_font_size_override("font_size", 11)
-	meta.add_theme_color_override("font_color", tier_color(str(item.get("qualityTier", "basic"))))
+	meta.add_theme_color_override("font_color", Gear.tint(item,true))
 	title_box.add_child(meta)
 	var owned := Label.new()
 	owned.text = "Owned %d" % int(item.get("ownedQuantity", 0))
@@ -231,7 +232,8 @@ func add_item_card(item: Dictionary) -> void:
 	card.add_child(buttons)
 	var buy := Button.new()
 	buy.text = "Buy  $%.2f" % (float(item.get("priceCents", 0)) / 100.0)
-	buy.disabled = role_level(selected_role_id) < int(item.get("requiredRoleLevel", 1)) or int(item.get("ownedQuantity", 0)) >= int(item.get("stackLimit", 1))
+	buy.visible = not item.get("lootOnly",false)
+	buy.disabled = not buy.visible or role_level(selected_role_id) < int(item.get("requiredRoleLevel", 1)) or int(item.get("ownedQuantity", 0)) >= int(item.get("stackLimit", 1))
 	buy.set_meta("item_id", str(item.get("id", "")))
 	buy.set_meta("role_id", selected_role_id)
 	buy.pressed.connect(on_purchase_pressed.bind(buy))
@@ -332,12 +334,6 @@ func combined_modifiers() -> Dictionary:
 		var item := item_by_id(str(loadout.get("itemId", "")))
 		for key in item.get("modifiers", {}).keys(): result[key] = int(result.get(key, 0)) + int(item.get("modifiers", {})[key])
 	return result
-
-func tier_color(tier: String) -> Color:
-	match tier:
-		"premium": return Color("efbc54")
-		"professional": return Color("80ceb2")
-		_: return Color("9eacab")
 
 func on_purchase_pressed(button: Button) -> void:
 	action_requested.emit("purchase", {"itemId": button.get_meta("item_id"), "roleId": button.get_meta("role_id"), "quantity": 1})

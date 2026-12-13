@@ -41,7 +41,7 @@ async function visit(quantity, regular = false) {
       starter: true, points: 5, strengths: ["palate", "composure"],
       skills: ["chef-fundamental-1", "chef-fundamental-2", "chef-cuisine-1", "chef-cuisine-2", "chef-expo-1"],
     });
-    buyStartingCar(db, registry, id, { sku: "switchback-rally-hatch-00" });
+    buyStartingCar(db, registry, id, {walk:true});
     db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(id);
     db.prepare("INSERT INTO career_paths VALUES(?,?)").run(id, "solo");
     const house = db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();

@@ -28,6 +28,23 @@ func run() -> void:
 	title.options.pressed.emit()
 	var panel = title.settings
 	await shot("display")
+	var sound=game.sound
+	if sound.library.size()!=25 or sound.current!="awning" or not sound.decks[sound.active].playing:
+		push_error("The audio library and title music must load on launch")
+		quit(1)
+		return
+	panel.audio_button.pressed.emit()
+	await shot("sound")
+	panel.mixer.rows.music.value=36
+	panel.mixer.rows.effects.value=64
+	panel.mixer.mute.pressed.emit()
+	sound.settings.music=0
+	sound.load_settings()
+	if not sound.settings.muted or sound.settings.music!=36 or sound.settings.effects!=64:quit(1);return
+	panel.mixer.mute.pressed.emit()
+	panel.mixer.done.pressed.emit()
+	if is_instance_valid(panel.mixer) or not panel.visible:quit(1);return
+	print("Audio library, playback, mixer, mute and persistence passed")
 	if panel.tabs.keys() != ["Display","Quality","Appearance"] or panel.presets.High.visible:
 		push_error("Unexpected graphics tabs or presets on Display")
 		quit(1)
@@ -137,4 +154,6 @@ func run() -> void:
 	if not is_instance_valid(game.title_screen):quit(1);return
 	print("Back to title preserves saved choices and protects unfinished appearances")
 	print("Graphics presets, save, live preview and scaled creator input passed")
+	game.free()
+	await create_timer(.2).timeout
 	quit(0)

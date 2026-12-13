@@ -26,8 +26,10 @@ function accountPayload(row: any): AuthenticatedAccount {
 function issueSession(db: Database, accountId: string): string {
   const token = randomBytes(32).toString("base64url");
   const now = Date.now();
-  db.prepare("INSERT INTO sessions (id, account_id, token_hash, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(newId("session"), accountId, sha256(token), now, now + SESSION_MS, now);
+  const selected=db.prepare("SELECT id FROM characters WHERE account_id=? ORDER BY created_at,rowid LIMIT 1").get(accountId);
+  if(!selected)throw new ApiError(404,"No characters found for this account.");
+  db.prepare("INSERT INTO sessions (id, account_id, character_id, token_hash, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(newId("session"), accountId, selected.id!, sha256(token), now, now + SESSION_MS, now);
   return token;
 }
 
@@ -43,16 +45,30 @@ export function signup(db: Database, registry: ContentRegistry, body: Record<str
   if (db.prepare("SELECT 1 FROM accounts WHERE username = ? OR email = ?").get(username, email)) throw new ApiError(409, "That username or email is already registered.");
 
   const accountId = newId("account");
-  const characterId = newId("character");
   const salt = randomBytes(16).toString("hex");
   const now = Date.now();
-  transaction(db, () => {
+  const account=transaction(db, () => {
     db.prepare("INSERT INTO accounts (id, username, email, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(accountId, username, email, salt, passwordHash(password, salt), now);
+    db.prepare("INSERT INTO account_wallets(account_id,cash_cents) VALUES(?,?)").run(accountId,registry.startingCashCents);
+    return addCharacter(db,registry,{id:accountId,username},name);
+  });
+  return {account,sessionToken:issueSession(db,accountId)};
+}
+
+// The caller can wrap creation, starter purchases and selection in one checkout.
+// Only signup funds a wallet. Every additional worker starts on that balance.
+export function addCharacter(db:Database, registry:ContentRegistry, account:Pick<AuthenticatedAccount,"id"|"username">, displayName:string):AuthenticatedAccount {
+  const name=clean(displayName,40);
+  if(typeof displayName!=="string" || name.length<2)throw new ApiError(400,"Character name must be at least two characters.");
+  return transaction(db,()=>{
+    const accountId=account.id, characterId=newId("character"), now=Date.now();
+    const wallet=db.prepare("SELECT cash_cents FROM account_wallets WHERE account_id=?").get(accountId);
+    if(!wallet)throw new ApiError(404,"Account wallet not found.");
     db.prepare(`INSERT INTO characters
       (id, account_id, name, primary_color, secondary_color, cash_cents, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .run(characterId, accountId, name, registry.content.appearance.defaultPrimary, registry.content.appearance.defaultSecondary, registry.startingCashCents, now);
+      .run(characterId, accountId, name, registry.content.appearance.defaultPrimary, registry.content.appearance.defaultSecondary, wallet.cash_cents!, now);
     db.prepare("INSERT INTO careers(character_id,period) VALUES(?,?)").run(characterId,worldDate(now).period);
     const attributes = [...registry.content.attributes].sort(() => randomInt(-1, 2));
     const insertAttribute = db.prepare("INSERT INTO character_attributes (character_id, attribute_id, value, potential) VALUES (?, ?, ?, 100)");
@@ -62,9 +78,21 @@ export function signup(db: Database, registry: ContentRegistry, body: Record<str
     });
     const insertProgress = db.prepare("INSERT INTO role_progress (character_id, role_id) VALUES (?, ?)");
     for (const role of registry.content.roles) insertProgress.run(characterId, role.id);
+    return {id:accountId,username:account.username,displayName:name,characterId};
   });
-  const sessionToken = issueSession(db, accountId);
-  return { account: { id: accountId, username, displayName: name, characterId }, sessionToken };
+}
+
+export function selectCharacter(db:Database,account:AuthenticatedAccount,token:string,id:string):AuthenticatedAccount {
+  return transaction(db,()=>{
+    const character=db.prepare("SELECT name FROM characters WHERE id=? AND account_id=?").get(id,account.id);
+    if(!character)throw new ApiError(404,"That character is unavailable.");
+    if(id!==account.characterId && db.prepare("SELECT 1 FROM shift_presences WHERE left_at IS NULL AND character_id IN (?,?)")
+      .get(id,account.characterId))throw new ApiError(409,"Clock out before switching characters.");
+    const updated=db.prepare(`UPDATE sessions SET character_id=? WHERE account_id=? AND character_id=?
+      AND token_hash=? AND expires_at>?`).run(id,account.id,account.characterId,sha256(token),Date.now());
+    if(updated.changes!==1)throw new ApiError(401,"The session changed. Sign in again.");
+    return {...account,characterId:id,displayName:String(character.name)};
+  });
 }
 
 export function login(db: Database, body: Record<string, unknown>): { account: AuthenticatedAccount; sessionToken: string } {
@@ -74,6 +102,7 @@ export function login(db: Database, body: Record<string, unknown>): { account: A
     SELECT a.*, c.id AS character_id, c.name
     FROM accounts a JOIN characters c ON c.account_id = a.id
     WHERE a.username = ? OR a.email = ?
+    ORDER BY c.created_at,c.rowid LIMIT 1
   `).get(loginValue, loginValue.toLowerCase()) as any;
   if (!row) throw new ApiError(401, "Username/email or password is incorrect.");
   const candidate = Buffer.from(passwordHash(password, row.password_salt), "hex");
@@ -82,16 +111,20 @@ export function login(db: Database, body: Record<string, unknown>): { account: A
   return { account: accountPayload(row), sessionToken: issueSession(db, row.id) };
 }
 
-export function authenticateToken(db: Database, token: string): AuthenticatedAccount {
+export function authenticateSession(db:Database,token:string) {
   if (!token) throw new ApiError(401, "Authentication is required.");
   const row = db.prepare(`
     SELECT a.id AS account_id, a.username, c.id AS character_id, c.name, s.id AS session_id
-    FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN characters c ON c.account_id = a.id
+    FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN characters c ON c.account_id = a.id AND c.id=s.character_id
     WHERE s.token_hash = ? AND s.expires_at > ?
   `).get(sha256(token), Date.now()) as any;
   if (!row) throw new ApiError(401, "The session is invalid or expired.");
   db.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?").run(Date.now(), row.session_id);
-  return accountPayload(row);
+  return {account:accountPayload(row),sessionId:String(row.session_id)};
+}
+
+export function authenticateToken(db: Database, token: string): AuthenticatedAccount {
+  return authenticateSession(db,token).account;
 }
 
 export function authenticateRequest(db: Database, req: IncomingMessage): AuthenticatedAccount {

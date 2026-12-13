@@ -85,6 +85,9 @@
         "footwear",
         "budget"
       ],
+      "artId": "economy-nonslip-shoes",
+      "lootOnly": false,
+      "rarity": "green",
       "upkeepCents": 1,
       "monthlyCents": 70
     },
@@ -129,6 +132,9 @@
         "footwear",
         "endurance"
       ],
+      "artId": "compression-service-shoes",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 3,
       "monthlyCents": 256
     },
@@ -172,6 +178,9 @@
         "inspection",
         "utility"
       ],
+      "artId": "magnetic-pocket-flashlight",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 1,
       "monthlyCents": 64
     },
@@ -203,6 +212,9 @@
         "planning",
         "analog"
       ],
+      "artId": "manager-service-clipboard",
+      "lootOnly": false,
+      "rarity": "green",
       "upkeepCents": 1,
       "monthlyCents": 36
     },
@@ -234,6 +246,9 @@
         "communication",
         "electronic"
       ],
+      "artId": "manager-radio-headset",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 3,
       "monthlyCents": 178
     },
@@ -250,7 +265,7 @@
       "allowedRoleIds": [
         "manager"
       ],
-      "requiredRoleLevel": 2,
+      "requiredRoleLevel": 1,
       "equipSlots": [
         "manager-reference"
       ],
@@ -265,6 +280,9 @@
         "layout",
         "reference"
       ],
+      "artId": "manager-floor-plan-folio",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 1,
       "monthlyCents": 92
     },
@@ -296,6 +314,9 @@
         "recovery",
         "guest"
       ],
+      "artId": "manager-recovery-cards",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 8,
       "monthlyCents": 108
     },
@@ -324,6 +345,9 @@
         "consumable",
         "morale"
       ],
+      "artId": "manager-morale-candy-tin",
+      "lootOnly": false,
+      "rarity": "green",
       "upkeepCents": 0,
       "monthlyCents": 13
     },
@@ -352,6 +376,9 @@
         "consumable",
         "compliance"
       ],
+      "artId": "manager-incident-seal-kit",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 0,
       "monthlyCents": 29
     },
@@ -383,6 +410,9 @@
         "finance",
         "analog"
       ],
+      "artId": "owner-leather-ledger",
+      "lootOnly": false,
+      "rarity": "green",
       "upkeepCents": 1,
       "monthlyCents": 78
     },
@@ -414,6 +444,9 @@
         "technology",
         "analytics"
       ],
+      "artId": "owner-operations-tablet",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 15,
       "monthlyCents": 960
     },
@@ -445,6 +478,9 @@
         "finance",
         "planning"
       ],
+      "artId": "owner-lease-calculator",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 2,
       "monthlyCents": 148
     },
@@ -476,6 +512,9 @@
         "concept",
         "menu"
       ],
+      "artId": "owner-tasting-notebook",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 12,
       "monthlyCents": 124
     },
@@ -504,6 +543,9 @@
         "consumable",
         "networking"
       ],
+      "artId": "owner-networking-cards",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 0,
       "monthlyCents": 18
     },
@@ -532,6 +574,9 @@
         "consumable",
         "research"
       ],
+      "artId": "owner-market-scout-pass",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 0,
       "monthlyCents": 84
     },
@@ -563,6 +608,9 @@
         "pen",
         "orders"
       ],
+      "artId": "server-click-pen",
+      "lootOnly": false,
+      "rarity": "green",
       "upkeepCents": 9,
       "monthlyCents": 18
     },
@@ -594,6 +642,9 @@
         "orders",
         "allergy"
       ],
+      "artId": "server-waterproof-order-pad",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 5,
       "monthlyCents": 76
     },
@@ -610,7 +661,7 @@
       "allowedRoleIds": [
         "server"
       ],
-      "requiredRoleLevel": 2,
+      "requiredRoleLevel": 1,
       "equipSlots": [
         "server-carry"
       ],
@@ -625,6 +676,9 @@
         "wine",
         "tableside"
       ],
+      "artId": "server-waiters-corkscrew",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 1,
       "monthlyCents": 88
     },
@@ -656,6 +710,9 @@
         "tray",
         "control"
       ],
+      "artId": "server-cork-tray",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 2,
       "monthlyCents": 136
     },
@@ -684,6 +741,9 @@
         "consumable",
         "presentation"
       ],
+      "artId": "server-palate-mints",
+      "lootOnly": false,
+      "rarity": "green",
       "upkeepCents": 0,
       "monthlyCents": 7
     },
@@ -712,6 +772,9 @@
         "consumable",
         "cleaning"
       ],
+      "artId": "server-stain-rescue-pen",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 0,
       "monthlyCents": 15
     },
@@ -743,6 +806,9 @@
         "sprayer",
         "throughput"
       ],
+      "artId": "dish-high-pressure-nozzle",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 2,
       "monthlyCents": 152
     },
@@ -774,6 +840,9 @@
         "rack",
         "safety"
       ],
+      "artId": "dish-silicone-rack-hook",
+      "lootOnly": false,
+      "rarity": "green",
       "upkeepCents": 1,
       "monthlyCents": 48
     },
@@ -805,6 +874,9 @@
         "chemistry",
         "sanitation"
       ],
+      "artId": "dish-digital-test-reader",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 5,
       "monthlyCents": 312
     },
@@ -836,6 +908,9 @@
         "protective",
         "heat"
       ],
+      "artId": "dish-steam-gauntlets",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 3,
       "monthlyCents": 224
     },
@@ -864,6 +939,9 @@
         "consumable",
         "detergent"
       ],
+      "artId": "dish-enzymatic-detergent",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 0,
       "monthlyCents": 11
     },
@@ -892,6 +970,9 @@
         "consumable",
         "maintenance"
       ],
+      "artId": "dish-deliming-pouch",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 0,
       "monthlyCents": 37
     },
@@ -923,6 +1004,9 @@
         "knife",
         "prep"
       ],
+      "artId": "chef-forged-knife",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 5,
       "monthlyCents": 370
     },
@@ -954,6 +1038,9 @@
         "thermometer",
         "safety"
       ],
+      "artId": "chef-folding-thermometer",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 3,
       "monthlyCents": 184
     },
@@ -985,6 +1072,9 @@
         "plating",
         "precision"
       ],
+      "artId": "chef-plating-tweezers",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 2,
       "monthlyCents": 136
     },
@@ -1016,6 +1106,9 @@
         "palate",
         "sanitation"
       ],
+      "artId": "chef-tasting-spoon-wallet",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 3,
       "monthlyCents": 248
     },
@@ -1044,6 +1137,9 @@
         "consumable",
         "blade-care"
       ],
+      "artId": "chef-diamond-sharpening-strip",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 0,
       "monthlyCents": 22
     },
@@ -1072,6 +1168,9 @@
         "consumable",
         "palate"
       ],
+      "artId": "chef-palate-rinse",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 0,
       "monthlyCents": 18
     },
@@ -1103,6 +1202,9 @@
         "turner",
         "saute"
       ],
+      "artId": "cook-fish-turner",
+      "lootOnly": false,
+      "rarity": "green",
       "upkeepCents": 1,
       "monthlyCents": 72
     },
@@ -1134,6 +1236,9 @@
         "timer",
         "multitask"
       ],
+      "artId": "cook-four-channel-timer",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 2,
       "monthlyCents": 118
     },
@@ -1165,6 +1270,9 @@
         "organization",
         "sauce"
       ],
+      "artId": "cook-bottle-holster",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 2,
       "monthlyCents": 94
     },
@@ -1196,6 +1304,9 @@
         "protective",
         "prep"
       ],
+      "artId": "cook-chainmail-cut-glove",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 3,
       "monthlyCents": 276
     },
@@ -1224,6 +1335,9 @@
         "consumable",
         "station-care"
       ],
+      "artId": "cook-pan-seasoning-wipe",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 0,
       "monthlyCents": 13
     },
@@ -1252,6 +1366,9 @@
         "consumable",
         "safety"
       ],
+      "artId": "cook-burn-gel-sachet",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 0,
       "monthlyCents": 19
     },
@@ -1283,6 +1400,9 @@
         "reservations",
         "analog"
       ],
+      "artId": "host-reservation-book",
+      "lootOnly": false,
+      "rarity": "green",
       "upkeepCents": 6,
       "monthlyCents": 52
     },
@@ -1314,6 +1434,9 @@
         "seating",
         "technology"
       ],
+      "artId": "host-seating-tablet",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 12,
       "monthlyCents": 730
     },
@@ -1330,7 +1453,7 @@
       "allowedRoleIds": [
         "host-busser"
       ],
-      "requiredRoleLevel": 2,
+      "requiredRoleLevel": 1,
       "equipSlots": [
         "host-reset"
       ],
@@ -1345,6 +1468,9 @@
         "reset",
         "appearance"
       ],
+      "artId": "host-brass-crumb-scraper",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 1,
       "monthlyCents": 62
     },
@@ -1376,6 +1502,9 @@
         "bussing",
         "carrying"
       ],
+      "artId": "host-bus-tub-harness",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 2,
       "monthlyCents": 168
     },
@@ -1404,6 +1533,9 @@
         "consumable",
         "cleaning"
       ],
+      "artId": "host-sanitizer-caddy-refill",
+      "lootOnly": false,
+      "rarity": "green",
       "upkeepCents": 0,
       "monthlyCents": 10
     },
@@ -1432,6 +1564,9 @@
         "consumable",
         "guest-care"
       ],
+      "artId": "host-guest-activity-pack",
+      "lootOnly": false,
+      "rarity": "blue",
       "upkeepCents": 0,
       "monthlyCents": 16
     }

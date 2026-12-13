@@ -53,7 +53,7 @@ There is no command that accepts a final player score. A work item is created by
 4. Seed six countries, 13 regions and 130 NPC restaurants across 650 addresses (20%). A persistent restaurant owns a unique region and cell pair in `district_sites`. A shift references one house, ten working seats and at most one `rival_attempts` row. See [S01, S29 and S32–34](design/SERVICE.md) for the boundary between the shared map and private shifts.
 5. With `autoOpenNpcShifts`, one public NPC-covered shift opens in each region.
 6. The HTTP and WebSocket interfaces listen on loopback by default.
-7. Active shifts tick at `tickRate` and publish authoritative snapshots at `snapshotRate`.
+7. Active shifts resolve pending player actions, run one simulation tick and publish one periodic snapshot per second by default.
 8. Graceful shutdown stops accepting commands, closes sockets, stops simulation timers, closes SQLite, and removes the per-run PID/control markers.
 
 ## HTTP surface
@@ -69,28 +69,48 @@ Public endpoints are intentionally small:
 
 Authenticated endpoints cover bootstrap, logout, appearance, skill unlocks, persistent role-inventory catalog/state/purchase/equip/unequip/use, world/region browsing, applications, restaurant founding, layouts/repair, shifts, joining, leaving, and snapshots. Mutating routes validate ownership and domain rules server-side.
 
+### Account roster and wallet
+
+`GET /v1/characters` returns the account's `cashCents`, `selectedId` and character summaries. Post `{ "id": "…" }` to `/v1/characters/select` to switch that session. Both workers must be off shift. A new session defaults to the first character. Other sessions keep their selection. Logging out or changing workers invalidates the old socket.
+
+Draft an extra character locally and submit `newCharacter: true` with the completed build at `/v1/character/checkout`. The server creates the worker, buys gear and selects that worker in one transaction. A late error rolls everything back. Account signup funds the wallet once. Skills, appearances, equipment, vehicles and restaurant treasuries remain separate. Each month's expenses are charged per worker before the shared closing balance determines employee solvency. Resetting one worker in a roster preserves the wallet. A single-character career retains the original full restart.
+
+SQLite stores one balance per account in `account_wallets`. Guarded triggers keep each worker's `cash_cents` synchronized with it, including legacy debit and payout paths. Read the wallet once when reporting balances. Never sum character mirrors. Opening an old world preserves its funds and roster references and checks foreign keys before committing the upgrade.
+
 `POST /v1/local-admin/shutdown` is not a gameplay API. It accepts only loopback requests carrying the random `X-RRO-Control-Token` written for that process under `run/`.
 
 HTTP request bodies are bounded. Authentication tokens are random bearer secrets whose digests—not raw values—are stored in SQLite. Passwords are stored with per-account salted scrypt derivation.
 
 ## Realtime contract
 
-The client upgrades at `/v1/realtime`, then sends:
+After upgrading at `/v1/realtime`, send `{ "type": "auth", "token": "…", "clocked": true, "clientSentMs": 12345 }` within five seconds. Use the client's monotonic millisecond clock for `clientSentMs`. The `ready` reply echoes that value and supplies the server epoch in `serverTime`. Estimate the offset by subtracting the midpoint of the local send and receive times from `serverTime`. Adding that offset to each local input time gives a comparable timestamp across players, even if someone changes their desktop clock.
 
-1. `{ "type": "auth", "token": "…" }` within five seconds;
-2. `{ "type": "subscribe", "shiftId": "…" }`;
-3. command envelopes with a bounded unique ID, shift ID, type, and payload.
+Send `{ "type": "subscribe", "shiftId": "…", "compact": true }` after authentication. The first snapshot includes the room and collision data. Compact clients keep this layout until the server sends a replacement.
 
-Current authoritative command types are:
+At each whole second on the estimated server clock, send one `commands` packet for work recorded strictly before that boundary. Keep inputs at or after the boundary for the next packet, even when a slow render frame spans both intervals. Supply `shiftId`, integer `sentAt` in server epoch milliseconds and an ordered `commands` array of up to 32 inputs. Each input contains a unique `id`, `shiftId`, `type`, `payload` and integer `issuedAt` captured when the player acted. Include `ageMs` in the range 0–1,000 for compatibility.
+
+The host waits 150 ms after the boundary for packets in transit. It checks timestamps against receipt time, subscription time and prior input order, then sorts individual actions across the shift by their accepted time. The first valid action wins each contested ticket or burner. Exact ties keep arrival order and the sender's order within each packet. A late packet can enter the next tick but cannot undo a result. Clock estimates and client-supplied times have limited precision. Validate ownership, phase, availability, timing and scores on the host.
+
+| Constraint | Behavior |
+| --- | --- |
+| Movement | Sample at 60 Hz. Run-length encode consecutive equal controls as `[dx,dy,frames]` in `payload.runs`. Send cumulative frame index `payload.seq`. Replace the prediction with the host position and replay only frames past `moveSeq`. The host accrues travel through each segment’s accepted end time, even when multiple packets arrive together, and caps stored credit at 75 frames. |
+| Collision | The join and layout updates include `layout.collision`. Cells use bits 1, 2, 4 and 8 for solid north, east, south and west edges, and 16 for an unwalkable cell. Furniture supplies padded rectangles. Check both faces and move one axis at a time to slide along walls. |
+| Activities | An employee receives prepared `steps` for visible tickets. Selecting a ticket previews it. Start queues the claim and opens the first step locally. Inputs advance to the next step while the batch is pending. A failed claim closes only its own activity. Sensing rolls and unattended pan clocks stay private. |
+| Feedback | Show a small progress bar for non-movement actions until the host replies. Allow follow-up steps across packets. On a lost ticket, close its activity, discard queued steps for that ticket and show one warning. Continue resolving unrelated inputs. |
+| Responses | A `commands.ack` contains one result or error per `commandId`. Accept snapshots before or after receipts without rewinding local steps. Clocking out waits for pending inputs for up to four seconds. |
+
+Typical commands include the following.
 
 | Command | Intent |
 |---|---|
-| `move` | Normalized movement vector; authority applies speed, bounds, and collision |
-| `task.claim` | Claim an available task; server marks off-role work and its penalty |
-| `task.action` | Choose the next permitted phase action; server scores and propagates effects |
+| `move` | Replay ordered controls against the restaurant's current collision map |
+| `task.claim` | Reserve a ticket and record any off-role penalty |
+| `task.action` | Score one phase and propagate its effects |
 | `guest.challenge` | While visiting a local rival, purchase a visible modifier for a chosen party task, dimension, and intensity |
 
-The server emits `ready`, full `snapshot`, `command.ack`, `shift.closed`, and structured `error` messages. Messages are limited to 64 KiB, a connection is limited to 40 incoming messages per second, and heartbeat pings remove dead clients. V1 sends full JSON snapshots; delta encoding, input sequencing, prediction/reconciliation, and reconnect restoration are V2 networking work.
+The server still accepts single `command` messages with `command.ack` for legacy clients, using receipt time. Limit incoming frames to 64 KiB and the connection to 64 inputs per second. Heartbeat pings remove dead clients. Run `node tools/three/order-fixture.mjs --network` after staging Godot to verify collision prediction and reconciliation, three inspections during a delayed ticket claim, a paid order and a single warning when a ticket disappears.
+
+[View the pending ticket bar during a live tasting order](../artwork/review/career-network.png). Recreate the capture with `node tools/three/order-fixture.mjs --network --render`.
 
 ## Simulation model
 
@@ -126,7 +146,7 @@ The database is a single-player/local-world storage choice. It is not the V2 hos
 
 ## Content architecture
 
-`packages/game-data/manifest.json` selects enabled content packs. The server compiles a single deterministic runtime registry and content hash. Today, enabled packs can contribute furniture, role equipment, and seasonal events; the role resolver supports inheritance for subclasses. Generated core data supplies 196 skill nodes, 89 activities, construction surfaces, avatar palettes, a 229-item furniture registry, and 45 role-equipment definitions.
+`packages/game-data/manifest.json` selects enabled content packs. The server compiles a single deterministic runtime registry and content hash. Today, enabled packs can contribute furniture, role equipment, and seasonal events; the role resolver supports inheritance for subclasses. Generated core data supplies 196 skill nodes, 89 activities, construction surfaces, avatar palettes, a 229-item furniture registry, 45 shop items and 14 shift-exclusive variants. See [the shift offer contract](CAREER.md#shift-loot) for eligibility, persistence, grade weights and the single-purchase transaction.
 
 Stable IDs are persistent references. Pack order must never be used as identity. A content removal that would orphan a saved reference is a schema/content migration and cannot be shipped as a silent deletion.
 

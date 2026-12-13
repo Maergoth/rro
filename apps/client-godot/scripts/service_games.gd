@@ -25,6 +25,7 @@ const FULL_MS := 2500.0
 var instruction := ""
 var buttons: Array[Button] = []
 var _kind := ""
+var _counter: Array=[]
 var _variant := 0
 var _sequence: Array[int] = []
 var _target := 0
@@ -64,6 +65,9 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	match _kind:
 		"pour":
 			instruction = "Hold to pour. Release when the drink reaches the green band."
+			if challenge.get("recipe"):
+				var portion: String=["Standard","Short","Tall"][phase]
+				instruction="%s   /   %s %d ml   ·   Hold to pour. Release in the green band."%[challenge.recipe.drink,portion,roundi(_target/5.)]
 			var pour := _button(Rect2(603,316,314,92), "Hold to pour")
 			pour.button_down.connect(_start_pour)
 			pour.button_up.connect(_end_pour)
@@ -82,8 +86,15 @@ func setup(challenge: Dictionary, phase: int) -> void:
 				spot.pressed.connect(_tap.bind(i))
 		"tray":
 			instruction = "Tap the food and drinks in the order shown, from left to right."
+			_counter=MENUS[_variant]
+			if challenge.get("recipe"):
+				var recipe: Dictionary=challenge.recipe
+				instruction=recipe.name+"   ·   Load the heavy plate first, then the side. Add the drink last."
+				var lineup:=["Steak","Steak strips","Steak trio",recipe.side,recipe.drink]
+				_counter=[]
+				for i in 5:_counter.append(lineup[posmod(i-phase-int(challenge.seed),5)])
 			for i in 5:
-				var pick := _button(Rect2(19 + i * 186,246,176,195), MENUS[_variant][i])
+				var pick := _button(Rect2(19 + i * 186,246,176,195), _counter[i])
 				pick.pressed.connect(_tap.bind(i))
 	set_process(true)
 	queue_redraw()
@@ -105,17 +116,21 @@ func _button(bounds: Rect2, title: String) -> Button:
 
 func _start_pour() -> void:
 	if _done or _press_at >= 0:return
+	get_tree().call_group("rro_audio","play_effect","pour")
 	_press_at = Time.get_ticks_msec()
 	queue_redraw()
 
 func _end_pour() -> void:
 	if _done or _press_at < 0:return
+	get_tree().call_group("rro_audio","end_pour")
+	get_tree().call_group("rro_audio","play_effect","glass")
 	_pour_ms = clampi(Time.get_ticks_msec() - _press_at, 0, 5000)
 	_inputs.append(_pour_ms)
 	_finish()
 
 func _tap(index: int) -> void:
 	if _done:return
+	get_tree().call_group("rro_audio","play_effect","sponge" if _kind=="scrub" else "ceramic")
 	var step := _inputs.size()
 	var correct := _sequence[step] == index
 	var p := _spots[index] if _kind == "scrub" else Vector2(107 + index * 186,323)
@@ -166,7 +181,7 @@ func _draw() -> void:
 			var from: Vector2 = burst.p
 			var to := Vector2(250 + int(burst.step)*230,100)
 			var lift := Vector2.UP * sin(travel * PI)*70
-			_meal(MENUS[_variant][burst.item],from.lerp(to,travel)+lift,1.04)
+			_meal(_counter[burst.item],from.lerp(to,travel)+lift,1.04)
 		elif _kind == "scrub" and burst.ok and f < .72:
 			var wipe: Vector2 = burst.p + Vector2(25*sin(f*TAU*2),0)
 			draw_set_transform(wipe,-.25)
@@ -261,7 +276,7 @@ func _draw_pour() -> void:
 	draw_line(Vector2(182,137),Vector2(207,340),GLINT,9,true)
 	draw_line(Vector2(375,139),Vector2(369,192),GLINT,5,true)
 	_round(Rect2(157,110,246,13),PAPER,6,INK,3)
-	_slice(Vector2(397,127),Color("a7cc45") if _variant != 0 else Color("ffad31"))
+	_slice(Vector2(397,127),tint)
 	var goal := 368 - 246*_target/FULL_MS
 	var band := 246*_tolerance/FULL_MS
 	_round(Rect2(125,goal-band,310,band*2),Color("8ffa8470") if not on_mark else Color("affd65c0"),12,SEA,2)
@@ -373,10 +388,10 @@ func _draw_tray() -> void:
 		if right:
 			draw_polyline(PackedVector2Array([Vector2(x-74,63),Vector2(x-69,68),Vector2(x-61,57)]),INK,3,true)
 		else:_label("×" if served else str(step + 1),x-83,70,32,18,INK)
-		var item: String = MENUS[_variant][i]
+		var item: String = _counter[i]
 		var moving := served and _effects.any(func(e: Dictionary) -> bool:return e.step == step and _time - float(e.time) < .27)
 		if not moving:
-			var placed: String = MENUS[_variant][_inputs[step]] if served else item
+			var placed: String = _counter[_inputs[step]] if served else item
 			_meal(placed,Vector2(x,100),.96 if served else .8)
 		var missed := served and not right
 		_label("Wanted " + item if missed else item,x-86,175,172,17 if missed else 20,INK if active else PAPER)
@@ -394,7 +409,7 @@ func _draw_tray() -> void:
 		_oval(p+Vector2(0,6),73,62,Color("c1dadd"))
 		_oval(p,73,62,ICE)
 		_oval(p,63,53,PAPER)
-		var item: String = MENUS[_variant][i]
+		var item: String = _counter[i]
 		_meal(item,p,1.16 if hot else 1.06)
 		_label(item,x-87,420-lift,174,22)
 
@@ -406,6 +421,15 @@ func _meal(item: String, center: Vector2, scale_factor: float) -> void:
 	var tomato := Color("e45445")
 	var leaf := Color("78b950")
 	match item:
+		"Steak","Steak strips","Steak trio":
+			var strips:=item=="Steak strips"
+			for i in (1 if item=="Steak" else 3):
+				var p:=Vector2.ZERO if item=="Steak" else (Vector2(21*i-21,3-i*3) if strips else Vector2.from_angle(TAU*i/3.-PI*.5)*25.)
+				var radius:=Vector2(44,29) if item=="Steak" else (Vector2(13,29) if strips else Vector2(20,16))
+				_round(Rect2(p-radius,2*radius),Color("db7748"),18,Color("7d3c20"),3)
+				for j in [-1,0,1]:
+					var y: float=j*radius.y*.43
+					draw_line(p+Vector2(-radius.x*.58,y+3),p+Vector2(radius.x*.58,y-3),Color("873c1e"),4,true)
 		"Coffee":
 			_oval(Vector2(0,31),53,14,Color("a8d6da"))
 			draw_arc(Vector2(33,5),17,-PI*.5,PI*.5,22,INK,11,true)
@@ -419,8 +443,9 @@ func _meal(item: String, center: Vector2, scale_factor: float) -> void:
 			for i in [-1,1]:
 				var x: float = i*10
 				draw_polyline(PackedVector2Array([Vector2(x,-31),Vector2(x+4,-38),Vector2(x,-45)]), SEA, 3,true)
-		"Juice","Cola":
+		"Juice","Cola","Orange fizz","Berry cooler","Lime soda":
 			var fill := Color("ffaa28") if item=="Juice" else cocoa
+			if item in DRINKS:fill=JUICES[DRINKS.find(item)]
 			_poly([-31,-37,31,-37,23,41,-23,41],INK)
 			_poly([-28,-34,28,-34,20,38,-20,38],ICE)
 			_poly([-26,-24,26,-24,19,35,-19,35],fill)
@@ -446,14 +471,17 @@ func _meal(item: String, center: Vector2, scale_factor: float) -> void:
 				draw_circle(offset,22,PAPER,true,-1,true)
 				draw_circle(offset,12,Color("ffa72e"),true,-1,true)
 				draw_circle(offset+Vector2(-4,-4),4,GLINT)
-		"Berries","Salad":
+		"Berries","Salad","Caprese","Red relish","Olive salad":
 			var fruit := item=="Berries"
 			for i in 13:
 				var p := Vector2(sin(i*4)*34,cos(i*4)*12-13)
 				var color := (tomato if i%3 else Color("6452a3")) if fruit else (leaf if i%3 else SEA)
+				if item=="Caprese":color=[tomato,PAPER,leaf][i%3]
+				if item=="Red relish":color=[tomato,Color("ac6982"),Color("42313b")][i%3]
+				if item=="Olive salad":color=[Color("3a3646"),PAPER,leaf][i%3]
 				draw_circle(p,13,color,true,-1,true)
 				draw_circle(p+Vector2(-4,-4),4,color.lightened(.3))
-			if not fruit:
+			if item=="Salad":
 				for i in 3:draw_circle(Vector2(-25+23*i,-12+sin(i)*4),8,tomato)
 			_poly([-48,-4,48,-4,36,26,18,39,-18,39,-36,26],INK)
 			_poly([-45,-1,45,-1,33,24,17,35,-17,35,-33,24],PAPER)

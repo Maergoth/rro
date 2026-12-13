@@ -8,6 +8,27 @@ import { DatabaseSync } from "node:sqlite";
 import type { ContentRegistry } from "./content.js";
 import type { Database } from "./types.js";
 
+const CHARACTER_COLUMNS = `
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  level INTEGER NOT NULL DEFAULT 1,
+  xp INTEGER NOT NULL DEFAULT 0,
+  cash_cents INTEGER NOT NULL DEFAULT 1000000,
+  reputation INTEGER NOT NULL DEFAULT 50,
+  skill_points INTEGER NOT NULL DEFAULT 5,
+  home_country_id TEXT NOT NULL DEFAULT 'us',
+  home_region_id TEXT,
+  active_role_id TEXT NOT NULL DEFAULT 'host-busser',
+  outfit TEXT NOT NULL DEFAULT 'classic',
+  primary_color TEXT NOT NULL DEFAULT '#2f684f',
+  secondary_color TEXT NOT NULL DEFAULT '#d6a84b',
+  skin_tone TEXT NOT NULL DEFAULT '#b9825c',
+  hair_style TEXT NOT NULL DEFAULT 'short',
+  hair_color TEXT NOT NULL DEFAULT '#30231d',
+  created_at INTEGER NOT NULL,
+  creator_json TEXT`;
+
 const SCHEMA = `
 PRAGMA foreign_keys = ON;
 PRAGMA busy_timeout = 5000;
@@ -29,32 +50,14 @@ CREATE TABLE IF NOT EXISTS accounts (
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  character_id TEXT REFERENCES characters(id) ON DELETE CASCADE,
   token_hash TEXT NOT NULL UNIQUE,
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
   last_seen_at INTEGER NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS characters (
-  id TEXT PRIMARY KEY,
-  account_id TEXT NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  level INTEGER NOT NULL DEFAULT 1,
-  xp INTEGER NOT NULL DEFAULT 0,
-  cash_cents INTEGER NOT NULL DEFAULT 1000000,
-  reputation INTEGER NOT NULL DEFAULT 50,
-  skill_points INTEGER NOT NULL DEFAULT 5,
-  home_country_id TEXT NOT NULL DEFAULT 'us',
-  home_region_id TEXT,
-  active_role_id TEXT NOT NULL DEFAULT 'host-busser',
-  outfit TEXT NOT NULL DEFAULT 'classic',
-  primary_color TEXT NOT NULL DEFAULT '#2f684f',
-  secondary_color TEXT NOT NULL DEFAULT '#d6a84b',
-  skin_tone TEXT NOT NULL DEFAULT '#b9825c',
-  hair_style TEXT NOT NULL DEFAULT 'short',
-  hair_color TEXT NOT NULL DEFAULT '#30231d',
-  created_at INTEGER NOT NULL
-);
+CREATE TABLE IF NOT EXISTS characters (${CHARACTER_COLUMNS});
 
 CREATE TABLE IF NOT EXISTS careers (
   character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
@@ -97,6 +100,13 @@ CREATE TABLE IF NOT EXISTS starting_car_offers (
   character_id TEXT PRIMARY KEY REFERENCES starting_builds(character_id) ON DELETE CASCADE,
   sku TEXT,
   price_cents INTEGER
+);
+CREATE TABLE IF NOT EXISTS starting_car_terms (
+  character_id TEXT PRIMARY KEY REFERENCES starting_car_offers(character_id) ON DELETE CASCADE,
+  seed TEXT NOT NULL,
+  balance_cents INTEGER NOT NULL,
+  monthly_cents INTEGER,
+  age_years INTEGER
 );
 CREATE TABLE IF NOT EXISTS style_profiles (
   character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
@@ -396,6 +406,28 @@ CREATE TABLE IF NOT EXISTS service_shifts (
   version INTEGER NOT NULL DEFAULT 1
 );
 
+CREATE TABLE IF NOT EXISTS shift_commutes (
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  started_at INTEGER NOT NULL,
+  percent INTEGER NOT NULL CHECK(percent BETWEEN 0 AND 20),
+  remainder INTEGER NOT NULL DEFAULT 0 CHECK(remainder BETWEEN 0 AND 99),
+  PRIMARY KEY(shift_id,character_id)
+);
+
+CREATE TABLE IF NOT EXISTS shift_loot (
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL,
+  offer_id TEXT UNIQUE,
+  item_id TEXT,
+  price_cents INTEGER,
+  discount_percent INTEGER,
+  state TEXT NOT NULL DEFAULT 'earned' CHECK(state IN ('earned','open','bought','passed','expired')),
+  PRIMARY KEY(shift_id,character_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open_loot_offer ON shift_loot(character_id) WHERE state='open';
+
 CREATE TABLE IF NOT EXISTS shift_cleanup (
   shift_id TEXT PRIMARY KEY REFERENCES service_shifts(id) ON DELETE CASCADE,
   covers INTEGER NOT NULL DEFAULT 0,
@@ -621,6 +653,58 @@ CREATE INDEX IF NOT EXISTS tasks_shift_idx ON service_tasks(service_shift_id, st
 CREATE INDEX IF NOT EXISTS evidence_party_idx ON review_evidence(party_id, dimension);
 `;
 
+// SQLite requires a table rebuild to retire the legacy inline UNIQUE constraint.
+// Only disable FK actions during the rebuild. Check all references before commit
+// so a bad migration rolls back to the original roster and dependent tables.
+function migrateRoster(db:Database) {
+  const legacy=db.prepare(`SELECT 1 FROM pragma_index_list('characters') i
+    WHERE i."unique"=1 AND i.origin='u' AND (SELECT group_concat(name) FROM pragma_index_info(i.name))='account_id'`).get();
+  if(legacy)db.exec("PRAGMA foreign_keys=OFF");
+  try {
+    transaction(db,()=>{
+      if(legacy) {
+        db.exec(`CREATE TABLE roster_upgrade (${CHARACTER_COLUMNS})`);
+        const names=db.prepare("SELECT name FROM pragma_table_info('characters')").all().map(r=>'"'+String(r.name).replaceAll('"','""')+'"').join(",");
+        db.exec(`INSERT INTO roster_upgrade (${names}) SELECT ${names} FROM characters;
+          DROP TABLE characters;
+          ALTER TABLE roster_upgrade RENAME TO characters;`);
+      }
+      if(!db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name='character_id'").get())
+        db.exec("ALTER TABLE sessions ADD COLUMN character_id TEXT REFERENCES characters(id) ON DELETE CASCADE");
+      // Older saves have exactly one wallet per account. Keep the cents already
+      // earned or spent. Existing pay and debit code can still target a worker
+      // by id, while the guarded triggers mirror the one account balance.
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS roster_account ON characters(account_id,created_at);
+        UPDATE sessions SET character_id=(SELECT id FROM characters WHERE account_id=sessions.account_id
+          ORDER BY created_at,rowid LIMIT 1) WHERE character_id IS NULL;
+        CREATE TABLE IF NOT EXISTS account_wallets (
+          account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+          cash_cents INTEGER NOT NULL
+        );
+        INSERT OR IGNORE INTO account_wallets(account_id,cash_cents)
+          SELECT account_id,cash_cents FROM characters ORDER BY created_at,rowid;
+        CREATE TRIGGER IF NOT EXISTS roster_cash_changed AFTER UPDATE OF cash_cents ON characters
+          WHEN NEW.cash_cents<>OLD.cash_cents BEGIN
+          UPDATE account_wallets SET cash_cents=NEW.cash_cents
+            WHERE account_id=NEW.account_id AND cash_cents<>NEW.cash_cents;
+        END;
+        CREATE TRIGGER IF NOT EXISTS wallet_cash_changed AFTER UPDATE OF cash_cents ON account_wallets
+          WHEN NEW.cash_cents<>OLD.cash_cents BEGIN
+          UPDATE characters SET cash_cents=NEW.cash_cents
+            WHERE account_id=NEW.account_id AND cash_cents<>NEW.cash_cents;
+        END;
+        CREATE TRIGGER IF NOT EXISTS roster_wallet_required BEFORE INSERT ON characters
+          WHEN NOT EXISTS(SELECT 1 FROM account_wallets WHERE account_id=NEW.account_id AND cash_cents=NEW.cash_cents)
+          BEGIN SELECT RAISE(ABORT,'Expected existing account funds'); END;
+      `);
+      if(legacy && db.prepare("PRAGMA foreign_key_check").get())throw new Error("Character migration could not preserve all references.");
+    });
+  } finally {
+    if(legacy)db.exec("PRAGMA foreign_keys=ON");
+  }
+}
+
 export function createDatabase(path: string, registry: ContentRegistry): Database {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
@@ -631,6 +715,12 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='bulk'").get()) {
     db.exec("ALTER TABLE party_orders ADD COLUMN bulk INTEGER NOT NULL DEFAULT 0");
   }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='drinks_json'").get()) {
+    db.exec("ALTER TABLE restaurant_menus ADD COLUMN drinks_json TEXT");
+  }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='drink_id'").get()) {
+    db.exec("ALTER TABLE party_orders ADD COLUMN drink_id TEXT NOT NULL DEFAULT 'orange'");
+  }
   try {
     db.exec("PRAGMA journal_mode = WAL;");
     db.exec("PRAGMA synchronous = NORMAL;");
@@ -639,6 +729,7 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   }
   const current = db.prepare("SELECT value FROM application_meta WHERE key = 'schema_version'").get() as { value?: string } | undefined;
   if (current && current.value !== "1") throw new Error(`This server only supports the clean V1 database schema; found ${current.value}.`);
+  migrateRoster(db);
   db.prepare("INSERT OR IGNORE INTO application_meta (key, value) VALUES ('schema_version', '1')").run();
   db.prepare("INSERT OR REPLACE INTO application_meta (key, value) VALUES ('content_hash', ?)").run(registry.manifest.contentHash);
   // Existing saves start with the current month. No retroactive penalties.
@@ -694,13 +785,16 @@ function seedWorld(db: Database, registry: ContentRegistry): void {
 }
 
 export function transaction<T>(db: Database, work: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
+  // A character checkout composes the existing training, car and inventory
+  // operations. SQLite resolves repeated savepoint names to the innermost one.
+  const nested=db.isTransaction;
+  db.exec(nested ? "SAVEPOINT nested_write" : "BEGIN IMMEDIATE");
   try {
     const result = work();
-    db.exec("COMMIT");
+    db.exec(nested ? "RELEASE nested_write" : "COMMIT");
     return result;
   } catch (error) {
-    db.exec("ROLLBACK");
+    db.exec(nested ? "ROLLBACK TO nested_write; RELEASE nested_write" : "ROLLBACK");
     throw error;
   }
 }

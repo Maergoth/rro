@@ -33,7 +33,7 @@ try {
     starter: true, points: 5, strengths: ["memory", "empathy"],
     skills: ["cook-fundamental-1", "server-fundamental-1", "server-fundamental-2", "cook-fundamental-2", "owner-fundamental-1"],
   });
-  buyStartingCar(db, registry, worker, { sku: "switchback-rally-hatch-00" });
+  buyStartingCar(db, registry, worker, { walk: true });
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(worker);
   db.prepare("INSERT INTO career_paths VALUES(?,?)").run(worker, "solo");
   const house = db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();
@@ -51,6 +51,7 @@ try {
   const timedId = live.createTask(shift.id, "cook-heat-control", null, null, { orderCents: 800 }, 108);
   const extra = [];
   const checkpoints = [];
+  let arranging = shared;
   if (shared) {
     // Reese uses the client. Maya is a second authenticated cook, using the
     // same live commands on the same stock range as Reese.
@@ -86,6 +87,7 @@ try {
           VALUES(?,?,'range',20,3,0,?,?)`).run(randomUUID(), house.id, Date.now(), Date.now());
       }],
       ["Inspect the larger kitchen", () => {
+        arranging = false;
         setHeat(panId,-2,0);
         setHeat(otherId,-.9,0);
         setHeat(extra[3],-.95,3);
@@ -107,7 +109,14 @@ try {
     db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,
       '$.panAt',?,'$.visualSenseRank',?,'$.visualStartedAt',?) WHERE id=?`).run(start, rank, start, id);
   }
+  // Verify that a turn receipt may arrive before the next visible recipe.
+  const resolve=live.resolveFrame.bind(live);
+  live.resolveFrame=(id,packets)=>resolve(id,packets,false);
   pulse = setInterval(() => {
+    // This fixture measures occupancy across ten simultaneous pans. Keep
+    // them cold while arranging the two cooks, then resume the real clock.
+    if (arranging) db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,'$.panAt',?)
+      WHERE service_shift_id=? AND json_extract(context_json,'$.panAt') IS NOT NULL`).run(Date.now(),shift.id);
     // Advance the first two pans once. Only the middle pan has a
     // successful sense roll. The paid ticket runs entirely in real time.
     if (!warmed && read(prepId).state === "claimed") {

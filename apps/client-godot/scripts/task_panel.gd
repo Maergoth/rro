@@ -357,6 +357,9 @@ func select_task(task: Dictionary) -> void:
 	for child in action_box.get_children(): child.queue_free()
 	if visual:
 		prompt_label.text=Round.TITLES.get(task.get("challengeKind",""),task.label)+"\n"+task.label
+		if task.context.get("menuId"):
+			var drink: String={"orange":"Orange fizz","berry":"Berry cooler","lime":"Lime soda"}.get(task.context.get("drinkId"),"")
+			prompt_label.text=Round.TITLES[task.challengeKind]+"\n"+order_label(task.context)+(" + "+drink if drink else "")
 		if task.context.get("cleanup"):
 			prompt_label.text=Round.TITLES[task.challengeKind]+"\n"+Round.CLEANUP[task.context.cleanup]
 		elif kitchen_loss and owner_role in ["cook","chef"]:

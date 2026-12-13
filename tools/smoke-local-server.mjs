@@ -18,7 +18,7 @@ async function isHealthy() {
 
 if (await isHealthy()) throw new Error("Port 8788 already has a healthy RRO server. Stop it before running the smoke test.");
 for (const marker of markers) if (existsSync(marker)) unlinkSync(marker);
-writeFileSync(configPath, `${JSON.stringify({ host: "127.0.0.1", port: 8788, database: resolve(temporary, "smoke.sqlite"), tickRate: 10, snapshotRate: 5, autoOpenNpcShifts: true, logLevel: "info" }, null, 2)}\n`, "utf8");
+writeFileSync(configPath, `${JSON.stringify({ host: "127.0.0.1", port: 8788, database: resolve(temporary, "smoke.sqlite"), tickRate: 1, snapshotRate: 1, autoOpenNpcShifts: true, logLevel: "info" }, null, 2)}\n`, "utf8");
 
 const child = spawn(process.execPath, ["--no-warnings", "dist/server/index.js"], {
   cwd: ROOT,

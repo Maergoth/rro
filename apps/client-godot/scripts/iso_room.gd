@@ -394,6 +394,12 @@ func update_snapshot(data: Dictionary) -> void:
 			alerts[id].free()
 			alerts.erase(id)
 
+func predict(worker: String,point: Vector2,direction: Vector2) -> void:
+	if not actors.has(worker):return
+	var entry: Dictionary=actors[worker]
+	entry.goal=Vector3(point.x,0,point.y)*.5
+	if direction.length()>.05:entry.yaw=atan2(direction.x,direction.y)
+
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():return
 	elapsed+=delta
