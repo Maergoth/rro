@@ -1,5 +1,5 @@
 {
-  "startingCashCents": 3500000,
+  "startingCashCents": 1000000,
   "roleSlots": {
     "manager": [
       "manager-operations",
@@ -85,7 +85,8 @@
         "footwear",
         "budget"
       ],
-      "upkeepCents": 1
+      "upkeepCents": 1,
+      "monthlyCents": 70
     },
     {
       "id": "compression-service-shoes",
@@ -128,7 +129,8 @@
         "footwear",
         "endurance"
       ],
-      "upkeepCents": 3
+      "upkeepCents": 3,
+      "monthlyCents": 256
     },
     {
       "id": "magnetic-pocket-flashlight",
@@ -170,7 +172,8 @@
         "inspection",
         "utility"
       ],
-      "upkeepCents": 1
+      "upkeepCents": 1,
+      "monthlyCents": 64
     },
     {
       "id": "manager-service-clipboard",
@@ -200,7 +203,8 @@
         "planning",
         "analog"
       ],
-      "upkeepCents": 1
+      "upkeepCents": 1,
+      "monthlyCents": 36
     },
     {
       "id": "manager-radio-headset",
@@ -230,7 +234,8 @@
         "communication",
         "electronic"
       ],
-      "upkeepCents": 3
+      "upkeepCents": 3,
+      "monthlyCents": 178
     },
     {
       "id": "manager-floor-plan-folio",
@@ -260,7 +265,8 @@
         "layout",
         "reference"
       ],
-      "upkeepCents": 1
+      "upkeepCents": 1,
+      "monthlyCents": 92
     },
     {
       "id": "manager-recovery-cards",
@@ -290,7 +296,8 @@
         "recovery",
         "guest"
       ],
-      "upkeepCents": 8
+      "upkeepCents": 8,
+      "monthlyCents": 108
     },
     {
       "id": "manager-morale-candy-tin",
@@ -317,7 +324,8 @@
         "consumable",
         "morale"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 13
     },
     {
       "id": "manager-incident-seal-kit",
@@ -344,7 +352,8 @@
         "consumable",
         "compliance"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 29
     },
     {
       "id": "owner-leather-ledger",
@@ -374,7 +383,8 @@
         "finance",
         "analog"
       ],
-      "upkeepCents": 1
+      "upkeepCents": 1,
+      "monthlyCents": 78
     },
     {
       "id": "owner-operations-tablet",
@@ -404,7 +414,8 @@
         "technology",
         "analytics"
       ],
-      "upkeepCents": 15
+      "upkeepCents": 15,
+      "monthlyCents": 960
     },
     {
       "id": "owner-lease-calculator",
@@ -434,7 +445,8 @@
         "finance",
         "planning"
       ],
-      "upkeepCents": 2
+      "upkeepCents": 2,
+      "monthlyCents": 148
     },
     {
       "id": "owner-tasting-notebook",
@@ -464,7 +476,8 @@
         "concept",
         "menu"
       ],
-      "upkeepCents": 12
+      "upkeepCents": 12,
+      "monthlyCents": 124
     },
     {
       "id": "owner-networking-cards",
@@ -491,7 +504,8 @@
         "consumable",
         "networking"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 18
     },
     {
       "id": "owner-market-scout-pass",
@@ -518,7 +532,8 @@
         "consumable",
         "research"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 84
     },
     {
       "id": "server-click-pen",
@@ -548,7 +563,8 @@
         "pen",
         "orders"
       ],
-      "upkeepCents": 9
+      "upkeepCents": 9,
+      "monthlyCents": 18
     },
     {
       "id": "server-waterproof-order-pad",
@@ -578,7 +594,8 @@
         "orders",
         "allergy"
       ],
-      "upkeepCents": 5
+      "upkeepCents": 5,
+      "monthlyCents": 76
     },
     {
       "id": "server-waiters-corkscrew",
@@ -608,7 +625,8 @@
         "wine",
         "tableside"
       ],
-      "upkeepCents": 1
+      "upkeepCents": 1,
+      "monthlyCents": 88
     },
     {
       "id": "server-cork-tray",
@@ -638,7 +656,8 @@
         "tray",
         "control"
       ],
-      "upkeepCents": 2
+      "upkeepCents": 2,
+      "monthlyCents": 136
     },
     {
       "id": "server-palate-mints",
@@ -665,7 +684,8 @@
         "consumable",
         "presentation"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 7
     },
     {
       "id": "server-stain-rescue-pen",
@@ -692,7 +712,8 @@
         "consumable",
         "cleaning"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 15
     },
     {
       "id": "dish-high-pressure-nozzle",
@@ -722,7 +743,8 @@
         "sprayer",
         "throughput"
       ],
-      "upkeepCents": 2
+      "upkeepCents": 2,
+      "monthlyCents": 152
     },
     {
       "id": "dish-silicone-rack-hook",
@@ -752,7 +774,8 @@
         "rack",
         "safety"
       ],
-      "upkeepCents": 1
+      "upkeepCents": 1,
+      "monthlyCents": 48
     },
     {
       "id": "dish-digital-test-reader",
@@ -782,7 +805,8 @@
         "chemistry",
         "sanitation"
       ],
-      "upkeepCents": 5
+      "upkeepCents": 5,
+      "monthlyCents": 312
     },
     {
       "id": "dish-steam-gauntlets",
@@ -812,7 +836,8 @@
         "protective",
         "heat"
       ],
-      "upkeepCents": 3
+      "upkeepCents": 3,
+      "monthlyCents": 224
     },
     {
       "id": "dish-enzymatic-detergent",
@@ -839,7 +864,8 @@
         "consumable",
         "detergent"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 11
     },
     {
       "id": "dish-deliming-pouch",
@@ -866,7 +892,8 @@
         "consumable",
         "maintenance"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 37
     },
     {
       "id": "chef-forged-knife",
@@ -896,7 +923,8 @@
         "knife",
         "prep"
       ],
-      "upkeepCents": 5
+      "upkeepCents": 5,
+      "monthlyCents": 370
     },
     {
       "id": "chef-folding-thermometer",
@@ -926,7 +954,8 @@
         "thermometer",
         "safety"
       ],
-      "upkeepCents": 3
+      "upkeepCents": 3,
+      "monthlyCents": 184
     },
     {
       "id": "chef-plating-tweezers",
@@ -956,7 +985,8 @@
         "plating",
         "precision"
       ],
-      "upkeepCents": 2
+      "upkeepCents": 2,
+      "monthlyCents": 136
     },
     {
       "id": "chef-tasting-spoon-wallet",
@@ -986,7 +1016,8 @@
         "palate",
         "sanitation"
       ],
-      "upkeepCents": 3
+      "upkeepCents": 3,
+      "monthlyCents": 248
     },
     {
       "id": "chef-diamond-sharpening-strip",
@@ -1013,7 +1044,8 @@
         "consumable",
         "blade-care"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 22
     },
     {
       "id": "chef-palate-rinse",
@@ -1040,7 +1072,8 @@
         "consumable",
         "palate"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 18
     },
     {
       "id": "cook-fish-turner",
@@ -1070,7 +1103,8 @@
         "turner",
         "saute"
       ],
-      "upkeepCents": 1
+      "upkeepCents": 1,
+      "monthlyCents": 72
     },
     {
       "id": "cook-four-channel-timer",
@@ -1100,7 +1134,8 @@
         "timer",
         "multitask"
       ],
-      "upkeepCents": 2
+      "upkeepCents": 2,
+      "monthlyCents": 118
     },
     {
       "id": "cook-bottle-holster",
@@ -1130,7 +1165,8 @@
         "organization",
         "sauce"
       ],
-      "upkeepCents": 2
+      "upkeepCents": 2,
+      "monthlyCents": 94
     },
     {
       "id": "cook-chainmail-cut-glove",
@@ -1160,7 +1196,8 @@
         "protective",
         "prep"
       ],
-      "upkeepCents": 3
+      "upkeepCents": 3,
+      "monthlyCents": 276
     },
     {
       "id": "cook-pan-seasoning-wipe",
@@ -1187,7 +1224,8 @@
         "consumable",
         "station-care"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 13
     },
     {
       "id": "cook-burn-gel-sachet",
@@ -1214,7 +1252,8 @@
         "consumable",
         "safety"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 19
     },
     {
       "id": "host-reservation-book",
@@ -1244,7 +1283,8 @@
         "reservations",
         "analog"
       ],
-      "upkeepCents": 6
+      "upkeepCents": 6,
+      "monthlyCents": 52
     },
     {
       "id": "host-seating-tablet",
@@ -1274,7 +1314,8 @@
         "seating",
         "technology"
       ],
-      "upkeepCents": 12
+      "upkeepCents": 12,
+      "monthlyCents": 730
     },
     {
       "id": "host-brass-crumb-scraper",
@@ -1304,7 +1345,8 @@
         "reset",
         "appearance"
       ],
-      "upkeepCents": 1
+      "upkeepCents": 1,
+      "monthlyCents": 62
     },
     {
       "id": "host-bus-tub-harness",
@@ -1334,7 +1376,8 @@
         "bussing",
         "carrying"
       ],
-      "upkeepCents": 2
+      "upkeepCents": 2,
+      "monthlyCents": 168
     },
     {
       "id": "host-sanitizer-caddy-refill",
@@ -1361,7 +1404,8 @@
         "consumable",
         "cleaning"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 10
     },
     {
       "id": "host-guest-activity-pack",
@@ -1388,7 +1432,8 @@
         "consumable",
         "guest-care"
       ],
-      "upkeepCents": 0
+      "upkeepCents": 0,
+      "monthlyCents": 16
     }
   ]
 }

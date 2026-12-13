@@ -126,8 +126,10 @@ func show_item(i: int) -> void:
 	var locked: bool=levels.get(role,1)<item.requiredRoleLevel
 	buy.disabled=busy or locked or count>=item.stackLimit or wallet.cashCents<item.priceCents
 	buy.text="Level %d  ·  %s"%[item.requiredRoleLevel,money(item.priceCents)] if locked else "Owned" if count>=item.stackLimit else "Buy  "+money(item.priceCents)
-	wear.visible=slot!=""
+	var consumable: bool=api!=null and item.kind=="consumable" and count>0
+	wear.visible=slot!="" or consumable
 	wear.text="Unequip" if worn else "Equip"
+	if consumable:wear.text="Use one"
 	wear.disabled=busy or locked or count<1
 	if wear.visible:
 		for link in wallet.loadouts:
@@ -139,6 +141,7 @@ func show_item(i: int) -> void:
 func transact(action: String) -> void:
 	if busy or (buy.disabled if action=="purchase" else wear.disabled):return
 	var item: Dictionary=goods[active]
+	if action=="equip" and item.kind=="consumable":action="use"
 	var payload:={"itemId":item.id,"roleId":role,"slotId":slot}
 	if api:
 		busy=true
@@ -182,3 +185,4 @@ func finish(message: String) -> void:
 	refresh()
 	ui.dress()
 	ui.status.text=message
+	if ui.guide and is_instance_valid(ui.guide.loadout):ui.guide.loadout.after_gear(message)

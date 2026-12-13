@@ -457,7 +457,8 @@ func launch() -> void:
 	game.start.pressed.emit()
 	if not await until(func():return game.screen=="service" and game.realtime.authenticated):return
 	var board=game.current_task_panel
-	if not await until(func():return not board.selected_task.is_empty()):return
+	if not await until(func():return not board.tasks.is_empty()):return
+	board.play_key(KEY_TAB)
 	tap_space()
 	if not await until(func():return not board.stage.band.is_empty()):return
 	await shot("alpha-live")
@@ -498,6 +499,7 @@ func run_match() -> void:
 	else:
 		while game.screen=="service" and Time.get_ticks_msec()<deadline:
 			var panel=game.current_task_panel
+			if panel.selected_task.is_empty() and panel.tasks:panel.play_key(KEY_TAB)
 			var ticket: Dictionary=panel.selected_task
 			if ticket and ticket.ownerRoleId=="server":
 				if ticket.claimedByCharacterId==null or (panel.stage.band and absf(panel.stage.marker()-float(panel.stage.band.center))<.07):

@@ -11,17 +11,70 @@ func check(condition: Callable,step: String) -> bool:
 	return false
 
 func shot(title: String) -> void:
+	print("Scene ",title)
 	await create_timer(.45).timeout
 	if not "--render" in OS.get_cmdline_user_args():return
 	await RenderingServer.frame_post_draw
 	var path:=ProjectSettings.globalize_path("res://").path_join("../../run/models/"+title+".png")
 	if root.get_texture().get_image().save_png(path)!=OK:push_error("Screenshot failed")
 
+func mouse(button: Button,down: bool) -> void:
+	var click:=InputEventMouseButton.new()
+	click.position=button.get_global_rect().get_center()
+	click.button_index=MOUSE_BUTTON_LEFT
+	click.pressed=down
+	click.button_mask=MOUSE_BUTTON_MASK_LEFT if down else 0
+	root.push_input(click,true)
+	await process_frame
+
+func all_stations(tree) -> bool:
+	var tested:={}
+	for role in ["server","dishwasher","cook","chef","host-busser","manager","owner"]:
+		tree.choose_role(role)
+		tree.practice.pressed.emit()
+		var drills=tree.drills
+		if not await check(func():return drills.options.size()>=2,"practice "+role):return false
+		if role=="dishwasher":await shot("career-practice")
+		for kind in drills.stations:
+			if tested.has(kind):continue
+			drills.options[kind].pressed.emit()
+			if not await check(func():return is_instance_valid(drills.workspace),kind):return false
+			await process_frame
+			var view=drills.workspace
+			var step: Dictionary=drills.sample.challenge
+			if kind in ["pour","sear"]:
+				await mouse(view.buttons[0],true)
+				var start:=Time.get_ticks_msec()
+				if "--render" in OS.get_cmdline_user_args():await shot("activity-"+kind)
+				# Match the button's monotonic hold clock, even during capture stalls.
+				while Time.get_ticks_msec()-start<int(step.target):await process_frame
+				await mouse(view.buttons[0],false)
+			else:
+				if "--render" in OS.get_cmdline_user_args():await shot("activity-"+kind)
+				for index in step.sequence if step.sequence else [step.target]:
+					await mouse(view.buttons[int(index)],true)
+					await mouse(view.buttons[int(index)],false)
+			if not await check(func():return not drills.outcome.is_empty(),kind+" judgement"):return false
+			if not drills.outcome.get("success",false):
+				push_error(kind+" failed "+str(drills.outcome))
+				quit(1)
+				return false
+			tested[kind]=true
+			drills.back.pressed.emit()
+		drills.back.pressed.emit()
+		await process_frame
+	if tested.size()!=17:
+		push_error("Missing activity types "+str(tested.keys()))
+		quit(1)
+		return false
+	print("Verified ",tested.size()," distinct visual activities via mouse.")
+	return true
+
 func run() -> void:
 	game=load("res://scripts/main.gd").new()
 	root.add_child(game)
 	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	deadline=Time.get_ticks_msec()+57000
+	deadline=Time.get_ticks_msec()+135000
 	if not await check(func():return is_instance_valid(game.title_screen),"title"):return
 	var title=game.title_screen
 	if not game.bootstrap.is_empty() or is_instance_valid(game.current_editor) or not title.discord.disabled:
@@ -75,7 +128,8 @@ func run() -> void:
 	edit.continue_button.pressed.emit()
 	guide.browse(1)
 	guide.browse(1)
-	guide.choices[16].pressed.emit()
+	if guide.controls.has("hair_shop") or guide.allowed_values("hair").size()!=24:quit(1);return
+	guide.choices[21].pressed.emit()
 	await shot("career-hair")
 	edit.continue_button.pressed.emit()
 	edit.lock_buttons.hair_primary.pressed.emit()
@@ -98,29 +152,105 @@ func run() -> void:
 	guide.choices[2].pressed.emit()
 	await shot("career-beard")
 	edit.continue_button.pressed.emit()
-	guide.cycle("top",1)
-	guide.cycle("apron",1)
-	guide.pending="wave"
-	await shot("career-uniform")
-	edit.continue_button.pressed.emit()
 	guide.choices[2].pressed.emit()
 	await shot("career-palette")
 	edit.continue_button.pressed.emit()
-	guide.controls.shop.pressed.emit()
-	await shot("career-shop")
-	guide.back()
+	if guide.controls.has("shop") or edit.look.towel or edit.look.earrings or edit.look.apron!=2:quit(1);return
+	guide.open_store("clothes")
+	if is_instance_valid(guide.loadout):quit(1);return
 	guide.go_to(guide.FACE,true)
 	edit.continue_button.pressed.emit()
 	if guide.step!=guide.REVIEW or edit.look.hair_secondary!="d08150":quit(1);return
 	await shot("career-review")
 	edit.continue_button.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.training_view),"training"):return
-	await shot("career-training")
+	await shot("career-direction")
 	var train=game.career_view.training_view
+	if train.role_id!="" or train.stat_buttons or train.nodes or train.save:quit(1);return
+	for role in train.DIRECTIONS:
+		train.role_buttons[role].pressed.emit()
+		for i in 3:
+			train.preset_buttons[i].pressed.emit()
+			if train.remaining()!=0 or train.strengths.size()!=2 or train.stat_buttons.size()!=6 or not train.nodes.is_empty():quit(1);return
+			for stat in train.strengths:
+				if not train.stat_buttons.has(stat):push_error("Unexpected stat on "+role);quit(1);return
+			var applied: Array=[]
+			for key in train.choices:
+				if train.skills[key].requires and train.skills[key].requires not in applied:quit(1);return
+				applied.append(key)
+			train.change_page("presets")
+		train.change_page("roles")
+		await process_frame
 	train.role_buttons.cook.pressed.emit()
-	train.use_preset()
+	await shot("career-presets")
+	train.preset_buttons[0].pressed.emit()
+	await shot("career-stats")
+	train.stat_buttons.coordination.grab_focus()
+	await shot("career-stat")
+	if not is_instance_valid(train.hover_card):quit(1);return
+	train.stat_buttons.coordination.release_focus()
+	train.stat_buttons.stamina.pressed.emit()
+	if not "stamina" in train.strengths:quit(1);return
+	train.next.pressed.emit()
+	if train.stat_buttons or train.nodes.size()!=12:quit(1);return
+	await shot("career-training")
+	train.nodes["cook-stations-1"].pressed.emit()
+	if train.remaining()!=2 or not train.save.disabled:quit(1);return
+	train.nodes["cook-stations-2"].pressed.emit()
+	if train.remaining()!=2:quit(1);return
+	train.change_page("mix")
+	train.role_buttons.server.pressed.emit()
+	train.nodes["server-timing-1"].pressed.emit()
+	train.nodes["server-timing-2"].pressed.emit()
 	if train.remaining()!=0:quit(1);return
+	train.reset()
+	train.nodes["cook-stations-2"].grab_focus()
+	await shot("career-skill-info")
 	train.save.pressed.emit()
+	if not await check(func():return is_instance_valid(game.car_picker),"first car"):return
+	game.car_picker.buttons[1].pressed.emit()
+	await shot("career-car")
+	game.car_picker.buy.pressed.emit()
+	if not await check(func():return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout),"starting gear"):return
+	var store=game.current_editor.guide.loadout
+	if store.shop.wallet.cashCents!=500000 or store.shop.role!="cook" or not store.pending:quit(1);return
+	await shot("career-start-gear")
+	for id in ["earring-pair","towel","nose-ring"]:
+		store.buttons[id].pressed.emit()
+		store.current_action.pressed.emit()
+		if not await check(func():return not store.busy,"buy "+id):return
+		if id not in store.state.owned or id in store.state.equipped:quit(1);return
+		store.current_action.pressed.emit()
+		if not await check(func():return not store.busy,"pack "+id):return
+		if id not in store.state.equipped:quit(1);return
+	store.place_bonus("nose-ring",0,2)
+	if not await check(func():return not store.busy,"rearrange"):return
+	await shot("career-bag")
+	store.buttons["towel"].grab_focus()
+	await shot("career-accessory")
+	store.controls.clothes.pressed.emit()
+	store.buttons["top-1"].pressed.emit()
+	await shot("career-clothes")
+	for action in 2:
+		store.current_action.pressed.emit()
+		if not await check(func():return not store.busy,"buy and wear"):return
+	if store.base.top!=1:quit(1);return
+	store.back()
+	store.buttons["cook-station"].pressed.emit()
+	store.buttons["cook-fish-turner"].grab_focus()
+	await shot("career-item")
+	if not is_instance_valid(store.hover_card):quit(1);return
+	store.controls.buy.pressed.emit()
+	if not await check(func():return not store.locked(),"gear purchase"):return
+	store.controls.equip.pressed.emit()
+	if not await check(func():return not store.locked(),"equip"):return
+	if "cook-fish-turner" not in store.shop.equipment():push_error("Gear missing");quit(1);return
+	store.back()
+	await shot("career-equipped")
+	store.toggle_ledger()
+	await shot("career-ledger")
+	store.toggle_ledger()
+	store.controls.continue_button.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("solo"),"starter"):return
 	await shot("career-path")
 	game.career_view.controls.solo.pressed.emit()
@@ -129,6 +259,8 @@ func run() -> void:
 	var screen=game.career_view
 	if not screen.first_home or not screen.globe.visible:quit(1);return
 	screen.map_button.pressed.emit()
+	if not await check(func():return screen.board.ready_for_input,"district"):return
+	if screen.board.venue.staff.size()<3:quit(1);return
 	await shot("career-board")
 	screen.map_button.pressed.emit()
 	screen.pick.pressed.emit()
@@ -144,6 +276,12 @@ func run() -> void:
 	if game.bootstrap.character.homeRegionId!=region:quit(1);return
 	game.career_view.controls.Skills.pressed.emit()
 	await shot("career-skills")
+	var practice=game.career_view.training_view
+	practice.choose_role("server")
+	practice.choose_primary("server/timing")
+	practice.options["drink-forgiveness"].pressed.emit()
+	await shot("career-drinks")
+	if not await all_stations(practice):return
 	game.career_view.dismiss()
 	screen=game.career_view
 	screen.controls.calendar.pressed.emit()
@@ -159,14 +297,26 @@ func run() -> void:
 	screen.controls.work.pressed.emit()
 	await shot("career-work")
 	game.career_view.pick.pressed.emit()
+	var district=game.career_view.board
+	if not await check(func():return district.ready_for_input,"restaurants"):return
+	for cell in district.places:
+		if cell!=district.current:
+			district.town.tiles[cell].pressed.emit()
+			if district.current!=cell or district.venue.staff.is_empty():quit(1);return
+			break
 	await shot("career-jobs")
-	game.navigate_back()
+	district.controls.work.pressed.emit()
+	district.roles.server.pressed.emit()
+	if district.role!="server":quit(1);return
+	await shot("career-hiring")
+	district.controls.cancel.pressed.emit()
+	district.back.pressed.emit()
 	game.navigate_back()
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("owner"),"back"):return
 	game.career_view.controls.owner.pressed.emit()
 	await process_frame
 	var ui=game.property_market
-	ui.area("Suburbs")
+	ui.area("Rural")
 	ui.cards.get_child(2).pressed.emit()
 	ui.finance.button_pressed=true
 	ui.consent.button_pressed=true
@@ -202,21 +352,44 @@ func run() -> void:
 	game.career_view.team_room.open_button.pressed.emit()
 	if not await check(func():return is_instance_valid(game.current_task_panel) and game.current_task_panel.tasks.size()>0,"working"):return
 	await shot("career-live")
-	game.current_task_panel.play_key(KEY_SPACE)
-	if not await check(func():return game.current_task_panel.selected_task.get("timing")!=null,"timed task"):return
-	await shot("career-action")
+	var tickets=game.current_task_panel
+	tickets.play_key(KEY_SPACE)
+	if not tickets.selected_task.is_empty() or is_instance_valid(game.activity_window):push_error("Unrequested activity");quit(1);return
+	if not await check(func():return tickets.tasks.any(func(t):return t.ownerRoleId=="owner" and t.claimedByCharacterId==null),"owner ticket"):return
+	var ticket_id: String=tickets.tasks.filter(func(t):return t.ownerRoleId=="owner" and t.claimedByCharacterId==null)[0].id
+	tickets.select_task(tickets.tasks.filter(func(t):return t.id==ticket_id)[0])
+	tickets.play_key(KEY_SPACE)
+	await shot("career-preview")
+	if is_instance_valid(game.activity_window) or tickets.selected_task.claimedByCharacterId!=null:push_error("Preview claimed ticket");quit(1);return
+	tickets.begin.pressed.emit()
+	if not await check(func():return is_instance_valid(game.activity_window) and game.activity_window.phase==0,"explicit start"):return
+	game.activity_window.release.pressed.emit()
+	if not await check(func():return tickets.tasks.any(func(t):return t.id==ticket_id and t.claimedByCharacterId==null),"release ticket"):return
+	if is_instance_valid(game.activity_window) or tickets.selected_task:quit(1);return
+	tickets.select_task(tickets.tasks.filter(func(t):return t.id==ticket_id)[0])
+	tickets.begin.pressed.emit()
 	for i in 3:
-		var index:=i
-		await create_timer(.36).timeout
-		game.current_task_panel.play_key(KEY_SPACE)
-		if not await check(func():return game.shift_tasks_completed>0 or int(game.current_task_panel.selected_task.get("phaseIndex",0))>index,"timed input "+str(index)):return
-		if game.shift_tasks_completed>0:break
-	if not await check(func():return game.shift_tasks_completed>0,"service ticket"):return
+		var step:=i
+		if not await check(func():return is_instance_valid(game.activity_window) and game.activity_window.phase==step,"visual step "+str(i)):return
+		var round_ui=game.activity_window
+		if i==0:await shot("career-action")
+		var choice=round_ui.workspace.buttons[int(round_ui.last_seen.challenge.target)]
+		for down in [true,false]:
+			var click:=InputEventMouseButton.new()
+			click.position=choice.get_global_rect().get_center()
+			click.button_index=MOUSE_BUTTON_LEFT
+			click.pressed=down
+			click.button_mask=MOUSE_BUTTON_MASK_LEFT if down else 0
+			root.push_input(click,true)
+			await process_frame
+	if not await check(func():return game.shift_tasks_completed>0 and not is_instance_valid(game.activity_window),"voluntary ticket payout"):return
+	await create_timer(.4).timeout
+	if tickets.selected_task or is_instance_valid(game.activity_window):push_error("Unwanted next ticket");quit(1);return
 	game.request_leave_shift()
 	if not await check(func():return game.current_shift_id=="","departure"):return
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("done"),"earnings"):return
 	await shot("career-recap")
-	print("Title, options, resume, creator locks, wheel, training, crew selection, globe, property, schedule, crew seat, timed work and payout passed.")
+	print("Title, options, resume, creator locks, wheel, 21 presets, separate stats and skills, starter car, inventory, clothes, item cards, upkeep, crew selection, globe, property, schedule, crew seat, map, employee roster, preview, explicit start, release, visual play and payout passed.")
 	game.free()
 	await process_frame
 	quit(0)

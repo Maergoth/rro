@@ -1,0 +1,127 @@
+import { createHash, randomInt } from "node:crypto";
+import { isRivalryMetadata } from "./rivalry.js";
+import { ApiError } from "./types.js";
+
+const games = {
+  server: ["order", "tray", "pour"],
+  dishwasher: ["scrub", "rack", "trash", "spill", "maintenance"],
+  cook: ["prep", "sear"],
+  chef: ["inspect", "prep"],
+  "host-busser": ["reset", "seat"],
+  manager: ["dispatch", "staff"],
+  owner: ["budget", "invoice"],
+} as const;
+type Role = keyof typeof games;
+type Kind = typeof games[Role][number];
+const alternate: Record<Role, string[]> = {
+  server: ["course-conductor", "tray-route", "delivery-seat-match", "attention-circuit"],
+  dishwasher: ["intake-triage", "rack-geometry", "pit-priority", "clean-distribution"],
+  cook: ["heat-control", "doneness-read", "pickup-sync"],
+  chef: ["line-check", "ticket-rail", "call-acknowledgment", "pickup-orchestration", "refire-recovery", "yield-order-guide", "kitchen-coaching"],
+  "host-busser": ["reservation-graph", "wait-forecast", "arrival-dialogue", "seating-graph", "escort-handoff", "table-combine", "room-scan"],
+  manager: ["lineup-deployment", "operations-board", "labor-breaks", "guest-recovery", "coaching-intervention"],
+  owner: ["vendor-negotiation", "purchase-authorization", "insurance-lease", "policy-desk", "maintenance-portfolio"],
+};
+const titles: Record<Role, string> = {
+  server: "Server", dishwasher: "Dishwasher", cook: "Cook", chef: "Chef",
+  "host-busser": "Host", manager: "Manager", owner: "Business",
+};
+
+type Ticket = { id: string; activity_id: string; owner_role_id: Role; phase_index: number };
+export function challengeKind(task: Ticket): Kind {
+  const role = task.owner_role_id;
+  const activity = task.activity_id.slice(role.length + 1);
+  if (role === "dishwasher") {
+    if (activity === "scrape-waste") return "trash";
+    if (activity === "breakage-containment") return "spill";
+    if (activity === "preventative-maintenance") return "maintenance";
+  }
+  if (role === "server" && (activity === "beverage-discovery" || activity === "pour-setup")) return "pour";
+  return games[role][alternate[role].includes(activity) ? 1 : 0];
+}
+
+export interface Challenge {
+  kind: Kind;
+  seed: number;
+  variant: number;
+  target: number;
+  sequence: number[];
+  tolerance: number;
+  assist: string;
+}
+
+// Targets depend on the ticket and step, never on which worker opens it or
+// when a snapshot is requested. Changing workers only changes the assistance.
+export function visualChallenge(task: Ticket, context: Record<string, unknown>): Challenge {
+  const kind = challengeKind(task);
+  const phase = task.phase_index;
+  const hash = createHash("sha256").update("activity-v1/" + task.id).digest();
+  const seed = (hash.readUInt32LE(0) + phase * 7919) % 1_000_000;
+  const variant = (hash[4]! + phase) % 3;
+  const mastery = Number(context.visualMastery ?? 0);
+  const rival = isRivalryMetadata(context.rivalry) && context.rivalry.status === "active" ? context.rivalry.intensityRank : 0;
+  const shield = Math.max(0, mastery - 2 * rival);
+  let target = (hash[5]! + phase) % 3;
+  let sequence: number[] = [];
+  let tolerance = shield;
+  let assist = shield ? `Miss penalty reduced by ${shield}` : "Exact match";
+  if (kind === "pour" || kind === "sear") {
+    target = 950 + (hash.readUInt16LE(6) + phase * 397) % 1151;
+    const extra = Math.round(7.5 * mastery);
+    tolerance = 230 + extra - 20 * rival;
+    assist = `Hold window ±${tolerance} ms${extra ? " (+" + extra + " ms)" : ""}`;
+  } else if (["scrub", "spill", "tray", "prep", "reset", "dispatch"].includes(kind)) {
+    const order = [0, 1, 2, 3, 4];
+    for (let i = 4; i > 0; i--) {
+      const j = hash[8 + i]! % (i + 1);
+      [order[i], order[j]] = [order[j]!, order[i]!];
+    }
+    const length = kind === "scrub" || kind === "spill" || kind === "reset" ? 4 + (hash[13]! + phase) % 2 : 3;
+    sequence = order.slice(phase).concat(order.slice(0, phase)).slice(0, length);
+    target = sequence[0]!;
+    if (kind === "scrub" || kind === "spill") {
+      tolerance = 5600 + mastery * 150 - rival * 200;
+      assist = `Scrub within ${(tolerance / 1000).toFixed(2)} s`;
+    }
+  }
+  const chance = Number(context.visualResist ?? 0);
+  assist = titles[task.owner_role_id] + " · " + assist + (chance ? ` · ${chance}% chance to halve a miss` : "");
+  return { kind, seed, variant, target, sequence, tolerance, assist };
+}
+
+export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number, resist: number) {
+  const { kind, target, tolerance, sequence } = challenge;
+  const hold = kind === "pour" || kind === "sear";
+  const length = sequence.length || 1;
+  const limit = hold ? 5000 : sequence.length ? 4 : 2;
+  if (!Array.isArray(inputs) || inputs.length !== length ||
+      [...inputs].some(value => !Number.isInteger(value) || value < 0 || value > limit)) {
+    throw new ApiError(400, `Send ${length} whole input value(s) from 0 to ${limit}.`);
+  }
+  let penalty = 0;
+  let outcome = "Correct";
+  if (hold) {
+    if (inputs[0] > elapsed + 250) throw new ApiError(400, "Hold duration exceeds elapsed time.");
+    const gap = Math.abs(inputs[0] - target);
+    if (gap > tolerance) {
+      penalty = Math.min(58, 22 + Math.floor((gap - tolerance) / 16));
+      outcome = `${gap} ms ${inputs[0] < target ? "early" : "late"}`;
+    } else outcome = "On target";
+  } else if (sequence.length) {
+    const errors = sequence.filter((index, i) => inputs[i] !== index).length;
+    if (errors) {
+      penalty = 24 + Math.round(30 * errors / length);
+      outcome = `${length - errors} of ${length} in order`;
+    } else if ((kind === "scrub" || kind === "spill") && elapsed > tolerance) {
+      return { success: true, modifier: -10, softened: false, outcome: "Clean, but slow" };
+    } else outcome = "Perfect order";
+  } else if (inputs[0] !== target) {
+    penalty = 40;
+    outcome = "Wrong choice";
+  }
+  if (!penalty) return { success: true, modifier: 8, softened: false, outcome };
+  if (!hold && kind !== "scrub" && kind !== "spill") penalty -= tolerance;
+  const softened = resist > 0 && randomInt(100) < resist;
+  if (softened) outcome += " · penalty halved";
+  return { success: false, modifier: -(softened ? Math.ceil(penalty / 2) : penalty), softened, outcome };
+}

@@ -79,6 +79,7 @@ export function getInventoryState(db: Database, account: AuthenticatedAccount): 
     activeRoleId: character.activeRoleId,
     ownedItems,
     loadouts: equipped,
+    queuedBoosts: db.prepare("SELECT role_id AS roleId, item_id AS itemId, quantity FROM queued_gear WHERE character_id=? ORDER BY id").all(account.characterId),
   };
 }
 
@@ -214,7 +215,10 @@ export function useInventoryItem(
       db.prepare("UPDATE character_inventory SET quantity = ?, updated_at = ? WHERE character_id = ? AND item_id = ?")
         .run(remainingQuantity, Date.now(), account.characterId, itemId);
     }
-    recordEvent(db, account.characterId, itemId, roleId, "use", -quantity, 0, { useEffects: item.useEffects ?? {} });
-    return { ok: true, itemId, roleId, usedQuantity: quantity, remainingQuantity, appliedEffects: item.useEffects ?? {} };
+    db.prepare("INSERT INTO queued_gear(character_id, role_id, item_id, quantity) VALUES(?,?,?,?)")
+      .run(account.characterId, roleId, itemId, quantity);
+    const queuedStats = item.roleStats[roleId];
+    recordEvent(db, account.characterId, itemId, roleId, "use", -quantity, 0, { queuedStats, useEffects: item.useEffects ?? {} });
+    return { ok: true, itemId, roleId, usedQuantity: quantity, remainingQuantity, queuedStats, appliedEffects: item.useEffects ?? {} };
   });
 }

@@ -50,6 +50,8 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
                  "tools/three/career.mjs","tools/three/career-check.gd","tools/three/expand-region.mjs"):
         z.write(item,base+item)
     z.write("output/pdf/RRO-Game-Design.pdf",base+"Game design.pdf")
+    for doc in ["CAREER","ACTIVITIES","design/RESTAURANT_FLOW"]:
+        z.write("docs/"+doc+".md",base+"docs/"+doc+".md")
     z.write("THIRD_PARTY_NOTICES.md",base+"THIRD_PARTY_NOTICES.md")
     z.write(node,base+"bin/node.exe")
     z.write(godot,base+"bin/godot.exe")
@@ -61,18 +63,26 @@ Allow the first run to import the artwork. Keep the console open during play.
 Choose Play to start or resume. Options saves display mode, frame limit and VSync.
 Esc closes Options. Discord is unavailable. Return to title is in Career settings.
 Follow each appearance step. Lock favorites before Randomize, or undo a change.
-Review any category or visit the optional gear shop. Then choose stats and skills.
+Review the look, choose a role and a preset. Edit two strengths under Stats.
+Spend five skill points on Skills. Buy a first car out of the $10,000 wallet.
+Equipment, accessories and casual clothes are optional. Compare monthly costs.
 Create or join a crew, or continue solo. Pick a home on the globe.
 Gray countries are unavailable. Drag to rotate,
 scroll to zoom, right-click to recenter. District map shows rivals and free sites.
 
-Click your name for your look. Find work or buy a restaurant with your wallet.
+Click your name for your look. Click a building to see staff and guest demand.
 To try ownership quickly, choose a furnished property, confirm the terms and buy.
 Group up holds a ready seat for ten minutes. Only the owner signs for the loan.
 Each worker can cover a new duty. Five table orders grant 100 XP on that path.
-Spend perk points in Skills. Click active perks before the first phase.
-Hours are whole hours of real time. Tab switches tickets. Space claims a ticket.
-Press Space again when the marker enters the target on each step.
+Every 100 XP earns one skill point on that path. Spend it in Skills.
+Try Skills > a role > Practice for a sample without XP or pay.
+Hours are whole hours of real time. Click or Tab to preview a ticket.
+Only Start activity or Start cover takes it. Activate perks before step one.
+Esc or Return ticket hands off unfinished work. Show cleanup filters the queue.
+Dishes, waste, spills and repairs can slow the kitchen. After closing, the
+restaurant pays $2/min plus $1/min for each employee until they clock out.
+Help finish cleanup or clock out. Any remaining work adds relief time.
+Read docs/design/RESTAURANT_FLOW.md for the reasoning and proposed additions.
 Run Play.cmd again on this PC for the next local profile in the same world.
 The default world is local. For a separately hosted Career server, put its
 origin in world.cfg beside Play.cmd and use a server account. All friends need

@@ -1,4 +1,5 @@
 import {syncSites} from "./opponents.js";
+import {migrateStyles} from "./style-shop.js";
 import {worldDate} from "./calendar.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -40,7 +41,7 @@ CREATE TABLE IF NOT EXISTS characters (
   name TEXT NOT NULL,
   level INTEGER NOT NULL DEFAULT 1,
   xp INTEGER NOT NULL DEFAULT 0,
-  cash_cents INTEGER NOT NULL DEFAULT 3500000,
+  cash_cents INTEGER NOT NULL DEFAULT 1000000,
   reputation INTEGER NOT NULL DEFAULT 50,
   skill_points INTEGER NOT NULL DEFAULT 5,
   home_country_id TEXT NOT NULL DEFAULT 'us',
@@ -91,6 +92,37 @@ CREATE INDEX IF NOT EXISTS drink_limits ON drink_orders(shift_id,character_id,pe
 CREATE TABLE IF NOT EXISTS starting_builds (
   character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
   created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS starting_car_offers (
+  character_id TEXT PRIMARY KEY REFERENCES starting_builds(character_id) ON DELETE CASCADE,
+  sku TEXT,
+  price_cents INTEGER
+);
+CREATE TABLE IF NOT EXISTS style_profiles (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL,
+  pending INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS personal_statements (
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL,
+  period INTEGER NOT NULL,
+  billed_cents INTEGER NOT NULL,
+  paid_cents INTEGER NOT NULL,
+  closing_cents INTEGER NOT NULL,
+  items_json TEXT NOT NULL,
+  PRIMARY KEY(character_id,generation,period)
+);
+CREATE TABLE IF NOT EXISTS style_items (
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  item_id TEXT NOT NULL,
+  price_cents INTEGER NOT NULL,
+  slot TEXT,
+  x INTEGER,
+  y INTEGER,
+  PRIMARY KEY(character_id,item_id),
+  UNIQUE(character_id,slot),
+  CHECK ((slot IS NULL AND x IS NULL AND y IS NULL) OR (slot IS NOT NULL AND x IS NOT NULL AND y IS NOT NULL))
 );
 CREATE TABLE IF NOT EXISTS career_paths (
   character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
@@ -178,6 +210,15 @@ CREATE TABLE IF NOT EXISTS character_role_loadouts (
   UNIQUE(character_id, role_id, item_id),
   FOREIGN KEY(character_id, item_id) REFERENCES character_inventory(character_id, item_id) ON DELETE CASCADE
 );
+
+CREATE TABLE IF NOT EXISTS queued_gear (
+  id INTEGER PRIMARY KEY,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  quantity INTEGER NOT NULL CHECK(quantity > 0)
+);
+CREATE INDEX IF NOT EXISTS queued_gear_role_idx ON queued_gear(character_id, role_id, id);
 
 CREATE TABLE IF NOT EXISTS character_inventory_events (
   id TEXT PRIMARY KEY,
@@ -353,6 +394,17 @@ CREATE TABLE IF NOT EXISTS service_shifts (
   closes_at INTEGER NOT NULL,
   closed_at INTEGER,
   version INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS shift_cleanup (
+  shift_id TEXT PRIMARY KEY REFERENCES service_shifts(id) ON DELETE CASCADE,
+  covers INTEGER NOT NULL DEFAULT 0,
+  dishes INTEGER NOT NULL DEFAULT 0,
+  trash INTEGER NOT NULL DEFAULT 0,
+  spills INTEGER NOT NULL DEFAULT 0,
+  maintenance INTEGER NOT NULL DEFAULT 0,
+  labor_ms INTEGER NOT NULL DEFAULT 0,
+  last_out INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS district_sites (
@@ -562,6 +614,9 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   // Existing saves start with the current month. No retroactive penalties.
   db.prepare("INSERT OR IGNORE INTO careers(character_id,period) SELECT id,? FROM characters").run(worldDate().period);
   db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('accounting_day',?)").run(String(worldDate().ordinal));
+  // A pre-existing world can have unsettled career months before personal upkeep launched.
+  db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('personal_upkeep_since',?)").run(String(worldDate().period));
+  transaction(db,()=>migrateStyles(db));
   seedWorld(db, registry);
   return db;
 }

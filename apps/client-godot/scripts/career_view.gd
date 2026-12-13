@@ -2,7 +2,7 @@ extends Control
 const UI=preload("res://scripts/atlas_ui.gd")
 const Backdrop=preload("res://scripts/career_sky.gd")
 const Portrait=preload("res://scripts/career_portrait.gd")
-const District=preload("res://scripts/district.gd")
+
 const TITLES={"us":"USA","ca":"Canada","mx":"Mexico","gb":"UK","fr":"France","jp":"Japan"}
 const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"]
 const BLUE=Color("114565")
@@ -20,7 +20,7 @@ var data: Dictionary
 var sky: Control
 var status: Label
 var globe: WorldGlobe
-var board: District
+var board
 var market: Dictionary
 var nation: Dictionary
 var flags: Dictionary={}
@@ -169,12 +169,9 @@ func world() -> void:
 		flags[id]=tab
 		left+=width+2
 	panel(self,Rect2(884,126,662,730),WHITE,48,true)
-	label(self,Rect2(931,156,545,32),"YOUR FIRST ADDRESS" if first_home else "REGIONAL JOBS",15,SEA,900)
-	label(self,Rect2(928,189,593,68),"Choose your home" if first_home else "Find a job",46,BLUE,900)
-	board=District.new()
-	board.hide()
-	UI.place(self,board,Rect2(0,94,900,703))
-	board.http=game.api
+	label(self,Rect2(931,156,545,32),"YOUR FIRST ADDRESS" if first_home else "REGIONAL MAP",15,SEA,900)
+	label(self,Rect2(928,189,593,68),"Choose your home" if first_home else "Explore restaurants",46,BLUE,900)
+
 	map_button=button(self,Rect2(1300,270,201,46),"     District map",toggle,PALE,SEA,17,"owner")
 	pick=button(self,Rect2(927,743,573,78),"",commit,LIME,DEEP,23,"check")
 	controls.pick=pick
@@ -195,20 +192,19 @@ func show_nation(entry: Dictionary) -> void:
 	choose(selection)
 
 func toggle() -> void:
-	board.visible=not board.visible
-	globe.visible=not board.visible
-	map_button.text="     World map" if board.visible else "     District map"
-	if board.visible:
-		board.interval=0
-		board.update(market)
-		board.scale=Vector2(.937,.937)
-		board.position=Vector2(24,111)
+	if is_instance_valid(sheet):
+		dismiss()
+		return
+	var parent:=overlay()
+	board=preload("res://scripts/district_explorer.gd").new()
+	UI.place(parent,board,Rect2(0,0,1600,900))
+	board.setup(self,market)
 
 func choose(entry: Dictionary) -> void:
 	market=entry
 	globe.region_id=entry.id
 	globe.queue_redraw()
-	if board.visible:board.update(entry)
+
 	if is_instance_valid(details):
 		remove_child(details)
 		details.queue_free()
@@ -236,11 +232,11 @@ func choose(entry: Dictionary) -> void:
 	label(foot,Rect2(21,9,535,38),"%d NPC rivals   ·   %d restaurants open"%[count,entry.sites.filter(func(h):return h.serving).size()],19,BLUE,800)
 	var hint:=label(foot,Rect2(21,47,535,58),"Demand brings guests. Lower costs leave more to spend. Gray countries are closed for now.",17,MID,550)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	pick.text="    "+("Settle in " if first_home else "See jobs in ")+market.name
+	pick.text="    "+("Settle in " if first_home else "Explore ")+market.name
 
 func commit() -> void:
 	if first_home:game.set_home_region(market.id)
-	else:game.open_region(market)
+	else:toggle()
 
 func money(cents: float) -> String:
 	var whole:=str(floori(absf(cents)/100.))
@@ -328,6 +324,7 @@ func dismiss() -> void:
 		remove_child(sheet)
 		sheet.queue_free()
 		sheet=null
+		if is_instance_valid(status):game.status_label=status
 
 func paragraph(parent: Control,y: int,s: String,h:=65,fg:=MID) -> Label:
 	var l:=label(parent,Rect2(44,y,640,h),s,18,fg,580)
@@ -494,13 +491,17 @@ func show_recap(record: Dictionary) -> void:
 	label(banner,Rect2(117,59,487,42),str(record.role).capitalize(),21,SEA)
 	var totals: Array=[
 		["Tasks completed",str(int(record.tasks))],
-		["Experience earned",str(int(data.character.get("xp",0))-int(record.xp))+" XP"],
+		["Character XP earned",str(int(data.character.get("xp",0))-int(record.xp))],
 		["Wallet change",money(data.character.cashCents-record.cash)]]
 	for i in totals.size():
 		var row:=panel(box,Rect2(43,248+i*74,642,65),PALE,24)
 		label(row,Rect2(22,11,310,43),totals[i][0],21,MID)
 		label(row,Rect2(340,11,276,43),totals[i][1],23,BLUE,840,HORIZONTAL_ALIGNMENT_RIGHT)
-	paragraph(box,486,"The restaurant has finished service." if record.finished else "Your shift continues without you. You can return to work while the restaurant is open.",70)
+	var note:="Service has ended." if record.finished else "You can return to work while the restaurant is open."
+	if record.get("closing"):
+		var cost: float=record.cleanup.overtimeCents/100.
+		note="Extra restaurant costs at last update    ·    $%.2f\nFinal charges settle after the crew and cleanup finish."%cost
+	paragraph(box,486,note,78)
 	controls.done=button(box,Rect2(43,576,642,59),"Back home",dismiss,LIME)
 
 func overlay() -> Control:
@@ -535,7 +536,7 @@ func start_steps(parent) -> void:
 		open_training()
 		return
 	var box:=panel(self,Rect2(141,117,1318,666),WHITE,51,true)
-	label(box,Rect2(55,35,710,40),"3   /   CREW",17,SEA,870)
+	label(box,Rect2(55,35,710,40),"8   /   CREW",17,SEA,870)
 	label(box,Rect2(52,79,1209,72),"Who are you opening with?",43,DEEP,880)
 	label(box,Rect2(56,154,1193,46),data.character.training.classLabel+"    ·    "+money(data.character.cashCents)+" in your wallet    ·    You can change crews later.",20,MID)
 	var entries: Array=[

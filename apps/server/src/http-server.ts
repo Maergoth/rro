@@ -2,11 +2,14 @@ import { generatePlots } from "./plots.js";
 import { depart } from "./parking.js";
 import { garage, supplier } from "./supplier.js";
 import { creatorPatch } from "./creator.js";
+import {buyStartingCar,requireStartingCar,startingCar} from "./starting-car.js";
+import {assertCanShop, assertStyleOwnership, changeStyle, styleShop} from "./style-shop.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import type { ContentRegistry } from "./content.js";
 import { authenticateRequest, login, logout, signup } from "./auth.js";
 import {careerStatus,startOver} from "./career.js";
+import {personalUpkeep} from "./personal-upkeep.js";
 import {schedule,setSchedule} from "./operations.js";
 import { transaction } from "./database.js";
 import { editLot, editObjectFitting, editParking, expandRestaurant, foundRestaurant, getLayout, moveObject, paintFloor, placeObject, repairObject, sellObject, upsertWall } from "./layout-service.js";
@@ -51,6 +54,7 @@ function bearer(req: IncomingMessage): string {
   return authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
 }
 
+import {practice} from "./practice.js";
 import {training,train} from "./training.js";
 import {skillWeb,specialize} from "./mastery.js";
 import {getCrew,manageCrew} from "./crew.js";
@@ -60,6 +64,8 @@ function characterPayload(db: Database, registry: ContentRegistry, account: Auth
   const attributes = db.prepare("SELECT attribute_id AS attributeId, value, potential FROM character_attributes WHERE character_id = ? ORDER BY attribute_id").all(account.characterId);
   const roleProgress = db.prepare("SELECT role_id AS roleId, level, xp, tasks_completed AS tasksCompleted, failures_recovered AS failuresRecovered FROM role_progress WHERE character_id = ? ORDER BY role_id").all(account.characterId);
   const skills = db.prepare("SELECT role_id AS roleId, skill_id AS skillId, unlocked_at AS unlockedAt FROM skill_unlocks WHERE character_id = ? ORDER BY unlocked_at").all(account.characterId);
+  const chooseTeam=!!db.prepare("SELECT 1 FROM starting_builds s LEFT JOIN career_paths p ON s.character_id=p.character_id WHERE s.character_id=? AND p.character_id IS NULL").get(account.characterId);
+  const shop=styleShop(db,account.characterId,character.active_role_id,chooseTeam);
   return {
     id: character.id,
     name: character.name,
@@ -69,15 +75,18 @@ function characterPayload(db: Database, registry: ContentRegistry, account: Auth
     reputation: character.reputation,
     skillPoints: character.skill_points,
     homeCountryId: character.home_country_id,
+    startingCar: startingCar(db,registry,account.characterId),
     activeRoleId: character.active_role_id,
     homeRegionId: character.home_region_id,
-    appearance: { creator: character.creator_json ? JSON.parse(character.creator_json) : null, outfit: character.outfit, primaryColor: character.primary_color, secondaryColor: character.secondary_color, skinTone: character.skin_tone, hairStyle: character.hair_style, hairColor: character.hair_color },
+    appearance: { accessories:shop.equipped, creator: character.creator_json ? JSON.parse(character.creator_json) : null, outfit: character.outfit, primaryColor: character.primary_color, secondaryColor: character.secondary_color, skinTone: character.skin_tone, hairStyle: character.hair_style, hairColor: character.hair_color },
+    styleShop:shop,
     attributes,
     roleProgress,
     unlockedSkills: skills,
     training:training(db,registry,account.characterId),
-    chooseTeam:!!db.prepare("SELECT 1 FROM starting_builds s LEFT JOIN career_paths p ON s.character_id=p.character_id WHERE s.character_id=? AND p.character_id IS NULL").get(account.characterId),
+    chooseTeam,
     web:skillWeb(db,registry,account.characterId),
+    personalUpkeep:personalUpkeep(db,registry,account.characterId),
     recommendedRoles: registry.content.roles.filter((role) => role.kind === "base").map((role) => {
       let score = 0;
       let total = 0;
@@ -95,6 +104,7 @@ function updateAppearance(db: Database, registry: ContentRegistry, account: Auth
   const color = (value: unknown, fallback: string): string => /^#[0-9A-Fa-f]{6}$/.test(String(value ?? "")) ? String(value) : fallback;
   const current = db.prepare("SELECT * FROM characters WHERE id = ?").get(account.characterId) as any;
   const update = body.creator === undefined ? null : creatorPatch(body.creator);
+  if (update) assertStyleOwnership(db,account.characterId,JSON.parse(update.record));
   if (update) body = { ...body, ...update };
   const outfit = registry.content.appearance.outfitSilhouettes.includes(String(body.outfit)) ? String(body.outfit) : current.outfit;
   const primary = color(body.primaryColor, current.primary_color);
@@ -102,6 +112,8 @@ function updateAppearance(db: Database, registry: ContentRegistry, account: Auth
   const skinTone = color(body.skinTone, current.skin_tone);
   const hairColor = color(body.hairColor, current.hair_color);
   const hairStyle = String(body.hairStyle ?? current.hair_style).replace(/[^a-z0-9-]/gi, "").slice(0, 24) || current.hair_style;
+  if (!update && body.hairStyle!==undefined && /^cut-/i.test(hairStyle))
+    throw new ApiError(400,"Choose numbered hairstyles in the creator.");
   const previous = current.creator_json && JSON.parse(current.creator_json);
   const record = update?.record ?? (previous ? JSON.stringify({ ...previous, primary: primary.slice(1), secondary: secondary.slice(1), hair_primary: hairColor.slice(1) }) : null);
   db.prepare("UPDATE characters SET outfit = ?, primary_color = ?, secondary_color = ?, skin_tone = ?, hair_style = ?, hair_color = ?, creator_json = ? WHERE id = ?")
@@ -152,19 +164,40 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       }
       if (method === "POST" && url.pathname === "/v1/auth/signup") return send(res, 201, signup(db, registry, await readBody(req)));
       if (method === "POST" && url.pathname === "/v1/auth/login") return send(res, 200, login(db, await readBody(req)));
-      if (method === "POST" && url.pathname === "/v1/auth/logout") { logout(db, bearer(req)); return send(res, 200, { ok: true }); }
+      if (method === "POST" && url.pathname === "/v1/auth/logout") {
+        const leaving=authenticateRequest(db,req);
+        for (const p of db.prepare("SELECT service_shift_id FROM shift_presences WHERE character_id=? AND left_at IS NULL").all(leaving.characterId))
+          live.leave(leaving,String(p.service_shift_id));
+        logout(db, bearer(req));
+        return send(res, 200, { ok: true });
+      }
       if (method === "GET" && url.pathname === "/v1/content/manifest") return send(res, 200, registry.manifest);
 
       const account = authenticateRequest(db, req);
       if(rehearsal && method==="POST" && url.pathname==="/v1/rehearsal")
         return send(res,200,rehearsal(account,await readBody(req)));
+      if(method==="POST" && url.pathname==="/v1/character/practice")
+        return send(res,200,practice(db,registry,account.characterId,await readBody(req)));
       if(method==="POST" && url.pathname==="/v1/character/specialize")
         return send(res,200,{...specialize(db,registry,account.characterId,await readBody(req)),training:training(db,registry,account.characterId)});
       if(method==="POST" && url.pathname==="/v1/character/train")
         return send(res,200,train(db,registry,account.characterId,await readBody(req)));
+      if(method==="POST" && url.pathname==="/v1/character/starting-car"){
+        buyStartingCar(db,registry,account.characterId,await readBody(req));
+        return send(res,200,characterPayload(db,registry,account));
+      }
+      if(method==="POST" && url.pathname==="/v1/character/style-shop"){
+        const input=await readBody(req);
+        transaction(db,()=>changeStyle(db,account.characterId,input));
+        return send(res,200,characterPayload(db,registry,account));
+      }
       if(url.pathname==="/v1/crew"){
         if(method==="GET")return send(res,200,getCrew(db,registry,account.characterId));
-        if(method==="POST")return send(res,200,manageCrew(db,registry,account.characterId,await readBody(req)));
+        if(method==="POST"){
+          const input=await readBody(req);
+          requireStartingCar(db,account.characterId);
+          return send(res,200,manageCrew(db,registry,account.characterId,input));
+        }
       }
       if(method==="POST" && url.pathname==="/v1/career/reset")
         return send(res,200,startOver(db,registry,account.characterId,await readBody(req)));
@@ -177,7 +210,11 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const employment = db.prepare("SELECT e.id, e.restaurant_id AS restaurantId, e.region_id AS regionId, e.role_id AS roleId, e.status, e.hired_at AS hiredAt, r.name AS restaurantName, r.rating, r.sanitation FROM employments e JOIN restaurants r ON r.id = e.restaurant_id WHERE e.character_id = ? AND e.status = 'active'").get(account.characterId) as any ?? null;
         return send(res, 200, { protocol: "rro.v1", account, career:careerStatus(db,account.characterId),opening:ownedRestaurants.length?schedule(db,String(ownedRestaurants[0]!.id)):null,character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, plots:generatePlots(account.characterId), contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment, realtimePath: "/v1/realtime" });
       }
-      if (method === "POST" && url.pathname === "/v1/character/garage") return send(res, 200, garage(db,registry,account,await readBody(req)));
+      if (method === "POST" && url.pathname === "/v1/character/garage") {
+        const input=await readBody(req);
+        if(String(input.action)==="buy")assertCanShop(db,account.characterId);
+        return send(res,200,garage(db,registry,account,input));
+      }
       if (method === "POST" && url.pathname === "/v1/restaurant/supplier") return send(res, 200, supplier(db,registry,account,await readBody(req)));
       if (method === "PATCH" && url.pathname === "/v1/character/appearance") return send(res, 200, updateAppearance(db, registry, account, await readBody(req)));
       if (method === "POST" && url.pathname === "/v1/character/skills/unlock") {
@@ -186,8 +223,12 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       }
       if (method === "GET" && url.pathname === "/v1/character/inventory") return send(res, 200, getInventoryState(db, account));
       if (method === "GET" && url.pathname === "/v1/character/inventory/catalog") return send(res, 200, getInventoryCatalog(db, registry, account));
-      if (method === "POST" && url.pathname === "/v1/character/inventory/purchase") return send(res, 201, purchaseInventoryItem(db, registry, account, await readBody(req)));
-      if (method === "POST" && url.pathname === "/v1/character/inventory/equip") return send(res, 200, equipInventoryItem(db, registry, account, await readBody(req)));
+      if (method === "POST" && ["/v1/character/inventory/purchase","/v1/character/inventory/equip"].includes(url.pathname)) {
+        const input=await readBody(req);
+        assertCanShop(db,account.characterId);
+        if (url.pathname.endsWith("/purchase")) return send(res, 201, purchaseInventoryItem(db, registry, account, input));
+        return send(res, 200, equipInventoryItem(db, registry, account, input));
+      }
       if (method === "POST" && url.pathname === "/v1/character/inventory/unequip") return send(res, 200, unequipInventoryItem(db, registry, account, await readBody(req)));
       if (method === "POST" && url.pathname === "/v1/character/inventory/use") return send(res, 200, useInventoryItem(db, registry, account, await readBody(req)));
       if (method === "POST" && url.pathname === "/v1/character/set-region") {
@@ -220,12 +261,17 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "GET" && url.pathname === "/v1/shifts") return send(res, 200, { shifts: live.listShifts(url.searchParams.get("regionId") ?? undefined) });
       if (method === "POST" && url.pathname === "/v1/restaurants") {
         const input=await readBody(req);
+        requireStartingCar(db,account.characterId);
         if(input.ownerOptIn!==true || typeof input.plotId!=="string")throw new ApiError(400,"Choose a property and opt into ownership.");
         return send(res,201,foundRestaurant(db,registry,account,input));
       }
 
       let match = url.pathname.match(/^\/v1\/regions\/([^/]+)\/restaurants$/);
-      if (method === "GET" && match) return send(res, 200, { restaurants: live.listRestaurants(decodeURIComponent(match[1]!)) });
+      if (method === "GET" && match) {
+        // The map needs the rating but not the underlying upkeep and repair ledger.
+        const restaurants = live.listRestaurants(decodeURIComponent(match[1]!)).map(({ furnitureEffects, ...summary }) => summary);
+        return send(res, 200, { restaurants });
+      }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)$/);
       if (method === "GET" && match) return send(res, 200, live.getRestaurant(decodeURIComponent(match[1]!)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/crew$/);
@@ -287,7 +333,11 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       match = url.pathname.match(/^\/v1\/shifts\/([^/]+)$/);
       if (method === "GET" && match) return send(res, 200, live.shiftSummary(decodeURIComponent(match[1]!)));
       match = url.pathname.match(/^\/v1\/shifts\/([^/]+)\/snapshot$/);
-      if (method === "GET" && match) return send(res, 200, live.snapshot(decodeURIComponent(match[1]!)));
+      if (method === "GET" && match) {
+        const shiftId=decodeURIComponent(match[1]!);
+        live.heartbeat(account,shiftId);
+        return send(res,200,live.snapshot(shiftId));
+      }
       match = url.pathname.match(/^\/v1\/shifts\/([^/]+)\/join$/);
       if (method === "POST" && match) return send(res, 200, live.join(account, decodeURIComponent(match[1]!), await readBody(req)));
       match = url.pathname.match(/^\/v1\/shifts\/([^/]+)\/leave$/);

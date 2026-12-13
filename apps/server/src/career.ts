@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { newId,transaction } from "./database.js";
 import { worldDate } from "./calendar.js";
+import {personalCosts,settlePersonal} from "./personal-upkeep.js";
 import type { ContentRegistry } from "./content.js";
 import {ApiError,type Database} from "./types.js";
 
@@ -44,10 +45,11 @@ function restart(db:Database,reg:ContentRegistry,id:string,now:number,scratch:bo
   db.prepare("DELETE FROM crew_members WHERE character_id=?").run(id);
   db.prepare("UPDATE employments SET status='quit',quit_at=? WHERE character_id=? AND status='active'").run(now,id);
   db.prepare("DELETE FROM parking_reservations WHERE occupant=?").run("driver:"+id);
+  db.prepare("DELETE FROM queued_gear WHERE character_id=?").run(id);
   db.prepare("UPDATE personal_vehicles SET parked_at=NULL WHERE character_id=?").run(id);
   db.prepare("UPDATE characters SET cash_cents=?,active_role_id='host-busser' WHERE id=?").run(reg.startingCashCents,id);
   if(scratch){
-    for(const table of ["career_paths","action_progress","action_perks","starting_builds","personal_vehicles","personal_trips","character_inventory","character_role_loadouts","skill_unlocks","employment_applications"]){
+    for(const table of ["career_paths","action_progress","action_perks","starting_builds","style_profiles","style_items","personal_vehicles","personal_trips","character_inventory","character_role_loadouts","skill_unlocks","employment_applications"]){
       db.prepare("DELETE FROM "+table+" WHERE character_id=?").run(id);
     }
     db.prepare(`UPDATE characters SET xp=0,level=1,skill_points=5,reputation=50,home_region_id=NULL,home_country_id='us',
@@ -88,12 +90,17 @@ export function closeMonths(db:Database,reg:ContentRegistry,now=Date.now()){
   return transaction(db,()=>{
     const closed:string[]=[];
     const due=db.prepare(`SELECT a.*,c.cash_cents FROM careers a JOIN characters c ON c.id=a.character_id WHERE a.period<?`).all(current);
+    if (!due.length) return closed;
+    const billingStart=Number(db.prepare("SELECT value FROM application_meta WHERE key='personal_upkeep_since'").get()!.value);
     for(const row of due){
       const id=String(row.character_id),house=houseFor(db,id);
-      const balance=Number(house?house.treasury_cents:row.cash_cents);
+      const bill=personalCosts(db,reg,id);
+      let wallet=Number(row.cash_cents);
       const bps=Number(row.owner_defaults)*POINTS_PER_DEFAULT;
       let streak=Number(row.broke_months),debt=Number(house?.debt??0);
       for(let period=Number(row.period);period<current;period++){
+        if (period>=billingStart) wallet=settlePersonal(db,id,Number(row.generation),period,wallet,bill);
+        const balance=house?Number(house.treasury_cents):wallet;
         const interest=Math.round(debt*bps/120000);
         if(house && interest>0){
           debt+=interest;

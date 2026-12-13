@@ -50,7 +50,7 @@ func run() -> void:
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	while not screen_editor():await process_frame
 	var editor=screen_editor()
-	check(editor.shop.wallet.cashCents==3500000,"Starting balance")
+	check(editor.shop.wallet.cashCents==450000,"Starting balance")
 	editor.choose(11,"head")
 	editor.choose(16,"hair")
 	editor.choose(1,"broad")
@@ -65,7 +65,7 @@ func run() -> void:
 		if shop.goods[j].id=="server-click-pen":shop.show_item(j)
 	shop.buy.pressed.emit()
 	while shop.busy:await process_frame
-	check(shop.wallet.cashCents<3500000 and shop.owned("server-click-pen")==1,"Purchase")
+	check(shop.wallet.cashCents<450000 and shop.owned("server-click-pen")==1,"Purchase")
 	shop.wear.pressed.emit()
 	while shop.busy:await process_frame
 	check(editor.bodies[0].rig.has_node("Equip_I016_Spine"),"Missing equipment in creator")
@@ -91,10 +91,11 @@ func run() -> void:
 	var garage=screen_editor()
 	while garage.pending:await process_frame
 	check(garage.matches.size()==12 and garage.ledger.workplaces.size()==1,"Workplace garage")
-	garage.select_variant(2)
-	garage.buy.pressed.emit()
-	while garage.pending:await process_frame
-	check(garage.ledger.items.size()==1,"Personal car purchase")
+	for i in garage.matches.size():
+		if garage.matches[i].variants[0].key=="riviera-open-speedster-00":
+			garage.pick(i)
+			garage.select_variant(0)
+	check(garage.ledger.items.size()==1 and garage.ledger.items[0].sku=="riviera-open-speedster-00","Personal starter car")
 	garage.travel.pressed.emit()
 	while garage.pending:await process_frame
 	check(garage.task.visible and not garage.task.disabled,"Dispatch ready")
@@ -148,10 +149,10 @@ func run() -> void:
 	screen.open_studio(screen.SUPPLY_PATH,true)
 	garage=screen_editor()
 	while garage.pending:await process_frame
-	check(garage.variation==2,"Restore selected car")
+	check(garage.variation==0 and garage.chosen.variants[0].key=="riviera-open-speedster-00","Restore selected car")
 	garage.task.pressed.emit()
 	while garage.pending:await process_frame
-	check(garage.ledger.order.vehicle=="vesper-wedge-supercar-10","Send personal vehicle")
+	check(garage.ledger.order.vehicle=="riviera-open-speedster-00","Send personal vehicle")
 	screen.free()
 	await process_frame
 	print("Verified owner session, errors ",errors)

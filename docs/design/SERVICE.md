@@ -1,6 +1,6 @@
 # Gameplay contracts
 
-Read [the campaign](CAMPAIGN.md) first. Career is the persistent game. The detailed handoff is in docs/CAREER.md. Build marks an unimplemented rule. Use the identifiers when writing issues, telemetry and tests. A command name identifies an operation and does not require a particular engine or transport.
+Read [the campaign](CAMPAIGN.md) first. Career is the persistent game. Use [the walkthrough](../CAREER.md) for live controls and [the activity contract](../ACTIVITIES.md) for exact input rules. Build marks an unimplemented rule. Use the identifiers when writing issues, telemetry and tests.
 
 ## S01 | Shared world, bounded services | Architecture
 
@@ -24,23 +24,23 @@ Open service → lock the opponent → meet the house target → close once.
 
 ## S03 | Select a market and address | Career
 
-Browse country → compare regions → inspect occupied lots → commit an address.
+World → choose a region → Explore or District map → select a building or a vacant address.
 
-**Map** Six countries have 13 playable regions. Gray land has no selectable ID. Flags and land preview a country. Each player chooses a home. A purchase commits a free address inside one region. Only the operator can add rows of ten sites.
+**Map** Six countries have 13 playable regions. Gray land has no selectable ID. Flags and land preview a country. Select a building for its rating, sanitation, guest draw, staff and service status. At a vacant home address, Explore this site opens a quote.
 
-**Address** The district is a schematic with ten columns. Cell n maps to x = n mod 10 and y = floor(n / 10). Active restaurants reserve one cell each. A disabled or stale choice returns a conflict. Construction dimensions belong to the parcel inside that address.
+**Address** A district has ten columns. Cell n maps to x = n mod 10 and y = floor(n / 10). Purchasing commits one free cell. A parcel's buildable area is separate from its address. Only an operator can add rows of ten sites.
 
 **Check** Race two funded buyers for the same address. One gets the restaurant. The other keeps every cent and receives no debt. Restart the server. The winning restaurant has the same address.
 
 ## S04 | Separate workers from owners | Career
 
-Worker accepts employment or confirms a property purchase → server assigns the corresponding rights.
+Select a building → inspect Staff → accept a job or manage a property you own.
 
-**Ownership** Only the owner can build or borrow against the new house. Employment permits working an available seat. Invited staff can work Business without acquiring financial rights. A manager's job does not confer authority to buy a building.
+**Staff** Player properties list their owner and active hires. NPC properties generate stable employees based on concept and size. A player hire replaces a matching NPC when available. The public roster shows name, job and NPC or player. Covering another duty leaves this list unchanged.
 
-**State** A starter has $35,000 personal cash. Treasury, debt, upkeep and improvement receipts belong to the restaurant. Character equipment, role progression and earned cash stay personal. A player can work without ever owning a parcel.
+**Ownership** Only the owner can build or borrow. Invited staff can work Business without those rights. Each player starts with $10,000. Pay for personal gear, vehicles and monthly bills from the wallet. Charge construction, site upkeep and debt to the restaurant.
 
-**Check** Have a server try to paint a floor or occupy Owner. Reject both. Pay the server for a job, buy gear and change employers. The remaining personal balance and item follow the worker.
+**Check** An invited teammate works Business but cannot paint the floor. Pay them for a ticket, buy gear and change employers. Their balance, purchases and monthly bill follow them.
 
 ## S05 | Book a recurring crew | Build
 
@@ -54,7 +54,7 @@ Captain submits restaurant, start instant, duration, cadence, roster and preferr
 
 ## S06 | Form a crew and open | Career
 
-Create or join a crew → confirm a duty → owner opens → clock in.
+Finish equipment → start solo, create or join a crew → confirm a duty → owner opens → clock in.
 
 **Roster** The leader shares a code for this world. A ready worker accepts employment and holds a seat for ten minutes. Staff two each of Server, Cook and Host, one each of Manager, Business, Dishwasher and Chef, plus two visiting seats. Only the titleholder owns the loan.
 
@@ -72,9 +72,9 @@ Connection lost → protect urgent work → restore a seat or offer a vacancy.
 
 **Check** Drop the client once before acceptance and once after commit but before acknowledgement. Retry the same command ID. The final history has one phase advance and one reward.
 
-## S08 | Manager dispatch | Build
+## S08 | Move an NPC between stations | Build
 
-Manager selects an unclaimed ticket and an idle NPC from another occupied duty, then presses Assign.
+Extend the live Manager priority game so a choice can move an idle NPC to an unclaimed ticket.
 
 **Tradeoff** Show task time left, travel time and vacancies at the source. One outstanding dispatch per manager. Travel consumes four seconds, the source loses that NPC for 20 seconds and dispatch has a 45-second cooldown. Reject a move that leaves the only Host seat uncovered.
 
@@ -94,13 +94,13 @@ A numbered party spawns its first required activity. Completion unlocks the next
 
 ## S10 | Score a phase | Career
 
-Claim a ticket → choose controlled or risky input for each of three ordered phases.
+Start activity or Start cover → play three steps of one game → receive a ticket score.
 
-**Formula** Start at 88 controlled or 43 risky. Add attribute and room modifiers. Subtract 0–18 for assistance, the challenge penalty and 3 per full five seconds late up to 28. Clamp to 5–100. A controlled hit adds 8. A miss subtracts min(58, round(22 + 86 × distance outside the band)).
+**Input** Of 17 games, pour and sear use holds. Tray, prep, reset, scrub, spill and dispatch need ordered taps. Seat, order, rack, inspect, staff, invoice, budget, trash and maintenance take one pick. A correct step adds 8. A slow scrub or mop costs 10. See docs/ACTIVITIES.md for misses.
 
-**Input** The server computes the triangle-wave marker. Periods are 2.4, 2.6 or 2.8 seconds by role. Half-width = 0.18 minus 0.025 × challenge rank. Risk skips the timing adjustment. Claim with Space, act with Space, switch tickets with Tab.
+**Formula** Start at 88 controlled or 43 risky. Add the game result, mastery minus 8, skills, room, clothing, bag and round((weighted mean after gear − 55) / 5). Subtract 0–18 for cover, S28 kitchen pressure, guest pressure and 3 per full five seconds late up to 28. Clamp to 5–100.
 
-**Check** No other modifiers, on-time hit scores 96. Same hit off-role and ten seconds late scores 72. A repeated phase index cannot advance twice.
+**Check** Isolate an on-time controlled hit with mastery 5, mean 63.25 and an overshirt. Expect 88 + 8 − 3 + 2 + 1 = 96. Remove the shirt for 95. A repeated phase cannot advance twice.
 
 ## S11 | Purchase a rival challenge | Career
 
@@ -144,9 +144,9 @@ Every eight seconds, select a restaurant and assign a party from its regional po
 
 ## S15 | Settle a real month | Career
 
-At midnight in New York, settle yesterday before the new month's statement.
+At New York midnight settle yesterday, then bill personal upkeep once for the month just ended.
 
-**Failure** Count consecutive month-ends at zero or below in the owner's treasury or the worker's wallet. Count months away. A positive balance clears the count. At twelve, retire the house, free the site, end employment and fund a fresh wallet. Preserve earned skills and gear.
+**Failure** Bill stored and equipped items under S23. Cap payment at available personal cash. Count consecutive month-ends at zero or below in the owner's treasury or worker's wallet, including months away. A positive balance resets the count. At twelve, free any site and fund a fresh wallet. Preserve skills and gear.
 
 **Credit** Each failed owner run adds 1 percentage point of annual interest. Capitalize round(debt cents × annual basis points / 120000) monthly. Start over clears credit history, skills, gear and appearance after typed confirmation outside service.
 
@@ -156,7 +156,7 @@ At midnight in New York, settle yesterday before the new month's statement.
 
 Resolve actual service, unattended service or a closed day for each property.
 
-**Crew** Live shifts charge $620 per hour plus covers, incidents, cleaning and repair. Sales use departed covers, demand, task quality and furniture. Pay up to $250 of principal from remaining positive funds. A shift touching two dates suppresses NPC service on both.
+**Crew** Live shifts charge $620 per hour plus covers, incidents, cleaning, repair and S28 closing time. Sales use departed covers, demand, task quality and furniture. Repay up to $250 of principal from positive funds. A shift touching two dates suppresses NPC service on both.
 
 **Away** Open, built houses without shifts split one NPC hour of district demand after live receipts. Cap at 90 guests per venue. Closed and unbuilt sites have no sales or staffing costs. All pay daily land, display and furniture upkeep.
 
@@ -164,23 +164,23 @@ Resolve actual service, unattended service or a closed day for each property.
 
 ## S17 | Create and equip a character | Career
 
-Play opens one appearance category at a time. Review lets players edit any step or shop before moving to stats.
+Appearance → role → preset → stats → skills → first car → equipment → crew.
 
-**Data** Two builds, 20 numbered faces, 14 skin tones, 20 haircuts plus shaved, two independent hair dyes and two clothing colors. Use 150% head scale. Persist item IDs separately from appearance. Validate the character's level, role, ownership and slot before equipping.
+**Draft** Start with basic casual clothes and 24 free hair choices. No shop during creation. Show work descriptions before stats. Each role has three branch presets. Edit two strengths at 75, leaving six attributes at 50. On Skills, use Other roles to mix trees. Share five skill points. Show three nodes per branch because the fourth costs six in total.
 
-**Presentation** Highlight the selection and play a short reaction on the live rig. Use a nod or turn in close-up. Keep a held tool away from the face. Randomize preserves locked fields across steps. Undo restores the previous look. Gear purchases persist separately.
+**Equipment** Commit strengths and skills together. Buy one starter car under S26. Open four work slots for the most invested duty. Validate role, level, ownership and slot. Worn overshirt, denim, chinos and court shoes add 1 on controlled, risky, guest and house actions respectively. Pack accessories in a 4 × 3 bag to activate them.
 
-**Check** Buy a $9 pen with $35,000. Balance is $34,991. Reload the character. Changing shirt colors neither buys another pen nor transfers the original to another worker.
+**Check** Reject a towel purchase before training. Buy the $4,500 hatch and $30 towel. Expect $5,470 left. Packing the 2 × 2 towel adds 3 to house actions. Storing it removes the bonus. Both states incur upkeep.
 
 ## S18 | Rank the work performed | Career
 
 A completed ticket pays the worker and advances its own primary skill.
 
-**Rewards** XP = max(8, round(quality / 4)) plus defense XP. Pay 150 + 3 × quality cents plus defense bonuses less kit upkeep. Add 20 action XP at a table or 10 on house work. At each 100, award one point on that primary alone.
+**Rewards** XP = max(8, round(quality / 4)) plus defense XP. Pay 150 + 3 × quality cents plus defense bonuses less kit upkeep. Add 20 action XP at a table or 10 on house work. Each 100 XP grants one skill point to spend on that primary alone.
 
-**Skills** Start with two strengths and five skill points. The strongest investment names the class. A different duty trains through use. Each of 28 primaries has two paths. Ranks cap at three per perk. Each active rank buys one use per shift.
+**Skills** The role with most skill points names the class. A tie gives All-rounder. Every duty is playable. Mastery grows with role level and skill points invested, up to 16. Each of 28 primaries has two paths. Perks cap at rank three. Each active rank grants one use per shift.
 
-**Check** Five drink orders earn one Drinks point. Spend on Floater. Upgrade three drinks and complete the visit for $12 extra. Retry the command and verify one receipt.
+**Check** Five table drink orders earn 100 Drinks XP. Spend the skill point on Floater. Upgrade three drinks and complete the visit for $12 extra. Retry the command and verify one receipt.
 
 ## S19 | Generate property offers | Career
 
@@ -228,7 +228,7 @@ Select an item → compare effects, charge unit and net gain before buying.
 
 **Interpretation** Form and Function range from 0 to 10. A site gains 6% arrival factor per Form point above 5. Each Function point above 5 adds 2.5% to the access factor and removes 7.5% from wear. Vehicles and floors use their own mappings. Upkeep states its unit.
 
-**Content** Show tier, style, purchase price and charge per task, trip or shift. Two silhouettes per tier give six variants in a supplier family. A preview-only family must never gain an invisible bonus. Balance using expected cost over the next ten uses.
+**Personal gear** Basic, professional, specialist and premium work items add 8, 10, 13 and 16 to one weighted stat respectively. Use one queued consumable per matching action. Monthly upkeep is 2% per owned garment, accessory and work item and 1% per personal car at list price. Round per unit to cents. Task wear and trip costs apply separately.
 
 **Check** Compare sites at (5,5) and (7,8). The second multiplies weight by 1.12 × 1.075 = 1.204 and uses a 0.775 wear multiplier, other inputs fixed.
 
@@ -254,13 +254,13 @@ Reserve land for a bay, assign a vehicle and attach a compatible fitting.
 
 ## S26 | Trade speed for capacity | Career
 
-Choose a personal car or business vehicle and a route. Require the route's minimum Function.
+Buy the first personal car after training. Dispatch a personal car or business vehicle with sufficient Function.
 
 **Offers** Neighborhood 1 / $27 / 120s, office 4 / $62 / 210s, wedding 7 / $145 / 360s, desserts 10 / $194 / 450s. These are fixed offers. Deduct per-trip upkeep from the correct owner. A future transport job should reserve actual prepared stock.
 
-**Decision** A base Vesper has Form 7, Function 2 and $9.20 trip cost. A base catering van has Form 2, Function 7 and $4.85 trip cost. The sports car qualifies for neighborhood deliveries. The van can take three of the four jobs.
+**Decision** First cars by price, Form and Function are Switchback ($4,500, 4 / 4), Highpass ($5,000, 3 / 6) and Riviera ($5,500, 7 / 1). The Riviera leaves $4,500 for equipment and land. It qualifies only for neighborhood deliveries. The Highpass can also deliver office lunches.
 
-**Check** With no bonus, a Vesper lunch takes 114 seconds. The house gets $8.10. The driver clears $9.70. Reject a wedding before changing either balance or starting a timer.
+**Check** A Riviera lunch without a frontage bonus takes 120 seconds. The house gets $8.10. The driver keeps $11.40 after $7.50 trip upkeep. Reject an office lunch before changing either balance or starting a timer.
 
 ## S27 | Transfer a physical order | Build
 
@@ -272,15 +272,15 @@ Player picks up an inspected plate, chooses a route and transfers it to a seat.
 
 **Check** Send a tray transfer twice while the guest changes seats. Exactly one carrier owns each plate. An old seat cannot complete delivery. Resolve the current seat once.
 
-## S28 | Route around incidents | Career + build
+## S28 | Clear the kitchen and clock out | Career + build
 
-A risky action can create incident work. Claim cleanup or delegate while more jobs arrive.
+Clear dishes, trash, spills and maintenance while the kitchen works. Last call leaves cleanup only.
 
-**Current** Sanitation affects the regional draw. A cleaning purchase costs $2 per pass and caps at 100. Incident work runs concurrently with table jobs. Completing an unrelated ticket cannot clear an incident.
+**Pressure** Cook and Chef lose up to 18 points as work piles up. Only a matching cleanup ticket removes work. Better scores clear more dishes or trash per batch. Build the next routing test by blocking one path with a spill and measuring the delay to S27.
 
-**Build** Mark the affected cells blocked for routing. A temporary warning diverts traffic for 20 seconds. Complete coverage of 90% of the affected cells to reopen. A mop covers adjacent wet cells. A sponge treats one surface. A vacuum applies only to dry debris.
+**Closing** Unfinished tables leave without paying. Charge the house $2 per minute plus $1 per minute per employee still on duty. Clock out after cleanup. Once everyone leaves, relief clears any remaining work in 36 seconds per batch up to three minutes. Prorate costs by time.
 
-**Check** Block one of two paths. Reroute a loaded worker. At 89% coverage keep the block. At 90% clear only that incident. Confirm the other affected zone stays blocked.
+**Check** With only 20 dirty dishes the penalty is one. At quality 60 a dish load removes five and ends the penalty. Two workers staying 30 seconds past close with no work left cost $2 total.
 
 ## S29 | Replicate a shared world | Build
 
@@ -294,19 +294,19 @@ Client subscribes to a region. Joining a shift creates a second, restricted subs
 
 ## S30 | Reduce interface load | Career + build
 
-Show one current decision per view. Keep optional detail reachable without losing a pending selection.
+Skills → select a role → Practice tries a single step with current assistance. No XP, pay or shift effects.
 
 **Market** Colored land means available. Gray means unavailable. A flag offers the same destination as a land hit. A regional board distinguishes player houses, active NPCs, remaining rivals and available addresses. Names and marker shapes provide a second cue beyond hue.
 
-**Service** Keep current role, clock, count, quality and review status visible. Highlight the active ticket. Expose the next legal action and cost. Expand the roster and rival details only on request. Keep help separate from the main control labels.
+**Service** Never select or start a ticket automatically. Previewing leaves it open. Use Start activity or Start cover to claim it. Career has no Space shortcut. Return ticket or Esc releases the claim. Preserve completed steps, scores, the next target and the original deadline.
 
-**Check** Select all 13 regions using only labels. Rotate the opposite hemisphere forward. Hidden markers must not receive input. Click inactive land and keep region and crew state unchanged.
+**Check** Preview a ticket through a refresh. Start it, finish one step and return it. A teammate starts on step two. After completion both queues wait for a selection. Neither player can score the first step again.
 
 ## S31 | Ship by observable outcomes | Build sequence
 
 Test the world and the service independently. Keep the session protocol stable if the client engine changes.
 
-**Next playable work** Use C04 to expose contested arrivals and test time away with two crews. For station work, try S08 with two competing claims, then S27 and S28 with one party. Add reconnect leases before scheduled groups. Replace timing controls one activity at a time.
+**Next playable work** Use C04 to compare district draw with actual arrivals and test time away with two crews. For station work, try S08 with two competing claims, then S27 and S28 with one party. Add reconnect leases before scheduled groups.
 
 **Exit gates** Measure role wait time, off-role help, failed claims, completed tables, opponent clears, receipts per close and elapsed time to requeue. Report by region, player count and duty. Reproduce complaints with command IDs and content revision.
 

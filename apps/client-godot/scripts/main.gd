@@ -20,6 +20,7 @@ var title_screen
 var latest_snapshot: Dictionary = {}
 var current_floor: RestaurantFloor
 var current_task_panel: TaskPanel
+var activity_window
 var current_builder: BuilderPalette
 var treasury_label: Label
 var current_site
@@ -50,7 +51,10 @@ func _ready() -> void:
 	add_child(realtime)
 	realtime.snapshot_received.connect(on_realtime_snapshot)
 	realtime.command_acknowledged.connect(on_command_ack)
-	realtime.realtime_error.connect(func(msg: String) -> void: show_status(msg); log_debug("[WS] " + msg))
+	realtime.realtime_error.connect(func(msg: String):
+		if is_instance_valid(activity_window) and not activity_window.finished:activity_window.close()
+		show_status(msg)
+		log_debug("[WS] " + msg))
 	realtime.shift_closed.connect(shift_ended)
 	theme = make_theme()
 	api.server_url = load_server_url()
@@ -194,9 +198,11 @@ func clear_screen() -> void:
 	title_screen = null
 	career_view=null
 	current_editor=null
+	car_picker=null
 	status_label = null
 	current_floor = null
 	current_task_panel = null
+	activity_window=null
 	current_builder = null
 	current_site=null
 	current_inventory_panel = null
@@ -258,6 +264,7 @@ func accept_session(data: Dictionary) -> void:
 var nav_stack: Array[Callable] = []
 var first_character:=false
 var current_editor
+var car_picker
 var open_team_after_home:=false
 const SUPPLY_PATH="res://runtime3d/supplier.gd"
 const CREATOR_PATH="res://runtime3d/fitting.gd"
@@ -277,6 +284,13 @@ func load_bootstrap() -> void:
 		if (first_character or (character.training.starter and not character.appearance.creator)) and ResourceLoader.exists(CREATOR_PATH):
 			first_character=false
 			show_creator()
+		elif character.get("startingCar",{}).get("pending",false):
+			clear_screen()
+			car_picker=preload("res://scripts/starting_car.gd").new()
+			add_child(car_picker)
+			car_picker.setup(self)
+		elif character.get("styleShop",{}).get("pending",false) and not character.training.starter:
+			open_studio(CREATOR_PATH,false,true)
 		elif character.training.starter or character.chooseTeam:
 			show_start_steps()
 		elif open_new_site:
@@ -307,8 +321,13 @@ func navigate_back() -> void:
 		show_home()
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if is_instance_valid(title_screen):return
-	if event is InputEventKey and event.pressed and not event.echo and timed_shift and is_instance_valid(current_task_panel) and event.keycode in [KEY_TAB,KEY_SPACE]:
+	if is_instance_valid(title_screen) or is_instance_valid(car_picker):return
+	if is_instance_valid(activity_window):
+		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+			activity_window.return_ticket()
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and timed_shift and is_instance_valid(current_task_panel) and event.keycode==KEY_TAB:
 		current_task_panel.play_key(event.keycode)
 		get_viewport().set_input_as_handled()
 		return
@@ -380,6 +399,7 @@ func make_shell(section_title: String) -> VBoxContainer:
 	var root := VBoxContainer.new(); root.size_flags_horizontal = Control.SIZE_EXPAND_FILL; root.size_flags_vertical = Control.SIZE_EXPAND_FILL; margin.add_child(root)
 	var top := HBoxContainer.new(); root.add_child(top)
 	var back := Button.new(); back.text = "← Back"; back.pressed.connect(navigate_back); top.add_child(back)
+	back.visible = current_shift_id.is_empty()
 	var logo := Label.new(); logo.text = "R&R  /  %s" % section_title.to_upper(); logo.add_theme_font_size_override("font_size", 23); logo.add_theme_color_override("font_color", Color("efbc54")); logo.size_flags_horizontal = Control.SIZE_EXPAND_FILL; top.add_child(logo)
 	var character: Dictionary = bootstrap.get("character", {})
 	var identity := Label.new(); identity.text = "%s  ·  LV %d  ·  $%.2f" % [character.get("name", "Operator"), int(character.get("level", 1)), float(character.get("cashCents", 0))/100.0]; identity.add_theme_color_override("font_color", Color("83cdb2")); top.add_child(identity)
@@ -390,63 +410,7 @@ func make_shell(section_title: String) -> VBoxContainer:
 func show_find_work() -> void:
 	show_market_screen(false)
 
-func open_region(region: Dictionary) -> void:
-	navigate_to(show_region_restaurants.bind(region.duplicate(true)))
 
-func show_region_restaurants(region: Dictionary) -> void:
-	var root := make_shell(str(region.get("name", "Region")))
-	var heading := Label.new(); heading.text = "REGIONAL SUPPLY  ·  %s" % format_resources(region.get("resources", {})); heading.add_theme_color_override("font_color", Color("80cdb1")); root.add_child(heading)
-	var scroll := ScrollContainer.new(); scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(scroll)
-	var list := VBoxContainer.new(); list.size_flags_horizontal = Control.SIZE_EXPAND_FILL; scroll.add_child(list)
-	api.get_json("/v1/regions/%s/restaurants" % region.get("id", ""), func(ok: bool, data: Dictionary, _code: int) -> void:
-		if not ok: return
-		for restaurant in data.get("restaurants", []): add_restaurant_card(list, restaurant)
-	)
-
-func add_restaurant_card(parent: VBoxContainer, restaurant: Dictionary) -> void:
-	var panel := PanelContainer.new(); panel.custom_minimum_size.y = 120; parent.add_child(panel)
-	var row := HBoxContainer.new(); panel.add_child(row)
-	var info := VBoxContainer.new(); info.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(info)
-	var restaurant_name := Label.new(); restaurant_name.text = str(restaurant.get("name", "Restaurant")); restaurant_name.add_theme_font_size_override("font_size", 22); restaurant_name.add_theme_color_override("font_color", Color("efbc54")); info.add_child(restaurant_name)
-	var details := Label.new(); details.text = "%s  ·  %s  ·  ★ %.2f  ·  sanitation %d" % [restaurant.get("concept", ""), restaurant.get("style", ""), float(restaurant.get("rating", 0)), int(restaurant.get("sanitation", 0))]; info.add_child(details)
-	var permanence := Label.new(); permanence.text = "NPC business" if restaurant.get("isNpc", false) else "Player-owned"; permanence.add_theme_color_override("font_color", Color("8e9e9f")); info.add_child(permanence)
-	if restaurant.has("market"):
-		var share:=Label.new()
-		share.text="%d of %d regional guests left   ·   %d here   ·   %.1f%% draw"%[restaurant.market.remaining,restaurant.market.budget,restaurant.market.covers,restaurant.market.share]
-		share.add_theme_color_override("font_color",Color("87ddb7"))
-		info.add_child(share)
-	var controls := VBoxContainer.new(); controls.custom_minimum_size.x = 300; row.add_child(controls)
-	var role := OptionButton.new(); populate_roles(role, false); controls.add_child(role)
-	var apply_btn := Button.new(); apply_btn.text = "Accept this job"; apply_btn.tooltip_text = "Alpha hiring is immediate; quitting is required before accepting another job."; apply_btn.custom_minimum_size.y = 44
-	apply_btn.pressed.connect(func() -> void:
-		var role_id := str(role.get_item_metadata(role.selected))
-		show_status("Applying...")
-		api.post_json("/v1/restaurants/%s/apply" % restaurant.get("id", ""), {"roleId": role_id}, func(ok: bool, _data: Dictionary, _code: int) -> void:
-			if ok:
-				show_status("Hired! Returning home...")
-				load_bootstrap()
-		)
-	)
-	controls.add_child(apply_btn)
-	var live_shift: Dictionary = restaurant.get("liveShift", {}) if restaurant.get("liveShift", null) is Dictionary else {}
-	if not live_shift.is_empty():
-		var visit := Button.new(); visit.text = "Visit live shift as a guest"; visit.custom_minimum_size.y = 40
-		visit.pressed.connect(join_shift.bind(str(live_shift.get("id", "")), "guest", ""))
-		controls.add_child(visit)
-
-func format_resources(resources: Dictionary) -> String:
-	var parts: Array[String] = []
-	for key in resources.keys(): parts.append("%s %s" % [str(key).capitalize(), resources[key]])
-	return "  ·  ".join(parts)
-
-func populate_roles(option: OptionButton, include_owner: bool) -> void:
-	for role in bootstrap.get("content", {}).get("roles", []):
-		if str(role.get("kind", "base")) != "base": continue
-		if not include_owner and str(role.get("id", "")) == "owner": continue
-		option.add_item("%s  %s" % [role.get("icon", ""), role.get("label", "Role")]); option.set_item_metadata(option.item_count - 1, role.get("id", ""))
-	var active := str(bootstrap.get("character", {}).get("activeRoleId", ""))
-	for index in range(option.item_count):
-		if str(option.get_item_metadata(index)) == active: option.select(index)
 
 func join_shift(shift_id: String, kind: String, role_id: String) -> void:
 	show_status("Joining...")
@@ -463,10 +427,13 @@ func join_shift(shift_id: String, kind: String, role_id: String) -> void:
 		realtime.connect_world(api.server_url, api.session_token); realtime.subscribe(shift_id); show_shift()
 	)
 
-func task_input(task_id: String,action: String) -> void:
-	var payload: Dictionary={"taskId":task_id,"action":action}
-	if current_task_panel.rehearsal:payload.phase=current_task_panel.selected_task.phaseIndex
-	realtime.send_command("task.action",current_shift_id,payload)
+func begin_activity(ticket: Dictionary) -> void:
+	if is_instance_valid(activity_window) or current_shift_id.is_empty():return
+	activity_window=preload("res://scripts/activity_round.gd").new()
+	add_child(activity_window)
+	activity_window.setup(self,ticket)
+
+
 
 func show_shift() -> void:
 	var title := str(latest_snapshot.get("restaurant", {}).get("name", "Live restaurant"))
@@ -481,20 +448,24 @@ func show_shift() -> void:
 			switch_view.text="Overhead floor" if current_floor.toggle_iso() else "3D floor")
 		strip.add_child(switch_view)
 	if presence_kind=="employee":strip.add_child(crew_button(current_restaurant_id))
-	var leave := Button.new(); leave.text = "Leave shift"; leave.pressed.connect(request_leave_shift); strip.add_child(leave)
+	var leave := Button.new(); leave.text = "Clock out" if presence_kind=="employee" else "Leave"; leave.pressed.connect(request_leave_shift); strip.add_child(leave)
 	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(split)
 	current_floor = RestaurantFloor.new(); current_floor.custom_minimum_size = Vector2(600, 480); current_floor.size_flags_horizontal = Control.SIZE_EXPAND_FILL; current_floor.set_content(bootstrap.get("content", {})); current_floor.set_snapshot(latest_snapshot); current_floor.movement_input.connect(send_movement); split.add_child(current_floor)
 	if RestaurantFloor.IsoRoom.available():current_floor.toggle_iso()
 	var panel := PanelContainer.new(); panel.custom_minimum_size.x = 390; split.add_child(panel)
 	if presence_kind == "employee":
 		current_task_panel = TaskPanel.new()
+		current_task_panel.visual=true
+		current_task_panel.activity_started.connect(begin_activity)
 		for ability in bootstrap.character.training.roles:current_task_panel.cover_costs[ability.id]=ability.cover
 		current_task_panel.uses=shift_uses
 		for node in bootstrap.character.web:
 			current_task_panel.primaries[node.key]=node
 		current_task_panel.perk_requested.connect(func(ticket: String,perk: String):
 			realtime.send_command("task.perk",current_shift_id,{"taskId":ticket,"perk":perk}))
-		current_task_panel.rehearsal=timed_shift; current_task_panel.task_claim_requested.connect(func(task_id: String) -> void: realtime.send_command("task.claim", current_shift_id, {"taskId": task_id})); current_task_panel.task_action_requested.connect(task_input); panel.add_child(current_task_panel); current_task_panel.set_state(latest_snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
+		current_task_panel.rehearsal=true
+		panel.add_child(current_task_panel)
+		current_task_panel.set_state(latest_snapshot, str(bootstrap.character.id), current_role_id)
 	else:
 		panel.add_child(make_guest_panel())
 
@@ -571,6 +542,9 @@ func send_guest_challenge(challenge_option: OptionButton, target_option: OptionB
 	realtime.send_command("guest.challenge", current_shift_id, payload)
 
 func shift_clock() -> String:
+	if latest_snapshot.get("shift",{}).get("state")=="closing":
+		var work: Dictionary=latest_snapshot.cleanup
+		return "Closing    ·    %d on duty    ·    $%.2f/min    ·    $%.2f extra"%[work.workers,work.perMinuteCents/100.,work.overtimeCents/100.]
 	var closes:=int(latest_snapshot.get("shift",{}).get("closesAt",0))
 	var left:=maxi(0,ceili((closes-Time.get_unix_time_from_system()*1000.0)/1000.0))
 	return "%02d:%02d:%02d remaining"%[floori(left/3600.),floori(left/60.)%60,left%60]
@@ -583,10 +557,18 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	latest_snapshot = snapshot
 	if is_instance_valid(shift_label):
 		shift_label.text="%s  ·  %s  ·  %s"%[presence_kind.capitalize(),current_role_id.capitalize(),shift_clock()]
+		if snapshot.shift.state=="closing":
+			var people: Array=[]
+			for p in snapshot.presences:
+				if p.kind=="employee":people.append(p.name+" ("+str(p.roleId).capitalize()+")")
+			shift_label.add_theme_color_override("font_color",Color("f6c572"))
+			shift_label.tooltip_text="Still on duty\n"+"\n".join(people)+"\n$2/min for the restaurant plus $1/min per worker.\nRelief finishes any remaining cleanup after the last exit."
 	if is_instance_valid(current_floor): current_floor.set_snapshot(snapshot)
 	if is_instance_valid(current_task_panel): current_task_panel.set_state(snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
+	if is_instance_valid(activity_window):activity_window.snapshot(snapshot.get("tasks",[]))
 
-func on_command_ack(_command_id: String, result: Dictionary) -> void:
+func on_command_ack(command_id: String, result: Dictionary) -> void:
+	if is_instance_valid(activity_window):activity_window.acknowledge(command_id,result)
 	if result.has("uses") and is_instance_valid(current_task_panel):
 		current_task_panel.uses=result.uses
 		current_task_panel.last_detail=""
@@ -603,8 +585,8 @@ func on_command_ack(_command_id: String, result: Dictionary) -> void:
 				node.xp=g.xp
 				node.points=g.points
 				node.rank=g.rank
-				progress="    ·    +%d %s XP    ·    %d / 100"%[g.amount,node.label,int(g.xp)%100]
-				if g.rankUp:progress+="    ·    Rank up! +1 point"
+				progress="    ·    +%d %s XP    ·    %d / 100 XP"%[g.amount,node.label,int(g.xp)%100]
+				if g.rankUp:progress+="    ·    +1 skill point"
 		show_status("%s  %d/100   ·   %s"%[grade,score,result.get("outcome","resolved")]+progress)
 		log_debug("[TASK] Score %d (%s) — %s" % [score, grade, result.get("outcome", "")])
 	elif result.has("message"): show_status(str(result.message))
@@ -620,6 +602,7 @@ func show_shift_summary(finished:=false) -> void:
 	if current_shift_id.is_empty():return
 	recap={"finished":finished,"role":current_role_id if current_role_id!="" else presence_kind,
 		"restaurant":latest_snapshot.get("restaurant",{}).get("name","Restaurant"),
+		"closing":latest_snapshot.get("shift",{}).get("state")=="closing","cleanup":latest_snapshot.get("cleanup",{}),
 		"tasks":shift_tasks_completed,"cash":shift_start_cash,"xp":shift_start_xp}
 	leave_shift_ui()
 
@@ -766,7 +749,7 @@ func show_creator() -> void:
 func show_supplier() -> void:
 	open_studio(SUPPLY_PATH)
 
-func open_studio(path: String, garage:=false) -> void:
+func open_studio(path: String, garage:=false, loadout:=false) -> void:
 	clear_screen()
 	var canvas:=SubViewportContainer.new()
 	canvas.stretch=true
@@ -782,10 +765,12 @@ func open_studio(path: String, garage:=false) -> void:
 	if path==CREATOR_PATH:
 		editor.first_setup=bootstrap.character.training.starter
 		editor.guide=preload("res://scripts/creator.gd").new()
+		editor.guide.inventory_entry=loadout
 		editor.guide.leave.connect(show_title)
 		view.transparent_bg=true
 		var sky:=preload("res://scripts/career_sky.gd").new()
 		sky.fitting=true
+		editor.guide.sky=sky
 		add_child(sky)
 		sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		move_child(sky,canvas.get_index())
@@ -796,6 +781,9 @@ func open_studio(path: String, garage:=false) -> void:
 	view.add_child(editor)
 
 func show_inventory() -> void:
+	if bootstrap.character.has("styleShop") and ResourceLoader.exists(CREATOR_PATH):
+		open_studio(CREATOR_PATH,false,true)
+		return
 	var root := make_shell("Role Inventory")
 	current_inventory_panel = InventoryPanel.new()
 	current_inventory_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -1,4 +1,5 @@
-import { equipmentUpkeep, furnitureUpkeep, furnitureRatings, floorRatings } from "./ratings.js";
+import { equipmentUpkeep, itemMonthlyCents, furnitureUpkeep, furnitureRatings, floorRatings } from "./ratings.js";
+import { gearStats } from "./gear-stats.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -116,7 +117,10 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     roleSlots: Object.fromEntries([...roleEquipmentRoleSlots.entries()].map(([roleId, slots]) => [roleId, [...slots]])),
     items: [...roleEquipment.values()],
   };
-  for(const item of roleEquipmentCatalog.items)item.upkeepCents=equipmentUpkeep(item);
+  for(const item of roleEquipmentCatalog.items){
+    item.upkeepCents=equipmentUpkeep(item);
+    item.monthlyCents=itemMonthlyCents(item.priceCents);
+  }
   for(const item of furniture.values()){
     item.ratings=furnitureRatings(item.stats);
     item.upkeepCents=furnitureUpkeep(item);
@@ -140,6 +144,7 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     if (item.kind === "equipment" && item.stackLimit !== 1) throw new Error(`${item.id} durable equipment must have an ownership limit of one.`);
     if (!item.allowedRoleIds.length) throw new Error(`${item.id} must allow at least one role.`);
     for (const roleId of item.allowedRoleIds) if (!resolved.has(roleId)) throw new Error(`${item.id} references unknown role ${roleId}.`);
+    item.roleStats = gearStats(item, resolved);
     for (const slotId of item.equipSlots) if (!roleEquipmentSlots.has(slotId)) throw new Error(`${item.id} references unknown equipment slot ${slotId}.`);
     if (item.kind === "equipment" && !item.equipSlots.length) throw new Error(`${item.id} equipment needs a compatible loadout slot.`);
     if (item.kind === "consumable" && (item.equipSlots.length || !item.useEffects || !Object.keys(item.useEffects).length)) throw new Error(`${item.id} consumables need use effects and cannot occupy a slot.`);

@@ -24,6 +24,16 @@ export function equipmentUpkeep(i:{id:string;kind:string;priceCents:number;durab
   return Math.max(1,Math.round(i.priceCents/(Math.max(1,i.durability??50)*usesPerPoint)));
 }
 
+// Monthly charge per owned unit, including items left in storage.
+export function itemMonthlyCents(priceCents:number) {
+  return priceCents>0 ? Math.max(1,Math.round(priceCents/50)) : 0;
+}
+
+// Promotional purchases pay the same maintenance as a regular model.
+export function vehicleMonthlyCents(priceCents:number) {
+  return priceCents>0 ? Math.max(1,Math.round(priceCents/100)) : 0;
+}
+
 // Original starter pieces predate per-shift upkeep. Use the authored amount where available.
 export function furnitureUpkeep(i:{upkeepCents?:number;costCents:number}){
   return i.upkeepCents??Math.round(i.costCents*.004);

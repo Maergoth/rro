@@ -40,7 +40,10 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
     const authTimeout = setTimeout(() => {
       if (!socket.account) socket.close(4401, "Authentication timeout");
     }, 5000);
-    socket.on("pong", () => { socket.isAlive = true; });
+    socket.on("pong", () => {
+      socket.isAlive = true;
+      if(socket.account && socket.subscribedShiftId)live.heartbeat(socket.account,socket.subscribedShiftId);
+    });
     socket.on("message", (data) => {
       try {
         const now = Date.now();
@@ -61,6 +64,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
             .get(shiftId, socket.account.characterId);
           if (!joined) throw new ApiError(403, "Join this shift before subscribing to its live state.");
           socket.subscribedShiftId = shiftId;
+          live.heartbeat(socket.account,shiftId);
           transmit(socket, { type: "snapshot", data: live.snapshot(socket.subscribedShiftId) });
           return;
         }

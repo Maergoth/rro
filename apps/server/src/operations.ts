@@ -71,7 +71,7 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
       const id=String(r.id);
       const available=!!r.build_width && isOpen(db,id,day);
       const live=!r.is_npc&&!!db.prepare(`SELECT 1 FROM service_shifts WHERE restaurant_id=? AND opened_at<?
-        AND closes_at>? LIMIT 1`).get(id,end,start);
+        AND (closed_at IS NULL OR closed_at>?) LIMIT 1`).get(id,end,start);
       const source=live?"crew":available?"npc":"closed";
       const plot=property(db,id);
       const weight=source==="npc"?Math.max(.01,Number(r.rating)**2*(.5+Number(r.sanitation)/200)*impact(plot).arrivalRate):0;
@@ -90,16 +90,16 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
       if(crew){
         // Actual revenue and expenses were posted on shift settlement.
         const totals=db.prepare(`SELECT COALESCE(SUM(CASE WHEN l.category='shift-revenue' THEN l.amount_cents ELSE 0 END),0) income,
-          COALESCE(SUM(CASE WHEN l.category IN ('shift-costs','furniture-cleaning','furniture-repair-reserve','loan-payment') THEN -l.amount_cents ELSE 0 END),0) costs,
+          COALESCE(SUM(CASE WHEN l.category IN ('shift-costs','closing-facility','closing-labor','furniture-cleaning','furniture-repair-reserve','loan-payment') THEN -l.amount_cents ELSE 0 END),0) costs,
           COALESCE(SUM(CASE WHEN l.category IN ('property-upkeep','display-upkeep','furniture-upkeep') THEN -l.amount_cents ELSE 0 END),0) passive
           FROM ledger_entries l JOIN service_shifts s ON s.id=l.reference_id
-          WHERE s.restaurant_id=? AND s.closes_at>? AND s.closes_at<=? AND l.reference_type='shift'`).get(id,start,end)!;
+          WHERE s.restaurant_id=? AND s.closed_at>? AND s.closed_at<=? AND l.reference_type='shift'`).get(id,start,end)!;
         revenue=Number(totals.income);expenses=Number(totals.costs);passive=Number(totals.passive);
         covers=Number(db.prepare(`SELECT COALESCE(SUM(p.size),0) n FROM parties p JOIN service_shifts s ON s.id=p.service_shift_id
-          WHERE s.restaurant_id=? AND s.closes_at>? AND s.closes_at<=? AND p.departed_at IS NOT NULL`).get(id,start,end)?.n??0);
+          WHERE s.restaurant_id=? AND s.closed_at>? AND s.closed_at<=? AND p.departed_at IS NOT NULL`).get(id,start,end)?.n??0);
         // A shift spanning midnight has no receipts until it ends. The previous
         // date still carries its own fixed costs, exactly once.
-        if(!db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND closes_at>? AND closes_at<=? AND state='closed' LIMIT 1").get(id,start,end)){
+        if(!db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND closed_at>? AND closed_at<=? AND state='closed' LIMIT 1").get(id,start,end)){
           passive=daily;
           db.prepare("UPDATE restaurants SET treasury_cents=treasury_cents-? WHERE id=?").run(passive,id);
           if(passive)db.prepare(`INSERT INTO ledger_entries (id,restaurant_id,category,amount_cents,reference_type,reference_id,created_at)

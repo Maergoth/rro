@@ -4,7 +4,8 @@ const SKIN:=["ffe0ca","f7c8a7","edb994","e0a57d","db996f","c97f57","b97350","aa6
 const HAIR:=["221f25","49342e","764936","ac613c","d19d5a","e8ca92","beb8ac","eeebe6","56415d","983d4d"]
 const DYES:=[["315746","f4e7d6"],["6f2838","e5c6a5"],["243d5c","d9d5c9"],["303638","d98b4b"],["e7ddc5","4d5a4e"],["5e345f","d2a24c"]]
 const HAIR_LABELS:=["Chignon","Close taper","Quiff","Coils","Bob","Pixie","Twin puffs","Side part","Waves","Twists","Shaved",
-	"Buzz cut","Crew cut","French crop","Curly fade","Slick back","Undercut","Swept waves","Short locs","High top","Topknot"]
+	"Buzz cut","Crew cut","French crop","Curly fade","Slick back","Undercut","Swept waves","Short locs","High top","Topknot",
+	"Razor crest","Twin peaks","Starburst"]
 const HEAD_SIZE:=1.5
 
 static func face_label(i: int) -> String:
@@ -13,6 +14,7 @@ static func face_label(i: int) -> String:
 const DEFAULT:= {"head":0,"hair":0,"tone":5,"hair_primary":"221f25","hair_secondary":"5c473b","broad":false,
 	"beard":0,
 	"primary":"315746","secondary":"f4e7d6","top":0,"apron":0,"legs":0,"shoes":0,"earrings":true,"towel":true,"tray":true}
+# The Studio comparison grid has 21 base cuts. Career includes the three extra cuts.
 const LIMITS:={"head":20,"hair":21,"tone":14,"top":3,"apron":3,"legs":2,"shoes":2,"beard":5}
 
 static func valid(data: Variant) -> bool:
@@ -21,7 +23,8 @@ static func valid(data: Variant) -> bool:
 		if not data.has(field):return false
 		var v: Variant=data[field]
 		if field in LIMITS:
-			if typeof(v) not in [TYPE_INT,TYPE_FLOAT] or v!=int(v) or v<0 or v>=LIMITS[field]:return false
+			var limit: int=HAIR_LABELS.size() if field=="hair" else LIMITS[field]
+			if typeof(v) not in [TYPE_INT,TYPE_FLOAT] or v!=int(v) or v<0 or v>=limit:return false
 		elif field in ["primary","secondary","hair_primary","hair_secondary"]:
 			if not v is String or v.length()!=6 or not v.is_valid_html_color():return false
 		elif not v is bool:return false
@@ -60,9 +63,21 @@ static func account(data: Dictionary) -> Dictionary:
 			if d<best:
 				best=d
 				result.tone=i
-		result.top={"chef":1,"workwear":2}.get(data.get("outfit",""),0)
 		result.hair={"short":1,"shaved":10}.get(data.get("hairStyle",""),0)
+	# Studio may still compare uniforms. Career starts in an everyday shirt,
+	# with the belt exposed so a purchased towel can be worn without an apron.
+	result.casual=true
+	result.apron=2
+	apply_accessories(result,data.accessories if data.get("accessories") is Array else [])
 	return result
+
+## Accessories are an inventory overlay. Never grant them from the creator's flags.
+static func apply_accessories(look: Dictionary, ids: Array) -> void:
+	look.single_earring="earring-single" in ids and "earring-pair" not in ids
+	look.earrings=look.single_earring or "earring-pair" in ids
+	look.nose_ring="nose-ring" in ids
+	look.towel="towel" in ids
+	look.belt_towel=look.towel
 
 static func palette(look: Dictionary) -> Dictionary:
 	var skin:=Color(SKIN[look.tone])
@@ -93,6 +108,10 @@ static func palette(look: Dictionary) -> Dictionary:
 
 static func pigment(id: String, material: String, original: Color, dyes: Dictionary) -> Color:
 	if id=="tray":return original
+	if id=="tee" and material=="navy":return dyes.chalk.lerp(dyes.navy,.5)
+	if id in ["overshirt","overshirt_front"]:
+		if material=="fold":return dyes.linen.darkened(.23)
+		if material=="gold":return dyes.navy
 	if id=="trainers" and material=="chalk":return dyes.lace
 	if id=="chef" and material=="chalk":return dyes.linen.lightened(.13)
 	return dyes.get(material,original)

@@ -18,12 +18,27 @@ func setup(data: Dictionary, kind: String) -> void:
 	var yaw := .15
 	camera.size = maxf(.542, .411 / aspect)
 	match kind:
+		"legs":
+			camera.size = 1.02
+			center = .52
+			yaw = .26
+		"shoes":
+			camera.size = .315
+			center = .13
+			yaw = .64
+		"top","apron":
+			camera.size = 1.05
+			center = 1.0
+			yaw = .28
 		"broad":
 			camera.size = maxf(1.04, .83 / aspect)
 			center = 1.96 - camera.size * .5
 			yaw = .06
 		"hair":
 			camera.size = maxf(.57, .448 / aspect)
+			if data.hair >= 21:
+				center = 1.71
+				camera.size = maxf(.66, .55 / aspect)
 			yaw = .48
 		"beard":
 			camera.size = maxf(.418, .335 / aspect)
@@ -43,6 +58,7 @@ func setup(data: Dictionary, kind: String) -> void:
 	# Preserve the face, hair, accessories and shirt. Skip modules below the crop.
 	var ids: PackedStringArray = actor.outfit(data)
 	for part in ["derby", "trainers", "slacks", "chinos", "waist", "tray", "towel", "slacks_upper", "slacks_belt", "chinos_upper", "chinos_belt"]:
+		if kind in ["top","apron","legs","shoes"]:continue
 		var index := ids.find(part)
 		if index >= 0:ids.remove_at(index)
 	actor.equip(ids)

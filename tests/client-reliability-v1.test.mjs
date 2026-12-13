@@ -16,9 +16,21 @@ test("client bindings preserve each rendered item and movement sends an explicit
   assert.match(career, /choose\.bind\(r\)/);
   assert.match(career, /globe\.region_selected\.connect\(choose\)/);
   assert.match(career, /if first_home:game\.set_home_region\(market\.id\)/);
-  assert.match(career, /else:game\.open_region\(market\)/);
+  assert.match(career, /else:toggle\(\)/);
+  assert.match(career, /district_explorer\.gd"\)\.new\(\)/);
+  assert.match(career, /board\.setup\(self,market\)/);
   assert.match(main, /career_view\.setup\(self,"home_region" if first_home else "work"\)/);
-  assert.match(main, /Visit live shift as a guest/);
+  const district = read("apps/client-godot/scripts/district_explorer.gd");
+  assert.match(district, /"\/v1\/regions\/%s\/restaurants"%region\.id/);
+  assert.match(district, /places\[cell\]=house/);
+  assert.match(district, /town\.picked\.connect\(select_site\)/);
+  assert.match(district, /venue=places\.get\(current,/);
+  assert.match(district, /for worker in venue\.staff/);
+  assert.match(district, /if venue\.serving and venue\.liveShift:/);
+  assert.match(district, /game\.join_shift\.bind\(venue\.liveShift\.id,"guest",""\)/);
+  assert.match(district, /choose_role\.bind\(id\)/);
+  assert.match(district, /"\/v1\/restaurants\/%s\/apply"%venue\.id,\{"roleId":role\}/);
+  assert.match(district, /property_market\.set_address\(current\)/);
   assert.match(main, /Become an owner/);
   assert.match(career, /game\.navigate_to\.bind\(game\.show_found_restaurant\)/);
   const market = read("apps/client-godot/scripts/property_market.gd");
@@ -27,6 +39,24 @@ test("client bindings preserve each rendered item and movement sends an explicit
   assert.match(market, /buy\.disabled=not consent\.button_pressed/);
   assert.match(floor, /movement_input\.emit\(Vector2\.ZERO\)/);
   assert.match(floor, /direction != last_sent_direction/);
+});
+
+test("a live queue update cannot start an activity or replace the player's selected ticket", () => {
+  const main = read("apps/client-godot/scripts/main.gd");
+  const panel = read("apps/client-godot/scripts/task_panel.gd");
+  const round = read("apps/client-godot/scripts/activity_round.gd");
+  const refresh = panel.slice(panel.indexOf("func set_state("), panel.indexOf("func priority("));
+  assert.match(refresh, /if not selected_task\.is_empty\(\):/);
+  assert.doesNotMatch(refresh, /request_claim|activity_started|select_task\(tasks\[/);
+  assert.match(panel, /begin\.pressed\.connect\(activity_started\.emit\.bind\(task\)\)/);
+  assert.match(panel, /not visual and key==KEY_SPACE/);
+  assert.match(main, /current_task_panel\.visual=true/);
+  assert.match(main, /activity_started\.connect\(begin_activity\)/);
+  assert.match(main, /if is_instance_valid\(activity_window\):activity_window\.snapshot/);
+  assert.match(round, /if task\.id!=task_id:continue/);
+  assert.match(round, /"task\.claim".*"taskId":task_id,"visual":true/);
+  assert.match(round, /"task\.action"[\s\S]*"taskId":task_id,"phase":phase,"inputs":inputs/);
+  assert.match(round, /"task\.release".*"taskId":task_id/);
 });
 
 test("packaged local server remains loopback-only", () => {

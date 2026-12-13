@@ -117,6 +117,8 @@ export function activate(db:Database,id:string,shift:string,payload:Record<strin
     const node=actionNode.get(String(ticket?.activity_id))??"";
     const ability=abilities[node]?.find(p=>p.id===perk);
     const ctx=JSON.parse(String(ticket?.context_json??"{}"));
+    if ((ctx.visual || payload.visual === true) && (!ctx.visual || ticket?.claimed_by_character_id !== id))
+      throw new ApiError(409,"Claim the visual activity first.");
     if(!ticket||!ability||ctx.guestChallenge||ctx.rivalry||ctx.ability)
       throw new ApiError(409,"Choose an untouched matching ticket without a challenge.");
     if(!(uses(db,id,shift)[perk]!>0))throw new ApiError(409,"No uses left on this shift.");

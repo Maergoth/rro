@@ -2,6 +2,8 @@ extends Node3D
 ## One live skeleton. Retain the parts that are still equipped during a swap.
 ## The loader may supply a custom material pass, but must preserve the skin.
 const TOPS := ["oxford","chef","denim"]
+const CASUAL_TOPS := ["tee","overshirt","denim"]
+const SHIRT_SOURCES := {"tee":"chef","tee_front":"chef_front","overshirt":"oxford","overshirt_front":"oxford_front"}
 const APRONS := ["bib","waist","none"]
 const BOTTOMS := ["slacks","chinos"]
 const SHOES := ["derby","trainers"]
@@ -24,9 +26,17 @@ var rests:={}
 var surfaces:={}
 var ink_palette: ImageTexture
 var grips: Array=[]
+var accessory_meshes: Dictionary={}
+# Keep the four hair paints and the hoop paint alive until the child meshes
+# are freed, even when a preview closes before its first OpenGL draw.
+var detail_materials: Array[Material]=[]
+var hair_piece: MeshInstance3D
+var septum: MeshInstance3D
+var head_mount: BoneAttachment3D
+const SALON_CAPS := ["buzz","taper","pixie"]
 
-static func resolve(top: int, apron: int, legs: int, shoes: int, hair: bool, earrings: bool, towel: bool, tray: bool, head:=0, cut:=0) -> PackedStringArray:
-	var shirt: String=TOPS[top]
+static func resolve(top: int, apron: int, legs: int, shoes: int, hair: bool, earrings: bool, towel: bool, tray: bool, head:=0, cut:=0, casual:=false) -> PackedStringArray:
+	var shirt: String=CASUAL_TOPS[top] if casual else TOPS[top]
 	var trouser: String=BOTTOMS[legs]
 	var list:=PackedStringArray(["person",HEADS[head],shirt,trouser,SHOES[shoes]])
 	if apron==0:list.append_array(["bib","wrap"])
@@ -42,7 +52,11 @@ static func resolve(top: int, apron: int, legs: int, shoes: int, hair: bool, ear
 
 static func outfit(data: Dictionary) -> PackedStringArray:
 	var cut:=int(data.hair)-int(data.hair>10)
-	return resolve(data.top,data.apron,data.legs,data.shoes,data.hair!=10,data.earrings,data.towel,data.tray,data.head,cut)
+	if data.hair>=Appearance.LIMITS.hair:
+		cut=HAIR.find(SALON_CAPS[int(data.hair)-Appearance.LIMITS.hair])
+	var ids:=resolve(data.top,data.apron,data.legs,data.shoes,data.hair!=10,data.earrings,data.towel,data.tray,data.head,cut,data.get("casual",false))
+	if data.towel and data.apron==2 and data.get("belt_towel",false):ids.append("towel")
+	return ids
 
 func style(data: Dictionary) -> void:
 	var dyes:=Appearance.palette(data)
@@ -73,6 +87,197 @@ func style(data: Dictionary) -> void:
 			if entry[0] is ShaderMaterial:entry[0].set_shader_parameter("pigment",c)
 			else:entry[0].albedo_color=c
 	rig.set_bone_pose_scale(bind["Head"][0],Vector3.ONE*HEAD_SCALE)
+	if active.has("earrings"):_variant("earrings",data.get("single_earring",false))
+	if active.has("towel"):_variant("towel",data.apron==2)
+	_style_details(data,dyes)
+
+# Both variants keep the authored skin, UVs, and material overrides. Only the
+# index buffer changes for the earring. The top of a belt towel tucks inside
+# the belt while the loose end keeps its original thigh weights.
+func _variant(id: String, use_variant: bool) -> void:
+	var part: MeshInstance3D=active[id][0]
+	if not accessory_meshes.has(id):
+		if not use_variant:return
+		var source:=part.mesh
+		var copy:=ArrayMesh.new()
+		for i in source.get_surface_count():
+			var arrays:=source.surface_get_arrays(i)
+			var points: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+			if id=="earrings":
+				var kept:=PackedInt32Array()
+				var indices: PackedInt32Array=arrays[Mesh.ARRAY_INDEX]
+				for n in range(0,indices.size(),3):
+					if points[indices[n]].x<0.0:kept.append_array(indices.slice(n,n+3))
+				arrays[Mesh.ARRAY_INDEX]=kept
+			else:
+				for n in points.size():
+					var v:=points[n]
+					var tuck:=1.0-.145*smoothstep(1.02,1.057,v.y)
+					points[n]=Vector3(v.x*tuck,v.y,v.z*tuck)
+				arrays[Mesh.ARRAY_VERTEX]=points
+			copy.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+			copy.surface_set_material(i,source.surface_get_material(i))
+		accessory_meshes[id]=[source,copy]
+	var selected: Mesh=accessory_meshes[id][int(use_variant)]
+	if part.mesh==selected:return
+	part.mesh=selected
+	for i in selected.get_surface_count():
+		part.set_surface_override_material(i,surfaces[id][1][i][0])
+
+# Blender's shared face coordinates in portrait millimetres, converted into
+# rest space. A single Head attachment carries both the hoop and salon mesh.
+const PORTRAIT_ORIGIN:=Vector3(0,1.618,.009)
+const PORTRAIT_MM:=.00116
+func _head_detail(id: String) -> MeshInstance3D:
+	if not head_mount:
+		head_mount=BoneAttachment3D.new()
+		head_mount.name="StyleHead"
+		rig.add_child(head_mount)
+		head_mount.bone_name="Head"
+	var node:=MeshInstance3D.new()
+	node.name=id
+	head_mount.add_child(node)
+	node.transform=rests.Head.affine_inverse()*Transform3D(Basis.IDENTITY,PORTRAIT_ORIGIN)
+	return node
+
+func _tint_detail(node: MeshInstance3D, slot: int, shade: Color, flat: bool) -> void:
+	var mat:=node.get_surface_override_material(slot)
+	if not mat:
+		var template: Material=surfaces.person[1][0][0]
+		mat=template.duplicate()
+		if mat is ShaderMaterial:
+			mat.set_shader_parameter("flat_pigment",flat)
+			mat.set_shader_parameter("portrait",false)
+			mat.set_shader_parameter("use_vertex",false)
+		else:
+			mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+		detail_materials.append(mat)
+		node.set_surface_override_material(slot,mat)
+	if mat is ShaderMaterial:mat.set_shader_parameter("pigment",shade)
+	else:mat.albedo_color=shade
+
+func _style_details(data: Dictionary,dyes: Dictionary) -> void:
+	var ring: bool=data.get("nose_ring",false)
+	if ring and not septum:
+		septum=_head_detail("Septum")
+		var hoop:=TorusMesh.new()
+		hoop.inner_radius=4.9*PORTRAIT_MM
+		hoop.outer_radius=7.7*PORTRAIT_MM
+		hoop.rings=32
+		hoop.ring_segments=8
+		septum.mesh=hoop
+		septum.transform*=Transform3D(Basis(Vector3.RIGHT,PI*.5-.22),Vector3(0,-32.5,92)*PORTRAIT_MM)
+		_tint_detail(septum,0,Color("f9bd4a"),false)
+	if septum:septum.visible=ring
+	var style_id:=int(data.hair)-int(Appearance.LIMITS.hair)
+	if hair_piece:hair_piece.visible=style_id>=0
+	if style_id<0:return
+	if not hair_piece:hair_piece=_head_detail("Salon")
+	var shape:=Salon.shape(style_id)
+	if hair_piece.mesh!=shape:hair_piece.mesh=shape
+	var tints: Array=[dyes.hair,dyes.curl,dyes.lock,dyes.shine]
+	for i in tints.size():_tint_detail(hair_piece,i,tints[i],i==3)
+
+# Fitted buzz, taper and pixie caps define the actual hairline. Salon styles
+# add swept, tapered locks over those caps. Geometry is shared, dyes are local.
+class Salon:
+	const SIDES:=9
+	const RINGS:=10
+	static var shapes: Dictionary={}
+	var bands: Array=[]
+
+	static func shape(index: int) -> ArrayMesh:
+		if not shapes.has(index):
+			var sculpt:=Salon.new()
+			shapes[index]=sculpt.build(index)
+		return shapes[index]
+
+	func build(index: int) -> ArrayMesh:
+		for k in 4:
+			bands.append({"points":PackedVector3Array(),"normals":PackedVector3Array(),"indices":PackedInt32Array()})
+		match index:
+			0:crest()
+			1:peaks()
+			2:burst()
+		var result:=ArrayMesh.new()
+		for band in bands:
+			var arrays: Array=[]
+			arrays.resize(Mesh.ARRAY_MAX)
+			arrays[Mesh.ARRAY_VERTEX]=band.points
+			arrays[Mesh.ARRAY_NORMAL]=band.normals
+			arrays[Mesh.ARRAY_INDEX]=band.indices
+			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		return result
+
+	func blade(start: Vector3,mid: Vector3,end: Vector3,width: float,depth: float,shade: int) -> void:
+		var band: Dictionary=bands[shade]
+		var offset: int=band.points.size()
+		var axis:=Vector3.RIGHT if absf(start.direction_to(end).x)<.84 else Vector3.BACK
+		for j in RINGS+1:
+			var t: float=float(j)/RINGS
+			var point:=start.lerp(mid,t).lerp(mid.lerp(end,t),t)
+			var tangent: Vector3=(mid-start).lerp(end-mid,t).normalized()
+			var normal:=tangent.cross(axis).normalized()
+			axis=normal.cross(tangent).normalized()
+			var s:=maxf(.014,(.72+.48*sin(t*PI))*pow(1.-t,.62))
+			for k in SIDES:
+				var a: float=TAU*k/SIDES
+				var u:=axis*cos(a)
+				var v:=normal*sin(a)
+				band.points.append((point+(width*u+depth*v)*s)*PORTRAIT_MM)
+				band.normals.append((u*depth+v*width).normalized())
+				if j==RINGS:continue
+				var first: int=offset+j*SIDES+k
+				var next: int=offset+j*SIDES+(k+1)%SIDES
+				band.indices.append_array(PackedInt32Array([first,first+SIDES,next,next,first+SIDES,next+SIDES]))
+
+	func crest() -> void:
+		# From forehead to nape, turn the ridge backward with the skull.
+		for j in 11:
+			var a: float=-.88+j*.239
+			var dir:=Vector3(0,cos(a),-sin(a))
+			var sweep:=Vector3(0,-sin(a),-cos(a))
+			var lift: float=174.-absf(j-3.0)*4.5
+			var base:=Vector3(0,0,-10)+dir*97.
+			var middle:=Vector3(0,0,-10)+dir*(lift-24.)+sweep*6.
+			var peak:=Vector3(0,0,-10)+dir*lift+sweep*40.+Vector3.RIGHT*(5.*sin(2.*j))
+			blade(base,middle,peak,28.,26.,j%2)
+			for side in [-1.,1.]:
+				var edge: Vector3=Vector3.RIGHT*side
+				blade(base+edge*18.,middle+edge*27.,peak+edge*4.,7.,11.,2 if j%3 else 1)
+				if j%2==0:blade(base+edge*24.,middle+edge*37.,peak+edge*4.,1.8,2.3,3)
+
+	func peaks() -> void:
+		# Coiled crest on each temple with a narrow contrasting ribbon.
+		for side in [-1.,1.]:
+			var root:=Vector3(48.*side,78.,-18.)
+			var tip:=Vector3(113.*side,174.,-54.)
+			blade(root,Vector3(95.*side,144.,-16.),tip,43.,55.,0)
+			for j in 10:
+				var a:=TAU*j/10.
+				var offset:=Vector3(cos(a)*side,0,sin(a))
+				var twist:=Vector3(cos(a+.89)*side,0,sin(a+.89))
+				var knot:=Vector3(86.*side,124.,-16.)
+				blade(root+offset*15.,knot+twist*56.,tip+offset*7.,17.,18.,j%3)
+				if j%3==0:blade(root+offset*24.,knot+twist*74.,tip+offset*4.,2.2,2.8,3)
+			blade(Vector3(32.*side,103.,43.),Vector3(99.*side,76.,72.),Vector3(79.*side,8.,27.),11.,12.,2)
+
+	func burst() -> void:
+		# Separate forward and rear fans break the silhouette in profile.
+		for layer in 2:
+			for j in 13:
+				var a: float=(j-6.)*.242+layer*.1
+				var ray:=Vector3(sin(a),cos(a),0)
+				var start:=Vector3(60.*ray.x,44.+48.*ray.y,18.-layer*68.)
+				var end:=Vector3(ray.x*(128.+11.*sin(j*4.)),45.+ray.y*(121.+16.*cos(j*3.+layer)),-44.-layer*81.)
+				var middle:=start+ray*61.+Vector3(-12.,10.,9.-layer*19.)
+				blade(start,middle,end,24.,36.,(j+layer)%2)
+				if j%3!=1:
+					blade(start,middle+Vector3(0,12,21),end+Vector3(0,0,8),9.,23.,2)
+					blade(start,middle+Vector3(0,16,38),end+Vector3(0,0,8),2.,4.,3)
+		for j in 5:
+			var x: float=-36.+j*18.
+			blade(Vector3(x,74.,40.),Vector3(x+27.,127.,109.),Vector3(x-16.,55.+j*6.,89.),17.,22.,j%3)
 
 func setup(loader: Callable) -> void:
 	load_part=loader
@@ -94,7 +299,7 @@ func hold(amount: float) -> void:
 
 func cache_part(id: String) -> bool:
 	if loaded.has(id):return true
-	var source: Node3D=load_part.call(PATH%id,0)
+	var source: Node3D=load_part.call(PATH%SHIRT_SOURCES.get(id,id),0)
 	var other:=source.find_children("*","Skeleton3D",true,false).front() as Skeleton3D
 	var valid:=other!=null and other.get_bone_count()==rig.get_bone_count()
 	if valid:
@@ -103,7 +308,9 @@ func cache_part(id: String) -> bool:
 	var pieces: Array=[]
 	for mesh in source.find_children("*","MeshInstance3D",true,false):
 		valid=valid and mesh.skin!=null and mesh.skin.get_bind_count()==rig.get_bone_count()
-		pieces.append(mesh.duplicate())
+		var piece:=mesh.duplicate() as MeshInstance3D
+		if id in ["tee","tee_front"]:_tee_panels(piece)
+		pieces.append(piece)
 	source.free()
 	if not valid or pieces.is_empty():
 		for m in pieces:m.free()
@@ -111,6 +318,19 @@ func cache_part(id: String) -> bool:
 		return false
 	loaded[id]=pieces
 	return true
+
+# Keep the continuous short-sleeve panels, their skin weights and the Broad
+# morph. Remove both button rows and their raised piping from the tee mesh.
+func _tee_panels(piece: MeshInstance3D) -> void:
+	var panels:=piece.mesh.duplicate() as ArrayMesh
+	var paints: Array[Material]=[]
+	for i in range(panels.get_surface_count()-1,-1,-1):
+		if panels.surface_get_material(i).resource_name in ["gold","inkblue"]:
+			panels.surface_remove(i)
+		else:
+			paints.push_front(piece.get_surface_override_material(i))
+	piece.mesh=panels
+	for i in paints.size():piece.set_surface_override_material(i,paints[i])
 
 func equip(ids: PackedStringArray) -> bool:
 	# Verify the entire replacement first so a missing module keeps the old outfit.

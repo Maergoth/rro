@@ -27,14 +27,35 @@ test("appearance survives login, rejects unowned items and never changes the sta
   const call=async (path,method="GET",data,token=sessionToken)=>fetch("http://127.0.0.1:"+server.address().port+"/v1/"+path,{
     headers:{authorization:"Bearer "+token,"content-type":"application/json"},method,body:JSON.stringify(data)
   });
-  const look={head:19,hair:20,tone:9,broad:true,beard:3,primary:"012345",secondary:"ffffff",hair_primary:"aabbcc",hair_secondary:"778899",top:2,apron:1,legs:1,shoes:0,earrings:false,towel:true};
+  const look={head:19,hair:15,tone:9,broad:true,beard:3,primary:"012345",secondary:"ffffff",hair_primary:"aabbcc",hair_secondary:"778899",top:0,apron:2,legs:0,shoes:0,earrings:false,towel:false};
   const patch=creator=>call("character/appearance","PATCH",{creator});
-  assert.deepEqual((await (await patch(look)).json()).appearance.creator,look);
-  for (const bad of [{head:20},{hair:-1},{tone:99},{hair_secondary:"0"},{tray:true},{size:1.16},{cashCents:12345},{broad:1},{top:.5}])
+  const accepted=await patch(look);
+  assert.equal(accepted.status,200);
+  const saved=await accepted.json();
+  assert.deepEqual(saved.appearance.creator,look);
+  assert.equal(saved.cashCents,1000000);
+  for (const bad of [{head:20},{hair:-1},{tone:99},{hair_secondary:"0"},{tray:true},{size:1.16},{cashCents:12345},{broad:1},{top:.5},{earrings:true},{towel:true}])
     assert.equal((await patch({...look,...bad})).status,400);
+  for (const paid of [{top:1},{top:2},{legs:1},{shoes:1}])
+    assert.equal((await patch({...look,...paid})).status,403);
   const item={roleId:"server",slotId:"server-order",itemId:"server-click-pen"};
+  assert.equal((await call("character/inventory/purchase","POST",item)).status,409);
+  assert.equal((await call("character/inventory/equip","POST",item)).status,409);
+  const before=await (await call("bootstrap")).json();
+  assert.equal(before.character.cashCents,1000000);
+  assert.deepEqual(before.character.appearance.creator,look);
+  assert.deepEqual(before.inventory.ownedItems,[]);
+  const training=await call("character/train","POST",{
+    starter:true,points:5,strengths:["memory","empathy"],
+    skills:["server-fundamental-1","server-fundamental-2","server-timing-1","server-timing-2","server-sales-1"]
+  });
+  assert.equal(training.status,200);
+  assert.equal((await call("character/inventory/purchase","POST",item)).status,409);
+  const car=await call("character/starting-car","POST",{sku:"highpass-trail-suv-00"});
+  assert.equal(car.status,200);
+  assert.equal((await car.json()).cashCents,500000);
   const receipt=await(await call("character/inventory/purchase","POST",item)).json();
-  assert.equal(receipt.cashCents,3500000-receipt.totalCostCents);
+  assert.equal(receipt.cashCents,500000-receipt.totalCostCents);
   assert.equal((await call("character/inventory/equip","POST",item)).status,200);
   const login=await(await call("auth/login","POST",{login:"bistro",password:"test123456"})).json();
   const loaded=await(await call("bootstrap","GET",undefined,login.sessionToken)).json();
@@ -47,8 +68,9 @@ test("appearance survives login, rejects unowned items and never changes the sta
   const {snapshot}=live.join(account,shift.id,{kind:"employee",roleId:"server"});
   const person=snapshot.presences.find(p=>p.characterId===account.characterId);
   assert.deepEqual(person.creator,look);
+  assert.deepEqual(person.accessories,[]);
   assert.deepEqual(person.equippedItemIds,[item.itemId]);
-  for (const key of ["wallet","cashCents","creator_json","inventory","loadouts"]) assert(!(key in person));
+  for (const key of ["wallet","cashCents","creator_json","inventory","loadouts","styleShop","owned"]) assert(!(key in person));
 });
 
 test("supplier, parking, cleaning and delivery are owner scoped, timed and atomic",t=>{
@@ -89,7 +111,7 @@ test("supplier, parking, cleaning and delivery are owner scoped, timed and atomi
   db.prepare("UPDATE restaurants SET treasury_cents=0 WHERE id=?").run(restaurantId);
   reject(()=>call("clean","string-mop-10"),409);
   assert.equal(call("view").sanitation,84);
-  assert.equal(db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(account.characterId).cash_cents,3500000);
+  assert.equal(db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(account.characterId).cash_cents,registry.startingCashCents);
 });
 
 test("opening list and Blender exports agree on each style, price, action, dimension and digest",()=>{
@@ -161,7 +183,9 @@ test("a personal sports car works without a fleet, reserves a marked bay, and pa
   assert.equal(layout().parking[0].front,"wheel-stop-00");
   reject(()=>buy(sku),400);
   reject(()=>go("buy","",driver,"catering-van-00"),400);
-  assert.equal(go("buy").cash,1810000);
+  reject(()=>go("buy")); // A new character can't afford this car.
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(2000000,driver.characterId);
+  assert.equal(go("buy").cash,310000);
   reject(()=>go("buy"));
   reject(()=>go("park"),403);
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)").run("job",driver.characterId,r.id,r.region_id,"server",Date.now());
@@ -171,7 +195,7 @@ test("a personal sports car works without a fleet, reserves a marked bay, and pa
   for(const route of ["office","event","cold"])reject(()=>go("send",route));
   const before=layout().treasuryCents;
   const trip=go("send");
-  assert.equal(trip.cash,1810000);
+  assert.equal(trip.cash,310000);
   assert.equal(trip.order.returnsAt,now+114000);
   assert.equal(trip.order.payoutCents,970);
   assert.equal(frontage(db,r.id).driver0,undefined);

@@ -4,6 +4,8 @@
 
 **[Gameplay implementation guide](docs/GAME_DESIGN_DOCUMENT.md)** · [Design book](output/pdf/RRO-Game-Design.pdf) · [34 system contracts](docs/design/SERVICE.md) · [47 acceptance cases](docs/design/DRILLS.md) · [Run the builds](docs/OPERATIONS.md)
 
+**[Restaurant flow study](docs/design/RESTAURANT_FLOW.md)** follows a full day from receiving to clock-out, with operational sources, decisions for seven roles and tests for the next build. Use [the 17 visual games](docs/ACTIVITIES.md) for the current inputs, scoring and release rules.
+
 ## Play Career
 
 Open **[Play.cmd](Play.cmd)** on Windows with Node 24+ and Godot 4.4.1. The portable Windows playtest kit includes the runtimes. Extract to a writable folder. The source launcher stages artwork and builds the server. The first run takes longer. Keep the host process open. Everything is one Career world. [Read the detailed crew, skill and economy handoff](docs/CAREER.md).
@@ -12,15 +14,19 @@ Open **[Play.cmd](Play.cmd)** on Windows with Node 24+ and Godot 4.4.1. The port
 
 Select **Play** to create a character or resume your career. **Options** saves display mode, frame limit and VSync. Use the arrow keys and Enter or click a button. Esc closes Options. Discord is disabled for this build. **Career settings → Return to title** keeps your progress.
 
-1. **Make your character.** Follow one appearance category at a time. Try a tile to see the change and a short reaction. Lock favorites before **Randomize**. **Undo** restores the previous look. Open any row on **Review** to change it. Gear is optional.
-2. **Pick two strengths and five starting skill points.** Try a starter or mix branches. The largest investment names your class. Your duty can change every shift. Your character owns their $35,000 balance, skills and gear.
-3. **Create a crew, join with a code or continue solo.** Choose your home region on the globe. Gray countries are unavailable. A crew leader can buy a restaurant. Pick a furnished property for the fastest opening. Only the owner pays the deposit and signs for the loan.
-4. **Group up.** Share the code with friends in the same world. Each picks a duty and presses Ready. The owner chooses the number of hours and opens. Friends clock in. NPCs fill gaps. Open Play again for another local profile. On separate PCs, configure [a shared world](docs/CAREER.md#play-a-five-person-opening). A crew code alone cannot connect different servers.
-5. **Play.** Switch tickets with Tab. Press Space to claim and press it inside the target for each phase. Prioritize numbered tables. Help another role if necessary. Your practice goes toward the work you actually complete.
+1. **Make your character.** Follow one appearance category at a time. Try a tile to see the change and a short reaction. Lock favorites before **Randomize**. **Undo** restores the previous look. Open any row on **Review** to change it. Hair is free. Clothing purchases come after training.
+2. **Choose a direction.** Pick a role, then a preset. On **Stats**, hover or focus a tile to see its effect and choose two strengths. Edit five skill points on the separate **Skills** screen. Mix branches if you like. The biggest investment names your class. Any class can work any duty.
+3. **Buy a car and pack for work.** Spend $4,500, $5,000 or $5,500 of your $10,000 wallet on the first car. All other shopping is optional. Compare a tool’s slot, roles, bonus and upkeep on the item card. Use four primary slots per role, fit accessories into the shared 4 × 3 bag and choose casual clothes. Stored purchases still cost monthly upkeep. Restaurant stock has a separate budget.
+4. **Create a crew, join with a code or continue solo.** Choose your home region on the globe. Gray countries are unavailable. A crew leader can buy a restaurant. Pick a furnished property for the fastest opening. Only the owner pays the deposit and signs for the loan.
+5. **Group up.** Share the code with friends in the same world. Each picks a duty and presses Ready. The owner chooses the number of hours and opens. Friends clock in. NPCs fill gaps. Open Play again for another local profile. On separate PCs, configure [a shared world](docs/CAREER.md#play-a-five-person-opening). A crew code alone cannot connect different servers.
+6. **Scout and work.** Select a building on the district map to see its rating, guest draw and staff. NPC restaurants have stable generated rosters. From home try **Skills → Role → Practice** for a no-stakes sample. During service, click a ticket or use Tab to preview it. Only **Start activity** or **Start cover** takes it. **Esc** or **Return ticket** gives the crew the remaining steps.
+7. **Close together.** Use **Show cleanup** to find dishes, trash, spills and repairs. A backlog lowers Cook and Chef scores. Batch size depends on performance. When the doors close, the facility costs $2/min plus $1/min for each employee still here. A server can wash a load or clock out. The restaurant pays for relief time on any remaining work after the last exit.
 
-![Career skill tree with the Drinks primary and its two specialization paths](artwork/review/career-skills.png)
+[Direction](artwork/review/career-direction.png) · [Presets](artwork/review/career-presets.png) · [Stats](artwork/review/career-stat.png) · [First car](artwork/review/career-car.png) · [Bag](artwork/review/career-bag.png) · [Work gear](artwork/review/career-item.png) · [Neighborhood](artwork/review/career-jobs.png)
 
-**Earn action ranks.** The 89 activities feed 28 primary skills. At 100 action XP, choose a rank on that path. The 196 passives and 14 active examples all have three ranks. Try five drink orders, then open Skills → Server → Drinks. Drink Forgiveness delays drinks until the mains without a penalty. Floater upgrades every drink and adds $4 per guest on departure. Activate before the first input. A rank buys one use per shift.
+![Career skill tree with the Drinks primary and its two specialization paths](artwork/review/career-drinks.png)
+
+**Earn action ranks.** The 89 activities feed 28 primary skills. Every 100 XP on a primary earns one skill point for that path. The 196 passives and 14 active examples all have three ranks. Try five drink orders, then open Skills → Server → Drinks. Drink Forgiveness delays drinks until the mains without a penalty. Floater upgrades every drink and adds $4 per guest on departure. Activate before the first input. A rank buys one use per shift.
 
 **Claim a site.** Six countries contain 13 regions, 130 initial NPC rivals and 650 addresses. The three nearest unbeaten opponents ask for quality 70, 75 and 80. Each win needs three completed human tickets and one reviewed party. Later opponents require 85. Three wins unlock paid PvP challenges. All restaurants compete for a finite regional pool immediately.
 
@@ -29,6 +35,16 @@ Select **Play** to create a character or resume your career. **Options** saves d
 [Appearance](artwork/review/career-wheel.png) · [Starting skills](artwork/review/career-training.png) · [Crew options](artwork/review/career-path.png) · [Home region](artwork/review/career-start.png) · [Opening days](artwork/review/career-schedule.png) · [Live task](artwork/review/career-action.png)
 
 **Save location.** The default world is `data/career.sqlite` in the extracted folder. Back up the data folder with all windows closed. A fresh extraction starts a separate world. The local launcher supplies a server on this machine. Internet matchmaking, recurring bookings and unique physical minigames for every activity remain future work.
+
+![Practice pouring a drink](artwork/review/activity-pour.png)
+
+[Dish station](artwork/review/career-practice.png) · [Wash dishes](artwork/review/activity-scrub.png) · [Mop a spill](artwork/review/activity-spill.png) · [Repair the washer](artwork/review/activity-maintenance.png) · [Ticket preview](artwork/review/career-preview.png) · [Last call](artwork/review/career-closing.png) · [Ready to leave](artwork/review/career-washed.png)
+
+### Implementation handoff
+
+- [Career](docs/CAREER.md) documents the player flow, item ownership and calendar. [Activity directory](docs/ACTIVITIES.md) links the 89 ticket identifiers to their 17 games. Follow [visual-tasks.ts](apps/server/src/visual-tasks.ts) for server targets and judgments, [activity_round.gd](apps/client-godot/scripts/activity_round.gd) for station controls and [cleanup.ts](apps/server/src/cleanup.ts) for costs and kitchen pressure.
+- Run `npm run verify` and `npm run smoke:server`. Stage the runtime with `node tools/three/stage.mjs`, import `apps/client-godot` in Godot 4.4.1, then point `GODOT` at that executable. Use `node tools/three/career.mjs --test --render` for a disposable full playthrough. Use `node tools/three/closing-fixture.mjs --render` for a server covering the last dishes. Check that costs still rise with an empty sink until Clock out. Both write captures to `run/models`.
+- Build the server before running `python tools/design/book.py` with ReportLab and the Windows fonts. The design book reads the same gear modifiers as live play. Pages 59–61 separate current behavior from the next experiments. For the next pass, carry one pictured order across stations and test simultaneous claims before introducing another mechanic.
 
 ## Open and build a restaurant
 
@@ -55,7 +71,7 @@ Select **Play** to create a character or resume your career. **Options** saves d
 
 ## Character creator
 
-Career opens [Build](artwork/review/career-creator.png) after **Play** for a fresh profile. The model can [salute](artwork/review/career-salute.png), wave, nod, turn or stand tall. [Face choices](artwork/review/career-faces.png) use the player's current look. Drag to turn. Choose colors with a swatch or the disk and brightness bar. [Review](artwork/review/career-review.png) holds the optional gear shop. From home, editing starts at Review.
+Career opens [Build](artwork/review/career-creator.png) after **Play** for a fresh profile. The model can [salute](artwork/review/career-salute.png), wave, nod, turn or stand tall. [Face choices](artwork/review/career-faces.png) use the player's current look. Drag to turn. Choose colors with a swatch or the disk and brightness bar. [Review](artwork/review/career-review.png) lets you revisit any choice. After training and the first car purchase, use **Shop & equipment** to update your kit.
 
 The game uses [creator.gd](apps/client-godot/scripts/creator.gd), [static previews](apps/client-godot/scripts/creator_tile.gd) and [wardrobe.gd](artwork/3d/wardrobe.gd). Edit the source in `artwork/3d`, then run `node tools/three/stage.mjs` to refresh the client copy. Run `node tools/three/career.mjs --test --render` after import to exercise selection, locks, undo, color cancellation, review and save.
 
@@ -65,18 +81,18 @@ The game uses [creator.gd](apps/client-godot/scripts/creator.gd), [static previe
 
 ![Full character and portrait in the Fine contour creator](artwork/review/creator.png)
 
-1. Choose **Faces** to compare faces 01 through 20, then choose a build, one of 14 skin tones and optional facial hair. **Hair** displays all twenty cuts and a shaved option. Set the two hair colors independently of the uniform. Head size stays at 150%.
-2. **Clothes** changes shirts, aprons, trousers, shoes, accessories and the two uniform colors. In the game, **Shop** draws from the same $35,000 starting balance as the role inventory. Pick a role, check the required level, buy and equip. Purchases save immediately. The standalone studio has separate local practice funds and one saved appearance.
+1. Choose **Faces** to compare faces 01 through 20, then choose a build, one of 14 skin tones and optional facial hair. **Hair** displays 24 options. Set the two hair colors independently of the uniform. Head size stays at 150%.
+2. **Clothes** changes shirts, aprons, trousers, shoes, accessories and outfit colors. The standalone studio has separate local practice funds and one saved appearance. Career purchases use the personal wallet and save immediately.
 3. Inspect **Both sides** and **Torso**. Pause **Walk** near the widest stride and switch aprons. Try **Reach** from the side, then **Game angle** beside F048. Drag to orbit, scroll to zoom, right-drag vertically to pan, Q or E to turn and Space for the turntable.
 4. The [61 parts](artwork/3d/wardrobe/index.json) share one skeleton per character. Follow [the wardrobe handoff](docs/MODEL_HANDOFF.md#fine-contour-wardrobe) for the UV paint, garment boundaries, verification and next client steps.
 
-[Walk cycle with and without a tray](artwork/review/walk.mp4) · [All faces](artwork/review/faces.png) · [Hair](artwork/review/hairstyles.png) · [Profile](artwork/review/profile-detail.png) · [Two hair colors](artwork/review/hair-color.png) · [Shop](artwork/review/starting-shop.png) · [Mop grip](artwork/review/mopping.png)
+[Walk cycle with and without a tray](artwork/review/walk.mp4) · [All faces](artwork/review/faces.png) · [Hair](artwork/review/hairstyles.png) · [Profile](artwork/review/profile-detail.png) · [Two hair colors](artwork/review/hair-color.png) · [Shop](artwork/review/career-item.png) · [Mop grip](artwork/review/mopping.png)
 
 ### Editable Blender sources
 
 The [seven Blender projects](artwork/source) preserve the rebuilt model library, Fine contour rig and clothes, style studies, operations catalog, personal garage, land obstacles and [Earth model](artwork/source/RRO-Atlas.blend). The [source audit](tools/three/check-sources.py) opens each with auto-execution disabled and checks its dependencies. Procedural runtime poses and exports need the companion scripts. Keep manual edits in a separate file before rebuilding from recipes.
 
-The [atlas handoff](docs/OPERATIONS.md#world-atlas) covers the Godot mesh, the [Natural Earth](https://www.naturalearthdata.com/) data, click targets and the Blender scene. The playable map also appears in career onboarding and [Find Work](artwork/review/atlas-jobs.png).
+The [atlas handoff](docs/OPERATIONS.md#world-atlas) covers the Godot mesh, the [Natural Earth](https://www.naturalearthdata.com/) data, click targets and the Blender scene. The playable map also appears in career onboarding and [Find Work](artwork/review/career-jobs.png).
 
 ### Compare furniture and test interactions
 
@@ -178,7 +194,7 @@ The server, Windows controls, content packs, comprehensive design document and 2
 | Persistence | New V1 SQLite schema; accounts, sessions, characters, attributes, role progress, personal inventory/loadouts/audits, restaurants, layouts, live shifts, tasks, incidents, reviews, and ledgers |
 | Multiplayer | Authenticated WebSocket snapshots/commands, shared live shifts, public employee/guest entry, NPC vacancy coverage, duty handoff, recorded command IDs |
 | Roles | Seven duties, independent practice, 28 primaries, 196 passive skills and 14 limited-use abilities |
-| Work | 89 role-authentic activities, four work lanes, three phases per task, controlled/risky choices, 12 animated minigame presentations, off-role penalties |
+| Work | 89 activities across 17 playable games, three steps per ticket, elective cover and role assistance |
 | Consequences | Late pressure, partial failure, spills, sanitation loss/recovery, party patience/satisfaction, evidence-based reviews, wages and XP |
 | Guest competition | Five paid, legitimate requests; manual task target, timing/precision/memory/handoff/interruption dimension, three intensities, caps, telegraphing, and staff counterplay |
 | Building | Generated plots, funded clearing, an editable shell bounded by the parcel, connected additions, free placement, floor painting, room tags, snapped walls/doors/arches, drag/move, four-way art rotation, collision, resale, wear and repair |
@@ -229,15 +245,15 @@ If an archive is named `RRO-Godot-Client-Source-…`, it is intentionally a deve
 
 | Context | Input |
 |---|---|
-| Live work | Tab changes tasks. Space claims or acts. Click an earned ability before the first phase. |
+| Live work | Click or Tab to preview. Choose an earned ability before the first step. Start activity or Start cover takes the ticket. |
 | Restaurant movement | WASD or arrow keys |
 | Zoom | Mouse wheel |
 | Camera pan | Middle-button drag |
 | Select/place/paint | Left click or left drag |
 | Move furniture | Pointer tool, drag the placed object |
 | Rotate | Right click or `R` |
-| Task play | Claim owned work, then resolve each displayed phase action |
-| Exit | **Leave shift** returns the duty to NPC coverage; **Quit** closes the client |
+| Task play | Follow the on-screen prompt. Esc or Return ticket releases unfinished work. |
+| Exit | **Clock out** ends your shift and stops further charges for your time. |
 
 The native client does not expose a browser context menu and cannot drag the whole application page. Pan, paint, placement, drag, and rotation are scoped to the restaurant canvas.
 

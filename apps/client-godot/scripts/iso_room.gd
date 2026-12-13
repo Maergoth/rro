@@ -314,7 +314,7 @@ func update_snapshot(data: Dictionary) -> void:
 		var id: String=p.characterId
 		seen[id]=true
 		var kit: Array=p.get("equippedItemIds",[])
-		var signature:=hash([p.get("creator"),p.outfit,p.primaryColor,p.secondaryColor,p.name,kit,p.get("skinTone"),p.get("hairColor"),p.get("hairStyle")])
+		var signature:=hash([p.get("creator"),p.get("accessories",[]),p.outfit,p.primaryColor,p.secondaryColor,p.name,kit,p.get("skinTone"),p.get("hairColor"),p.get("hairStyle")])
 		if actors.has(id) and signature!=actors[id].signature:
 			actors[id].actor.free()
 			actors.erase(id)

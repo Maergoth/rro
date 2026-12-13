@@ -29,6 +29,8 @@ test("plot offers are stable per character with measurable district and clearing
     assert.equal(new Set(plots.map(p=>p.id)).size,9);
     for(const area of ["City","Suburbs","Rural"])
       assert.deepEqual(plots.filter(p=>p.area===area).map(p=>p.structure),["Vacant","Empty shell","Furnished"]);
+    const inn=plots.find(p=>p.area==="Rural"&&p.structure==="Furnished");
+    assert(Math.ceil(inn.priceCents/5)<=319400);
     assert(plots[0].width<plots[6].width && plots[0].form>plots[6].form && plots[0].upkeepCents>plots[6].upkeepCents);
     assert(impact(plots[0]).arrivalRate>impact(plots[6]).arrivalRate);
     assert(impact(plots[3]).wear<impact(plots[6]).wear);
@@ -47,6 +49,19 @@ test("plot offers are stable per character with measurable district and clearing
   assert.deepEqual(kinds,new Set(["Tree","Rock","Debris"]));
 });
 
+test("a $3,500 post-shopping balance covers the furnished rural deposit and retains a reserve",t=>{
+  const {db,member,wallet}=fixture(t);
+  const owner=member("newowner").account;
+  const site=generatePlots(owner.characterId).find(p=>p.area==="Rural"&&p.structure==="Furnished");
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(350000,owner.characterId);
+  const {id}=foundRestaurant(db,reg,owner,{name:"New Leaf",regionId,plotId:site.id,ownerOptIn:true,finance:true});
+  const deposit=Math.ceil(site.priceCents/5);
+  assert.equal(wallet(owner),350000-deposit);
+  assert(wallet(owner)>=30000);
+  assert.equal(debt(db,id),site.priceCents-deposit);
+  assert(getLayout(db,reg,id).objects.length>0);
+});
+
 test("HTTP ownership needs an explicit decision, authentic quote, cash and an available license",async t=>{
   const {db,live,member,wallet}=fixture(t);
   const {account,sessionToken}=member("landlord");
@@ -63,7 +78,7 @@ test("HTTP ownership needs an explicit decision, authentic quote, cash and an av
     assert.equal((await buy({plotId:p.id})).status,400);
     assert.equal((await buy({ownerOptIn:true})).status,400);
     assert.equal((await buy({ownerOptIn:true,plotId:generatePlots("other")[0].id})).status,400);
-    assert.equal(wallet(account),3500000);
+    assert.equal(wallet(account),reg.startingCashCents);
     const opts={plotId:p.id,ownerOptIn:true,priceCents:1,debtCents:0};
     db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(p.priceCents-1,account.characterId);
     assert.equal((await buy(opts)).status,409);
@@ -125,7 +140,7 @@ test("owner alone funds clearing and construction, with transactional rollbacks 
   live.closeShift(shift.id);
   assert.equal(debt(db,id),Math.max(0,bill-25000));
   assert.equal(wallet(owner),cash);
-  assert.equal(wallet(staff),3500000);
+  assert.equal(wallet(staff),reg.startingCashCents);
 });
 
 test("crew, visiting players and two restaurants compete for finite regional arrivals across shifts",t=>{
@@ -225,8 +240,8 @@ test("simultaneous HTTP purchases publish one site to both clients without expos
     assert.deepEqual(requests.map(r=>r.status).sort(),[201,409]);
     const winner=requests.findIndex(r=>r.status===201),loser=1-winner;
     const receipt=await requests[winner].json();
-    assert.equal(wallet(accounts[loser].account),3500000);
-    assert.equal(wallet(accounts[winner].account),3500000-Math.ceil(offers[winner].priceCents/5));
+    assert.equal(wallet(accounts[loser].account),reg.startingCashCents);
+    assert.equal(wallet(accounts[winner].account),reg.startingCashCents-Math.ceil(offers[winner].priceCents/5));
     assert.equal(debt(db,receipt.id),offers[winner].priceCents-Math.ceil(offers[winner].priceCents/5));
     for(const client of accounts){
       const region=await read(client);

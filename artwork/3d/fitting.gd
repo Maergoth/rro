@@ -308,7 +308,7 @@ func add_pickers(group: Control, keys: Array, prefix: String) -> void:
 
 func set_page(i: int) -> void:
 	if guide:
-		guide.go_to(guide.SHOP if i==2 else guide.UNIFORM if i==1 else 0)
+		guide.go_to(guide.SHOP if i==2 else guide.PALETTE if i==1 else 0)
 		return
 	if is_instance_valid(wheel_panel):wheel_panel.queue_free()
 	page=i
@@ -373,10 +373,13 @@ func shuffle() -> void:
 	if is_instance_valid(wheel_panel):wheel_panel.queue_free()
 	if page==2:return
 	var keys: Array=["hair","head","tone","broad","beard","hair_primary","hair_secondary"] if page==0 else FIELDS+["earrings","towel","primary","secondary"]
-	if guide:keys=["hair","head","tone","broad","beard","hair_primary","hair_secondary"]+FIELDS+["earrings","towel","primary","secondary"]
+	if guide:keys=["hair","head","tone","broad","beard","hair_primary","hair_secondary"]+["primary","secondary"]
 	var palette: Array=Look.DYES.pick_random()
 	for key in keys:
 		if locks.get(key,false):continue
+		if guide and key=="hair":
+			look[key]=guide.allowed_values(key).pick_random()
+			continue
 		match key:
 			"primary":look[key]=palette[0]
 			"secondary":look[key]=palette[1]
@@ -435,7 +438,9 @@ func save_look() -> void:
 		saving=true
 		status.text="Saving…"
 		var data:=look.duplicate()
-		data.erase("tray")
+		for key in ["tray","nose_ring","single_earring","belt_towel","casual"]:data.erase(key)
+		data.earrings=false
+		data.towel=false
 		api.patch_json("/v1/character/appearance",{"creator":data},saved)
 		return
 	var file:=FileAccess.open(FILE,FileAccess.WRITE)

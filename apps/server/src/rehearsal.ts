@@ -56,7 +56,7 @@ export class Rehearsal {
     if(this.house)this.db.prepare("UPDATE restaurants SET owner_character_id=NULL WHERE id=?").run(this.house);
     this.house=this.houses.get(this.region)??"";
     if(!this.house){
-      this.db.prepare("UPDATE characters SET cash_cents=3500000 WHERE id=?").run(this.landlord.characterId);
+      this.db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(this.reg.startingCashCents,this.landlord.characterId);
       this.house=String(foundRestaurant(this.db,this.reg,this.landlord,{regionId:this.region,site,name:"Olive & Oak"}).id);
       this.houses.set(this.region,this.house);
     }

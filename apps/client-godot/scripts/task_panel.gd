@@ -24,6 +24,15 @@ var consequence_label: Label
 var stage: MinigameStage
 var action_box: HBoxContainer
 var rehearsal:=false
+var visual:=false
+var begin: Button
+var cleanup_button: Button
+var cleanup_only := false
+var closing := false
+var kitchen_loss := 0
+var all_tasks: Array = []
+signal activity_started(task: Dictionary)
+const Round=preload("res://scripts/activity_round.gd")
 var table_names: Dictionary={}
 var last_queue:=""
 var last_detail:=""
@@ -39,6 +48,13 @@ func _ready() -> void:
 	workload_label.add_theme_font_size_override("font_size", 12)
 	workload_label.add_theme_color_override("font_color", Color("8fa1a1"))
 	add_child(workload_label)
+	if visual:
+		cleanup_button = Button.new()
+		cleanup_button.custom_minimum_size = Vector2(315,54)
+		cleanup_button.add_theme_font_size_override("font_size",14)
+		cleanup_button.pressed.connect(toggle_cleanup)
+		cleanup_button.hide()
+		add_child(cleanup_button)
 	var queue_scroll := ScrollContainer.new()
 	queue_scroll.custom_minimum_size = Vector2(330, 215)
 	queue_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -82,6 +98,42 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 		tasks=tasks.duplicate()
 		tasks.sort_custom(func(a,b):return priority(a)>priority(b))
 	refresh_workload(snapshot)
+	if visual:
+		all_tasks = tasks
+		closing = snapshot.shift.state=="closing"
+		var work: Dictionary=snapshot.get("cleanup",{})
+		kitchen_loss=int(work.get("penalty",0))
+		var counts := []
+		for pair in [["dishes","Dishes"],["trash","Trash"],["spills","Spills"],["maintenance","Repairs"]]:
+			var amount:=int(work.get(pair[0],0))
+			if amount>0:counts.append("%s %d"%[pair[1],amount])
+		cleanup_button.visible = not counts.is_empty()
+		if not cleanup_button.visible:cleanup_only=false
+		cleanup_button.set_meta("counts","   ·   ".join(counts))
+		if closing:
+			workload_label.text="Help with cleanup or clock out." if counts else "All clear. Clock out to stop labor costs."
+			workload_label.add_theme_color_override("font_color",UI.GOLD)
+		filter_tickets()
+	else:refresh_tickets()
+
+func toggle_cleanup() -> void:
+	cleanup_only=not cleanup_only
+	filter_tickets()
+
+func filter_tickets() -> void:
+	var action:="Show all tickets" if cleanup_only else "Show cleanup"
+	if closing:action="Finish up or clock out"
+	if kitchen_loss and not closing:action+="    ·    Kitchen −%d"%kitchen_loss
+	cleanup_button.text=cleanup_button.get_meta("counts")+"\n"+action
+	cleanup_button.disabled=closing
+	cleanup_button.tooltip_text="Cleanup helps Cook and Chef scores. More hands can wash big loads together."
+	var tint: Color=UI.GOLD if kitchen_loss or closing else Color("8adac7")
+	cleanup_button.add_theme_color_override("font_color",tint)
+	cleanup_button.add_theme_color_override("font_disabled_color",tint)
+	tasks=all_tasks.filter(func(t):return t.context.get("cleanup")!=null) if cleanup_only or closing else all_tasks
+	refresh_tickets()
+
+func refresh_tickets() -> void:
 	refresh_queue()
 	if not selected_task.is_empty():
 		for task in tasks:
@@ -90,7 +142,7 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 				return
 		selected_task = {}
 		show_empty_detail()
-	if rehearsal and tasks and selected_task.is_empty():select_task(tasks[0])
+	# A refreshed queue is an invitation. Never select or claim the next ticket.
 
 func priority(task: Dictionary) -> int:
 	if task.claimedByCharacterId==character_id:return 10000
@@ -117,11 +169,17 @@ func refresh_workload(snapshot: Dictionary) -> void:
 	workload_label.add_theme_color_override("font_color", Color("80cdb1") if workload < 70 else (Color("efbc54") if workload < 90 else Color("e68b7e")))
 
 func refresh_queue() -> void:
-	var key:=str(floori(Time.get_unix_time_from_system()))
+	var key:=str(closing,cleanup_only,kitchen_loss)
 	for t in tasks:key+=str(t.id,t.get("claimedByCharacterId"),t.get("phaseIndex"),t.get("dueAt"))
-	if key==last_queue:return
+	if key==last_queue:
+		# Keep focus and mouse capture while a countdown ticks down.
+		for b in queue_box.get_children():
+			if b.has_meta("caption") and not b.is_queued_for_deletion():set_time_left(b)
+		return
 	last_queue=key
-	for child in queue_box.get_children(): child.queue_free()
+	for child in queue_box.get_children():
+		child.hide()
+		child.queue_free()
 	var owned_count := 0
 	for task in tasks:
 		var task_role := str(task.get("ownerRoleId", ""))
@@ -140,22 +198,34 @@ func refresh_queue() -> void:
 			button.text="%s   /   %s\n%s   ·   %ds"%[prefix,task.label,"YOURS" if claimed_by==character_id else marker,due_seconds]
 			button.clip_text=true
 			button.add_theme_font_size_override("font_size",14)
+			if visual:
+				if task.context.get("cleanup"):prefix="Cleanup"
+				if kitchen_loss and task_role in ["cook","chef"]:marker+="  ·  Kitchen −%d"%kitchen_loss
+				button.set_meta("caption","%s   /   %s\n%s"%[prefix,Round.TITLES.get(task.get("challengeKind",""),task.label),"YOURS" if claimed_by==character_id else marker])
+				button.set_meta("due",task.dueAt)
+				set_time_left(button)
 			if task.rivalry:button.add_theme_color_override("font_color",Color("ffaf77"))
 			elif off_role:button.add_theme_color_override("font_color",Color("89a19e"))
 		button.custom_minimum_size = Vector2(315, 52)
 		button.disabled = unavailable
 		button.tooltip_text = "This interaction belongs to %s." % task_role if off_role else "Owned responsibility."
+		if visual:button.tooltip_text=task.label+"   ·   Preview ticket"
 		button.pressed.connect(select_task.bind(task.duplicate(true)))
 		queue_box.add_child(button)
 	if tasks.is_empty():
 		var empty := Label.new()
 		empty.text = "The crew queue is clear. Preventive work will arrive shortly."
+		if closing:empty.text="Cleanup complete. Clock out when you’re ready."
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		queue_box.add_child(empty)
 	title_label.text = "ROLE WORKBOARD  ·  %d OWNED" % owned_count
 	if rehearsal:
 		title_label.text = "Tickets   ·   %d in your role"%owned_count
 		highlight_ticket()
+
+func set_time_left(b: Button) -> void:
+	var remaining:=ceili((float(b.get_meta("due"))-stage.clock_offset-Time.get_unix_time_from_system()*1000.)/1000.)
+	b.text=str(b.get_meta("caption"))+("   ·   %ds"%remaining if remaining>0 else "   ·   Late")
 
 func highlight_ticket() -> void:
 	for ticket in queue_box.get_children():
@@ -168,7 +238,7 @@ func highlight_ticket() -> void:
 
 func select_task(task: Dictionary) -> void:
 	selected_task = task
-	var key:=str(task.id,task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("context",{}).get("ability"),task.get("rivalry"))
+	var key:=str(task.id,task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("context",{}).get("ability"),task.get("rivalry"),kitchen_loss if task.ownerRoleId in ["cook","chef"] else 0)
 	if last_detail==key:return
 	last_detail=key
 	if rehearsal:highlight_ticket()
@@ -193,9 +263,20 @@ func select_task(task: Dictionary) -> void:
 		if task.rivalry:consequence_label.text="Rival  ·  "+str(task.rivalry.challengeLabel)+"   /   "+str(task.rivalry.intensity)+"\n"+str(task.rivalry.counterplay.strategy)
 		var node: Dictionary=primaries.get(task.get("primary",""),{})
 		if not task.rivalry and not node.is_empty():
-			consequence_label.text="%s  ·  Rank %d  ·  %d / 100 XP    (+%d)\nSpace to claim and play. Tab switches tickets."%[node.label,node.rank,int(node.xp)%100,20 if task.partyId else 10]
+			consequence_label.text="%s  ·  Rank %d  ·  %d / 100 XP\nFinish for +%d XP. Every 100 XP earns 1 skill point.\nSpace to claim and play. Tab switches tickets."%[node.label,node.rank,int(node.xp)%100,20 if task.partyId else 10]
 			if task.context.get("ability"):consequence_label.text+="   "+str(task.context.ability).capitalize()+" active."
 	for child in action_box.get_children(): child.queue_free()
+	if visual:
+		prompt_label.text=Round.TITLES.get(task.get("challengeKind",""),task.label)+"\n"+task.label
+		if task.context.get("cleanup"):
+			prompt_label.text=Round.TITLES[task.challengeKind]+"\n"+Round.CLEANUP[task.context.cleanup]
+		elif kitchen_loss and owner_role in ["cook","chef"]:
+			prompt_label.text+="\nCleanup backlog costs %d per step."%kitchen_loss
+		if not task.rivalry:
+			var path: Dictionary=primaries.get(task.get("primary",""),{})
+			consequence_label.text="%s    ·    %d / 100 XP\nFinish all %d steps for +%d XP."%[path.get("label","Practice"),int(path.get("xp",0))%100,task.phaseCount,20 if task.partyId else 10]
+			if task.context.get("ability"):consequence_label.text+="   "+str(task.context.ability).capitalize()+" active."
+			if task.get("handoff"):consequence_label.text+="\nHandoff    ·    "+task.handoff
 	var primary: Dictionary=primaries.get(task.get("primary",""),{})
 	if phase_index==0 and not task.rivalry and not task.context.get("guestChallenge") and not task.context.get("ability") and (claimed_by.is_empty() or claimed_by==character_id):
 		for perk in primary.get("perks",[]):
@@ -209,6 +290,18 @@ func select_task(task: Dictionary) -> void:
 			activate.add_theme_font_size_override("font_size",14)
 			activate.pressed.connect(perk_requested.emit.bind(task.id,perk.id))
 			action_box.add_child(activate)
+	if visual:
+		if not claimed_by.is_empty() and claimed_by!=character_id:
+			consequence_label.text="A teammate has this ticket."
+			return
+		begin=Button.new()
+		begin.text="Resume" if claimed_by==character_id else "Start activity" if not off_role else "Start cover"
+		UI.primary(begin)
+		begin.custom_minimum_size=Vector2(146,54)
+		begin.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		begin.pressed.connect(activity_started.emit.bind(task))
+		action_box.add_child(begin)
+		return
 	if claimed_by.is_empty():
 		var claim := Button.new()
 		claim.text = "CLAIM TASK" if not off_role else "COVER (−%d)"%cover_costs.get(owner_role,18)
@@ -255,6 +348,12 @@ func show_empty_detail() -> void:
 	prompt_label.text = "Every interaction is multi-step and fallible. Choose a queue item to begin."
 	consequence_label.text = "Late work drains patience. Risky decisions can create spills, refires, sanitation loss, comps, and evidence-backed reviews."
 	stage.configure("process", 0)
+	if visual:
+		stage.hide()
+		role_label.text="READY WHEN YOU ARE"
+		prompt_label.text="Select a ticket to preview it."
+		consequence_label.text="Only Start activity or Start cover puts you to work. Return a ticket to let another worker take it."
+		begin=null
 	for child in action_box.get_children(): child.queue_free()
 
 func play_key(key: int) -> void:
@@ -262,7 +361,7 @@ func play_key(key: int) -> void:
 	if key==KEY_TAB:
 		var index:=tasks.find_custom(func(t):return t.id==selected_task.get("id"))
 		select_task(tasks[(index+1)%tasks.size()])
-	elif not selected_task.is_empty() and key==KEY_SPACE:
+	elif not selected_task.is_empty() and not visual and key==KEY_SPACE:
 		if selected_task.claimedByCharacterId==null:request_claim(selected_task.id)
 		elif selected_task.claimedByCharacterId==character_id:request_action(selected_task.id,selected_task.phase.actions[0])
 

@@ -1,4 +1,5 @@
 import {transaction} from "./database.js";
+import {offerStartingCar} from "./starting-car.js";
 import {ApiError,type Database,type RoleDefinition} from "./types.js";
 import type {ContentRegistry} from "./content.js";
 
@@ -58,7 +59,7 @@ export function train(db:Database,reg:ContentRegistry,id:string,body:Record<stri
         throw new ApiError(409,"Choose each skill once, in branch order.");
       owned.add(key);
       spent+=skill.cost;
-      return {role:role.id,key};
+      return {role:role.id,key,cost:skill.cost};
     });
     if(spent>points || (profile.starter && spent!==5))throw new ApiError(409,"Spend exactly five points to start. Later choices may use fewer.");
     if(profile.starter){
@@ -68,6 +69,13 @@ export function train(db:Database,reg:ContentRegistry,id:string,body:Record<stri
       db.prepare("UPDATE character_attributes SET value=CASE WHEN attribute_id IN (?,?) THEN 75 ELSE 50 END WHERE character_id=?")
         .run(strengths[0],strengths[1],id);
       db.prepare("INSERT INTO starting_builds VALUES(?,?)").run(id,Date.now());
+      offerStartingCar(db,id);
+      // Stable sort preserves the first chosen tree when two roles tie on cost.
+      const investment=new Map<string,number>();
+      for(const p of purchases)investment.set(p.role,(investment.get(p.role)??0)+p.cost);
+      const role=[...investment].sort((a,b)=>b[1]-a[1])[0]![0];
+      db.prepare("INSERT INTO style_profiles(character_id,role_id) VALUES(?,?)").run(id,role);
+      db.prepare("UPDATE characters SET active_role_id=? WHERE id=?").run(role,id);
     }
     for(const p of purchases)db.prepare("INSERT INTO skill_unlocks VALUES(?,?,?,?)").run(id,p.role,p.key,Date.now());
     db.prepare("UPDATE characters SET skill_points=skill_points-? WHERE id=?").run(spent,id);

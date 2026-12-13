@@ -5,6 +5,8 @@ import {randomUUID} from "node:crypto";
 import {mkdirSync} from "node:fs";
 import {loadContent} from "../../dist/server/content.js";
 import {createDatabase} from "../../dist/server/database.js";
+import {train} from "../../dist/server/training.js";
+import {buyStartingCar} from "../../dist/server/starting-car.js";
 import {signup} from "../../dist/server/auth.js";
 import {createHttpServer} from "../../dist/server/http-server.js";
 import {LiveService} from "../../dist/server/live-service.js";
@@ -15,6 +17,10 @@ http.listen(0,"127.0.0.1");
 await once(http,"listening");
 try {
   const {account,sessionToken}=signup(db,reg,{username:"testowner",displayName:"River",email:"river@example.invalid",password:randomUUID()});
+  train(db,reg,account.characterId,{starter:true,points:5,strengths:["memory","empathy"],
+    skills:["server-fundamental-1","server-fundamental-2","server-timing-1","server-timing-2","server-sales-1"]});
+  buyStartingCar(db,reg,account.characterId,{sku:"riviera-open-speedster-00"});
+  db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(account.characterId);
   db.prepare("UPDATE restaurants SET owner_character_id=?,treasury_cents=2000000 WHERE id=(SELECT id FROM restaurants LIMIT 1)").run(account.characterId);
   mkdirSync("run/models",{recursive:true});
   const game=spawn(process.env.GODOT||"godot",[

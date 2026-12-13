@@ -1,0 +1,246 @@
+import assert from "node:assert/strict";
+import {once} from "node:events";
+import {randomUUID} from "node:crypto";
+import test from "node:test";
+import {signup} from "../dist/server/auth.js";
+import {loadContent} from "../dist/server/content.js";
+import {createDatabase,transaction} from "../dist/server/database.js";
+import {createHttpServer} from "../dist/server/http-server.js";
+import {LiveService} from "../dist/server/live-service.js";
+import {accessoryScore,migrateStyles} from "../dist/server/style-shop.js";
+
+const registry=loadContent();
+const look={head:13,hair:23,tone:6,broad:true,beard:2,primary:"985512",secondary:"ffffff",
+  hair_primary:"4b2818",hair_secondary:"66330a",top:0,apron:2,legs:0,shoes:0,earrings:false,towel:false};
+const starter={starter:true,points:5,strengths:["memory","empathy"],
+  skills:["cook-fundamental-1","server-fundamental-1","server-fundamental-2","cook-fundamental-2","owner-fundamental-1"]};
+const car={sku:"switchback-rally-hatch-00"};
+
+async function fixture(t) {
+  const db=createDatabase(":memory:",registry);
+  const live=new LiveService(db,registry,10,5);
+  const server=createHttpServer(db,registry,live);
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(()=>{server.close();live.stop();db.close();});
+  const {sessionToken,account}=signup(db,registry,{username:"style_test",email:"shop@example.invalid",displayName:"Scout",password:"Restaurant2026!"});
+  const request=async (route,body,status=200,method=body?"POST":"GET")=>{
+    const res=await fetch("http://127.0.0.1:"+server.address().port+"/v1/"+route,{
+      method,headers:{authorization:"Bearer "+sessionToken,"content-type":"application/json"},body:JSON.stringify(body)
+    });
+    const value=await res.json();
+    assert.equal(res.status,status,route+" "+JSON.stringify(body)+" "+JSON.stringify(value.error));
+    return value;
+  };
+  const shop=(action,itemId,extra={},status)=>request("character/style-shop",{action,itemId,...extra},status);
+  const read=async ()=>(await request("bootstrap")).character;
+  const patch=(creator,status)=>request("character/appearance",{creator},status,"PATCH");
+  return {db,live,account,id:account.characterId,request,shop,read,patch};
+}
+
+test("all 24 haircuts are free at creation and old apron choices remain valid",async t=>{
+  const {patch,read}=await fixture(t);
+  const initial=await read();
+  assert.ok(initial.styleShop.catalog.every(item=>item.kind==="clothes" || item.kind==="accessory"));
+  for (let hair=0;hair<24;hair++) {
+    const saved=await patch({...look,hair,apron:undefined});
+    assert.deepEqual(saved.appearance.creator,{...look,hair});
+    assert.equal(saved.appearance.hairStyle,"cut-"+hair);
+    assert.equal(saved.cashCents,initial.cashCents);
+    assert.deepEqual(saved.styleShop.owned,[]);
+    assert.equal(saved.personalUpkeep.totalCents,0);
+  }
+  for (const apron of [0,1]) assert.equal((await patch({...look,apron})).appearance.creator.apron,apron);
+  await patch({...look,apron:3},400);
+});
+
+test("training assigns the first strongest role, spending persists and clothing ownership cannot be forged",async t=>{
+  const {read,patch,shop,request,db,id}=await fixture(t);
+  const initial=await patch(look);
+  assert.equal(initial.styleShop.pending,false);
+  assert.deepEqual(initial.styleShop.owned,[]);
+  await shop("buy","towel",{},409);
+  await shop("continue",undefined,{},409);
+  for (const item of initial.styleShop.catalog.filter(i=>i.kind!=="accessory")) {
+    await patch({...look,[item.field]:item.value},403);
+  }
+  await patch({...look,towel:true},400);
+  await patch({...look,earrings:true},400);
+  await patch({...look,hair:24},400);
+  await request("character/appearance",{hairStyle:" cut-23"},400,"PATCH");
+  await request("character/train",starter);
+  await shop("buy","towel",{},409);
+  const trained=await request("character/starting-car",car);
+  assert.equal(trained.cashCents,initial.cashCents-450000);
+  assert.equal(trained.personalUpkeep.totalCents,7600);
+  assert.equal(trained.training.classLabel,"All-rounder");
+  assert.equal(trained.styleShop.roleId,"cook");
+  assert.equal(trained.activeRoleId,"cook");
+  assert.equal(trained.styleShop.pending,true);
+  assert.equal(trained.chooseTeam,true);
+  await shop("equip","top-1",{},403);
+  await shop("buy","missing",{},404);
+  await shop("buy","hair-23",{},404);
+  await shop("buy","apron-1",{},404);
+  const bought=await shop("buy","top-1",{priceCents:0});
+  assert.equal(bought.cashCents,trained.cashCents-9500);
+  assert.equal(bought.personalUpkeep.totalCents,7790);
+  assert.deepEqual(bought.appearance.creator,look);
+  await shop("buy","top-1",{},409);
+  assert.deepEqual((await read()).styleShop.owned,["top-1"]);
+  const worn=await shop("equip","top-1");
+  assert.deepEqual(worn.appearance.creator,{...look,top:1});
+  assert.equal(worn.appearance.hairStyle,"cut-23");
+  const revised=await patch({...look,hair:19,top:1,head:9});
+  assert.equal(revised.appearance.creator.head,9);
+  const basic=await shop("unequip","top-1");
+  assert.deepEqual(basic.appearance.creator,{...look,hair:19,head:9});
+  assert.equal(basic.cashCents,trained.cashCents-9500);
+  assert.equal(basic.personalUpkeep.totalCents,7790);
+  assert.equal((await read()).styleShop.pending,true);
+  await shop("continue");
+  assert.equal((await read()).styleShop.pending,false);
+  db.prepare("UPDATE characters SET cash_cents=10 WHERE id=?").run(id);
+  await shop("buy","nose-ring",{},409);
+  assert.equal((await read()).cashCents,10);
+  await request("career/reset",{generation:1,confirm:"START OVER"});
+  const reset=await read();
+  assert.equal(reset.training.starter,true);
+  assert.deepEqual(reset.styleShop.owned,[]);
+  assert.equal(reset.personalUpkeep.totalCents,0);
+  assert.equal(reset.appearance.creator,null);
+  await shop("buy","towel",{},409);
+});
+
+test("casual clothing bonuses follow the worn outfit and never occupy carry space",async t=>{
+  const {patch,shop,request,db,id}=await fixture(t);
+  await request("character/train",starter);
+  const buyer=await request("character/starting-car",car);
+  const clothes=buyer.styleShop.catalog.filter(item=>item.kind==="clothes");
+  assert.deepEqual(clothes.map(item=>item.label),["Casual overshirt","Denim shirt","Chinos","Court shoes"]);
+  const scores=()=>[accessoryScore(db,id,true,true),accessoryScore(db,id,true,false),
+    accessoryScore(db,id,false,true),accessoryScore(db,id,false,false)];
+  for(const item of clothes) {
+    assert.match(item.effect,/^\+1 score per /);
+    await shop("buy",item.id);
+  }
+  assert.deepEqual(scores(),[0,0,0,0]);
+  const worn=await shop("equip","top-1");
+  assert.equal(worn.appearance.creator.apron,2);
+  assert.deepEqual(scores(),[1,0,1,0]);
+  await shop("equip","top-2");
+  assert.deepEqual(scores(),[0,1,0,1]);
+  await shop("unequip","top-1",{},409);
+  await shop("equip","legs-1");
+  assert.deepEqual(scores(),[1,2,0,1]);
+  const full=await shop("equip","shoes-1");
+  assert.deepEqual(scores(),[1,2,1,2]);
+  assert.deepEqual(full.styleShop.carried,[]);
+  await patch({...look,shoes:1});
+  assert.deepEqual(scores(),[0,0,1,1]);
+  await patch(look);
+  assert.deepEqual(scores(),[0,0,0,0]);
+});
+
+test("the 4 by 3 carry grid rejects overlaps, bad cells and duplicates, and storage removes bonuses",async t=>{
+  const {read,shop,request,db,id}=await fixture(t);
+  await request("character/train",starter);
+  await request("character/starting-car",car);
+  const items=(await read()).styleShop.catalog.filter(i=>i.kind==="accessory");
+  assert.equal(items.length,7);
+  assert.ok(items.reduce((sum,item)=>sum+item.w*item.h,0)>12);
+  await shop("equip","towel",{},403);
+  for (const item of items) await shop("buy",item.id);
+  assert.equal(accessoryScore(db,id,false,true),0);
+  const first=await shop("equip","towel");
+  assert.deepEqual(first.styleShop.carried,[{itemId:"towel",x:0,y:0}]);
+  assert.deepEqual(first.appearance.accessories,["towel"]);
+  assert.equal(accessoryScore(db,id,false,true),3);
+  assert.equal(accessoryScore(db,id,true,true),0);
+  await shop("equip","towel",{},409);
+  await shop("equip","towel",{x:0,y:0},409);
+  for (const bad of [{x:1,y:1},{x:3,y:0},{x:0,y:2},{x:-1,y:0}])
+    await shop("equip","pocket-notebook",bad,409);
+  for (const bad of [{x:2},{x:.5,y:2},{x:1,y:"1"},{x:null,y:null}])
+    await shop("equip","pocket-notebook",bad,400);
+  await shop("equip","towel",{x:1,y:1});
+  await shop("equip","towel",{x:0,y:0});
+  await shop("equip","pocket-notebook");
+  await shop("equip","earring-single");
+  await shop("equip","nose-ring",{x:1,y:2});
+  await shop("equip","earring-pair",{x:0,y:2},409);
+  assert.ok((await read()).styleShop.equipped.includes("earring-single"));
+  await shop("equip","nose-ring",{x:2,y:2});
+  await shop("equip","earring-pair",{x:0,y:2});
+  await shop("equip","lucky-coin");
+  await shop("equip","timer",{},409);
+  const full=await read();
+  assert.deepEqual(full.styleShop.equipped,["earring-pair","lucky-coin","nose-ring","pocket-notebook","towel"]);
+  assert.equal(full.styleShop.owned.length,7);
+  assert.equal(accessoryScore(db,id,true,true),6);
+  assert.equal(accessoryScore(db,id,true,false),3);
+  assert.equal(accessoryScore(db,id,false,true),4);
+  assert.equal(accessoryScore(db,id,false,false),4);
+  await shop("unequip","towel");
+  await shop("equip","timer");
+  assert.equal(accessoryScore(db,id,false,true),3);
+  assert.equal(accessoryScore(db,id,false,false),1);
+  assert.equal((await read()).cashCents,full.cashCents);
+});
+
+test("a shift shows clothing and accessories and scores both only while active",async t=>{
+  const {db,id,live,account,shop,request}=await fixture(t);
+  await request("character/train",starter);
+  await request("character/starting-car",car);
+  await shop("buy","nose-ring");
+  await shop("equip","nose-ring");
+  await shop("buy","top-1");
+  await shop("equip","top-1");
+  live.ensureNpcShifts();
+  const shift=live.listShifts()[0];
+  const restaurant=db.prepare("SELECT r.id,r.region_id FROM restaurants r JOIN service_shifts s ON r.id=s.restaurant_id WHERE s.id=?").get(shift.id);
+  db.prepare("INSERT INTO employments (id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
+    .run(randomUUID(),id,restaurant.id,restaurant.region_id,"server",Date.now());
+  live.join(account,shift.id,{kind:"employee",roleId:"server"});
+  const presence=()=>live.snapshot(shift.id).presences.find(p=>p.characterId===id);
+  assert.deepEqual(presence().accessories,["nose-ring"]);
+  assert.equal(presence().creator.top,1);
+  const taskId=live.snapshot(shift.id).tasks.find(task=>task.ownerRoleId==="server").id;
+  const act=()=>{
+    const current=live.snapshot(shift.id).tasks.find(task=>task.id===taskId);
+    return live.handleCommand(account,{id:randomUUID(),type:"task.action",shiftId:shift.id,payload:{taskId,action:current.phase.actions[0]}});
+  };
+  const boosted=act();
+  assert.equal(boosted.accessoryBonus,2);
+  await shop("unequip","nose-ring");
+  await shop("unequip","top-1");
+  assert.deepEqual(presence().accessories,[]);
+  assert.equal(presence().creator.top,0);
+  const regular=act();
+  assert.equal(regular.accessoryBonus,0);
+  assert.equal(boosted.score,regular.score+2);
+});
+
+test("an old saved outfit keeps its unlocks and accessories with no debit or repeat grant",async t=>{
+  const {db,id,read,request,shop}=await fixture(t);
+  const legacy={...look,hair:19,apron:1,top:2,towel:true,earrings:true};
+  db.prepare("UPDATE characters SET creator_json=? WHERE id=?").run(JSON.stringify(legacy),id);
+  db.prepare("DELETE FROM application_meta WHERE key='style_shop_v1'").run();
+  transaction(db,()=>migrateStyles(db));
+  const after=await read();
+  assert.deepEqual(after.appearance.creator,{...legacy,towel:false,earrings:false});
+  assert.deepEqual(after.styleShop.owned,["earring-pair","top-2","towel"]);
+  const insert=db.prepare("INSERT INTO style_items(character_id,item_id,price_cents) VALUES(?,?,?)");
+  insert.run(id,"hair-19",7000);
+  insert.run(id,"apron-1",4500);
+  const previousShop=await read();
+  assert.deepEqual(previousShop.styleShop.owned,after.styleShop.owned);
+  assert.deepEqual(previousShop.personalUpkeep.items,after.personalUpkeep.items);
+  assert.deepEqual(after.appearance.accessories,["earring-pair","towel"]);
+  assert.equal(after.cashCents,1000000);
+  await request("character/train",starter);
+  await request("character/starting-car",car);
+  await shop("unequip","towel");
+  transaction(db,()=>migrateStyles(db));
+  assert.deepEqual((await read()).appearance.accessories,["earring-pair"]);
+});

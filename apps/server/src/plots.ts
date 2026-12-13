@@ -39,7 +39,10 @@ export function generatePlots(character:string):Plot[] {
       const costCents=100*(({Tree:160,Rock:225,Debris:45})[kind]+10*roll(6));
       obstacles.push({id:"obstacle-"+obstacles.length,kind,x,z,span,costCents});
     }
-    const priceCents=Math.max(320000,100*(d.price+((width-d.width)+(height-d.height))*155+i*3900+
+    // Rural buildings keep a furnished opening within reach after the car and gear.
+    // Even the largest, highest-stat inn costs at most $15,970 ($3,194 down) before clearing discounts.
+    const structureRate=d.area==="Rural"?3100:3900;
+    const priceCents=Math.max(320000,100*(d.price+((width-d.width)+(height-d.height))*155+i*structureRate+
       (form-d.form+access-d.access)*450)-Math.round(obstacles.reduce((a,b)=>a+b.costCents,0)*.45));
     return {id:digest.toString("hex").slice(0,16),area:d.area,name,width,height,form,function:access,priceCents,
       upkeepCents:100*(d.upkeep+i*5+roll(6)),structure:["Vacant","Empty shell","Furnished"][i]!,building,marked,obstacles};

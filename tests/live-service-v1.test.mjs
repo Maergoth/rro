@@ -4,7 +4,8 @@ import { signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { LiveService } from "../dist/server/live-service.js";
-import { purchaseInventoryItem, equipInventoryItem, unequipInventoryItem } from "../dist/server/inventory-service.js";
+import { purchaseInventoryItem, equipInventoryItem, unequipInventoryItem, useInventoryItem, getInventoryState } from "../dist/server/inventory-service.js";
+import { careerStatus, startOver } from "../dist/server/career.js";
 import { randomUUID } from "node:crypto";
 
 function fixture() {
@@ -43,6 +44,74 @@ test("presence includes only the active role's visible gear, and removes it on u
     unequipInventoryItem(db,registry,account,payload);
     assert.deepEqual(read().equippedItemIds, []);
   } finally { db.close(); }
+});
+
+test("wearing a pen improves the weighted score only while equipped and leaves the underlying attributes alone", t => {
+  const { registry, db, live, account, shift } = fixture();
+  t.after(() => { live.stop(); db.close(); });
+  const pen = { itemId: "server-click-pen", roleId: "server", slotId: "server-order" };
+  purchaseInventoryItem(db, registry, account, pen);
+  db.prepare("UPDATE character_attributes SET value=51 WHERE character_id=?").run(account.characterId);
+  const { snapshot } = live.join(account, shift.id, { kind: "employee", roleId: "server" });
+  const taskId = snapshot.tasks.find(task => task.ownerRoleId === "server").id;
+  const step = () => {
+    const action = live.snapshot(shift.id).tasks.find(task => task.id === taskId).phase.actions[0];
+    return live.handleCommand(account, { id: randomUUID(), type: "task.action", shiftId: shift.id, payload: { taskId, action } });
+  };
+  const bare = step();
+  equipInventoryItem(db, registry, account, pen);
+  const worn = step();
+  unequipInventoryItem(db, registry, account, pen);
+  const stored = step();
+  assert.deepEqual(worn.gearStats, { memory: 8 });
+  // 51 weighted fit rounds to -1. The pen adds 8 × .25 = 2 fit, rounding the bonus to 0.
+  assert.equal(bare.attributeBonus, -1);
+  assert.equal(worn.attributeBonus, 0);
+  assert.equal(worn.score, bare.score + 1);
+  assert.equal(stored.score, bare.score);
+  assert.deepEqual(stored.gearStats, {});
+  assert.equal(db.prepare("SELECT value FROM character_attributes WHERE character_id=? AND attribute_id='memory'").get(account.characterId).value, 51);
+});
+
+test("queued consumables follow the task role, survive rollback, and spend once per successful action", t => {
+  const { registry, db, live, account, shift } = fixture();
+  t.after(() => { live.stop(); db.close(); });
+  const mints = { itemId: "server-palate-mints", roleId: "server" };
+  const pen = { itemId: "server-click-pen", roleId: "server", slotId: "server-order" };
+  db.prepare("UPDATE character_attributes SET value=50 WHERE character_id=?").run(account.characterId);
+  purchaseInventoryItem(db, registry, account, pen);
+  equipInventoryItem(db, registry, account, pen);
+  purchaseInventoryItem(db, registry, account, { ...mints, quantity: 3 });
+  useInventoryItem(db, registry, account, { ...mints, quantity: 2 });
+  const queued = () => getInventoryState(db, account).queuedBoosts[0]?.quantity ?? 0;
+  live.join(account, shift.id, { kind: "employee", roleId: "cook" });
+  const command = role => {
+    const task = live.snapshot(shift.id).tasks.find(task => task.ownerRoleId === role);
+    return { id: randomUUID(), type: "task.action", shiftId: shift.id, payload: { taskId: task.id, action: task.phase.actions[0] } };
+  };
+  assert.deepEqual(live.handleCommand(account, command("cook")).gearStats, {});
+  assert.equal(queued(), 2);
+  const cover = command("server");
+  db.exec("CREATE TEMP TRIGGER refuse_step BEFORE UPDATE OF action_count ON service_tasks BEGIN SELECT RAISE(ABORT,'refused step'); END");
+  assert.throws(() => live.handleCommand(account, cover), /refused step/);
+  db.exec("DROP TRIGGER refuse_step");
+  assert.equal(queued(), 2);
+  const step = live.handleCommand(account, cover);
+  assert.deepEqual(step.gearStats, { memory: 8, empathy: 8 });
+  assert.equal(step.attributeBonus, 0);
+  assert.equal(queued(), 1);
+  live.handleCommand(account, cover);
+  assert.equal(queued(), 1);
+  assert.deepEqual(live.handleCommand(account, command("server")).gearStats, step.gearStats);
+  assert.equal(queued(), 0);
+  const empty = live.handleCommand(account, command("server"));
+  assert.deepEqual(empty.gearStats, { memory: 8 });
+  assert.equal(empty.attributeBonus, -1);
+  live.leave(account, shift.id);
+  useInventoryItem(db, registry, account, mints);
+  assert.equal(queued(), 1);
+  startOver(db, registry, account.characterId, { confirm: "START OVER", generation: careerStatus(db, account.characterId).generation });
+  assert.equal(queued(), 0);
 });
 
 test("a player takes an NPC duty, performs a three-phase role task, and earns progression", () => {

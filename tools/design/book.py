@@ -1,5 +1,5 @@
 """Build the design book from gameplay contracts, duty specifications and game packs."""
-import json, re, os, math, textwrap, html
+import json, re, os, math, textwrap, html, subprocess
 from pathlib import Path
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.pdfbase import pdfmetrics
@@ -21,7 +21,11 @@ def doc(name):
     return (root/"docs"/(name+".md")).read_text(encoding="utf8")
 roles=load("roles")
 acts=load("activities")["activities"]
-kits=load("role-equipment")["items"]
+# Derive player-facing stats and prices from the same adapter as the game.
+# Run npm run build:server before generating this book.
+kits=json.loads(subprocess.check_output(["node","--input-type=module","-e",
+    'import {loadContent} from "./dist/server/content.js";console.log(JSON.stringify(loadContent().content.roleEquipment.items))'],
+    cwd=root, encoding="utf-8"))
 world=load("world")
 
 briefs = [[line.strip() for line in block.splitlines() if line.strip()] for block in doc("design/CAMPAIGN").split("\n## ")[1:]]
@@ -73,7 +77,7 @@ def page(section,title,code,level=1):
     rect(44,50,524,1,sand)
     txt(44,93,title,"Title",23,ink,524)
     rect(44,745,524,1,sand)
-    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  04","Bold",9,muted)
+    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  05","Bold",9,muted)
     txt(417,765,"CONTENTS","Bold",9,green)
     c.linkRect("", "p2", (410,18,480,42),relative=0,thickness=0)
     txt(528,766,"%03d"%c.getPageNumber(),"Bold",12,ink)
@@ -149,7 +153,7 @@ c.bookmarkPage("p1")
 c.addOutlineEntry("Rush & Revenue Online","p1",0)
 rect(0,0,W,H,ink)
 rect(43,46,62,5,gold)
-txt(43,79,"DESIGN     /     04                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
+txt(43,79,"DESIGN     /     05                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
 txt(40,156,"Rush & Revenue","Title",50,cream)
 txt(44,199,"ONLINE","Bold",21,gold)
 para(44,235,"A team war game disguised as a restaurant simulator. Hold a base, compete for a finite crowd and send players to rival restaurants. Every shift changes what the crew can do next.",516,17,"Text",paper,1.22)
@@ -157,7 +161,7 @@ photo("career-start",0,333,612,345)
 txt(44,711,"34 SYSTEM CONTRACTS     /     89 ACTIVITIES     /     47 TEST CASES","Bold",12,gold)
 txt(44,747,"Career identifies playable rules. Build identifies proposed mechanics.","Text",12,cream)
 c.showPage()
-page("Design 04","Implementation index","Start here",0)
+page("Design 05","Implementation index","Start here",0)
 y=para(44,117,"Start with the regional campaign. Career describes current play. Build identifies proposed mechanics. Each contract names a decision, the state it changes and a test.",524,12.7)+20
 txt(44,y,"SYSTEMS     /     TWO PER PAGE","Bold",10,green)
 txt(314,y,"MARKET AND DUTY TABLES","Bold",10,green)
@@ -169,10 +173,14 @@ txt(314,y,"THE REGIONAL CAMPAIGN","Bold",10,green)
 for i,brief in enumerate(briefs):
     link(314,y+26+i*24,i+3,brief[0].split(" | ")[1])
 para(315,y+132,"C01 defines the strategic loop. C02 and C03 trace a contested arrival and a paid visit. C04 turns the next design questions into two-crew tests.",237,11.6,"Text",muted)
+link(44,618,59,"A day on the floor")
+link(314,618,60,"Last call and the relief crew")
 rect(44,642,524,1,sand)
 link(44,669,50+len(briefs),"Career walkthrough")
 link(314,669,53+len(briefs),"Active ability examples")
-para(44,686,"Source files    /    docs/design/CAMPAIGN.md, SERVICE.md, DRILLS.md and docs/CAREER.md. Use docs/OPERATIONS.md for launch commands and test coverage.",524,11.6,"Text",muted)
+link(44,694,61,"Restaurant flow experiments")
+link(314,694,58,"Owner calendar")
+txt(44,725,"Source    /    docs/design, docs/CAREER.md and docs/ACTIVITIES.md","Text",10,muted)
 end(722)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
@@ -226,18 +234,18 @@ for start,role,items in plan:
     specific=[o for o in kits if o["allowedRoleIds"]==[role["id"]]]
     shared=[o for o in kits if len(o["allowedRoleIds"])>1 and role["id"] in o["allowedRoleIds"]]
     y=para(44,114,"Branches    /    "+"    •    ".join(("Drinks" if role["id"]=="server" and v["id"]=="timing" else v["label"]) for v in role["branches"]),524,12.4,"Bold",green)+10
-    y=para(44,y,"Check role, level and slot before buying. Amounts use the personal wallet. The catalog specifies these modifiers. Verify a runtime effect before promising it to players.",524,11.6)+14
+    y=para(44,y,"Match a role, level and slot. Equipped gear improves the listed stat. A queued consumable affects the next matching action. Monthly upkeep applies to each personal item owned.",524,11.6)+14
     for item in specific+shared:
         rect(44,y,524,1,sand)
         txt(44,y+14,item["name"],"Bold",11.6,ink,266)
         txt(323,y+14,"LV %d   /   $%.2f   /   %s"%(item["requiredRoleLevel"],item["priceCents"]/100,("SHARED" if item in shared else item["kind"].upper())),"Bold",9.7,coral,242)
-        mods=item["modifiers"] or item.get("useEffects",{})
+        mods=item["roleStats"][role["id"]]
         values="      ".join(re.sub(r"([A-Z])",r" \1",key).capitalize()+" "+("%+g"%value) for key,value in mods.items())
-        txt(44,y+29,values,"Text",10.6,muted,524)
+        txt(44,y+29,values+"     /     $%.2f per month"%(item["monthlyCents"]/100),"Text",10.6,muted,524)
         y+=38
     if len(items)%2:y=case(y+12,items[-1],role)
     else:
-        y=para(44,y+18,"Traceability    /    Each exercise on the following pages pairs activity IDs with proposed player input and a pass condition. For the current timing controls and per-ticket payout see S10 and S18.",524,11.7,"Bold",green)
+        y=para(44,y+18,"Traceability    /    Each exercise on the following pages pairs activity IDs with proposed player input and a pass condition. See S10 and S18 for live controls and payouts.",524,11.7,"Bold",green)
     end(y)
     for i in range(0,len(items)-1,2):
         left,right=items[i:i+2]
@@ -248,18 +256,18 @@ for start,role,items in plan:
 assert len(seen)==len(lookup)==89 and sum(len(items) for _,_,items in plan)==47
 assert c.getPageNumber()==50+len(briefs)
 for title,shot,intro,parts,fixture in [
-    ("Create a worker","career-creator","Each player starts with a personal wallet of $35,000. Choose appearance first, then allocate two strengths and five starting points.",[
-    ("Appearance","Choose one category at a time. Lock favorites across steps. Randomize changes unlocked choices and Undo restores the prior look. Review lets you edit any category or visit the optional gear shop. Purchases use personal funds."),
-    ("Starting build","Two attributes start at 75. The other six start at 50. Edit a preset or mix roles. Investment determines the class label. The work you take determines what you practice.")],
-    "Save the appearance and close the game. Reopen at Stats. Choose Cook skills and take a Server seat."),
+    ("Create a worker","career-stat","Start with $10,000. Choose a look, then pick one of seven roles and a preset. Stats and Skills are separate screens.",[
+    ("Appearance and training","Lock favorites before randomizing. Choose two strengths at 75 on Stats. Focus a tile to inspect its effect. On Skills, edit the five suggested skill points. Highest investment sets the class label."),
+    ("Personal purchases","Buy a first car for $4,500 to $5,500. Further shopping is optional. Compare upkeep and roles. Use four work slots per duty and a shared 4 × 3 bag. Casual clothes work across roles.")],
+    "Save the appearance and close the game. Resume at role selection. Choose Cook skills and take a Server seat."),
     ("Open with four friends","career-path","Use a single world. The leader creates a crew and sends a code. Friends join with independent wallets, appearances and training.",[
     ("Purchase and reserve","Choose a home region. The leader buys a property. Each worker accepts a job with Ready. A seat is held for ten minutes. A duplicate seat request must leave the first reservation intact."),
     ("Open and clock in","The owner opens a shift for one or more hours. Five workers can play five different duties with five NPC seats. A teammate covering Business cannot change ownership, the calendar or the loan.")],
     "Run tests/crew-mastery.test.mjs. Observe five independent WebSocket sessions, five payouts and one property."),
-    ("Earn and specialize","career-skills","Each of the 89 activities trains one of 28 primaries. Finish a table ticket for 20 action XP or a house task for 10. NPC work earns no personal XP.",[
-    ("Point allocation","Every 100 XP adds a rank and a local point. A point buys one rank of a linked specialization. The two paths branch from the action. Each perk caps at rank three. A prior rank opens the next node."),
-    ("Flex into another role","The strongest investment determines the class. A tie gives All-rounder. Practice and training improve scores for the task role. Assistance costs up to 18 points and can fall to zero.")],
-    "Deliver drinks five times. Spend the new point on Drinks. A second purchase without another rank must fail.")]:
+    ("Earn and specialize","career-drinks","Each of the 89 activities trains one of 28 primaries. Finish a table ticket for 20 XP or a house task for 10. NPC work earns no personal XP.",[
+    ("Spend skill points","Every 100 XP earns a rank and a skill point on that primary. Spend it on a linked specialization. Each perk caps at three ranks. The first rank opens the next node."),
+    ("Flex into another role","Ties give All-rounder. Practice lets you try one step for free without XP or pay. Covering another role costs up to 18 score per step. Training can reduce this to zero.")],
+    "Deliver drinks five times. Spend the new skill point on Drinks. A second purchase without another rank must fail.")]:
     page("Career walkthrough",title,"Playable",0)
     y=para(44,111,intro,524,12.4,"Bold",green)+12
     y=photo(shot,44,y,524,295)+20
@@ -287,6 +295,42 @@ for name,detail in [
     txt(44,y,name,"Bold",12.3,green)
     y=para(44,y+8,detail,524,11.6)+18
 end(check(y+2,"A worker keeps their personal assets when the owner fails. An operator can append ten sites without renumbering existing plots."))
+page("Restaurant flow    /    1 of 3","One table through service","Career",0)
+y=para(44,111,"A five-person crew can leave two duties to NPCs. The handoff on each table ticket tells the next worker when to watch the queue. A crew can trade work at any step.",524,12.5,"Bold",green)+13
+y=photo("activity-pour",44,y,524,295)+21
+for title,detail in [
+    ("Before opening","Scout the district, check which seats need coverage and try a station in Skills. Practice uses the same inputs and assistance as a live step. It grants no money or XP."),
+    ("Through the rush","Host seats the party. Server greets, pours, discusses the menu and records the order. Cook prepares it. Chef checks it. Server delivers, checks back, offers dessert and handles payment. Host resets the table and posts the review."),
+    ("Help another worker","Select a ticket to see the cost to cover. Start cover accepts it. Return ticket leaves completed steps and the deadline in place. The next worker uses their own training.")]:
+    txt(44,y,title,"Bold",12.3,green)
+    y=para(44,y+8,detail,524,11.5)+16
+end(check(y,"Preview a drink. Return it after step one. A teammate must resume at step two. Only the finisher earns the ticket XP."))
+page("Restaurant flow    /    2 of 3","Stay for one more load?","Career",0)
+y=para(44,111,"A backed-up sink costs the kitchen score during service. After the doors close, waiting costs the restaurant money. The clock stops for each worker when they clock out.",524,12.5,"Bold",green)+13
+y=photo("career-closing",44,y,524,295)+19
+for title,detail in [
+    ("While cooking","Show cleanup filters for dishes, trash, spills and equipment repairs. Large dish loads support up to three workers. At 20 dishes with no other backlog, Cook and Chef lose one point per step. A wash score of 60 clears five dishes and lifts that deduction."),
+    ("After the last order","The facility costs $2 per minute plus $1 per employee per minute. The clock shows the running total. After the last employee leaves, relief adds 36 seconds per batch at the facility rate, capped at three minutes. The ledger settles once.")]:
+    txt(44,y,title,"Bold",12.3,green)
+    y=para(44,y+8,detail,524,11.5)+16
+end(check(y,"One spill left. Relief costs $1.20. A solo worker who finishes and clocks out in 20 seconds costs $1.00 in overtime. Both options cost $1.20 at 24 seconds. Count regular pay separately."))
+page("Restaurant flow    /    3 of 3","Which handoffs deserve a game?","Build",0)
+y=para(44,113,"Keep a decision when another player can act on the result. Reuse the current ticket, skills and scoring. Routine checks can resolve in the background.",524,13.2,"Bold",green)+20
+for title,owner,detail,test in [
+    ("Flag only the exception","Business",
+    "A supplier short-ships one item. Compare the order and invoice in Check the delivery. Pass the shortage to Cook as a prep choice. Use the actual order for the picture. Only the owner can approve a purchase.",
+    "A matching delivery opens no ticket. A mismatch can change one prep choice. Replaying the input cannot cause a second debit."),
+    ("Keep one order recognizable","Floor and kitchen",
+    "Carry a dish icon, seat reference and requested change from the order through cooking, inspection, tray and payment. Bind each to the party ID. A rival request competes for attention without advancing dinner.",
+    "Give two parties the same table label. Hand off one tray after step one. Finish the rival task. Verify both orders retain their own dish, step and review."),
+    ("Call for help at the deadline","Manager",
+    "Rank live deadlines in Direct the rush. A good Call for help highlights one ticket for the crew. Clicking it previews the job. A helper must choose Start cover. Clear the suggestion if the task changes hands.",
+    "Two helpers respond together. One claim wins. The other helper stays free. Neither the deadline nor the other station’s current step changes.")]:
+    y=heading(44,y,title,owner)
+    y=para(44,y,detail,524,11.8)+10
+    y=check(y,test)+18
+y=para(44,y,"Research and test cases    /    docs/design/RESTAURANT_FLOW.md links the receiving, table service, sanitation and closing sources to each proposal.",524,11.4,"Bold",green)
+end(y)
 assert not overflow,overflow
 count=c.getPageNumber()-1
 c.save()

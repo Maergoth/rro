@@ -67,7 +67,7 @@ function launch(){
   if(test)args.push("--script","../../tools/three/career-check.gd","--",...flags);
   const game=spawn(process.env.GODOT||"godot",args,{stdio:"inherit",windowsHide:test,
     env:{...process.env,RRO_CAREER_TOKEN:token,RRO_CAREER_URL:"http://127.0.0.1:"+server.address().port},
-    ...(test?{timeout:65000}:{})});
+    ...(test?{timeout:150000}:{})});
   game.on("error",e=>console.error(e.message));
   game.once("close",async code=>{
     clients.delete(slot);

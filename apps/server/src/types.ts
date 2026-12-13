@@ -103,10 +103,12 @@ export interface RoleEquipmentDefinition {
   qualityTier: RoleEquipmentTier;
   priceCents: number;
   upkeepCents?: number;
+  monthlyCents?: number;
   stackLimit: number;
   allowedRoleIds: string[];
   requiredRoleLevel: number;
   equipSlots: string[];
+  roleStats: Record<string, Record<string, number>>;
   modifiers: Record<string, number>;
   useEffects?: Record<string, number>;
   durability?: number;
@@ -187,6 +189,7 @@ export interface CommandEnvelope {
 
 export interface Snapshot {
   protocol: "rro.v1";
+  cleanup: import("./cleanup.js").CleanupSnapshot;
   shift: Record<string, unknown>;
   restaurant: Record<string, unknown>;
   layout: Record<string, unknown>;

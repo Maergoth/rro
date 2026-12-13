@@ -8,6 +8,8 @@ import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { createHttpServer } from "../dist/server/http-server.js";
 import { LiveService } from "../dist/server/live-service.js";
+import { train } from "../dist/server/training.js";
+import { buyStartingCar } from "../dist/server/starting-car.js";
 import {
   equipInventoryItem,
   getInventoryState,
@@ -26,6 +28,17 @@ test("the role-equipment catalog has durable icon identities and broad role cove
   assert.equal(catalog.schemaVersion, 1);
   assert.equal(catalog.items.length, 45);
   assert.equal(new Set(catalog.items.map((item) => item.iconId)).size, catalog.items.length);
+  const bonuses = { basic: 8, professional: 10, specialist: 13, premium: 16 };
+  for (const item of catalog.items) {
+    assert.deepEqual(Object.keys(item.roleStats), item.allowedRoleIds);
+    for (const [role, stats] of Object.entries(item.roleStats)) {
+      assert.deepEqual(Object.values(stats), [bonuses[item.qualityTier]]);
+      assert.ok(registry.roleById.get(role).attributeWeights[Object.keys(stats)[0]] > 0, item.id + " affects " + role);
+    }
+  }
+  const light = registry.roleEquipmentById.get("magnetic-pocket-flashlight");
+  assert.deepEqual(light.roleStats.dishwasher, { mechanical: 10 });
+  assert.deepEqual(light.roleStats.server, { memory: 10 });
   for (const role of baseRoles) {
     assert.ok(catalog.roleSlots[role.id]?.length >= 4, `${role.id} has a complete loadout`);
     assert.ok(catalog.items.filter((item) => item.allowedRoleIds.includes(role.id)).length >= 8, `${role.id} has shop breadth`);
@@ -47,10 +60,15 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
 
   try {
     const initial = getInventoryState(db, auth.account);
-    assert.equal(initial.cashCents, 3_500_000);
+    assert.equal(initial.cashCents, 1_000_000);
+    train(db, registry, auth.account.characterId, {
+      starter: true, points: 5, strengths: ["memory", "empathy"],
+      skills: ["server-fundamental-1", "server-fundamental-2", "server-timing-1", "server-timing-2", "server-sales-1"],
+    });
+    buyStartingCar(db, registry, auth.account.characterId, { sku: "highpass-trail-suv-00" });
 
     const penPurchase = purchaseInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "server", quantity: 1 });
-    assert.equal(penPurchase.cashCents, 3_499_100);
+    assert.equal(penPurchase.cashCents, 499_100);
     assert.equal(penPurchase.quantity, 1);
     const equipped = equipInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "server", slotId: "server-order" });
     assert.equal(equipped.slotId, "server-order");
@@ -68,6 +86,7 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
     purchaseInventoryItem(db, registry, auth.account, { itemId: "server-palate-mints", roleId: "server", quantity: 3 });
     const used = useInventoryItem(db, registry, auth.account, { itemId: "server-palate-mints", roleId: "server", quantity: 2 });
     assert.equal(used.remainingQuantity, 1);
+    assert.deepEqual(used.queuedStats, { empathy: 8 });
     assert.deepEqual(used.appliedEffects, { guestPresentation: 5, serverComposure: 2 });
     expectApiError(409, () => useInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "server" }));
     expectApiError(409, () => useInventoryItem(db, registry, auth.account, { itemId: "server-palate-mints", roleId: "server", quantity: 2 }));
@@ -81,7 +100,10 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
     db.close();
     db = createDatabase(databasePath, registry);
     const restored = getInventoryState(db, auth.account);
-    assert.equal(restored.cashCents, 3_494_250);
+    assert.equal(restored.cashCents, 494_250);
+    assert.deepEqual(restored.queuedBoosts.map(row => ({ ...row })), [
+      { roleId: "server", itemId: "server-palate-mints", quantity: 2 },
+    ]);
     assert.deepEqual(restored.ownedItems.map(({ itemId, quantity }) => ({ itemId, quantity })), [
       { itemId: "server-click-pen", quantity: 1 },
       { itemId: "server-palate-mints", quantity: 1 },

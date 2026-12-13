@@ -11,25 +11,31 @@ const PALE := Color("e6f3f7")
 const WHITE := Color("fbfeff")
 const LIME := Color("beef69")
 const CENTER := HORIZONTAL_ALIGNMENT_CENTER
-enum { BUILD, TONE, FACE, HAIR, DYE, BEARD, UNIFORM, PALETTE, REVIEW, SHOP }
-const NAMES := ["Build", "Skin tone", "Face", "Hairstyle", "Hair color", "Facial hair", "Uniform", "Uniform colors", "Review", "Gear shop"]
+enum { BUILD, TONE, FACE, HAIR, DYE, BEARD, PALETTE, REVIEW, SHOP }
+const NAMES := ["Build", "Skin tone", "Face", "Hairstyle", "Hair color", "Facial hair", "Outfit colors", "Review", "Gear shop"]
 const PROMPTS := [
-	"Choose a frame. Both fit every uniform.",
+	"Choose a build. You can change it later.",
 	"Pick a swatch to see it on your character.",
 	"Try a face, then drag the model to check the profile.",
 	"Try a cut. You’ll pick the colors next.",
 	"Choose a pair or tap either color to mix your own.",
 	"Pick a style or keep a clean shave.",
-	"Use the arrows to try on each piece.",
+
 	"Pick a pair or mix your own colors.",
 	"Select a row to change it before you move on.",
 	"Buying gear is optional."
 ]
-const KEYS := ["broad", "tone", "head", "hair", "", "beard", "", "", "", ""]
+const KEYS := ["broad", "tone", "head", "hair", "", "beard", "", "", ""]
 const BEARDS := ["Clean shaven", "Stubble", "Moustache", "Goatee", "Short beard"]
 const PAIRS := ["Café", "Oxblood", "Navy", "Charcoal", "Cream", "Plum"]
 
 var edit
+var sky
+var inventory_entry := false
+var loadout
+var tray: Panel
+var heading: Label
+var heading_text := ""
 var step := BUILD
 var group := 0
 var reviewing := false
@@ -46,7 +52,7 @@ var controls := {}
 var choices := {}
 var checks := {}
 var values := {}
-var extras := {}
+
 var prior := {}
 var saved := {}
 var message: Panel
@@ -71,11 +77,17 @@ func setup(host) -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	fit()
 	get_viewport().size_changed.connect(fit)
+	if not edit.session.character.appearance.get("creator"):
+		edit.look.top = 0
+		edit.look.apron = 2
+		edit.look.legs = 0
+		edit.look.shoes = 0
 	saved = edit.look.duplicate()
 	# The model is one continuous shot. Only the control area changes pages.
 	var logo := box(self, Rect2(51, 43, 54, 54), LIME, 27)
 	UI.mark(logo, "logo", 10, 10, 34, BLUE)
-	UI.text(self, Rect2(118, 38, 644, 64), "Create a character" if edit.first_setup else "Your character", 33, WHITE, 850)
+	heading = UI.text(self, Rect2(118, 38, 644, 64), "Create a character" if edit.first_setup else "Your character", 33, WHITE, 850)
+	heading_text = heading.text
 	card = box(self, Rect2(866, 46, 654, 808), WHITE, 42, true)
 	counter = UI.text(card, Rect2(44, 27, 290, 32), "", 16, TEAL, 800, HORIZONTAL_ALIGNMENT_LEFT, false, 2)
 	for i in REVIEW + 1:
@@ -85,7 +97,7 @@ func setup(host) -> void:
 	previous = button(card, Rect2(43, 704, 158, 65), "Back", back, PALE)
 	edit.continue_button = button(card, Rect2(219, 704, 392, 65), "Next", forward, LIME, 23)
 	edit.status = UI.text(card, Rect2(34, 661, 586, 36), "", 16, TEAL, 650, CENTER)
-	var tray := box(self, Rect2(149, 789, 584, 70), Color("103e5def"), 35, true)
+	tray = box(self, Rect2(149, 789, 584, 70), Color("103e5def"), 35, true)
 	var left := button(tray, Rect2(10, 10, 50, 50), "", rotate_by.bind(-1), WHITE)
 	UI.mark(left, "left", 13, 13, 24, BLUE)
 	UI.text(tray, Rect2(65, 0, 152, 70), "Drag to turn", 18, WHITE, 600, CENTER)
@@ -108,15 +120,22 @@ func setup(host) -> void:
 	shop_panel.add_child(edit.shop)
 	edit.shop.custom_minimum_size.x = 544
 	edit.shop.setup(edit, edit.session, edit.api)
+	var preferred: String = edit.session.character.styleShop.roleId if inventory_entry and edit.session.character.styleShop.pending else str(edit.session.character.activeRoleId)
+	for i in edit.shop.roles.item_count:
+		if edit.shop.roles.get_item_metadata(i) == preferred:
+			edit.shop.roles.select(i)
+			edit.shop.select_role(i)
+			break
 	edit.shop.listing.custom_minimum_size.y = 164
 	leave_dialog = ConfirmationDialog.new()
 	leave_dialog.title = "Leave the creator?"
-	leave_dialog.dialog_text = "Discard your changes to appearance? Purchased gear stays in your inventory."
+	leave_dialog.dialog_text = "Discard your changes to appearance?"
 	leave_dialog.ok_button_text = "Discard changes"
 	leave_dialog.confirmed.connect(exit_creator)
 	add_child(leave_dialog)
 	edit.dress()
 	go_to(REVIEW if edit.session.character.appearance.get("creator") else BUILD)
+	if inventory_entry:open_store("bag")
 
 func fit() -> void:
 	var available := get_viewport().get_visible_rect().size
@@ -152,7 +171,7 @@ func button(parent: Control, rect: Rect2, text: String, action: Callable, fill :
 	return b
 
 func blocked() -> bool:
-	return edit.saving or edit.shop.busy or is_instance_valid(popup) or leave_dialog.visible
+	return is_instance_valid(loadout) or edit.saving or edit.shop.busy or is_instance_valid(popup) or leave_dialog.visible
 
 func forward() -> void:
 	if blocked():return
@@ -164,6 +183,9 @@ func forward() -> void:
 		go_to(step + 1)
 
 func back() -> void:
+	if is_instance_valid(loadout):
+		loadout.back()
+		return
 	if is_instance_valid(popup):
 		close_color(false)
 		return
@@ -182,9 +204,12 @@ func exit_creator() -> void:
 
 func go_to(index: int, direct := false) -> void:
 	if blocked():return
+	if index == SHOP:
+		if not edit.first_setup:open_store("bag")
+		return
 	step = index
 	reviewing = direct
-	edit.page = 2 if step == SHOP else 1 if step in [UNIFORM, PALETTE] else 0
+	edit.page = 2 if step == SHOP else 1 if step == PALETTE else 0
 	edit.status.text = ""
 	message.hide()
 	counter.text = "OPTIONAL" if step == SHOP else "STEP %d OF %d" % [step + 1, REVIEW + 1]
@@ -198,14 +223,16 @@ func go_to(index: int, direct := false) -> void:
 	var next: Button = edit.continue_button
 	next.position.x = 219 if previous.visible else 43
 	next.size.x = 392 if previous.visible else 568
-	if step == REVIEW:next.text = "Next   ·   Stats & skills" if edit.first_setup else "Save appearance"
+	if step == REVIEW:next.text = "Next   ·   Choose direction" if edit.first_setup else "Save appearance"
 	elif direct or step == SHOP:next.text = "Done"
 	else:next.text = "Next   ·   " + NAMES[step + 1]
 	shuffle_button.disabled = step == SHOP
 	undo.disabled = step == SHOP or prior.is_empty()
 	controls.shop_panel.visible = step == SHOP
 	hint.visible = step != SHOP
-	group = floori(float(edit.look[KEYS[step]]) / 8.0) if step in [FACE, HAIR] else 0
+	group = 0
+	if step in [FACE, HAIR]:
+		group = maxi(0, floori(allowed_values(KEYS[step]).find(int(edit.look[KEYS[step]])) / 8.0))
 	target = 1.0 if step in [FACE, HAIR, DYE, BEARD] else .52 if step == TONE else 0.0
 	edit.angle = -.24 if target > 0.0 else -.32
 	rotating = false
@@ -224,14 +251,14 @@ func build_page() -> void:
 	choices.clear()
 	checks.clear()
 	values.clear()
-	extras.clear()
+
 	edit.lock_buttons.clear()
 	edit.dyes.clear()
 	match step:
 		BUILD, FACE, HAIR, BEARD:portraits()
 		TONE:tones()
 		DYE, PALETTE:colors()
-		UNIFORM:clothes()
+
 		REVIEW:summary()
 	if KEYS[step] != "":lock_choice(KEYS[step], Rect2(145, 414, 278, 50))
 	sync()
@@ -268,14 +295,16 @@ func marker(tile: Button, i: int) -> void:
 
 func portraits() -> void:
 	var key: String = KEYS[step]
-	var count: int = 2 if step == BUILD else edit.Look.LIMITS[key]
+	var indices := allowed_values(key)
+	var count := indices.size()
 	var cols := 2 if step == BUILD else 3 if step == BEARD else 4
 	var width := (568.0 - (cols - 1) * 12.0) / cols
 	var height := 310 if step == BUILD else 184 if step == BEARD else 162
 	var start := group * 8
-	for i in range(start, mini(count, start + 8)):
-		var row := floori(float(i - start) / cols)
-		var x: float = ((i - start) % cols) * (width + 12)
+	for slot_index in range(start, mini(count, start + 8)):
+		var i: int = indices[slot_index]
+		var row := floori(float(slot_index - start) / cols)
+		var x: float = ((slot_index - start) % cols) * (width + 12)
 		var y := 43 if step == BUILD else 5 + row * (height + 11)
 		var b := option(Rect2(x, y, width, height), i, choose.bind(i, key))
 		var data: Dictionary = edit.look.duplicate()
@@ -382,30 +411,40 @@ func close_color(accept: bool) -> void:
 		celebrate("Color applied")
 	sync()
 
-func clothes() -> void:
-	for i in 4:
-		var key: String = edit.FIELDS[i]
-		var y := i * 87
-		UI.text(body, Rect2(0, y + 3, 125, 56), ["Shirt", "Apron", "Trousers", "Shoes"][i], 19, BLUE, 730)
-		button(body, Rect2(121, y + 4, 49, 50), "‹", cycle.bind(key, -1), PALE, 26)
-		values[key] = UI.text(body, Rect2(171, y, 218, 58), "", 19, BLUE, 650, CENTER)
-		button(body, Rect2(390, y + 4, 49, 50), "›", cycle.bind(key, 1), PALE, 26)
-		lock_choice(key, Rect2(455, y + 4, 110, 50))
-	for i in 2:
-		var key: String = edit.EXTRAS[i]
-		var x: float = i * 293
-		extras[key] = button(body, Rect2(x, 349, 273, 59), "", accessory.bind(i))
-		lock_choice(key, Rect2(x + 50, 417, 173, 41))
+func allowed_values(key: String) -> Array:
+	if key == "broad":return [0, 1]
+	if key == "hair":return range(edit.Look.HAIR_LABELS.size())
+	return range(int(edit.Look.LIMITS[key]))
 
-func cycle(key: String, direction: int) -> void:
-	choose(posmod(int(edit.look[key]) + direction, edit.Look.LIMITS[key]), key)
 
-func accessory(i: int) -> void:
-	if blocked():return
-	remember()
-	edit.toggle_extra(i)
-	var key: String = edit.EXTRAS[i]
-	celebrate(key.capitalize() + (" on" if edit.look[key] else " off"))
+
+func open_store(section: String) -> void:
+	if blocked() or edit.first_setup:return
+	card.hide()
+	tray.hide()
+	message.hide()
+	rotating = false
+	sky.fitting_x=333.
+	sky.queue_redraw()
+	loadout = preload("res://scripts/loadout.gd").new()
+	UI.place(self, loadout, Rect2(Vector2.ZERO, SIZE))
+	loadout.setup(self, section)
+
+func close_store() -> void:
+	sky.fitting_x=441.
+	sky.queue_redraw()
+	loadout.hide()
+	loadout.queue_free()
+	loadout = null
+	if inventory_entry:
+		edit.finished.emit()
+		return
+	heading.text = heading_text
+	card.show()
+	tray.show()
+	prior = {}
+	edit.dress()
+	go_to(step, reviewing)
 
 func summary() -> void:
 	var data: Dictionary = edit.look
@@ -420,25 +459,25 @@ func summary() -> void:
 				var swatch := box(row, Rect2(433 + 38 * k, 7, 31, 31), Color(data[key]), 16)
 				swatch.mouse_filter = MOUSE_FILTER_IGNORE
 		else:
-			var text := label_for("top", data.top) + "  ·  " + label_for("apron", data.apron) if i == UNIFORM else label_for(KEYS[i], int(data[KEYS[i]]))
+			var text := label_for(KEYS[i], int(data[KEYS[i]]))
 			UI.text(row, Rect2(182, 0, 323, 45), text, 17, FADED, 590, HORIZONTAL_ALIGNMENT_RIGHT)
-	controls.shop = button(body, Rect2(0, 404, 568, 62), "Gear shop    ·    " + edit.shop.money(edit.shop.wallet.cashCents) + " available", go_to.bind(SHOP), Color("ffecbe"), 19)
+	if not edit.first_setup:
+		controls.shop = button(body, Rect2(0, 404, 568, 62), "Shop & equipment    ·    " + edit.shop.money(edit.shop.wallet.cashCents), open_store.bind("bag"), Color("ffecbe"), 19)
+	else:
+		UI.text(body, Rect2(0, 369, 568, 65), "Next, choose a starting direction.", 18, FADED, 600, CENTER)
 
 func sync() -> void:
+	if is_instance_valid(loadout):return
 	if not is_instance_valid(body):return
 	var data: Dictionary = edit.look
 	for key in edit.lock_buttons:
 		var hold: Button = edit.lock_buttons[key]
 		var locked: bool = edit.locks.get(key, false)
-		hold.text = ("Locked" if locked else "Lock") if step in [DYE, PALETTE, UNIFORM] else ("Locked" if locked else "Lock this choice")
+		hold.text = ("Locked" if locked else "Lock") if step in [DYE, PALETTE] else ("Locked" if locked else "Lock this choice")
 		paint(hold, PALE, locked)
 	for key in edit.dyes:paint_color(key)
 	for key in values:values[key].text = label_for(key, data[key])
-	for key in extras:
-		var disabled: bool = key == "towel" and data.apron == 2
-		extras[key].disabled = disabled
-		extras[key].text = "Towel needs apron" if disabled else key.capitalize() + ("   ·   On" if data[key] else "   ·   Off")
-		paint(extras[key], PALE, data[key] and not disabled)
+
 	for i in choices:
 		var chosen := false
 		if step in [DYE, PALETTE]:
@@ -506,10 +545,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_ESCAPE:
 			back()
 			get_viewport().set_input_as_handled()
-		elif not blocked() and event.keycode in [KEY_Q, KEY_E]:
+		elif (not blocked() or is_instance_valid(loadout)) and event.keycode in [KEY_Q, KEY_E]:
 			rotate_by(1 if event.keycode == KEY_E else -1)
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		rotating = event.pressed and not blocked() and event.position.x < 845 * scale.x + position.x
+		var edge := 640 if is_instance_valid(loadout) else 845
+		rotating = event.pressed and (not blocked() or is_instance_valid(loadout)) and event.position.x < edge * scale.x + position.x
 	if event is InputEventMouseMotion and rotating and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		edit.angle -= event.relative.x * .009 / scale.x
 
@@ -529,10 +569,10 @@ func _process(delta: float) -> void:
 	framed = true
 	var screen := get_viewport().get_visible_rect().size
 	var ppm := lerpf(336., 870., zoom_in) * scale.y
-	var center := position.x + 441.0 * scale.x
+	var center := position.x + (333.0 if is_instance_valid(loadout) else 441.0) * scale.x
 	var camera: Camera3D = edit.lens
 	camera.size = screen.x / ppm
 	camera.rotation = Vector3(-.038, 0, 0)
 	var anchor := 1.66
-	var baseline := position.y + lerpf(184., 344., zoom_in) * scale.y
+	var baseline := position.y + lerpf(184., 367., zoom_in) * scale.y
 	camera.position = Vector3((screen.x * .5 - center) / ppm, anchor + (baseline - screen.y * .5) / ppm, 0) + camera.basis.z * 12.0

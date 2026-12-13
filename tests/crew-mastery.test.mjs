@@ -56,18 +56,24 @@ test("five friends choose builds before purchase, cover different seats together
   };
   const roles=["cook","owner","server","host-busser","chef"];
   const originals=["manager","server","chef","dishwasher","cook"];
+  const cars=[["riviera-open-speedster-00",550000],["highpass-trail-suv-00",500000],["switchback-rally-hatch-00",450000]];
   const init=await Promise.all(group.map(async(_,i)=>{
     const payload=await api(i,"bootstrap");
-    assert.equal(payload.character.cashCents,3500000);
+    assert.equal(payload.character.cashCents,1000000);
     await api(i,"character/set-region",{regionId});
-    return api(i,"character/train",starter(originals[i]));
+    const build=await api(i,"character/train",starter(originals[i]));
+    const [sku,price]=cars[i%cars.length];
+    const driver=await api(i,"character/starting-car",{sku});
+    assert.equal(driver.cashCents,1000000-price);
+    return build;
   }));
   assert.equal(new Set(init.map(r=>r.classLabel)).size,5);
   const {invite}=await api(0,"crew",{action:"create"});
   await api(1,"crew",{action:"join",invite:"XXXXX"},"POST",404);
   for(let i=1;i<5;i++)assert.equal((await api(i,"crew",{action:"join",invite})).invite,"");
   const before=await api(0,"bootstrap");
-  const {id:house}=await api(0,"restaurants",{name:"Five Friends",regionId,site:69,plotId:before.plots[5].id,finance:true,ownerOptIn:true});
+  const inn=before.plots.find(p=>p.area==="Rural"&&p.structure==="Furnished");
+  const {id:house}=await api(0,"restaurants",{name:"Five Friends",regionId,site:69,plotId:inn.id,finance:true,ownerOptIn:true});
   const take=(i,roleId,code)=>api(i,"crew",{action:"ready",house,roleId},"POST",code);
   for(let i=0;i<5;i++)await take(i,roles[i]);
   await take(2,"chef",409);
@@ -83,7 +89,7 @@ test("five friends choose builds before purchase, cover different seats together
     const player=(await api(i,"bootstrap")).character;
     assert.equal(player.training.classLabel,init[i].classLabel);
     wallets.push(player.cashCents);
-    if(i)assert.equal(player.cashCents,3500000);else assert(player.cashCents<3500000);
+    assert.equal(player.cashCents,1000000-cars[i%cars.length][1]-(i===0?Math.ceil(inn.priceCents/5):0));
     if(i===2)await api(i,"shifts/"+shift.id+"/join",{kind:"employee",roleId:"chef"},"POST",409);
     const joined=await api(i,"shifts/"+shift.id+"/join",{kind:"employee",roleId:roles[i]});
     assert.equal(joined.roleId,roles[i]);
