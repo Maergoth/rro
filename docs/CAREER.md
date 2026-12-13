@@ -65,6 +65,8 @@ Every shift at a player-owned restaurant starts with five minutes of crew prep. 
 
 **Seat at the crew’s pace.** The owner or on-duty Manager can change [seating](../artwork/review/career-stock-pace.png) during prep or service. Open accepts up to eight parties where tables fit. Limit to 3 admits the next group when fewer than three tables are busy. Pause seating lets the team finish current guests. All three apply to regional customers and players. Expenses continue, and competing houses can take the next arrival.
 
+**Choose the last seating.** In [Shift plan](../artwork/review/career-stock-shift-plan.png) the owner or duty Manager can stop new arrivals automatically two or five minutes before close. The default is off. Turning the timer off after it fires leaves seating paused until someone reopens. Compare sales against estimated costs, service result before debt payment and closing cash. The estimate can lag up to five seconds. A profitable shift with paying guests grants the proprietor 10 Owner Fundamentals XP, 10 Owner role XP and 11 character XP once if they worked at least half the scheduled time on Owner duty. Planning alone earns no loot.
+
 **Watch the grill.** After three minutes of service and at least three grill tickets, compare available mains with the last ten minutes of grill orders or the shorter elapsed service time. Warn leads if projected supply runs out over three minutes before close. The estimate ignores future deliveries and unsliced cuts. With five or fewer unreserved mains, warn all employees. Check the next delivery, prep whole cuts or slow seating.
 
 **Portion meat.** During prep or open service, any employee can select **Prep ahead → Portion meat**. Choose a whole package. Starting with the leftmost guide, swipe all the way across the piece at each highlight. Center the cuts for five equal portions. Cut just left of the first guide to make a thinner first piece and a thicker second one. The fourth valid swipe [stocks the drawer](ACTIVITIES.md#portion-meat) automatically and gives you 10 XP toward the Cook’s Mise en Place tree plus character XP based on quality. Hand-cut portions expire in 90 real minutes. The kitchen sets aside any pieces still needed to fill existing orders until service ends. Sealed ready meat and uncut packages keep.
@@ -141,10 +143,10 @@ The 89 activities use 17 games. Cook and Chef share **Prep the order**. Each liv
 | Cook and Chef | Prep the order | Swipe along the marked cut on each missing ingredient in recipe order. A clean cut crosses at least 80% of the guide. |
 | Cook | Work the grill | Click **Start grilling** once and release. Drag the cut sideways to 90° for crossed marks or use ← and →. Check with **F** and click **Flip now**. Baste or stir onions on later steps. |
 | Chef | Plate the order | Plate each main. Add the side for steak and the final garnish for the duo. |
-| Dishwasher | Wash the dishes | Drag the sponge over every group of dirt spots on the plate. Start anywhere and keep wiping until the plate is clean. |
-| Dishwasher | Sort the rack | Drag all three items to matching racks in any order. Several can share a rack. |
+| Dishwasher | Scrub | Drag the sponge over every stain. A load handles pans first, then tableware. |
+| Dishwasher | Sort the rack | Drag all three items to matching racks in any order. Several can share a rack. The two-round **Quick rack** can clear a small load of tableware, leaving any pans for scrubbing. |
 | Dishwasher | Sort the trash | Drag each of the three discarded items to its bin. |
-| Dishwasher | Mop a spill | Drag the sponge through all the wet patches in any order. Sweep back over any remaining spots. |
+| Dishwasher | Mop a spill | Drag the mop through all the wet patches in any order. Sweep back over any remaining spots. |
 | Dishwasher | Fix the washer | Fit the replacement part, drag the pointer into the green sector and release. |
 | Manager | Call for help | Match the radio request to the coworker who can handle it. |
 | Manager | Direct the rush | Select the three most urgent stations in order of time left. |
@@ -234,13 +236,13 @@ Compare work gear, casual clothing and accessories separately.
 
 **Hourly opportunities.** Count the worker’s actual time on duty across visits to the same shift. Ignore breaks. Grant one additional [purchase option](../artwork/review/career-loot.png) per full hour. Allow one minute of leeway only at scheduled close so the crew can connect as the owner opens. A worker who leaves after 30 minutes and returns for 90 minutes gets three offers in all. A player who works only half an hour gets the guaranteed discount.
 
-**Performance.** Average the worker’s individual step scores, including mistakes and automatic penalties. Round down. If at least half the steps were worked on Server duty, use total tips instead. Each full dollar gives one reward point up to 100. Money above $100 still reaches the account. Display the worker’s own current score and tips during service. Snapshot the score at clock-out or settlement. Later tips credit cash without rerolling an existing offer.
+**Performance.** Average the worker’s individual step scores, including mistakes and automatic penalties. Round down. If at least half the steps were worked on Server duty, use total tips instead. Every full $9 of tips earns one point up to 100 for the first hour. After that, use average tips per hour worked, including fractions of hours. At 90 minutes, $13.50 in total tips earns one point. All tips still reach the account. A [Host suggestion](../artwork/review/career-service-leads.png) helps divide greetings between two Servers. Either can claim a ticket. Only finished work earns the tip. Display the worker’s own current score and tips during service. Snapshot the score at clock-out or settlement. Later tips credit cash without rerolling an existing offer.
 
 One whole point over 85 gives one percentage point of Epic probability. Each whole point over 95 also gives one percentage point of Legendary probability. A single 0–99 roll allocates orange, then purple, then blue. These outcomes are mutually exclusive. Each hourly blue is 25% off. Green never appears in an hourly slot.
 
 **Target a collection.** Your first qualifying duty determines which three personal Epic pieces and which Legendary item can appear in [hourly offers](../artwork/review/career-gear-set-loot.png). If every item of that rarity for the duty is at the 999-copy limit, the offer can draw from another collection. You can wear the reward on any duty from level 1.
 
-| Score or whole dollars in tips | Blue · Rare | Purple · Epic | Orange · Legendary |
+| Performance score | Blue · Rare | Purple · Epic | Orange · Legendary |
 | ---: | ---: | ---: | ---: |
 | 85 or less | 100% | 0% | 0% |
 | 90 | 95% | 5% | 0% |
@@ -519,9 +521,36 @@ Choose an ability from the ticket preview before the first step. Each rank permi
 | Manager · Flow Control | **Rally** adds 15 seconds to unclaimed house work. | **Read the Room** adds 3 satisfaction at each occupied table. |
 | Owner · Capital | **Bulk Order** cuts shift costs by $45. | **Staff Fund** grants 10 character XP to each on-duty worker. It grants no skill points. |
 
+## Keep the room clean
+
+**Read the floor.** Click a dirty spot or open [Sanitation](../artwork/review/career-inspector.png) during live service. Preview a job and start it when ready. The crew shares a single wipe per area. Every completed swipe removes only the marks under the sponge. Clear them all to restore the sanitation lost at that station. There is no timer. Dirt left behind at close carries to the next shift. Optional wipes never hold the crew in overtime. The restaurant's sanitation contributes to its share of the regional customer pool.
+
+**Tables and chairs.** Clearing the meal removes the tableware and crumbs from the top. Resetting the table makes it available again. [Seats](../artwork/review/career-chairs.png) accumulate dirt separately by table. An occupied table is unavailable for wiping. A wipe in progress holds the table until completed or released. Choosing to seat another party first risks a complaint.
+
+| Area | Activity that creates the next level of dirt |
+| --- | --- |
+| Prep counter | 28 batches of prep or portioning |
+| Kitchen pass | 30 plating jobs |
+| Drink station | 24 drink jobs |
+| Grill | 24 cooked orders |
+| Dish station | 14 loads |
+| Host stand | 42 parties admitted |
+| Dining floor | 76 guest visits or equivalent foot traffic. Every 32 grid cells walked adds one equivalent visit. |
+| Chairs | 14 guests at that physical table across resets |
+
+Each level costs two sanitation points, capped at six per area. The first level makes a wipe available. The second level can fail an inspection. No soil accumulates from merely waiting or from practice drills. The floor and shared workstations use aggregate wear. Chairs use the table's object ID, even if the table moves.
+
+**Expectations.** Each NPC diner receives a private score from 0 to 100. A random draw accounts for 80 points and budget above the regional base meal contributes up to 20 more. The budget component reaches its cap at $48 of headroom. At seating, compare one saved attention roll to the rounded product of the chair penalty and `3 + 0.06 × score`. A diner with 50 standards has a 12%, 24% or 36% chance to notice crumbs at successive levels. One or more notices produce one complaint per table. Managers see it in Guest care. The group average adjusts remaining negative review evidence by up to 30% in either direction. Visitors playing against a rival keep performance-based reviews.
+
+**Inspection.** Each booked hour of live service has a 65% chance of a visit. The server records the appointment or absence privately. The first draw excludes opening prep. The inspector records findings on arrival and stays visible for about 30 seconds. Heavy surface soil counts immediately. Spills, equipment faults and waste tickets for overflowing bins of 24 units or more count after 30 seconds. Wiping during the visit helps the next guest but preserves the report.
+
+**Cost.** The restaurant pays a furniture cleaning charge each shift. The base is $0.30 per cleaning workload point up to $150, independent of who wipes. Furniture footprint, wear and ease of cleaning affect the workload. The latest inspection adds 50% for any finding or takes off 25% for a clean visit with activity. A clear inspection before any guests leaves the base unchanged. This charge buys no labor and removes no dirt. Hover over Service costs in Shift plan for the breakdown. Relief, overtime and month-end asset upkeep post separately.
+
 ## Clear the kitchen and clock out
 
-Guests and kitchen work produce cleanup tickets during service. Use **Show cleanup** to filter to dishes, trash, spills and maintenance. **Show all tickets** restores the full list. A backlog lowers Cook and Chef scores by up to 18 points. Look for the deduction on those tickets. Only completing a matching cleanup ticket reduces that queue. Quality determines the size of a dish or trash batch. On plates and spills, wipe every spot in any order. There is no deadline. A quicker wash can clear more dishes and relieve the kitchen sooner. A spill ticket clears one spill. Several players can tackle large dish loads together. See the [cleanup rules](../apps/server/src/cleanup.ts) and [worked examples](ACTIVITIES.md).
+Use **Show cleanup** to filter to dishes, trash, spills and maintenance. **Show all tickets** restores the full list. While guests eat, the Dishwasher can see how many pieces are still at tables. Those pieces arrive at the sink when someone clears the table. In the meantime you can cover a teammate or take a break.
+
+Pick **Quick rack** for a small load of tableware. If there are pans, **Scrub** can handle both in one go. Large loads let several players help at once. A quicker wash can clear more pieces and relieve the kitchen sooner. There is no deadline on scrubbing or mopping. A spill ticket clears one spill. A backlog lowers Cook and Chef scores by up to 18 points. Look for the deduction on their tickets. See the [cleanup rules](../apps/server/src/cleanup.ts) and [worked examples](ACTIVITIES.md).
 
 At the scheduled end, service stops. Unfinished parties leave without a paid cover. Only outstanding cleanup remains. Each minute past close costs the restaurant $2 for the facility plus $1 per employee still clocked in, prorated by time. Hover over the shift clock to see who is still on duty and the extra cost if everyone leaves now. Clock out when finished. Relief charges $1.50 per unfinished load after the last exit. The facility stays open another 36 seconds per load for up to three minutes. The exit summary is an estimate until the final settlement.
 

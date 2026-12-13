@@ -6,18 +6,18 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase,transaction} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {payServerTip,serverTips} from "../dist/server/server-tips.js";
-import {lootOffers} from "../dist/server/shift-loot.js";
+import {earnShiftLoot,lootOffers,rewardProgress} from "../dist/server/shift-loot.js";
 
 const registry=loadContent();
 const none={tables:0,tipCents:0};
 
-function setup(t) {
+function setup(t,hours=1) {
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,4,10,15)});
   const db=createDatabase(":memory:",registry),live=new LiveService(db,registry,1,1,false,true);
   t.after(()=>{live.stop();db.close()});
   const house=db.prepare(`SELECT h.id,h.region_id,r.demand FROM restaurants h JOIN regions r ON r.id=h.region_id
     WHERE h.is_npc=1 AND h.build_width>0 ORDER BY h.id LIMIT 1`).get();
-  const shift=live.openShift(house.id,null).id;
+  const shift=live.openShift(house.id,null,1,hours).id;
   // Keep the initial, unrelated tickets off the NPC rail for this visit.
   db.prepare("UPDATE service_tasks SET created_at=? WHERE service_shift_id=?").run(Date.now()+90000,shift);
   function employee(name) {
@@ -53,6 +53,39 @@ function setup(t) {
 
 const step=(who,score=80,at=Date.now())=>({characterId:who.characterId,dutyRoleId:"server",score,at});
 
+test("Host hints spread fresh tables across free Servers and never override an earlier claim",t=>{
+  const {live,shift,a,b,table,ticket}=setup(t);
+  ticket(table(),[step(a)]);
+  const arrival=()=>{
+    const id=table();
+    live.advanceParty(id,"host-busser-arrival-dialogue");
+    return id;
+  };
+  const first=arrival();
+  const hint=(party,worker=a)=>live.view(live.snapshot(shift),worker.characterId).tasks
+    .find(t=>t.partyId===party && t.activityId==="server-contextual-greeting");
+  const job=hint(first);
+  assert.equal(job.context.assignedServerId,null);
+  assert.equal(job.context.suggestedServerId,b.characterId);
+  assert.equal(job.context.suggestedName,"John");
+  assert.equal(hint(first,b).context.suggestedServerId,b.characterId);
+  const second=arrival();
+  assert.equal(hint(second).context.suggestedServerId,a.characterId);
+  const start=Date.now();
+  const claim=ms=>({id:randomUUID(),shiftId:shift,type:"task.claim",payload:{taskId:job.id,visual:true},
+    issuedAt:start+ms,ageMs:Date.now()-start-ms});
+  t.mock.timers.tick(500);
+  const [[suggested],[earlier]]=live.resolveFrame(shift,[
+    {account:b,commands:[claim(165)]},{account:a,commands:[claim(14)]}
+  ]);
+  assert.equal(suggested.error.status,409);
+  assert.equal(earlier.result.claimed,true);
+  assert.equal(hint(first,b).context.suggestedServerId,undefined);
+  assert.equal(hint(second,b).context.suggestedServerId,b.characterId);
+  live.leave(b,shift,false);
+  assert.equal(hint(second).context.suggestedServerId,undefined);
+});
+
 test("the first click wins the greeting, the server doing most steps keeps the tip after handoff and disconnect",t=>{
   const {db,live,shift,a,b,sibling,cash,tips,base,table}=setup(t);
   const id=table(3);
@@ -60,6 +93,8 @@ test("the first click wins the greeting, the server doing most steps keeps the t
   live.simulateNpc(shift);
   let job=live.snapshot(shift).tasks.find(task=>task.partyId===id && task.activityId==="server-contextual-greeting");
   assert.ok(job);
+  const credit=who=>live.view(live.snapshot(shift),who.characterId).tasks.find(task=>task.id===job.id).context;
+  assert.equal(credit(a).assignedServerId,null);
   const start=Date.now();
   const input=(type,payload={},issuedAt=Date.now())=>({shiftId:shift,id:randomUUID(),type,
     payload:{taskId:job.id,...payload},issuedAt,ageMs:Date.now()-issuedAt});
@@ -75,6 +110,8 @@ test("the first click wins the greeting, the server doing most steps keeps the t
   const greeted=live.handleCommand(a,input("task.action",{phase:0,inputs:[greeting.target]}));
   assert.equal(greeted.completed,true);
   job=live.snapshot(shift).tasks.find(t=>t.partyId===id && t.activityId==="server-beverage-discovery");
+  assert.equal(credit(b).assignedServerId,a.characterId);
+  assert.equal(credit(b).serverName,"Maya");
   assert.equal(job.phaseCount,3);
   live.handleCommand(a,input("task.claim",{visual:true}));
   for(let phase=0;phase<job.phaseCount;phase++){
@@ -122,6 +159,14 @@ test("the first click wins the greeting, the server doing most steps keeps the t
   assert.equal(cash(a),prior+tipCents);
   assert.equal(cash(sibling),cash(a));
   assert.equal(cash(b),other);
+  // On reconnect only the winner sees the amount. Another worker can see
+  // who led a table they helped without receiving that player's finances.
+  live.join(a,shift,{kind:"employee",roleId:"server"});
+  live.join(b,shift,{kind:"employee",roleId:"server"});
+  const receipt=who=>report(who).recent.find(row=>row.unit==="server/"+id).receipt;
+  assert.deepEqual(receipt(a),{checkCents:base*3+600,percent:rate,tipCents});
+  assert.deepEqual(receipt(b),{name:"Maya"});
+  assert.equal(report(sibling),undefined);
   live.finalizeReview(id);
   payServerTip(db,id);
   live.closeShift(shift);
@@ -130,7 +175,45 @@ test("the first click wins the greeting, the server doing most steps keeps the t
   const [offer]=lootOffers(db,registry,a.characterId);
   assert.equal(offer.tipCents,tipCents);
   assert.equal(offer.basis,"tips");
-  assert.equal(offer.score,Math.floor(tipCents/100));
+  assert.equal(offer.score,Math.floor(tipCents/900));
+});
+
+test("table leads follow completed Server steps, including on an older call, without claiming any ticket",t=>{
+  const {db,live,shift,a,b,sibling,tips,table,ticket,review}=setup(t);
+  const id=table(2);
+  const key=live.createTask(shift,"server-seat-order",id,null,
+    {reorderStage:"call",menuId:"house",quantity:1,answeredAt:Date.now(),respondBy:Date.now()+75000,assignedServerId:b.characterId});
+  const read=(frame,actor)=>live.view(frame,actor.characterId).tasks.find(t=>t.id===key);
+  const check=(leader,name)=>{
+    const frame=live.snapshot(shift);
+    for(const actor of [a,b]){
+      const job=read(frame,actor);
+      assert.equal(job.state,"open");
+      assert.equal(job.context.assignedServerId,leader?.characterId??null);
+      assert.equal(job.context.serverName,name);
+      assert.equal(job.claimedByCharacterId,null);
+      assert.ok(!("tipCents" in job.context));
+    }
+    assert.ok(!("assignedServerId" in frame.tasks.find(t=>t.id===key).context));
+    assert.ok(!("assignedServerId" in read(frame,sibling).context));
+    assert.deepEqual(tips(a),none);
+    assert.deepEqual(tips(b),none);
+  };
+  // A helper who handles the greeting doesn't reserve or acquire the table.
+  ticket(id,[{...step(b,100),dutyRoleId:"owner"}],{},"server-contextual-greeting");
+  check(null,null);
+  ticket(id,[step(a,98)]);
+  check(a,"Maya");
+  ticket(id,[step(b,81)]);
+  check(a,"Maya");
+  ticket(id,[step(b,88)]);
+  check(b,"John");
+  ticket(id,[{...step(a,100),dutyRoleId:"dishwasher"}]);
+  check(b,"John");
+  review(id,5);
+  payServerTip(db,id);
+  assert.equal(tips(b).tables,1);
+  assert.deepEqual(tips(a),none);
 });
 
 test("a higher check and additional tables increase one worker's total without charging guests or the house",t=>{
@@ -156,16 +239,70 @@ test("a higher check and additional tables increase one worker's total without c
     assert.equal(progress.tables,index+1);
     assert.equal(progress.tipCents,tipCents);
     assert.equal(progress.basis,"tips");
-    assert.equal(progress.score,Math.min(100,Math.floor(tipCents/100)));
+    assert.equal(progress.score,Math.min(100,Math.floor(tipCents/900)));
     assert.equal(live.view(room,b.characterId).rewardProgress.tipCents,0);
     assert.equal(live.view(room,sibling.characterId).rewardProgress,undefined);
     assert.equal(room.rewardProgress,undefined,"private totals never mutate the shared snapshot");
   }
-  assert.ok(tipCents>10000,"the wallet keeps earning above the opportunity score cap");
+  assert.ok(tipCents>10000,"the first $100 no longer saturates the opportunity score");
   assert.equal(cash(a),initial+tipCents);
   assert.equal(cash(b),guestBalance);
   assert.equal(treasury(),before);
   assert.deepEqual(serverTips(db,shift+"-different",a.characterId),none);
+});
+
+test("Server loot uses $9 per point, then tips per actual hour worked, never time away",t=>{
+  const {db,live,shift,a,table}=setup(t,3);
+  const worker=a.characterId,party=table();
+  earnShiftLoot(db,shift,worker,"server","server",95);
+  // Place the cumulative total exactly one cent either side of each gate.
+  // The other tests exercise check settlement and the actual wallet credit.
+  const total=cents=>db.prepare(`INSERT INTO server_tips
+    (party_id,shift_id,character_id,check_cents,percent,tip_cents,created_at)
+    VALUES(?,?,?,?,20,?,?) ON CONFLICT(party_id) DO UPDATE SET
+    check_cents=excluded.check_cents,tip_cents=excluded.tip_cents`)
+    .run(party,shift,worker,cents*5,cents,Date.now());
+  const progress=()=>rewardProgress(db,shift,worker);
+  const advance=minutes=>t.mock.timers.tick(minutes*60000);
+  advance(10);
+  for(const [cents,score,purple,orange] of [
+    [10000,11,0,0],[77399,85,0,0],[77400,86,1,0],[86399,95,10,0],[86400,96,11,1],[100000,100,15,5]
+  ]){
+    total(cents);
+    const p=progress();
+    assert.equal(p.tipCents,cents);
+    assert.equal(p.scoredTipCents,cents);
+    assert.deepEqual([p.score,p.purpleChance,p.orangeChance],[score,purple,orange]);
+  }
+  total(86400);
+  advance(50);
+  assert.equal(progress().score,96);
+  live.leave(a,shift);
+  const first=lootOffers(db,registry,worker).find(o=>o.hour===1);
+  assert.equal(first.score,96);
+  advance(15);
+  live.join(a,shift,{kind:"employee",roleId:"server"});
+  advance(30);
+  assert.equal(progress().score,64);
+  assert.equal(progress().scoredTipCents,57600);
+  assert.equal(progress().tipCents,86400);
+  total(154800);
+  advance(29);
+  assert.equal(progress().score,86);
+  advance(1);
+  assert.equal(progress().hours,2);
+  assert.equal(progress().score,86);
+  assert.equal(progress().scoredTipCents,77400);
+  total(172800);
+  assert.equal(progress().score,96);
+  assert.equal(progress().scoredTipCents,86400);
+  live.leave(a,shift);
+  const offers=lootOffers(db,registry,worker);
+  assert.deepEqual(offers.find(o=>o.hour===1),first,"later work cannot reroll the first purchase");
+  const second=offers.find(o=>o.hour===2);
+  assert.equal(second.score,96);
+  assert.equal(second.tipCents,172800);
+  assert.equal(second.scoredTipCents,86400);
 });
 
 test("poor service can erase a table's tip without reversing earlier earnings",t=>{

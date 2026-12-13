@@ -50,7 +50,9 @@ export function isCleaning(kind: Kind) {
 // A pre-update save can already be on a later step. Finish that step once.
 export function phaseCount(task:Ticket,context:Record<string,unknown>){
   const kind=challengeKind(task);
+  if(context.surface)return Math.max(1,task.phase_index+1);
   if(kind==="seat" && context.seating)return Math.max(1,task.phase_index+1);
+  if(kind==="rack" && context.quickRack)return Math.max(2,task.phase_index+1);
   const meal=courseDish(context.menuId,context.course);
   if(!meal)return 3;
   let count=3;
@@ -76,6 +78,8 @@ export interface Challenge {
   ingredients?: number[];
   mix?: {parts:typeof drinks[number]["mix"],slots:number[]};
   parts?: Array<{kind:"main"|"side"|"garnish"|"plate"|"drink"|"tray",label:string,plate:number}>;
+  surface?:string;
+  surfaceName?:string;
   scrubRadius?: number;
   senseRank?: number;
   senseRoll?: number;
@@ -209,7 +213,7 @@ function judgeCleaning(challenge: Challenge, inputs: unknown, elapsed: number) {
   // more densely must not increase the time budget. There is no cutoff.
   const work = (dots.length>35 ? Math.ceil(dots.length/9) : dots.length) * 500;
   const modifier = Math.round(8*work / (work + Math.max(0, elapsed)));
-  return {success:true, modifier, softened:false, outcome:challenge.kind==="scrub" ? "Plate clean" : "Spill cleared"};
+  return {success:true, modifier, softened:false, outcome:challenge.surface?"Station clean":challenge.kind==="scrub" ? "Scrubbed clean" : "Spill cleared"};
 }
 
 // One to three ingredients on a 960 × 440 board. The ingredient, ticket and
@@ -360,7 +364,8 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
     const sequence = dirtSpots(hash, phase);
     const scrubRadius = 32 + 8*Math.min(3, Math.max(0, Number(context.visualScrubRank ?? 0)));
     return {kind, seed, variant, target:sequence[0]!, sequence, scrubRadius, tolerance:0, timeLimitMs:0,
-      assist:kind==="spill"?"Sweep the mop over every wet patch.":"Scrub away all the food, including the edges."};
+      ...(context.surface?{surface:String(context.surface),surfaceName:String(context.surfaceName)}:{}),
+      assist:context.surface?"Wipe away every mark.":kind==="spill"?"Sweep the mop over every wet patch.":"Scrub away all the food, including the edges."};
   }
   const recipe = ticketRecipe(context,phase,task);
   const rival = isRivalryMetadata(context.rivalry) && context.rivalry.status === "active" ? context.rivalry : null;

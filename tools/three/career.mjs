@@ -48,6 +48,10 @@ const ws=attachRealtime(server,db,live);
 server.listen(0,"127.0.0.1");
 await once(server,"listening");
 if(test){
+  // Allow time to photograph the owner's voluntary cover before an NPC
+  // completes the real opening handoff in the disposable test restaurant.
+  const workMs=live.npcWorkMs.bind(live);
+  live.npcWorkMs=task=>task.activity_id==="manager-lineup-deployment"?120000:workMs(task);
   // Fast-forward the disposable profile to the end of prep or the loot
   // threshold. Leave the closing deadline and the production clock alone.
   live.on("snapshot",function workedHour(id,snapshot){

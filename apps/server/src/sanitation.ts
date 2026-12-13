@@ -1,0 +1,135 @@
+import {randomInt} from "node:crypto";
+import {transaction} from "./database.js";
+import type {Database} from "./types.js";
+import {PREP_MS} from "./shift-prep.js";
+
+const surfaces={
+  prep:{name:"Prep counter",mess:"Food scraps",limit:28},
+  pass:{name:"Kitchen pass",mess:"Sauce splashes",limit:30},
+  drinks:{name:"Drink station",mess:"Sticky rings",limit:24},
+  floor:{name:"Dining floor",mess:"Footprints",limit:76},
+  grill:{name:"Grill",mess:"Grease",limit:24},
+  sink:{name:"Dish station",mess:"Residue",limit:14},
+  host:{name:"Host stand",mess:"Fingerprints",limit:42},
+} as const;
+type Station=keyof typeof surfaces | `chairs:${string}`;
+type Row={restaurant_id:string;station:Station;label:string;uses:number};
+type Inspection={at:number;findings:string[];change:number;score:number};
+type Shift={id:string;restaurant_id:string;opened_at:number;closes_at:number};
+type Offer=(station:Station,name:string)=>void;
+const HOUR=3600000;
+const area=(key:Station,label="")=>key.startsWith("chairs:")
+  ? {name:label+" chairs",mess:"Crumbs",limit:14}
+  : surfaces[key as keyof typeof surfaces];
+const loss=(key:Station,uses:number)=>Math.min(3,Math.floor(uses/area(key).limit))*2;
+
+export function inUse(db:Database,id:string,station:unknown){
+  if(typeof station!=="string" || !station.startsWith("chairs:"))return false;
+  const table=station.slice(7);
+  return !!db.prepare(`SELECT 1 FROM party_tables pt JOIN parties p ON pt.party_id=p.id
+    WHERE p.service_shift_id=? AND pt.object_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'
+    UNION ALL SELECT 1 FROM training_tables WHERE service_shift_id=? AND object_id=? LIMIT 1`)
+    .get(id,table,id,table);
+}
+
+export function chairLoss(db:Database,house:string,tableObjectId:string){
+  const key=`chairs:${tableObjectId}` as const;
+  const r=db.prepare("SELECT uses FROM station_soil WHERE restaurant_id=? AND station=?").get(house,key);
+  return loss(key,Number(r?.uses??0));
+}
+
+function report(db:Database,id:string):Inspection|undefined {
+  const row=db.prepare(`SELECT result_json FROM sanitation_visits
+    WHERE shift_id=? AND visited_at IS NOT NULL ORDER BY hour DESC LIMIT 1`).get(id);
+  return row?JSON.parse(String(row.result_json)):undefined;
+}
+
+// A visit changes only the house's normal cleaning invoice. If inspectors
+// return on a long shift, the latest result replaces the previous one.
+export function inspectionCleaning(db:Database,id:string,base:number){
+  const delta=report(db,id)?.change??0;
+  return Math.round(base*(100+delta)/100);
+}
+
+function rows(db:Database,house:string){
+  return db.prepare("SELECT * FROM station_soil WHERE restaurant_id=? ORDER BY station").all(house) as Row[];
+}
+export function sanitationState(db:Database,house:string,id:string){
+  const stations=rows(db,house).map(r=>{
+    const {name,mess}=area(r.station,r.label);
+    return {key:r.station,name,mess,loss:loss(r.station,r.uses)};
+  }).filter(s=>s.loss>0).sort((a,b)=>b.loss-a.loss);
+  return {stations,visit:report(db,id)??null};
+}
+
+// Open the same work on the next booking. A removed table takes its dirt with it.
+export function reopenSurfaces(db:Database,house:string,offer:Offer){
+  for(const r of rows(db,house)){
+    if(r.station.startsWith("chairs:") && !db.prepare("SELECT 1 FROM object_instances WHERE id=? AND restaurant_id=?")
+        .get(r.station.slice(7),house)){
+      wipeStation(db,house,r.station);
+      continue;
+    }
+    if(loss(r.station,r.uses))offer(r.station,area(r.station,r.label).name);
+  }
+}
+
+export function useStation(db:Database,house:string,station:Station,offer:Offer,amount=1,label=""){
+  if(!(amount>0))return;
+  const row=db.prepare(`INSERT INTO station_soil(restaurant_id,station,uses,label) VALUES (?,?,?,?)
+    ON CONFLICT(restaurant_id,station) DO UPDATE SET uses=uses+excluded.uses,label=excluded.label RETURNING uses`)
+    .get(house,station,amount,label)!;
+  const uses=Number(row.uses),prior=loss(station,uses-amount),delta=loss(station,uses)-prior;
+  if(!delta)return;
+  db.prepare("UPDATE restaurants SET sanitation=MAX(0,sanitation-?) WHERE id=?").run(delta,house);
+  if(!prior)offer(station,area(station,label).name);
+}
+
+export function wipeStation(db:Database,house:string,station:Station){
+  const row=db.prepare("DELETE FROM station_soil WHERE restaurant_id=? AND station=? RETURNING uses")
+    .get(house,station);
+  if(!row)return 0;
+  const recover=loss(station,Number(row.uses));
+  const before=Number(db.prepare("SELECT sanitation FROM restaurants WHERE id=?").get(house)!.sanitation);
+  const restored=Math.min(100-before,recover);
+  db.prepare("UPDATE restaurants SET sanitation=sanitation+? WHERE id=?").run(restored,house);
+  return restored;
+}
+
+// Only the server ever sees the schedule. One draw for each booked hour.
+// Storing a null appointment is deliberate. Reconnecting cannot reroll it.
+export function inspectionTick(db:Database,shift:Shift,now:number){
+  if(now<shift.opened_at || now>=shift.closes_at)return false;
+  const hour=Math.floor((now-shift.opened_at)/HOUR);
+  const start=shift.opened_at+hour*HOUR;
+  let slot=db.prepare("SELECT due_at,visited_at FROM sanitation_visits WHERE shift_id=? AND hour=?").get(shift.id,hour);
+  if(!slot){
+    const earliest=start+(hour===0?PREP_MS:0);
+    const end=Math.min(start+HOUR,shift.closes_at);
+    const due=end>earliest && randomInt(100)<65 ? randomInt(earliest,end) : null;
+    slot=db.prepare("INSERT INTO sanitation_visits(shift_id,hour,due_at) VALUES(?,?,?) RETURNING due_at,visited_at")
+      .get(shift.id,hour,due)!;
+  }
+  if(slot.visited_at!==null || slot.due_at===null || now<Number(slot.due_at))return false;
+  return transaction(db,()=>{
+    const state=sanitationState(db,shift.restaurant_id,shift.id);
+    const findings:string[]=[];
+    for(const s of state.stations)if(s.loss>=4)findings.push(s.name);
+    // A fresh spill or an ordinary working rack does not fail an inspection.
+    const outstanding=db.prepare(`SELECT DISTINCT json_extract(context_json,'$.cleanup') issue
+      FROM service_tasks WHERE service_shift_id=? AND state IN ('open','claimed') AND created_at<=?
+      AND json_extract(context_json,'$.cleanup') IN ('spills','maintenance','trash')`).all(shift.id,now-30000);
+    for(const r of outstanding){
+      if(r.issue==="spills")findings.push("Unresolved spill");
+      if(r.issue==="maintenance")findings.push("Unresolved repair");
+      if(r.issue==="trash" && Number(db.prepare("SELECT trash FROM shift_cleanup WHERE shift_id=?").get(shift.id)?.trash)>=24)
+        findings.push("Overflowing waste");
+    }
+    const score=Number(db.prepare("SELECT sanitation FROM restaurants WHERE id=?").get(shift.restaurant_id)!.sanitation);
+    const active=db.prepare("SELECT 1 FROM parties WHERE service_shift_id=? LIMIT 1").get(shift.id);
+    const change=findings.length?50:active?-25:0;
+    const visit:Inspection={at:now,findings,change,score};
+    return !!db.prepare(`UPDATE sanitation_visits SET visited_at=?,result_json=?
+      WHERE shift_id=? AND hour=? AND visited_at IS NULL`).run(now,JSON.stringify(visit),shift.id,hour).changes;
+  });
+}

@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { newId, transaction } from "./database.js";
 import { mains,restaurantMenu } from "./menu.js";
 import {forecast,audience} from "./menu-demand.js";
-import {PREP_MS} from "./shift-prep.js";
+import {PREP_MS,seatingNow} from "./shift-prep.js";
 import type {ContentRegistry} from "./content.js";
 import {expirePrep,pantry,produce,storeIngredient,meatDates,pullIngredients} from "./pantry.js";
 import { ApiError, type Database } from "./types.js";
@@ -259,9 +259,9 @@ export function stockAlert(db:Database,house:string,shift:string,character:strin
   if(free>5){
     if(!canOrder && !db.prepare(`SELECT 1 FROM shift_presences WHERE service_shift_id=? AND character_id=?
       AND role_id='manager' AND kind='employee' AND left_at IS NULL`).get(shift,character))return undefined;
-    const session=db.prepare(`SELECT opened_at,closes_at FROM service_shifts WHERE id=? AND service_mode='open'
+    const session=db.prepare(`SELECT opened_at,closes_at,seating_limit,last_seating_minutes FROM service_shifts WHERE id=? AND service_mode='open'
       AND seating_limit>0`).get(shift);
-    if(!session)return undefined;
+    if(!session || !seatingNow(session).seatingLimit)return undefined;
     const now=Date.now();
     const lookback=Math.min(600000,now-Number(session.opened_at)-PREP_MS);
     if(lookback<180000)return undefined;
@@ -271,7 +271,7 @@ export function stockAlert(db:Database,house:string,shift:string,character:strin
       AND activity_id='cook-heat-control' AND party_id IS NOT NULL AND created_at>=?`).get(shift,now-lookback)!.n);
     if(demand<3)return undefined;
     minutesLeft=Math.ceil(free*lookback/demand/60000);
-    if(now+(minutesLeft+3)*60000>=Number(session.closes_at))return undefined;
+    if(now+(minutesLeft+3+Number(session.last_seating_minutes))*60000>=Number(session.closes_at))return undefined;
   }
   return {free,canOrder,minutesLeft,instant:firstOrder(db,house),
     canPrep:whole.some(row=>row.units>0 && canUse.some(c=>c.protein===row.protein))};

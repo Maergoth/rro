@@ -13,7 +13,10 @@ node tools/playtest/dish-solo.mjs --midday
 node tools/playtest/dish-solo.mjs --cover
 node tools/playtest/crew.mjs --rush --full
 node tools/playtest/crew.mjs --rush --full --paced
-node --test tests/cleanup.test.mjs tests/shift-loot.test.mjs
+node tools/playtest/crew.mjs --full --paced --visit
+node --test tests/cleanup.test.mjs tests/reorders.test.mjs
+node tools/three/closing-fixture.mjs --mixed --render
+node tools/three/surface-art-fixture.mjs --render
 ```
 
 Add `--trace` to either solo time to log all claims and actions. I joined the Bellwether as its sole human Dishwasher on January 7 at local noon or 5 pm. I walked to work, put three points into Stamina, two into Dexterity and one into Deep Scrub, then borrowed the house nozzle. Only employment was arranged in advance. NPCs ran the other stations. With only one restaurant open to the regional pool, this is a high demand stress test. The five-person crew runs use a player business with a prep window, supplies and a real clock-in for each role.
@@ -42,10 +45,29 @@ In the five-person dinner run I took my first scrub at 5:53. I completed 126 job
 
 The client check in [closing-fixture.mjs](../../tools/three/closing-fixture.mjs) also verified that a Server can opt in, find a physical spill and host complaint, finish two dishes and clock out without changing jobs. The focused tests cover parallel claims, handoffs, relief, disconnects, repeated settlement and month end.
 
-## What to try next
+## Follow-up playtest
+
+**A quiet shift now has a rack decision.** The sink can be empty while tables still hold dishes. At the three-table lunch, 226 guests came through and the queue never exceeded 23 pieces. The old automatic rack required 25. The Dishwasher chose 18 quick racks, the first at 6:57, and scrubbed 63 mixed loads. Across the whole hour the kitchen lost zero points to the backlog. The player had 1,620 seconds without an assigned action. Breaks and optional cover remain part of the role.
+
+The shared rehearsal booked an inspection to exercise sanitation. The Dishwasher cleared 29 actual surfaces at lunch. During a separate dinner with cover the Dishwasher cleared two while the rest of the crew helped. At that visit the inspector found no outstanding issues. With the crew instructed to skip wipes, the inspector found dirty chairs at two tables, the grill and the sink. These are separate simulated shifts. The solo script deliberately excludes elective wipes to isolate the dish queue.
+
+| Solo Bellwether runs with cover | Guests | Scrubs | Racks (quick) | Pans scrubbed | Seconds with a kitchen deduction | Peak deduction | Overtime | Charged | Relief estimate |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Noon before this change | 736 | 63 | 43 (0) | untracked | 158 | 5 | 12 s | $0.60 | $5.40 |
+| Noon after | 738 | 69 | 36 (4) | 316 | 236 | 4 | 36 s | $1.80 | $8.10 |
+| Dinner after | 868 | 70 | 50 (6) | 403 | 847 | 8 | 10 s | $0.50 | $2.70 |
+
+Both final solo runs ended at 99 quality with no open incidents. High-throughput kitchens kept producing pans, so the simulated worker usually chose to scrub. The new timing can leave more for last call. The noon shift ended with 19 dirty pieces, 17 waste items and a spill. Staying for 36 seconds saved $6.30. These runs exercise scoring and timing with mostly ideal inputs. They don't establish human workload or fun.
+
+A previous dinner exposed a pricing mistake. The relief crew had 29 dishes including two pans and two waste items. It quoted a single rack and a waste load. The corrected quote is $8.10 for a 24-piece scrub, a rack for the last five pieces and a waste load. A focused test checks the difference between 24 and 29 dirty pieces with the same two pans.
+
+**Hands-on checks for the next tester**
+
+1. See the [mixed load](../../artwork/review/career-dish-choice.png) as a Server covering at close. Eight pieces fit the [quick rack](../../artwork/review/career-dish-rack.png). Confirm the three [cooked-on pans](../../artwork/review/career-dish-pan.png) still need a scrub and clock out after finishing them. Choose Scrub first on a second run and check that a good wash can clear all 11 pieces.
+2. Claim a scrub, finish one round and return it. A teammate should resume the next round. If a rack clears an entire load before a teammate starts, the extra ticket should disappear.
+3. During a quiet period, use the count of tableware still with diners to decide whether to cover a table reset or prep. Check whether the first sign of a new load is clear while doing another job.
+4. Compare the [eight work areas](../../artwork/review/career-sanitation-areas.png). The fixture sends Godot's actual input receipts back to the server judge. The work area should be identifiable even without its label.
+
+## Workflow references
 
 Real dish crews return clean ware, clear waste, mop and sometimes help with prep. The [National Restaurant Association's job descriptions](https://restaurant.org/education-and-resources/learning-center/workforce-engagement/restaurant-industry-job-descriptions) support that mix. [Hobart's workflow guide, page 4](https://warewash.hobartcorp.com/hubfs/24-IFEG-0049_Hobart-K-12-Guidebook_DIGITAL.pdf?hsLang=en#page=4) separates incoming soil from outgoing clean ware. Its [operations case study](https://blog.hobartcorp.com/blog/improving-the-productivity-efficiency-of-your-kitchen) illustrates the cost of running partial loads. The [machine manual, page 29](https://www.hobartcorp.com/sites/default/files/webdam-assets/CLeN%20Dishwasher%20Instruction%20Man%20Eng%20Frn%20Spn%20F47607%20%2811-21%29.pdf#page=29) identifies work left after the final wash.
-
-1. Give the first worker a rack choice on an ordinary load. Let a quick rack handle lightly soiled pieces and leave stuck food for the scrubber. Keep one queue. Verify no dish earns credit twice.
-2. When the pit is quiet, offer a nearby table reset or ingredient prep beside the rack. Show the incoming dirty count and let the player decline. Measure how often a helper returns before the kitchen loses a point.
-3. Show the clean stack reaching the pass when the kitchen recovers. Test a final machine clean only when that machine ran. Keep the existing closing estimate and test whether the crew can identify the cheapest way home without opening a separate panel.

@@ -72,6 +72,9 @@ func receipt(id: String,result: Dictionary) -> void:
 	hide_at=Time.get_ticks_msec()+630
 	var text:="Confirmed"
 	if result.get("sent"):text="Message sent"
+	elif result.get("scheduled"):
+		var minutes:=int(result.get("lastSeatingMinutes",0))
+		text="Stop seating %d min before close"%minutes if minutes else "Automatic stop off"
 	elif result.has("seatingLimit"):text={0:"New arrivals paused",3:"Up to three parties",8:"Seating open"}[int(result.seatingLimit)]
 	elif result.has("muted"):text="Player muted" if result.muted else "Player unmuted"
 	elif result.get("completed"):text="Ticket complete"
@@ -84,6 +87,9 @@ func receipt(id: String,result: Dictionary) -> void:
 	caption(text)
 
 func rejected(_id: String,message: String) -> void:
+	if RroRealtimeClient.claim_race(_id,message):
+		caption("Ticket picked up by the crew" if message!="Available task not found." else "Ticket already cleared")
+		return
 	if message in ["A coworker already owns this task.","A coworker owns this task."]:
 		message="A teammate took this ticket first."
 	elif message=="Available task not found.":message="This ticket is no longer available."

@@ -3,6 +3,31 @@ import {transaction} from "./database.js";
 import {ApiError,type Database} from "./types.js";
 
 export const PREP_MS=5*60_000;
+
+// Derive the cutoff from the booking itself. This protects the interval
+// between ticks and survives a restart without another timer or cron job.
+export function seatingNow(shift:Record<string,unknown>,now=Date.now()){
+  const lastSeatingMinutes=Number(shift.last_seating_minutes??0);
+  const lastSeatingReached=lastSeatingMinutes>0 && now>=Number(shift.closes_at)-lastSeatingMinutes*60_000;
+  return {seatingLimit:lastSeatingReached?0:Number(shift.seating_limit),lastSeatingMinutes,lastSeatingReached};
+}
+
+export function changeSeating(db:Database,shift:Record<string,unknown>,payload:Record<string,unknown>,at:number){
+  const {limit,lastSeatingMinutes:stop}=payload;
+  const current=seatingNow(shift,at);
+  if(limit===undefined && stop===undefined || limit!==undefined && limit!==0 && limit!==3 && limit!==8)
+    throw new ApiError(400,"Choose open, paced or paused seating.");
+  if(stop!==undefined && stop!==0 && stop!==2 && stop!==5)
+    throw new ApiError(400,"Stop seating two or five minutes before close, or turn it off.");
+  // Clearing the schedule after it fires leaves the doors paused until
+  // the lead explicitly reopens them. A manual reopening cancels the cutoff.
+  const cap=limit??current.seatingLimit;
+  const minutes=stop??(current.lastSeatingReached && cap>0?0:current.lastSeatingMinutes);
+  db.prepare("UPDATE service_shifts SET seating_limit=?,last_seating_minutes=?,version=version+1 WHERE id=?")
+    .run(cap,minutes,String(shift.id));
+  const result=seatingNow({...shift,seating_limit:cap,last_seating_minutes:minutes},at);
+  return {...result,scheduled:stop!==undefined};
+}
 type Shift={id:string;restaurant_id:string;state:string;opened_at:number;closes_at:number;service_mode:string};
 
 // Calendar allowance follows the shift's start, even if prep spans midnight.

@@ -27,6 +27,7 @@ var staff_hub
 var current_floor: RestaurantFloor
 var current_task_panel: TaskPanel
 var prep_strip
+var sanitation_button
 var portion_button: Button
 var portion_board
 var egg_timer
@@ -68,7 +69,8 @@ func _ready() -> void:
 	add_child(api)
 	api.request_failed.connect(func(msg: String) -> void: show_status(msg); log_debug("[API] " + msg))
 	realtime = RroRealtimeClient.new()
-	realtime.command_rejected.connect(func(_id: String,_message: String):sound.play_effect("miss"))
+	realtime.command_rejected.connect(func(_id: String,_message: String):
+		if not RroRealtimeClient.claim_race(_id,_message):sound.play_effect("miss"))
 	add_child(realtime)
 	realtime.snapshot_received.connect(on_realtime_snapshot)
 	realtime.command_acknowledged.connect(on_command_ack)
@@ -76,7 +78,7 @@ func _ready() -> void:
 		if is_instance_valid(care_window) and care_window.command==id:care_window.close()
 		if is_instance_valid(guest_orders) and guest_orders.pending==id:guest_orders.failed()
 		if is_instance_valid(activity_window):activity_window.reject_input(id)
-		show_status(msg)
+		if not RroRealtimeClient.claim_race(id,msg):show_status(msg)
 		log_debug("[WS] "+msg))
 	realtime.realtime_error.connect(func(msg: String):
 		if is_instance_valid(care_window):care_window.close()
@@ -250,6 +252,7 @@ func clear_screen() -> void:
 	social=null
 	current_task_panel = null
 	prep_strip = null
+	sanitation_button = null
 	portion_button = null
 	portion_board = null
 	egg_timer = null
@@ -686,6 +689,9 @@ func show_shift() -> void:
 		menu.pressed.connect(open_menu.bind(current_restaurant_id))
 		strip.add_child(menu)
 	if presence_kind=="employee":
+		sanitation_button=preload("res://scripts/sanitation.gd").new()
+		strip.add_child(sanitation_button)
+		sanitation_button.setup(self,latest_snapshot)
 		portion_button=Button.new()
 		portion_button.name="PortionMeat"
 		portion_button.tooltip_text="Slice meat and ingredients before the rush. Check remaining packs and freshness."
@@ -799,6 +805,7 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	refresh_portions(snapshot)
 	if is_instance_valid(social):social.sync(snapshot)
 	if is_instance_valid(prep_strip):prep_strip.refresh(snapshot)
+	if is_instance_valid(sanitation_button):sanitation_button.refresh(snapshot)
 	if is_instance_valid(egg_timer):egg_timer.refresh(snapshot)
 	if is_instance_valid(training_button):training_button.disabled=snapshot.shift.state!="open"
 	if snapshot.shift.state!="open" and is_instance_valid(staff_hub) and staff_hub.training_shift:
@@ -809,7 +816,7 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 		refresh_service_clock()
 		var progress=snapshot.get("rewardProgress")
 		if presence_kind=="employee" and progress:
-			var source: String="%d tables   ·   Each dollar in tips adds 1 point, up to 100."%progress.tables if progress.basis=="tips" else "Your loot score comes from the quality of your work."
+			var source: String="%d tables   ·   Earn 1 point per $9 in tips. After an hour, use tips per hour."%progress.tables if progress.basis=="tips" else "Your loot score comes from the quality of your work."
 			shift_label.tooltip_text=source+"\nEach full hour adds an offer. Epic %d%%   ·   Legendary %d%%"%[progress.purpleChance,progress.orangeChance]
 		if snapshot.shift.state=="closing":
 			var people: Array=[]

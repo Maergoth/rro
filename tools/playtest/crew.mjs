@@ -1,4 +1,4 @@
-// npm run build:server && node tools/playtest/crew.mjs [--rush] [--full] [--paced | --adaptive] [--cover]
+// npm run build:server && node tools/playtest/crew.mjs [--rush] [--full] [--paced | --adaptive] [--cover] [--two-servers] [--visit] [--neglect]
 // Run in its own process. No sockets, save directory or live clock changes.
 // Each policy receives its own filtered player view before anyone acts.
 // All players submit, then the real shared frame resolver and simulation run.
@@ -16,14 +16,16 @@ import {train} from "../../dist/server/training.js";
 import {visualAnswer} from "../../tests/visual-inputs.mjs";
 import {choose as kitchen} from "./kitchen-plan.mjs";
 import {choose as service} from "./service-plan.mjs";
-import {choose as dish} from "./dish-plan.mjs";
+import * as pit from "./dish-plan.mjs";
 
 const rush=process.argv.includes("--rush"),full=process.argv.includes("--full");
 const paced=process.argv.includes("--paced");
 const adaptive=process.argv.includes("--adaptive");
 assert.ok(!(adaptive && paced),"Choose one owner policy.");
 const cover=process.argv.includes("--cover");
-const name=(rush?"rush":"lunch")+(full?"-full":"")+(paced?"-paced":adaptive?"-adaptive":"")+(cover?"-cover":"");
+const visit=process.argv.includes("--visit"),neglect=process.argv.includes("--neglect");
+const two=process.argv.includes("--two-servers");
+const name=(rush?"rush":"lunch")+(full?"-full":"")+(paced?"-paced":adaptive?"-adaptive":"")+(cover?"-cover":"")+(two?"-two-servers":"")+(visit?"-visit":"")+(neglect?"-neglect":"");
 const regionId="us-mid-atlantic";
 mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,rush?22:16)});
 const reg=loadContent(),db=createDatabase(":memory:",reg);
@@ -33,36 +35,24 @@ const trace=[],workers=[],outcomes={},errors={};
 const log=(second,role,...args)=>trace.push([second,role,...args]);
 const rolePlan=role=>({view})=>view.tasks.filter(t=>t.ownerRoleId===role && t.state==="open")
   .sort((a,b)=>b.priority-a.priority || a.createdAt-b.createdAt)[0];
-function player(role,choose){
-  const username="Team"+role.replace("-","");
+function player(role,choose,key=role){
+  const username="Team"+key.replace("-","");
   const {account}=signup(db,reg,{username,email:username+"@example.invalid",displayName:username,password:randomUUID()+"9A"});
   const me=account.characterId;
   train(db,reg,me,{starter:true,points:1,skills:[reg.roleById.get(role).skills[4].id],
     strengths:["dexterity","charisma","stamina","intellect","luck"]});
-  const stats=outcomes[role]={claims:0,steps:0,misses:0,finished:0,idle:0,activities:{}};
-  const worker={account,role,choose,stats,me,waitUntil:0};
+  const stats=outcomes[key]={lostClaims:0,claims:0,steps:0,misses:0,finished:0,idle:0,activities:{}};
+  const worker={account,role,key,index:workers.length,choose,stats,me,waitUntil:0};
   workers.push(worker);
   return worker;
 }
-// A working owner leaves the first few seconds to the assigned player, then
-// runs hot food, seats guests, checks back and clears a backed-up station.
-// Never read pending claims, unsensed requests or a coworker's policy.
-const budgets=rolePlan("owner");
-const owner=player("owner",state=>{
-  const budget=budgets(state);
-  if(budget || !cover)return budget;
-  const {view}=state;
-  const help=["server-delivery-seat-match","server-beverage-discovery","server-contextual-greeting",
-    "server-seat-order","server-two-bite-check","host-busser-arrival-dialogue","host-busser-reset-sequence",
-    "server-dessert-check-read","chef-plate-inspection","cook-knife-prep","dishwasher-soil-treatment"];
-  return view.tasks.filter(t=>t.state==="open" && help.includes(t.activityId)
-    && view.serverTime-t.createdAt>=4000 && (!t.context.cleanup || view.cleanup.penalty>0))
-    .sort((a,b)=>a.dueAt-b.dueAt || help.indexOf(a.activityId)-help.indexOf(b.activityId))[0];
-});
+// A working owner takes only the offer actually visible on the board.
+const owner=player("owner",rolePlan("owner"));
 player("host-busser",rolePlan("host-busser"));
 player("server",service);
 player("cook",kitchen);
-player("dishwasher",dish);
+player("dishwasher",pit.choose);
+if(two)player("server",service,"server2");
 const house=foundRestaurant(db,reg,owner.account,{name:"The Five Covers",regionId,finance:true});
 for(const w of workers.slice(1))db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES (?,?,?,?,?,?)")
   .run(randomUUID(),w.me,house.id,regionId,w.role,Date.now());
@@ -75,19 +65,25 @@ for(const w of workers)live.join(w.account,shiftId,{kind:"employee",roleId:w.rol
 const time=()=>Date.now()-shift.openedAt;
 function packet(w,view,second){
   const send=(type,payload,when=time()+310)=>({id:randomUUID(),shiftId,type,payload,issuedAt:shift.openedAt+when});
-  if(w===owner && (paced || adaptive) && second===close-120)return [send("shift.seating",{limit:0})];
   if(w===owner && adaptive && view.shift.seatingLimit===8 && view.stockAlert?.minutesLeft){
-    log(second,w.role,"forecast",view.stockAlert.free,view.stockAlert.minutesLeft);
+    log(second,w.key,"forecast",view.stockAlert.free,view.stockAlert.minutesLeft);
     return [send("shift.seating",{limit:3})];
   }
   if(w.waitUntil>time()+999)return [];
   const mine=view.tasks.find(t=>t.claimedByCharacterId===w.me);
   if(!mine){
     w.pan=null;
-    const t=w.choose({view,me:w.me,second,last:w.last});
+    const suggestion=view.tasks.find(t=>t.id===view.support?.id);
+    const t=w.choose({view,me:w.me,second,last:w.last}) ??
+      (w===owner && cover && (!neglect || !suggestion?.context.surface) ||
+        w.role==="dishwasher" && !neglect && suggestion?.context.surface ? suggestion : undefined);
     if(!t){w.stats.idle++;return [];}
     assert.ok(view.tasks.some(v=>v.id===t.id),"Policy must choose an available ticket");
-    return [send("task.claim",{taskId:t.id,visual:true})];
+    // Give each worker a different reaction time per second. Packet order
+    // must not make the first role listed win every simultaneous contest.
+    const offset=180+((second*137+(w.index*241))%601);
+    const option=w.role==="dishwasher"?pit.claim?.({view,task:t,me:w.me,second}):undefined;
+    return [send("task.claim",{taskId:t.id,visual:true,...option},time()+offset)];
   }
   const payload={taskId:mine.id,phase:mine.phaseIndex};
   if(w.release)return [send("task.release",payload)];
@@ -108,8 +104,9 @@ function packet(w,view,second){
 function receipt(w,cmd,response,activity,second){
   const {result:r,error}=response;
   if(error){
+    if(cmd.type==="task.claim")w.stats.lostClaims++;
     errors[error.message]=(errors[error.message]??0)+1;
-    log(second,w.role,cmd.type,activity,error.message);
+    log(second,w.key,cmd.type,activity,error.message);
     w.release=cmd.type==="kitchen.start" || cmd.type==="task.action";
     w.pan=null;
     return;
@@ -119,14 +116,14 @@ function receipt(w,cmd,response,activity,second){
   w.since=cmd.issuedAt-shift.openedAt;
   w.waitUntil=0;
   if(cmd.type==="shift.seating"){
-    log(second,w.role,"seating",r.seatingLimit);
+    log(second,w.key,"seating",r.seatingLimit);
   }else if(cmd.type==="task.claim"){
     w.stats.claims++;
-    log(second,w.role,"claim",activity,r.challenge?.kind);
+    log(second,w.key,"claim",activity,r.challenge?.kind);
   }else if(cmd.type==="kitchen.start"){
     w.pan=w.heat;
     w.waitUntil=w.since+Math.ceil(r.panScale*w.pan.target);
-    log(second,w.role,"heat",activity,w.waitUntil-w.since);
+    log(second,w.key,"heat",activity,w.waitUntil-w.since);
   }else if(cmd.type!=="task.release"){
     w.pan=null;
     w.stats.steps++;
@@ -135,7 +132,7 @@ function receipt(w,cmd,response,activity,second){
       w.stats.finished++;
       w.stats.activities[activity]=(w.stats.activities[activity]??0)+1;
     }
-    log(second,w.role,activity,r.score,r.outcome,r.completed?r.handoff??"done":"next");
+    log(second,w.key,activity,r.score,r.outcome,r.completed?r.handoff??"done":"next");
   }
 }
 function advance(){
@@ -151,30 +148,35 @@ try{
   assert.equal(delivery.receipt.totalCents,cart.totalCents);
   assert.equal(delivery.receipt.instant,true);
   log(0,"owner","first order",cart);
-  if(paced)live.handleCommand(owner.account,{id:randomUUID(),type:"shift.seating",shiftId,payload:{limit:3}});
+  if(paced || adaptive)live.handleCommand(owner.account,{id:randomUUID(),type:"shift.seating",shiftId,
+    payload:{limit:paced?3:8,lastSeatingMinutes:2}});
+  if(visit)db.prepare("INSERT INTO sanitation_visits(shift_id,hour,due_at) VALUES(?,0,?)")
+    .run(shiftId,shift.openedAt+(full?1800:460)*1000);
   for(let i=0;i<300;i++){
     if(i%45===0)for(const w of workers)live.heartbeat(w.account,shiftId);
     advance();
   }
-  let peak=0,peakPenalty=0,ending=0;
+  let peak=0,peakPenalty=0,ending=0,pressureSeconds=0,runout=0;
   for(let second=300;second<close+500;second++){
     const state=live.snapshot(shiftId);
     if(state.shift.state==="closed"){ending=second;break;}
     peak=Math.max(peak,state.cleanup.dishes);
     peakPenalty=Math.max(peakPenalty,state.cleanup.penalty);
+    if(state.cleanup.penalty>0)pressureSeconds++;
     const closing=state.shift.state==="closing";
     const packets=[],acting=[];
     for(const w of workers){
       if(w.out)continue;
       if(closing && (w.role!=="dishwasher" || !state.tasks.some(t=>t.context.cleanup))){
         live.leave(w.account,shiftId);
-        log(second,w.role,"clock out");
+        log(second,w.key,"clock out");
         w.out=true;
         continue;
       }
       if(second%30===0)live.heartbeat(w.account,shiftId);
       if(w.waitUntil>time()+999)continue;
       const view=live.view(state,w.me);
+      if(w===owner && !closing && view.stockAlert?.free===0)runout++;
       const commands=packet(w,view,second);
       if(commands.length){
         packets.push({account:w.account,commands});
@@ -194,11 +196,21 @@ try{
   }
   const parties=db.prepare("SELECT state, COUNT(*) n, sum(size) covers FROM parties WHERE service_shift_id=? GROUP BY state").all(shiftId);
   const reviews=db.prepare("SELECT COUNT(*) n, round(avg(rating),2) average FROM restaurant_reviews WHERE restaurant_id=?").get(house.id);
-  const summary={name,close,ending,parties,reviews,peak,peakPenalty,outcomes,errors,
+  const tips=workers.filter(w=>w.role==="server").map(w=>({server:w.key,...db.prepare(
+    "SELECT COUNT(*) tables,COALESCE(SUM(tip_cents),0) cents FROM server_tips WHERE character_id=? AND shift_id=?"
+  ).get(w.me,shiftId)}));
+  const surfaces=db.prepare(`SELECT state,count(*) n FROM service_tasks WHERE service_shift_id=?
+    AND json_extract(context_json,'$.surface') IS NOT NULL GROUP BY state`).all(shiftId);
+  const inspection=JSON.parse(db.prepare("SELECT result_json FROM sanitation_visits WHERE shift_id=?").get(shiftId)?.result_json??"null");
+  const sanitation=db.prepare("SELECT sanitation FROM restaurants WHERE id=?").get(house.id).sanitation;
+  const guests=db.prepare(`SELECT count(*) diners,COUNT(DISTINCT CASE WHEN g.chair_noticed THEN g.party_id END) complaints
+    FROM guest_standards g JOIN parties p ON p.id=g.party_id WHERE p.service_shift_id=?`).get(shiftId);
+  const summary={name,surfaces,inspection,sanitation,guests,close,ending,parties,reviews,peak,peakPenalty,pressureSeconds,runout,tips,outcomes,errors,
     expired:db.prepare("SELECT activity_id id,count(*) n FROM service_tasks WHERE service_shift_id=? AND state='expired' GROUP BY activity_id").all(shiftId),
     ledger:db.prepare("SELECT category,sum(amount_cents) cents FROM ledger_entries WHERE restaurant_id=? GROUP BY category").all(house.id)};
   writeFileSync("run/playtest/"+name+"-summary.json",JSON.stringify(summary,null,2));
   console.log(JSON.stringify(summary,null,2));
+  assert.ok(tips.reduce((s,r)=>s+r.tables,0)<=reviews.n,"A table may only tip once");
   assert.ok(!Object.keys(errors).some(k=>/out of stock/i.test(k)),"Every accepted order must have stock");
   assert.ok(ending,"A shift must be able to settle");
   assert.ok(reviews.n>0,"At least one real table must finish");

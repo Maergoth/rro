@@ -1,0 +1,68 @@
+extends HBoxContainer
+## Optional controls for the current shift. The server decides when the door
+## closes and computes the projection from the same bills as final settlement.
+const UI:=preload("res://scripts/atlas_ui.gd")
+const MINT:=Color("a0f1d4")
+const GOLD:=Color("ffd293")
+signal schedule(minutes: int)
+var figures:={}
+var options:={}
+
+func _ready() -> void:
+	name="ServicePlan"
+	add_theme_constant_override("separation",10)
+	for key in ["Paid guests","Sales","Service costs","Shift result","Est. closing cash"]:
+		var stack:=VBoxContainer.new()
+		stack.add_theme_constant_override("separation",0)
+		stack.mouse_filter=MOUSE_FILTER_STOP
+		stack.size_flags_horizontal=SIZE_EXPAND_FILL
+		add_child(stack)
+		UI.text(stack,Rect2(),key,14,Color("bbd8e4"),610)
+		figures[key]=UI.text(stack,Rect2(),"",18,Color.WHITE,780)
+	var stop:=VBoxContainer.new()
+	stop.add_theme_constant_override("separation",0)
+	add_child(stop)
+	UI.text(stop,Rect2(),"Stop seating before close",14,GOLD,680,HORIZONTAL_ALIGNMENT_CENTER)
+	var row:=HBoxContainer.new()
+	stop.add_child(row)
+	for minutes in [0,2,5]:
+		var b:=UI.button(row,Rect2(),"Off" if not minutes else "%d min"%minutes,schedule.emit.bind(minutes),15)
+		b.name="Stop%d"%minutes
+		b.custom_minimum_size=Vector2(83,29)
+		options[minutes]=b
+
+func _money(cents: int) -> String:
+	return ("−" if cents<0 else "")+"$%.2f"%(absi(cents)/100.)
+
+func _amount(key: String,value: String,tip: String,color:=Color.WHITE) -> void:
+	figures[key].text=value
+	figures[key].get_parent().tooltip_text=tip
+	figures[key].add_theme_color_override("font_color",color)
+
+func refresh(balance: Dictionary,minutes: int,paused: bool,busy: bool) -> void:
+	var result:=int(balance.serviceCents)
+	_amount("Paid guests",str(int(balance.covers)),"Only finished tables count. Tables still waiting at closing time leave without paying.")
+	_amount("Sales",_money(balance.salesCents),"Estimated receipts for finished tables at the crew’s current quality.")
+	var cleaning: String=""
+	if balance.get("baseCleaningCents",0)>0:
+		cleaning="\nCleaning charge for placed furniture   "+_money(balance.baseCleaningCents)
+		if balance.cleaningCents!=balance.baseCleaningCents:
+			cleaning+="   →   "+_money(balance.cleaningCents)+" after inspection"
+		cleaning+="\nThe restaurant pays this once per shift. Overtime and relief are separate."
+	_amount("Service costs",_money(balance.costCents+balance.prepaidCents),
+		"Includes the full shift’s operating costs and %s in ingredients already paid for."%_money(balance.prepaidCents)+cleaning)
+	_amount("Shift result",_money(result),
+		"Sales less service costs, before loan payments. Finish in profit with paying guests and work at least half the shift as Owner to earn 10 Owner Fundamentals XP.",
+		MINT if result>0 else GOLD)
+	_amount("Est. closing cash",_money(balance.cashAfterCents),
+		"With current sales, %s on hand and %s due on the loan. Future sales and overtime can change this."%[_money(balance.cashCents),_money(balance.loanCents)],
+		MINT if balance.cashAfterCents>=0 else GOLD)
+	for choice in options:
+		var b: Button=options[choice]
+		b.disabled=busy or choice==minutes
+		b.add_theme_stylebox_override("disabled",UI.box(MINT if choice==minutes else Color("28546d"),Color.TRANSPARENT,13))
+		b.add_theme_color_override("font_disabled_color",Color("123652") if choice==minutes else GOLD)
+		if choice:
+			b.tooltip_text="Give the crew %d minutes to finish seated guests. New parties can go to rivals."%choice
+		else:
+			b.tooltip_text="Turn off the automatic stop." + (" Choose Open to resume seating." if paused else " You can still pause seating anytime.")

@@ -1,8 +1,18 @@
 // Pit policy for a shared shift. Reads only player-visible information.
 // Finish the current load, protect the floor, then clear the biggest source
 // of kitchen pressure. Hold a partial batch briefly if a teammate needs help.
+export function claim({view,task}){
+  const w=view.cleanup;
+  if(task.context.surface || task.context.cleanup!=="dishes" || task.challengeKind!=="scrub" || task.actionCount ||
+      task.context.ability || w.dishes>24 || w.pans || view.tasks.some(t=>t.context.cleanup==="dishes" && t.challengeKind==="rack"))
+    return {};
+  // Use a fast tableware rack only if it will clear everything. Mixed loads
+  // go to the sponge. No extra ticket or time spent on an empty station.
+  return {dishMethod:"rack"};
+}
+
 export function choose({view,me}) {
-  const tasks=view.tasks.filter(t=>t.state==="open" || t.claimedByCharacterId===me);
+  const tasks=view.tasks.filter(t=>!t.context.surface && (t.state==="open" || t.claimedByCharacterId===me));
   const inHand=tasks.find(t=>t.claimedByCharacterId===me);
   if(inHand)return inHand;
   const w=view.cleanup;
@@ -16,7 +26,7 @@ export function choose({view,me}) {
     if(q==="dishes" || q==="trash"){
       const waiting=w[q];
       const full=waiting>=(q==="dishes"?18:16);
-      const urgent=closing || w.penalty>0 || full || age(t)>=24;
+      const urgent=closing || w.penalty>0 || full || age(t)>=24 || (q==="dishes" && !w.pans && waiting>=8);
       return urgent ? 50+Math.min(waiting,20)+Math.min(age(t)/3,25)+(t.challengeKind==="rack"?2:0) : 0;
     }
     if(closing || w.penalty>0 || !t.partyId || age(t)<8)return 0;

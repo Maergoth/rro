@@ -62,7 +62,9 @@ static func make_station(kind: String) -> Control:
 	return load("res://scripts/"+file+".gd").new()
 
 static func station_title(task: Dictionary) -> String:
+	if task.context.get("surface"):return str(task.context.get("event","Clean the station"))
 	if task.context.get("seating"):return "Seat the party"
+	if task.get("activityId")=="server-contextual-greeting" and not task.context.get("practice"):return "Greet the table"
 	if task.context.get("partySize"):
 		match task.activityId:
 			"server-two-bite-check":return "Two-bite check"
@@ -130,7 +132,9 @@ func setup(host,task: Dictionary) -> void:
 	watch_other_tickets(game.latest_snapshot.get("tasks",[]))
 
 func _claim(task: Dictionary) -> void:
-	command=game.realtime.send_command("task.claim",game.current_shift_id,{"taskId":task_id,"visual":true})
+	var request:={"taskId":task_id,"visual":true}
+	if task.has("dishMethod"):request.dishMethod=task.dishMethod
+	command=game.realtime.send_command("task.claim",game.current_shift_id,request)
 	claim_pending=command
 	last_seen=task
 	if task.get("steps") and task.steps[int(task.phaseIndex)]:
@@ -401,6 +405,10 @@ static func cleanup_summary(task: Dictionary, work: Dictionary) -> String:
 		if task.context.get("reporter"):return "%s reported a clogged drain."%task.context.reporter
 		return "Check the blocked drain."
 	if queue=="spills":return str(task.context.get("event","Mop the wet floor."))
+	if queue=="dishes" and work.get("pans",0):
+		var n:=int(work.pans)
+		if kind=="rack":return "%d for the rack   ·   %d for hand washing"%[count-n,n]
+		return "%d dirty   ·   %d pan%s first"%[count,n,"s" if n!=1 else ""]
 	var amount:="%d dirty dish%s"%[count,"" if count==1 else "es"] if queue=="dishes" else "%d waste item%s"%[count,"" if count==1 else "s"]
 	var limit:=int(work.get("capacity",{}).get(kind,0))
 	if limit and count>limit:amount+="   ·   Up to %d per load"%limit
@@ -409,6 +417,9 @@ static func cleanup_summary(task: Dictionary, work: Dictionary) -> String:
 func wash_status() -> void:
 	var work: Dictionary=game.latest_snapshot.get("cleanup",{})
 	countdown.text=""
+	if last_seen.context.get("surface"):
+		if phase==0:result.text="Restore sanitation by cleaning the entire surface."
+		return
 	if work.is_empty() or not last_seen.context.get("cleanup"):return
 	result.text=cleanup_summary(last_seen,work)
 	if work.penalty>0 and not work.perMinuteCents:
@@ -435,6 +446,9 @@ func _process(_delta: float) -> void:
 	if deadline_ms!=0 and (deadline_ms-Time.get_ticks_msec())/1000.<=seconds:
 		seconds=(deadline_ms-Time.get_ticks_msec())/1000.
 		subtitle="Step"
+	if is_inf(seconds):
+		countdown.text=""
+		return
 	countdown.text=("%s   %.1fs"%[subtitle,seconds]) if seconds>0. else ("Too late" if subtitle=="Step" else "%.1fs late"%-seconds)
 	countdown.add_theme_color_override("font_color",Color("bb492e") if seconds<3 else SEA)
 
@@ -466,10 +480,13 @@ func display_step() -> void:
 		workspace.pan_pressed.connect(cook_pan)
 		workspace.food_selected.connect(select_grill_food)
 	else:workspace.played.connect(submit)
-	workspace.setup(challenge,phase)
+	var pan_wash: bool=challenge.kind=="scrub" and last_seen.context.get("cleanup")=="dishes" and game.latest_snapshot.get("cleanup",{}).get("pans",0)>phase
+	workspace.setup(challenge.merged({"panWash":true}) if pan_wash else challenge,phase)
 	if workspace.has_method("set_orders"):workspace.set_orders(game.latest_snapshot.get("pass",[]),task_id)
 	if challenge.kind=="sear":sync_grill()
 	var unit: String={"scrub":"PLATE","spill":"AREA"}.get(challenge.kind,"STEP")
+	if challenge.get("surface"):unit="AREA"
+	if pan_wash:unit="PAN"
 	step_label.text="%s  %d / %d"%[unit,phase+1,last_seen.phaseCount]
 	help.text=workspace.instruction
 	help.size.y=35 if challenge.kind=="sear" else 69
@@ -572,6 +589,8 @@ func acknowledge(id: String, data: Dictionary) -> void:
 		countdown.text=""
 		risk.hide()
 		effect.text=Scores.reward(data) if data.has("personalXp") else "Ticket complete"
+		if data.has("restored"):
+			effect.text+="\n%s   ·   Sanitation +%d"%[last_seen.challenge.get("surfaceName","Station clean"),int(data.restored)]
 		if data.has("cleared"):
 			var count:=int(data.cleared)
 			var labels:={"dishes":"dish washed" if count==1 else "dishes washed","trash":"waste item sorted" if count==1 else "waste items sorted","spills":"spill cleared","maintenance":"repair completed"}

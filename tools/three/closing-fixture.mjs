@@ -19,6 +19,7 @@ import {train} from "../../dist/server/training.js";
 import {buyStartingCar} from "../../dist/server/starting-car.js";
 
 const reg=loadContent(),db=createDatabase(":memory:",reg);
+const mixed=process.argv.includes("--mixed");
 const live=new LiveService(db,reg,10,5);
 const http=createHttpServer(db,reg,live);
 const realtime=attachRealtime(http,db,live);
@@ -55,7 +56,7 @@ try {
     lastCall=Date.now();
     transaction(db,()=>{
       // Leave one small batch. The normal closing tick builds its ticket.
-      db.prepare("UPDATE shift_cleanup SET dishes=2,trash=0,spills=0,maintenance=0 WHERE shift_id=?").run(shift);
+      db.prepare("UPDATE shift_cleanup SET dishes=?,pans=?,trash=0,spills=0,maintenance=0 WHERE shift_id=?").run(mixed?11:2,mixed?3:0,shift);
       db.prepare(`UPDATE service_tasks SET state='expired' WHERE service_shift_id=? AND state='open'
         AND json_extract(context_json,'$.cleanup') IS NOT NULL`).run(shift);
       db.prepare("UPDATE service_shifts SET closes_at=? WHERE id=?").run(lastCall,shift);
@@ -66,9 +67,10 @@ try {
   const render=process.argv.includes("--render");
   if(render)mkdirSync("run/models",{recursive:true});
   const game=spawn(process.env.GODOT || "godot",[
+    ...(process.argv.includes("--verbose")?["--verbose"]:[]),
     ...(render?["--resolution","1600x900","--position","4000,4000","--disable-vsync"]:["--headless"]),
     "--path","apps/client-godot","--log-file",join(scratch,"closing.log"),
-    "--script","../../tools/three/check-closing.gd","--",shift
+    "--script","../../tools/three/check-closing.gd","--",shift,...(mixed?["mixed"]:[])
   ],{windowsHide:true,timeout:40000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,
     HOME:scratch,XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch,
     RRO_CAREER_TOKEN:sessionToken,RRO_CAREER_URL:"http://127.0.0.1:"+http.address().port}});
@@ -89,15 +91,15 @@ try {
     AND owner_role_id='dishwasher' AND state='completed' AND claimed_by_character_id=?
     AND completed_at>=? AND json_extract(context_json,'$.cleanup')='dishes'
     AND json_extract(context_json,'$.offRole')=1`).all(shift,worker,lastCall);
-  assert.equal(covered.length,1);
-  assert.equal(covered[0].action_count,reg.activityById.get(covered[0].activity_id).phases.length);
+  assert.equal(covered.length,mixed?2:1);
+  for(const entry of covered)assert.equal(entry.action_count,entry.activity_id==="dishwasher-rack-geometry"?2:3);
   const overtime=presence.left_at-lastCall;
   assert.equal(db.prepare("SELECT labor_ms FROM shift_cleanup WHERE shift_id=?").get(shift).labor_ms,overtime);
   const charges=db.prepare(`SELECT category,amount_cents FROM ledger_entries WHERE reference_id=?
     AND category IN ('closing-facility','closing-labor') ORDER BY category`).all(shift);
   assert.deepEqual(charges.map(c=>[c.category,c.amount_cents]),[
     ["closing-facility",-Math.round(overtime*200/60000)],["closing-labor",-Math.round(overtime*100/60000)]]);
-  console.log("Verified one dishwasher ticket covered by a server and both closing charges exactly once.",{overtimeMs:overtime});
+  console.log("Verified dishwasher cover and both closing charges exactly once.",{tickets:covered.length,overtimeMs:overtime});
 } finally {
   await realtime.close();
   http.close();

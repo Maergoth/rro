@@ -12,7 +12,7 @@ import {LiveService} from "../../dist/server/live-service.js";
 import {lootOffers} from "../../dist/server/shift-loot.js";
 import {buyStartingCar} from "../../dist/server/starting-car.js";
 import {train} from "../../dist/server/training.js";
-import {choose} from "./dish-plan.mjs";
+import {claim,choose} from "./dish-plan.mjs";
 
 const midday=process.argv.includes("--midday");
 const trace=process.argv.includes("--trace");
@@ -76,7 +76,7 @@ try {
   const info=(label,data)=>console.log(label,JSON.stringify(data));
   info("Open",{location:restaurant,service:read().shift.service,nozzle:nozzle.mine});
   let active=null,second=0,waiting=0,last=null,missed=false,wrong=false,lateShift=null;
-  let lastDone=0,longestIdle=0,pressured=0,capped=0,partial=0,full=0,worked=0;
+  let lastDone=0,longestIdle=0,pressured=0,capped=0,partial=0,full=0,worked=0,quickRacks=0,pansCleared=0;
   const totals={},peak={dishes:0,trash:0,spills:0,maintenance:0,penalty:0},seen=new Set();
   for(;second<=4500;second++){
     if(second){
@@ -113,6 +113,7 @@ try {
         outcome:last.outcome,score:last.score,bonus:last.attributeBonus,support:last.gearStats,
         remaining:status()[active.queue],cleared:last.cleared,restored:last.kitchenBefore===undefined?undefined:last.kitchenBefore-last.kitchenAfter,growth:last.growth});
       if(last.completed){
+        pansCleared+=last.pansCleared??0;
         totals[active.kind]=(totals[active.kind]??0)+1;
         seen.add(active.kind);
         active=null;
@@ -132,7 +133,9 @@ try {
     const pick=help || choose({view,me,second,last});
     if(!pick)continue;
     longestIdle=Math.max(longestIdle,second-lastDone);
-    const {challenge:c,phaseIndex:phase}=send("task.claim",{taskId:pick.id,visual:true});
+    const options=claim({view,task:pick});
+    const {challenge:c,phaseIndex:phase}=send("task.claim",{taskId:pick.id,visual:true,...options});
+    if(options.dishMethod)quickRacks++;
     const queue=pick.context.cleanup;
     if(queue==="dishes" || queue==="trash")w[queue]<(queue==="dishes"?18:16)?partial++:full++;
     if(trace || !seen.has(c.kind))info("Claim",{second,event:pick.context.event,kind:c.kind,task:pick.label,
@@ -142,7 +145,7 @@ try {
     waiting=second+next.seconds;
   }
   const end=read();
-  info("Totals",{worked,longestIdle,totals,pressured,capped,peak,full,partial,lateShift,
+  info("Totals",{worked,longestIdle,totals,quickRacks,pansCleared,pressured,capped,peak,full,partial,lateShift,
     afterCloseSeconds:second-3600,remaining:end.cleanup,progress:end.rewardProgress});
   live.leave(account,shiftId);
   for(let i=0;i<=182;i++){

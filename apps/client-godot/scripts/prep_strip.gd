@@ -24,6 +24,12 @@ var limit:=8
 var can_seat:=false
 var circulation:=0
 var seating_request:=""
+var plan_button: Button
+var plan
+var balance: Dictionary={}
+var last_minutes:=0
+var reached:=false
+var expanded:=false
 var stock_button: Button
 var alert: Dictionary={}
 var no_stock:=false
@@ -39,8 +45,10 @@ func _ready() -> void:
 	style.set_content_margin_all(4)
 	style.content_margin_left=16
 	add_theme_stylebox_override("panel",style)
+	var column:=VBoxContainer.new()
+	add_child(column)
 	var row:=HBoxContainer.new()
-	add_child(row)
+	column.add_child(row)
 	clock=UI.text(row,Rect2(),"",18,GOLD,810)
 	clock.name="PrepClock"
 	clock.custom_minimum_size=Vector2(132,31)
@@ -50,6 +58,11 @@ func _ready() -> void:
 	notice.mouse_filter=MOUSE_FILTER_PASS
 	notice.clip_text=true
 	notice.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	plan_button=_button(row,"ShiftPlan","Shift plan",139,_toggle_plan)
+	plan_button.tooltip_text="See current sales and costs. Set a time to stop seating so the crew can finish current tables."
+	plan=preload("res://scripts/service_plan.gd").new()
+	column.add_child(plan)
+	plan.schedule.connect(_schedule)
 	seating=HBoxContainer.new()
 	row.add_child(seating)
 	for cap in [8,3,0]:
@@ -87,6 +100,15 @@ func _seat(value: int) -> void:
 	seating_request=game.realtime.send_command("shift.seating",shift_id,{"limit":value})
 	_render()
 
+func _toggle_plan() -> void:
+	expanded=not expanded
+	_render()
+
+func _schedule(minutes: int) -> void:
+	if not can_seat or seating_request or game.current_shift_id!=shift_id or last_minutes==minutes:return
+	seating_request=game.realtime.send_command("shift.seating",shift_id,{"lastSeatingMinutes":minutes})
+	_render()
+
 func _seat_reply(id: String,_result) -> void:
 	if id!=seating_request:return
 	seating_request=""
@@ -104,6 +126,9 @@ func refresh(snapshot: Dictionary) -> void:
 	monthly=shift.get("trainingAvailable",false)
 	eligible=snapshot.get("canDeclareTraining",false)
 	limit=int(shift.get("seatingLimit",8))
+	last_minutes=int(shift.get("lastSeatingMinutes",0))
+	reached=shift.get("lastSeatingReached",false)
+	balance=snapshot.get("balance",{})
 	can_seat=game.current_role_id=="manager" or snapshot.restaurant.get("ownerCharacterId")==game.bootstrap.character.id
 	circulation=snapshot.get("parties",[]).size()
 	alert=snapshot.get("stockAlert",{})
@@ -133,6 +158,10 @@ func _render() -> void:
 	show()
 	set_process(not closed and seconds>0)
 	seating.visible=can_seat and not closed and not asking and not pending
+	plan_button.visible=seating.visible and not balance.is_empty()
+	plan.visible=plan_button.visible and expanded
+	plan_button.text="Hide plan" if plan.visible else "Shift plan" if not last_minutes else "Plan  ·  %d min"%last_minutes
+	if plan.visible:plan.refresh(balance,last_minutes,limit==0,seating_request!="")
 	if seating.visible:
 		for value in limits:
 			var b: Button=limits[value]
@@ -158,6 +187,8 @@ func _render() -> void:
 		notice.text="Use this month’s training hour? No sales. The restaurant still pays operating costs."
 	elif error:
 		notice.text=error
+	elif reached:
+		notice.text="Last seating reached. Finish current tables." + (" Open cancels the stop." if can_seat else "")
 	elif alert.get("minutesLeft"):
 		notice.text="%d mains left. About %d min at this pace. "%[alert.free,alert.minutesLeft]
 		if alert.canPrep:notice.text+="Use Prep ahead to portion whole cuts."

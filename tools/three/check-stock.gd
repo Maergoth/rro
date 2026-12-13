@@ -151,6 +151,14 @@ func run() -> void:
 	if key=="stock":
 		var strip=game.prep_strip
 		if not await ready_for(func():return game.realtime.authenticated and strip.seating.visible,"seating"):return
+		if not await ready_for(func():return strip.plan_button.visible,"shift plan"):return
+		strip.plan_button.pressed.emit()
+		for minutes in [2,5,0]:
+			strip.plan.options[minutes].pressed.emit()
+			if not await ready_for(func():return strip.last_minutes==minutes and strip.seating_request=="","last seating"):return
+			assert(strip.plan.options[minutes].disabled and strip.limit==8)
+			if minutes==2:await shot("shift-plan")
+		strip.plan_button.pressed.emit()
 		for cap in [3,0,8]:
 			strip.limits[cap].pressed.emit()
 			if not await ready_for(func():return strip.limit==cap and strip.seating_request=="","change pace"):return

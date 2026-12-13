@@ -75,7 +75,7 @@ func open(position_index: int) -> void:
 	source=UI.text(page,Rect2(40,70,590,36),why,17,MIST,650)
 	source.mouse_filter=MOUSE_FILTER_PASS
 	source.tooltip_text="Each full hour earns another offer.\nRare %d%%   ·   Epic %d%%   ·   Legendary %d%%"%[offer.blueChance,offer.purpleChance,offer.orangeChance]
-	if offer.basis=="tips":source.tooltip_text+="\n%d tables. Each dollar in tips earns 1 point, up to 100."%offer.tables
+	if offer.basis=="tips":source.tooltip_text+="\n%d tables. Earn 1 point per $9 in tips. After an hour, use tips per hour."%offer.tables
 	screen.panel(page,Rect2(39,120,165,165),accent.lerp(INK,.75),32)
 	photo=Gear.icon(page,item,Rect2(47,128,149,149))
 	if not revealed.has(offer.id):

@@ -41,6 +41,7 @@ func capture(file: String) -> void:
 
 func run() -> void:
 	create_timer(25.0).timeout.connect(fail.bind("timeout"))
+	var mixed: bool="mixed" in OS.get_cmdline_user_args()
 	root.add_child(screen)
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	screen.api.request_failed.connect(fail)
@@ -98,7 +99,7 @@ func run() -> void:
 	screen.api.get_json("/v1/shifts?fixture=last-call",func(_ok:bool,_data:Dictionary,_code:int):pass)
 	while screen.latest_snapshot.shift.state!="closing":await process_frame
 	var initial: Dictionary=screen.latest_snapshot.cleanup
-	if initial.workers!=1 or initial.dishes!=2 or initial.perMinuteCents!=300:
+	if initial.workers!=1 or initial.dishes!=(11 if mixed else 2) or initial.perMinuteCents!=300:
 		fail("Unexpected closing workload or cost per minute")
 		return
 	var dishes:=panel.tasks.filter(func(t):return t.ownerRoleId=="dishwasher" and t.context.get("cleanup")=="dishes")
@@ -110,7 +111,35 @@ func run() -> void:
 	if not panel.begin.visible or panel.begin.disabled or is_instance_valid(screen.activity_window):
 		fail("Selecting a ticket must expose a separate start button")
 		return
-	await capture("career-closing.png")
+	if mixed:
+		stage="choosing a quick rack"
+		await capture("career-dish-choice.png")
+		var rack: Button=panel.action_box.get_node_or_null("QuickRack")
+		if not is_instance_valid(rack):fail("Missing quick rack option");return
+		rack.pressed.emit()
+		var wash=screen.activity_window
+		for step in 2:
+			while wash.phase!=step or wash.waiting:await process_frame
+			if wash.last_seen.challenge.kind!="rack":fail("Expected rack activity");return
+			if step==0:await capture("career-dish-rack.png")
+			var sorter=wash.workspace.sorting
+			for idx in sorter.items.size():
+				for down in [true,false]:
+					var drag:=InputEventMouseButton.new()
+					drag.pressed=down
+					drag.button_index=MOUSE_BUTTON_LEFT
+					drag.position=sorter.source(idx) if down else sorter.slots[sorter.items[idx]].get_center()
+					wash.workspace._gui_input(drag)
+			await process_frame
+		stage="checking for pans the rack cannot clear"
+		while screen.shift_tasks_completed!=1 or is_instance_valid(screen.activity_window):await process_frame
+		while screen.latest_snapshot.cleanup.dishes!=3:await process_frame
+		dishes=panel.tasks.filter(func(t):return t.context.get("cleanup")=="dishes")
+		if dishes.size()!=1 or dishes[0].has("rackSteps") or screen.latest_snapshot.cleanup.pans!=3:
+			fail("Pans must stay in the wash queue")
+			return
+		panel.select_task(dishes[0])
+	else:await capture("career-closing.png")
 	panel.begin.pressed.emit()
 	var activity=screen.activity_window
 	for step in int(dishes[0].phaseCount):
@@ -129,7 +158,8 @@ func run() -> void:
 			if "dirty" not in activity.result.text or "Overtime" not in activity.effect.text:
 				fail("Missing live queue or closing costs: "+activity.result.text+" // "+activity.effect.text)
 				return
-			await capture("career-washing.png")
+			if mixed and not view.pan_wash:fail("A pan should be on the board");return
+			await capture("career-dish-pan.png" if mixed else "career-washing.png")
 		for code in challenge.sequence:
 			if view._done:break
 			view._wipe(view.unpack_dot(int(code)))
@@ -138,7 +168,7 @@ func run() -> void:
 			return
 		await process_frame
 	stage="checking labor while the worker is still on duty"
-	while screen.shift_tasks_completed!=1 or is_instance_valid(screen.activity_window):await process_frame
+	while screen.shift_tasks_completed!=(2 if mixed else 1) or is_instance_valid(screen.activity_window):await process_frame
 	while screen.latest_snapshot.cleanup.dishes!=0:await process_frame
 	var first_cost:=int(screen.latest_snapshot.cleanup.overtimeCents)
 	while int(screen.latest_snapshot.cleanup.overtimeCents)<=first_cost:await process_frame
@@ -157,5 +187,8 @@ func run() -> void:
 		return
 	clock.pressed.emit()
 	while not screen.current_shift_id.is_empty():await process_frame
+	# Let the audio mixer release its final Ogg voices after the client exits.
+	screen.queue_free()
+	await create_timer(.32).timeout
 	print("Verified cleanup and clock out")
 	quit(0)

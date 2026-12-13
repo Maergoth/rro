@@ -57,6 +57,10 @@ func refresh(card: Dictionary) -> void:
 		rows.add_child(HSeparator.new())
 		var ink:=MINT if item.average>=80 else GOLD
 		line("%s   ·   %d%%"%[item.subject,item.average],ink,17)
+		if item.get("receipt"):
+			var tip: Dictionary=item.receipt
+			if tip.has("name"):line("You helped   ·   %s led service"%tip.name,WHITE,14)
+			else:line("$%.2f tip   ·   %d%% of $%.2f"%[tip.tipCents/100.,tip.percent,tip.checkCents/100.],GOLD,15)
 		var details: String="%s   %d%% score"%[item.action,item.score]
 		if item.get("match")!=null:details+="   ·   %d%% match"%item["match"]
 		line(details,WHITE,15)

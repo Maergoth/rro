@@ -1,6 +1,7 @@
 import type {Database} from "./types.js";
 import type {Challenge} from "./visual-tasks.js";
 import {courseDish} from "./menu.js";
+import {tipReceipts} from "./server-tips.js";
 
 const labels:Record<Challenge["kind"],string>={
   seat:"Seating",reset:"Reset",order:"Order",tray:"Tray",pour:"Pour",scrub:"Scrub",rack:"Rack",
@@ -88,7 +89,9 @@ export function scorecard(db:Database,shift:string,worker:string){
     count++;sum+=action.score;
     if((latest.get(entry.unit)?.at??-1)<action.at)latest.set(entry.unit,{at:action.at,entry});
   }
-  const recent=Array.from(latest.values()).sort((a,b)=>b.at-a.at).slice(0,24).map(row=>row.entry);
+  const entries=Array.from(latest.values()).sort((a,b)=>b.at-a.at).slice(0,24).map(row=>row.entry);
+  const receipts=tipReceipts(db,shift,worker,entries.filter(e=>e.unit.startsWith("server/")).map(e=>e.unit.slice(7)));
+  const recent=entries.map(e=>receipts.has(e.unit)?{...e,receipt:receipts.get(e.unit)}:e);
   return {average:count?Math.round(sum/count):null,count,recent};
 }
 

@@ -4,11 +4,13 @@ const FACILITY = 200, WORKER = 100, RELIEF_BATCH = 150;
 export const queues = ["dishes", "trash", "spills", "maintenance"] as const;
 export type Queue = typeof queues[number];
 type Counts = Record<Queue, number>;
-type Work = Counts & { labor_ms:number; last_out:number };
+type Work = Counts & { pans:number; labor_ms:number; last_out:number };
 export type CleanupSnapshot = Counts & {
   workers: number; overtimeCents: number; perMinuteCents: number; penalty: number;
   relief?: {batches:number; crewCents:number; extraCents:number};
   capacity?: {scrub:number;rack:number;trash:number};
+  pans?:number;
+  incoming?:number;
 };
 
 export function workload(db:Database, id:string) {
@@ -22,8 +24,26 @@ export function addCovers(db:Database,id:string,n:number) {
     covers=covers+$n WHERE shift_id=$id`).run({$id:id,$n:Math.round(n)});
 }
 
-// A three-round ticket represents a whole load. Leave the scrubber a
-// share of the work when two people finish different racks on one tick.
+// Plates still in use cannot be washed and do not count against the line.
+// Move them exactly once when cleared, on the last reset, or at closing.
+export function busTable(db:Database,shift:string,party?:string) {
+  const ids=party?[shift,party]:[shift];
+  const where="service_shift_id=? AND unbussed_covers>0"+(party?" AND id=?":"");
+  const due=Number(db.prepare("SELECT SUM(unbussed_covers) n FROM parties WHERE "+where).get(...ids)!.n);
+  if(!due)return false;
+  addCovers(db,shift,due);
+  db.prepare("UPDATE parties SET unbussed_covers=0 WHERE "+where).run(...ids);
+  return true;
+}
+
+export function quickRackReady(db:Database,shift:string) {
+  const w=workload(db,shift);
+  if(!w || w.dishes<=w.pans || parallelLoads(w.dishes)>1)return false;
+  return !db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND state IN ('open','claimed')
+    AND activity_id='dishwasher-rack-geometry' AND json_extract(context_json,'$.cleanup')='dishes'`).get(shift);
+}
+
+// A completed ticket represents a load. The score sets its capacity.
 function capacity(score:number){
   const grade=Math.floor(score/20);
   return {scrub:4*(2+grade),rack:5*(2+grade),trash:5*(1+grade)};
@@ -37,14 +57,30 @@ export function finishWork(db:Database,id:string,activity:string,queue:unknown,s
     const before=workload(db,id);
     if(!before)return false;
     const sizes=capacity(score);
-    const active=queue==="dishes" ? Number(db.prepare(`SELECT COUNT(*) n FROM service_tasks
-      WHERE service_shift_id=? AND owner_role_id='dishwasher' AND state IN ('open','claimed')
-      AND json_extract(context_json,'$.cleanup')='dishes'`).get(id)!.n) : 0;
-    // The finishing ticket has already been marked completed. Reserve
-    // at least one piece for every other ticket, including active covers.
-    const batch = queue === "dishes" ? Math.min(Math.max(0,before.dishes-active),
-      activity==="dishwasher-rack-geometry"?sizes.rack:sizes.scrub) : queue==="trash"?sizes.trash:1;
-    db.prepare(`UPDATE shift_cleanup SET ${queue}=MAX(0,${queue}-?) WHERE shift_id=?`).run(batch,id);
+    if(queue==="dishes"){
+      // The finishing ticket is already complete. Protect a teammate's
+      // started load, including a handoff, but never save a dirty piece
+      // just to keep an unopened extra ticket on the board.
+      const other=db.prepare(`SELECT id,state,action_count,json_extract(context_json,'$.visualStartedAt') started
+        FROM service_tasks WHERE service_shift_id=? AND owner_role_id='dishwasher' AND state IN ('open','claimed')
+        AND json_extract(context_json,'$.cleanup')='dishes' ORDER BY created_at DESC,id`).all(id);
+      const idle=other.filter(t=>t.state==="open" && !t.action_count && t.started===null);
+      const active=other.length-idle.length;
+      const rack=activity==="dishwasher-rack-geometry";
+      const batch=Math.min(Math.max(0,before.dishes-active),
+        rack?Math.min(sizes.rack,Math.max(0,before.dishes-before.pans)):sizes.scrub);
+      // Scrub cooked-on pans first. This also keeps one rackable piece for
+      // an outstanding rack even when a coworker finishes on the same tick.
+      const pans=rack?0:Math.min(before.pans,batch);
+      db.prepare("UPDATE shift_cleanup SET dishes=dishes-?,pans=pans-? WHERE shift_id=?").run(batch,pans,id);
+      const unneeded=Math.max(0,other.length-(before.dishes-batch));
+      for(const t of idle.slice(0,unneeded))
+        db.prepare("UPDATE service_tasks SET state='expired',updated_at=? WHERE id=? AND state='open'").run(Date.now(),String(t.id));
+      if(receipt)receipt.pansCleared=pans;
+    }else{
+      const batch=queue==="trash"?sizes.trash:1;
+      db.prepare(`UPDATE shift_cleanup SET ${queue}=MAX(0,${queue}-?) WHERE shift_id=?`).run(batch,id);
+    }
     if(receipt){
       const after=workload(db,id)!;
       receipt.cleared=before[queue as Queue]-after[queue as Queue];
@@ -52,8 +88,8 @@ export function finishWork(db:Database,id:string,activity:string,queue:unknown,s
       receipt.kitchenAfter=pressure(after);
     }
   } else if (["cook-heat-control","cook-knife-prep","cook-batch-scaling","chef-plate-inspection"].includes(activity)) {
-    db.prepare("UPDATE shift_cleanup SET dishes=dishes+1,trash=trash+? WHERE shift_id=?")
-      .run(Number(activity==="cook-knife-prep" || activity==="cook-batch-scaling"),id);
+    db.prepare("UPDATE shift_cleanup SET dishes=dishes+1,pans=pans+?,trash=trash+? WHERE shift_id=?")
+      .run(Number(activity==="cook-heat-control"),Number(activity==="cook-knife-prep" || activity==="cook-batch-scaling"),id);
   } else if (activity === "cook-equipment-anomaly") {
     db.prepare("UPDATE shift_cleanup SET maintenance=maintenance+1 WHERE shift_id=?").run(id);
   } else return false;
@@ -76,6 +112,9 @@ export function clockOut(db:Database,p:any,at:number) {
   db.prepare(`INSERT INTO shift_work(shift_id,character_id,worked_ms) VALUES(?,?,?)
     ON CONFLICT(shift_id,character_id) DO UPDATE SET worked_ms=worked_ms+excluded.worked_ms`)
     .run(p.service_shift_id,p.character_id,Math.max(0,at-Number(p.joined_at)));
+  if(p.role_id==="owner")db.prepare(`UPDATE shift_work SET owner_ms=owner_ms+
+    MAX(0,MIN(?,(SELECT closes_at FROM service_shifts WHERE id=shift_id))-?)
+    WHERE shift_id=? AND character_id=?`).run(at,p.joined_at,p.service_shift_id,p.character_id);
   db.prepare(`UPDATE shift_cleanup SET last_out=MAX(last_out,?),
     labor_ms=labor_ms+MAX(0,?-MAX(?,(SELECT closes_at FROM service_shifts WHERE id=shift_id)))
     WHERE shift_id=?`).run(at,at,p.joined_at,p.service_shift_id);
@@ -88,8 +127,13 @@ export function cleanupState(db:Database,shift:{id:string;state:string;closes_at
     FROM shift_presences WHERE service_shift_id=? AND kind='employee' AND left_at IS NULL`)
     .get(now,shift.closes_at,shift.id)!;
   const workers=Number(duty.n);
+  const incoming=2*Number(db.prepare("SELECT SUM(unbussed_covers) n FROM parties WHERE service_shift_id=? AND unbussed_covers>0").get(shift.id)!.n);
   const sizes=capacity(80);
-  const batches=Math.ceil(counts.dishes/sizes.rack)+Math.ceil(counts.trash/sizes.trash)+counts.spills+counts.maintenance;
+  // Relief follows the same rules as players. Scrub pans first, fill the
+  // rest of that load with tableware, then rack any light pieces left over.
+  const scrubs=Math.ceil((w?.pans??0)/sizes.scrub);
+  const racks=Math.ceil(Math.max(0,counts.dishes-scrubs*sizes.scrub)/sizes.rack);
+  const batches=scrubs+racks+Math.ceil(counts.trash/sizes.trash)+counts.spills+counts.maintenance;
   // Extra hands cap the wait, not the cost. Price every remaining load,
   // including the ones that run in parallel. The last exit starts the clock.
   const delay=Math.min(180000,batches*36000);
@@ -105,6 +149,7 @@ export function cleanupState(db:Database,shift:{id:string;state:string;closes_at
     WHERE category='closing-relief' AND reference_id=?`).get(shift.id)?.amount_cents??0) :
     shift.state==="closing" && !workers && now>=fallbackAt ? crewCents : 0;
   const snapshot:CleanupSnapshot={...counts,workers,penalty:pressure(w),overtimeCents:facility+labor+relief,
+    ...(w?.pans?{pans:w.pans}:{}),...(incoming?{incoming}:{}),
     ...(batches ? {capacity:capacity(100)}:{}),
     ...(batches && shift.state==="closing" && !relief ? {relief:{batches,crewCents,extraCents}}:{}),
     perMinuteCents:w && shift.state==="closing"?FACILITY+WORKER*workers:0};

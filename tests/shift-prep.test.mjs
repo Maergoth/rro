@@ -62,7 +62,7 @@ test("prep is inside the booked hour and opening admits parties exactly once aro
   assert.ok(opened.parties.every(p=>p.tableObjectId!==seat.tableObjectId));
   assert.equal(opened.trainingTables.length,1);
   live.tick();
-  assert.equal(snap().tasks.filter(t=>t.activityId==="owner-cash-runway").length,1);
+  assert.equal(snap().tasks.filter(t=>t.activityId==="owner-cash-runway").length,0);
   live.practice(owner,{shiftId,leave:true});
   assert.equal(snap().trainingTables.length,0);
 });

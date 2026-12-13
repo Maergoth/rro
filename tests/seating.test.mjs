@@ -11,7 +11,7 @@ import {setMenu} from "../dist/server/menu.js";
 import {starterBasket,orderProteins,consumeProtein,availableMains} from "../dist/server/protein-stock.js";
 import {pendingOrder} from "../dist/server/reorders.js";
 
-function setup(t){
+function setup(t,hours=1){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
   const reg=loadContent(),db=createDatabase(":memory:",reg),regionId="us-mid-atlantic";
   const live=new LiveService(db,reg,1,1,false,true);
@@ -23,7 +23,7 @@ function setup(t){
   for(const [account,role] of [[manager,"manager"],[server,"server"]])
     db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES (?,?,?,?,?,?)")
       .run(randomUUID(),account.characterId,house,regionId,role,Date.now());
-  const shiftId=live.openShift(house,owner,3).id;
+  const shiftId=live.openShift(house,owner,3,hours).id;
   for(const [a,roleId] of [[owner,"cook"],[manager,"manager"],[server,"server"]])
     live.join(a,shiftId,{kind:"employee",roleId});
   const pace=(account,limit)=>live.handleCommand(account,{id:randomUUID(),type:"shift.seating",shiftId,payload:{limit}});
@@ -72,6 +72,42 @@ test("The host stand shares its cap across the market, NPC arrivals and visits, 
   pace(owner,8);
   assert.equal(eligible(),true);
   assert.ok(seat());
+});
+
+for(const hours of [1,2,24])test(`Last seating protects existing parties and blocks both admission paths on a ${hours}h booking`,t=>{
+  const {db,live,shiftId,owner,manager,server,buy,open,seat,eligible,pace}=setup(t,hours);
+  const schedule=minutes=>({id:randomUUID(),type:"shift.seating",shiftId,ageMs:200,payload:{lastSeatingMinutes:minutes}});
+  assert.throws(()=>live.handleCommand(server,schedule(2)),/manager/);
+  assert.throws(()=>live.handleCommand(manager,schedule(4)),/two or five/);
+  const batch=[schedule(2)];
+  const replies=live.handleBatch(owner,shiftId,batch);
+  assert.equal(replies[0].result.lastSeatingMinutes,2);
+  assert.deepEqual(live.handleBatch(owner,shiftId,batch),replies);
+  const read=who=>live.view(live.snapshot(shiftId),who.characterId);
+  const before=read(owner).balance;
+  assert.deepEqual(read(manager).balance,before);
+  assert.equal(read(server).balance,undefined);
+  assert.equal(before.covers,0);
+  assert.equal(before.cashAfterCents,before.cashCents-before.costCents-before.loanCents);
+  open();
+  buy(120);
+  assert.equal(before.cashCents-read(manager).balance.cashCents,15000);
+  const end=read(owner).shift.closesAt;
+  t.mock.timers.tick(end-Date.now()-120001);
+  assert.equal(eligible(),true);
+  const existing=seat();
+  assert.ok(existing);
+  t.mock.timers.tick(1);
+  assert.equal(eligible(),false);
+  assert.equal(read(owner).shift.lastSeatingReached,true);
+  assert.equal(seat(),null);
+  assert.throws(()=>live.createParty(shiftId,"player",null,1),/finishing/);
+  assert.ok(db.prepare("SELECT 1 FROM parties WHERE id=? AND departed_at IS NULL").get(existing));
+  live.handleCommand(manager,schedule(0));
+  assert.equal(read(owner).shift.seatingLimit,0,"disabling an expired cutoff does not reopen the doors");
+  pace(manager,8);
+  assert.equal(eligible(),true);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM shift_loot WHERE shift_id=?").get(shiftId).n,0);
 });
 
 test("A repeat diner cannot take the cut held for another table",t=>{

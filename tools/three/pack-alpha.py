@@ -171,7 +171,16 @@ manager buys the matching tool in Closet. Borrow it to complete a pair.
 Right-click another player or open People to examine their outfit, rotate
 an item, send a private message or mute them. Chats end with the shift.
 Hours are whole hours of real time. Click or Tab to preview a ticket.
-An idle station can show a single offer. Preview cover leaves it open.
+An idle station can show a single offer. Previewing leaves it open.
+The Host can suggest a Server. Either Server can take the greeting.
+Owners and Managers can open Shift plan to check sales and costs or stop
+new arrivals two or five minutes before closing. They can reopen manually.
+Bussing sends used tableware to the sink. Try Quick rack for light items.
+Scrub handles pans first. Look for marks around the room. Use Sanitation
+to preview a wipe. Wiping chairs briefly holds the table out of rotation.
+A guest can notice crumbs. A surprise inspection affects the house's
+furniture cleaning charge. Hover over Service costs to see the amount.
+Unfinished surface wipes carry over without keeping the crew on overtime.
 Choose Cover to see other roles' open work. My role only hides it again.
 Only Start activity or Start cover takes it. Activate perks before step one.
 Act as soon as the next step appears. A short bar shows pending actions.
@@ -183,7 +192,8 @@ restaurant pays $2/min plus $1/min for each employee until they clock out.
 Help finish cleanup or clock out. Any remaining work adds relief time.
 Perform a scored step for a guaranteed shop discount. Each full hour adds a
 chance to buy purple or orange gear. Every other hourly roll offers a blue
-item at 25% off. Servers earn one point per whole dollar in tips. Other
+item at 25% off. Servers get one point per $9 in tips for the first hour.
+Then the score uses average tips per hour of actual work. Other
 duties use average quality. Each point above 85 adds 1% Epic chance. Each
 point above 95 also adds 1% Legendary chance. Scores cap at 100.
 Buy or pass on each item. Pending offers remain at home until a new shift
@@ -259,10 +269,10 @@ with zipfile.ZipFile(dest) as archive:
     assert archive.testzip() is None
     assert sum(s.endswith(".ogg") for s in archive.namelist())==25
     for feature in ["shift-loot","character-checkout","movement","commute-xp","world-shop","server-tips",
-                    "social","pantry","duty-xp","gear-stats","protein-stock","protein-prep","portions","rested-xp","practice-grill","egg-timer","shift-prep"]:
+                    "sanitation","support","guest-standards","social","pantry","duty-xp","gear-stats","protein-stock","protein-prep","portions","rested-xp","practice-grill","egg-timer","shift-prep"]:
         assert base+"dist/server/"+feature+".js" in archive.namelist()
     assert sum("/data/icon-" in s and s.endswith(".bin") for s in archive.namelist())==35
-    for screen in ["gear_view","social_panel","table_service","pantry_board","portion_board","portion_surface","protein_orders"]:
+    for screen in ["sanitation","service_plan","wash_station","gear_view","social_panel","table_service","pantry_board","portion_board","portion_surface","protein_orders"]:
         assert base+"apps/client-godot/scripts/"+screen+".gd" in archive.namelist()
     assert sum(s.endswith(".bin") for s in archive.namelist())>930
 digest=hashlib.sha256(dest.read_bytes()).hexdigest()

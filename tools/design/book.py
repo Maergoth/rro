@@ -78,7 +78,7 @@ def page(section,title,code,level=1):
     rect(44,50,524,1,sand)
     txt(44,93,title,"Title",23,ink,524)
     rect(44,745,524,1,sand)
-    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  07","Bold",9,muted)
+    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  08","Bold",9,muted)
     txt(417,765,"CONTENTS","Bold",9,green)
     c.linkRect("", "p2", (410,18,480,42),relative=0,thickness=0)
     txt(528,766,"%03d"%c.getPageNumber(),"Bold",12,ink)
@@ -154,7 +154,7 @@ c.bookmarkPage("p1")
 c.addOutlineEntry("Rush & Revenue Online","p1",0)
 rect(0,0,W,H,ink)
 rect(43,46,62,5,gold)
-txt(43,79,"DESIGN     /     07                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
+txt(43,79,"DESIGN     /     08                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
 txt(40,156,"Rush & Revenue","Title",50,cream)
 txt(44,199,"ONLINE","Bold",21,gold)
 para(44,235,"A team war game disguised as a restaurant simulator. Hold a base, compete for a finite crowd and send players to rival restaurants. Every shift changes what the crew can do next.",516,17,"Text",paper,1.22)
@@ -162,7 +162,7 @@ photo("career-start",0,333,612,345)
 txt(44,711,"34 SYSTEM CONTRACTS     /     89 ACTIVITIES     /     47 TEST CASES","Bold",12,gold)
 txt(44,747,"Career identifies playable rules. Build identifies proposed mechanics.","Text",12,cream)
 c.showPage()
-page("Design 07","Implementation index","Start here",0)
+page("Design 08","Implementation index","Start here",0)
 y=para(44,117,"Start with the regional campaign. Career describes current play. Build identifies proposed mechanics. Each contract names a decision, the state it changes and a test.",524,12.7)+20
 txt(44,y,"SYSTEMS     /     TWO PER PAGE","Bold",10,green)
 txt(314,y,"MARKET AND DUTY TABLES","Bold",10,green)
@@ -179,11 +179,12 @@ appendix=["Career walkthrough","Active ability examples","Owner calendar","A day
     "Compete as a guest","Repeat orders and table calls","Read the kitchen","Check in person or step away",
     "Shared burners","Graphics and display","Who clicked first?","One wallet, separate workers",
     "Build from the lot","Learn the house menu","Shift and hourly offers","Limited editions",
-    "Compete for tips","Shop off the clock","Choose the local service window","Prep and training shifts","Read a cut and wind the timer","Order and select protein","Portion a whole cut","Prep for the rush","Clock in and cover","Recognize a matching set","Examine a teammate","Stock the first service","From the host to the check"]
+    "Compete for tips","Shop off the clock","Choose the local service window","Prep and training shifts","Read a cut and wind the timer","Order and select protein","Portion a whole cut","Prep for the rush","Clock in and cover","Recognize a matching set","Examine a teammate","Stock the first service","From the host to the check",
+    "Set the last seating","Share the floor","Choose a dish load","Handle a surprise inspection","Seats and guest expectations"]
 # Pages 55 and 56 continue the walkthrough.
 rect(44,534,524,1,sand)
 for i,title in enumerate(appendix):
-    link(44+(i%2)*270,545+(i//2)*11.6,54 if i==0 else i+56,title)
+    link(44+(i%2)*270,544+(i//2)*10.5,54 if i==0 else i+56,title)
 end(733)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
@@ -481,7 +482,7 @@ for title,shot,intro,parts,fixture in [
     ("Compete for tips","career-loot-spare","Servers compete for the highest tip total. Claiming a ticket alone earns nothing. The worker who performed the most service steps wins the table.",[
     ("Settle the table","Count human steps on completed Server tickets. Break ties by total step score, then earliest service. Pay one tip on departure. Walkouts, NPCs and the visitor’s own account receive nothing."),
     ("Price the tip","Each diner adds the regional base price adjusted for house pricing. Include sold extras and exclude challenge fees. Weight stars 75% service and 25% food. Each star above one pays 5%. Round to whole percent and cap at 20."),
-    ("Read the example","At least half the steps on Server duty selects tip scoring. Each whole dollar gives one point up to 100. The example shows $98.50 in tips, a 3% Legendary roll and a second pair of Orbit Shoes. Extra tips still pay cash.")],
+    ("Read the example","When at least half your steps are on Server duty, each $9 in tips earns a point up to 100. Use total tips for the first hour, then average tips per hour worked. Here $882 in one hour earns 98 points and a 3% Legendary chance.")],
     "For two guests at demand 86, $8 in extras and four stars each for food and service, charge a $60.92 check. Credit the winning server $9.14 once."),
     ("Shop off the clock","career-world-shop","Open Shop to buy ordinary work gear. Open World shop to compete for a limited daily item. Both use shared account cash.",[
     ("One world, one supply","At New York midnight rotate to a new item. Offer 10 Epic or 3 Legendary copies worldwide. Cycle through 28 personal pieces over 28 dates. Every fourth offer is Legendary. Show time and remaining units."),
@@ -579,7 +580,32 @@ for title,shot,intro,parts,fixture in [
       ["Plan for a rush","If the grill is using stock too quickly, the shift bar estimates minutes left. Slice whole cuts or limit seating. With no free mains, finish current tables and stop new arrivals."]],"Save a burger-only menu. Fill the cart and verify 120 patties at $150. Clear it and confirm nothing was charged. Buy the portions and seat the first party."],
     ["From the host to the check","career-table-service","The table stays with the party. Run the drinks first, hand off the main, then return after the guests have had time to eat.",[["Seat and serve","Sweep menus to the seats at the assigned table. Serve the actual drink and carry prepared plates from the pass. Extra courses delay the first check-back."],
       ["Use the gap","Allow eight seconds for first bites and twelve more after check-back before clearing. During dinner rush use five and eight. Guests can still call for another order."],
-      ["Finish the meal","Bring the requested item to its seat. Clear the plate or box leftovers. Leave a drink the diner wants. Split the check using the same bill that determines the eventual tip."]],"Deliver a final course at lunch. Verify the check-back is unavailable for eight seconds. Take another order while the table eats. The original table must stay open through delivery."]]:
+      ["Finish the meal","Bring the requested item to its seat. Clear the plate or box leftovers. Leave a drink the diner wants. Split the check using the same bill that determines the eventual tip."]],"Deliver a final course at lunch. Verify the check-back is unavailable for eight seconds. Take another order while the table eats. The original table must stay open through delivery."],
+    ["Set the last seating","career-stock-shift-plan","Owner decisions affect what the crew can finish. Use Shift plan to compare sales with costs, loan payments and projected closing cash.",[
+      ["Read the estimate","The estimate includes the full booking and ingredients already bought. Check ready portions before taking another wave of orders. A packed room can exhaust stock before the next delivery."],
+      ["Stop or keep selling","Choose two minutes, five minutes or no automatic stop. The cutoff pauses new arrivals once. Seated guests keep their orders. Reopen manually if the team catches up."],
+      ["Earn Owner progress","The proprietor must work at least half the booking on Owner duty and finish a profitable service with paying guests. Changing settings earns no loot. A completed step on a real job can qualify."]],
+      "Schedule a two-minute cutoff on a one-hour dinner. At 58 minutes, refuse a new arrival. Finish a seated guest. Reopen and verify the next tick leaves admissions open."],
+    ["Share the floor","career-service-leads","A Host suggestion helps two Servers divide new arrivals. Either can take a greeting or help finish a table.",[
+      ["Take the first step","The first valid click wins the ticket. The Host suggestion reserves nothing. A coworker who loses the race gets feedback without a failed step."],
+      ["Track the lead","A tip lead follows completed service work. Taking a ticket and returning it earns no credit. Someone else can bring a drink or run hot food while the lead helps another table."],
+      ["Help during a lull","A free worker can preview a single offer. It comes from the tickets that worker can see. A hidden request or unobserved pan stays hidden."]],
+      "Have two Servers request the same greeting in one tick. Give the second Server more completed steps at that table. At departure, check for a single private tip receipt."],
+    ["Choose a dish load","career-dish-choice","Tableware stays with diners until someone clears it. Cooking sends pans separately. Look at the mix before picking up a load.",[
+      ["Read the incoming count","Tableware still in use forecasts the next load. Clearing a table transfers it to the pit once. Cooks can already be waiting on pans."],
+      ["Choose the method","Quick rack handles tableware in two rounds. Scrub starts with pans and can finish the rest of a mixed load. The team can split a large backlog. Empty jobs disappear."],
+      ["Decide who stays","At last call compare the relief cost with paying everyone who stays. Scrubbing has no hard deadline. A backlog can slow the kitchen and keep the shift open."]],
+      "Start with three pans and eight pieces of tableware. Rack the eight. Check that the three pans still need scrubbing. Repeat with a strong scrub first and verify one load can clear all eleven."],
+    ["Handle a surprise inspection","career-inspector","Use leaves marks. Wiping a surface restores the sanitation it cost. A cleaner restaurant competes better for customers.",[
+      ["Work on the cause","Prep, grill, pass, drinks, dishes, greetings, floor traffic and chairs accumulate dirt separately. One wipe clears a whole work area. Skipped dirt carries into the next service."],
+      ["Read the visit","An inspector can arrive during service. Heavy buildup counts. Spills, faults and overflowing trash get a 30-second grace period. The inspector records what was present on arrival."],
+      ["Read the bill","The house pays $0.30 per furniture workload point at close, up to $150 before inspection. A clear visit during active business cuts that charge by 25%. Findings add 50%. The latest visit counts."]],
+      "Leave the prep counter heavily soiled. Inspect, then wipe it. Verify the room improves and the finding stays on the bill. Complete another clean inspection and check the updated estimate."],
+    ["Seats and guest expectations","career-chairs","Clearing the table handles the dishes. A chair can still have crumbs when the next guest sits down.",[
+      ["Choose a gap","Use Sanitation to preview an area. A preview leaves seats available. Starting a chair wipe holds that table until release or completion. Nobody can scrub occupied seats."],
+      ["Roll once per diner","NPC guests have private expectations. Random variation accounts for 80% of the range and spending power for up to 20%. More critical guests notice dirt more often and weigh unresolved faults more heavily."],
+      ["Give the Manager a chance","If anyone notices, record one complaint for the party. Include it in Guest care and the review. Visiting players get performance-based results."]],
+      "Give two guests identical chairs and different attention rolls. Verify at most one complaint per party. Reconnect and check that the game keeps the result. Repeat after cleaning and expect no complaint."]]:
     page("Crew and kitchen",title,"Playable",0)
     y=para(44,111,intro,524,12.4,"Bold",green)+10
     y=photo(shot,44,y,524,295)+15

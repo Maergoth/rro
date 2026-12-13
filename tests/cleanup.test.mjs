@@ -119,6 +119,90 @@ test("every live plate or spill reduces the actual backlog and earns normal acti
   }
 });
 
+test("a mixed load can go through a quick rack, leaving pans for hand washing even across a handoff",t=>{
+  const {db,id,owner,live,join,hire,read,send,claim,act,play}=kitchen(t);
+  join(owner,"dishwasher");
+  const cover=hire("Parker","server");
+  db.prepare("UPDATE shift_cleanup SET dishes=dishes+3,pans=3 WHERE shift_id=?").run(id);
+  const available=()=>live.view(read(),owner.characterId).tasks.filter(t=>t.context.cleanup==="dishes");
+  const rack=taskId=>send(owner,"task.claim",{taskId,visual:true,dishMethod:"rack"});
+  const [first]=available();
+  assert.equal(first.rackSteps.length,2);
+  const response=rack(first.id);
+  assert.deepEqual(response.challenge.sequence,first.rackSteps[0].challenge.sequence);
+  assert.equal(available().length,1);
+  assert.equal(available()[0].phaseCount,2);
+  act(owner,first.id);
+  send(owner,"task.release",{taskId:first.id});
+  assert.equal(available()[0].phaseIndex,1);
+  assert.equal(available()[0].rackSteps,undefined);
+  claim(cover,first.id);
+  const result=act(cover,first.id);
+  assert.equal(result.cleared,10);
+  assert.equal(result.pansCleared,0);
+  assert.equal(read().cleanup.pans,3);
+  assert.equal(read().cleanup.dishes,3);
+  const [last]=available();
+  assert.equal(last.rackSteps,undefined);
+  assert.throws(()=>rack(last.id),{status:409});
+  assert.equal(play(owner,last.id).at(-1).pansCleared,3);
+  assert.equal(read().cleanup.dishes,0);
+  assert.equal(available().length,0);
+});
+
+test("a stale rack request can't reset a started scrub or duplicate an existing rack",t=>{
+  const {serve,owner,join,read,send,claim,act}=kitchen(t);
+  join(owner,"dishwasher");
+  const job=read().tasks.find(x=>x.context.cleanup==="dishes");
+  const rack=()=>send(owner,"task.claim",{taskId:job.id,visual:true,dishMethod:"rack"});
+  claim(owner,job.id);
+  act(owner,job.id);
+  send(owner,"task.release",{taskId:job.id});
+  assert.throws(rack,{status:409});
+  serve(8);
+  assert.throws(rack,{status:409});
+  const jobs=read().tasks.filter(task=>task.context.cleanup==="dishes");
+  assert.equal(jobs.filter(x=>x.challengeKind==="rack").length,1);
+  assert.equal(jobs.find(x=>x.id===job.id).phaseIndex,1);
+});
+
+test("closing buses the remaining place settings once before pricing relief",t=>{
+  const {db,owner,join,read,tick}=kitchen(t);
+  join(owner,"dishwasher");
+  db.prepare("UPDATE parties SET unbussed_covers=12 WHERE id=?").run(read().parties[0].id);
+  assert.equal(read().cleanup.incoming,24);
+  assert.equal(read().cleanup.dishes,10);
+  tick(hour);
+  for(let i=0;i<2;i++){
+    assert.equal(read().cleanup.dishes,34);
+    assert.equal(read().cleanup.trash,17);
+    assert.equal(read().cleanup.incoming,undefined);
+    assert.equal(read().cleanup.relief.batches,3);
+    tick(1000);
+  }
+});
+
+test("a mixed relief invoice fills the hand wash first and racks only leftover tableware",t=>{
+  const {db,id,owner,join,read,tick}=kitchen(t);
+  join(owner,"dishwasher");
+  db.prepare("UPDATE shift_cleanup SET dishes=29,pans=2,trash=0 WHERE shift_id=?").run(id);
+  tick(hour);
+  assert.equal(read().cleanup.relief.batches,2);
+  db.prepare("UPDATE shift_cleanup SET dishes=24 WHERE shift_id=?").run(id);
+  assert.equal(read().cleanup.relief.batches,1);
+});
+
+test("a single rack can finish the last load without forcing a token scrub on an empty station",t=>{
+  const {serve,owner,join,read,play}=kitchen(t);
+  join(owner,"dishwasher");
+  serve(8);
+  const jobs=read().tasks.filter(task=>task.context.cleanup==="dishes");
+  assert.equal(jobs.length,2);
+  assert.equal(play(owner,jobs.find(t=>t.challengeKind==="rack").id).at(-1).cleared,26);
+  assert.equal(read().cleanup.dishes,0);
+  assert.ok(!read().tasks.some(t=>t.context.cleanup==="dishes"));
+});
+
 test("two teammates finish a small load without claiming credit for the same dish",t=>{
   const {serve,owner,join,hire,read,claim,act}=kitchen(t);
   join(owner,"dishwasher");
@@ -295,7 +379,19 @@ test("handoff previews and final acknowledgments follow the actual table chain o
     for(const label of labels){
       const ticket=read().tasks.find(x=>x.partyId===party.id && x.id!==extra);
       assert.equal(ticket.handoff,label);
+      const before=read().cleanup;
       const replies=play(owner,ticket.id);
+      const after=read().cleanup;
+      if(ticket.activityId==="server-delivery-seat-match"){
+        assert.equal(after.dishes,before.dishes);
+        assert.equal(after.incoming,2*party.size);
+      }
+      if(ticket.activityId==="server-dessert-check-read"){
+        assert.equal(before.incoming,2*party.size);
+        assert.equal(after.incoming,undefined);
+        assert.equal(after.dishes,before.dishes+2*party.size);
+      }
+      if(ticket.activityId==="host-busser-reset-sequence")assert.equal(after.dishes,before.dishes);
       for(const step of replies.slice(0,-1))assert.equal(step.handoff,undefined);
       assert.equal(replies.at(-1).handoff,label);
       if(label==="Eating · Check back shortly")tick(8000);

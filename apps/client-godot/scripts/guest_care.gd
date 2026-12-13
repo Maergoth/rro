@@ -78,6 +78,7 @@ func refresh() -> void:
 	confirm.text="Choose an offer"
 	title.text="%s    /    %d guests    ·    %s −%d"%[current.tableLabel,current.size,str(rec.dimension).capitalize(),rec.loss]
 	info.text="One offer before departure. You can restore up to half the loss."
+	if rec.has("complaint"):info.text="“%s”    ·    One offer can restore up to half the loss."%rec.complaint
 	var best:=0
 	for offer in rec.options:
 		var x:=46+options.size()*279

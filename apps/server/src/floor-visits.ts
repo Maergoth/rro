@@ -199,7 +199,12 @@ export function freeTables(db:Database,shiftId:string,layout:Snapshot["layout"],
     LEFT JOIN party_tables t ON t.party_id=p.id WHERE p.service_shift_id=? AND p.departed_at IS NULL
     AND p.state<>'walked-out' ORDER BY p.size DESC,p.created_at,p.id`).all(shiftId);
   const training=db.prepare("SELECT object_id,table_label FROM training_tables WHERE service_shift_id=?").all(shiftId);
-  const occupied=[...parties,...training].filter(row=>row.object_id);
+  // Previewing leaves the table available. While someone is actually wiping
+  // the seats, neither a training drill nor a new party can sit on them.
+  const wiping=db.prepare(`SELECT substr(json_extract(context_json,'$.surface'),8) object_id, NULL AS table_label
+    FROM service_tasks WHERE service_shift_id=? AND state='claimed'
+    AND json_extract(context_json,'$.surface') LIKE 'chairs:%'`).all(shiftId);
+  const occupied=[...parties,...training,...wiping].filter(row=>row.object_id);
   const tables=diningTables(layout,furnitureById)
     .filter(table=>!occupied.some(row=>row.object_id===table.tableObjectId))
     .sort((a,b)=>a.seats-b.seats);

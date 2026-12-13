@@ -8,6 +8,8 @@ const SIT_TIME:=.78
 const SPEED:=1.55
 var guests:={}
 var training:={}
+var inspector:={}
+const VISIT_SECONDS:=30.
 var tables:={}
 var previous:={}
 var door:=Vector2i.ZERO
@@ -82,6 +84,9 @@ func _make(view,identity: String,number: int,queue: int,trainer:=false) -> Dicti
 	style.hair_secondary=Color(style.hair_primary).lightened(.1).to_html(false)
 	if trainer:
 		style.merge({"casual":false,"top":0,"apron":0,"primary":"fff4dd","secondary":"007e80"},true)
+	elif identity.begins_with("inspection/"):
+		style.merge({"casual":true,"top":0,"legs":0,"shoes":0,"earrings":false,
+			"primary":"244575","secondary":"ffb656","hair_primary":"64758c","hair_secondary":"cbd2da"},true)
 	var actor=view.wardrobe.new()
 	view.room.add_child(actor)
 	actor.setup(view.renderer.load_art)
@@ -114,6 +119,22 @@ func _book(view,g: Dictionary,table: String) -> void:
 	g.plate=view.place(view.room,"P012" if g.trainer else "P015",g.aim*Vector3(lateral,.755,.425),basis.get_euler().y+model.rotation.y)
 	g.plate.scale=Vector3.ONE*.76
 	g.plate.hide()
+	# Dishes and the crumbs around them leave together when the table is bussed.
+	if not g.trainer:
+		var fleck:=SphereMesh.new()
+		fleck.radius=.018
+		fleck.height=.018
+		fleck.radial_segments=7
+		fleck.rings=3
+		var mat:=StandardMaterial3D.new()
+		mat.albedo_color=Color("bd6029")
+		fleck.material=mat
+		for i in 6:
+			var spot:=MeshInstance3D.new()
+			spot.mesh=fleck
+			spot.position=Vector3(-.2+.03*(i%3),.013,.1+.044*(i%4))
+			spot.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			g.plate.add_child(spot)
 	g.cup=view.place(view.room,"P013",g.aim*Vector3(lateral+.163,.755,.44))
 	g.cup.scale=Vector3.ONE*.39
 	g.cup.hide()
@@ -193,9 +214,74 @@ func _sync_training(view,rows: Array) -> void:
 		_stop_training(view,training[table])
 		training.erase(table)
 
+# The visit is already scored by the server. Show its route at the same
+# elapsed time on reconnect, without occupying a table or creating a task.
+func _visit(view,data: Dictionary,visit: Dictionary,elapsed: float) -> void:
+	if inspector.get("at")!=visit.at:
+		if inspector:_remove(inspector)
+		inspector=_make(view,"inspection/"+str(visit.at),0,0)
+		inspector.at=visit.at
+		var tag: Label3D=view.badge(inspector.actor,"Inspector",2.38,Color("95eaff"))
+		tag.pixel_size=.0059
+		tag.font_size=49
+		var stations:={}
+		for item in data.layout.objects:
+			if view.placed.has(item.id):stations[item.definitionId]=view.placed[item.id].position
+		var targets:=["prep","pass","service-station","dish-machine","host-stand"]
+		for finding in visit.get("findings",[]):
+			var id: String={"Prep counter":"prep","Kitchen pass":"pass","Drink station":"service-station",
+				"Grill":"range","Dish station":"dish-machine","Host stand":"host-stand","Overflowing waste":"dish-machine"}.get(finding,"")
+			if stations.has(id):
+				targets.push_front(id)
+				break
+		var aim:=_center(door)
+		for id in targets:
+			if stations.has(id):
+				aim=stations[id]
+				break
+		var route:=Curve3D.new()
+		route.add_point(inspector.actor.position)
+		route.add_point(street)
+		var path:=_path(aim)
+		path.pop_back() # Stop beside the station on the nearest walkable tile.
+		for point in path:route.add_point(point)
+		inspector.route=route
+		inspector.aim=aim
+	inspector.elapsed=elapsed
+	_inspect(view,0.)
+
+func _inspect(view,delta: float) -> void:
+	inspector.elapsed+=delta
+	var elapsed: float=inspector.elapsed
+	if elapsed>=VISIT_SECONDS:
+		_remove(inspector)
+		inspector={}
+		return
+	var route: Curve3D=inspector.route
+	var length:=route.get_baked_length()
+	var traveled:=minf(elapsed,VISIT_SECONDS-elapsed)*maxf(SPEED,length/12.)
+	var actor=inspector.actor
+	actor.position=route.sample_baked(minf(length,traveled))
+	var heading: Vector3=inspector.aim-actor.position
+	if traveled<length:
+		var leaving:=elapsed>VISIT_SECONDS*.5
+		heading=route.sample_baked(clampf(traveled+(-.14 if leaving else .14),0.,length))-actor.position
+		actor.pose(1,(length*2.-traveled if leaving else traveled)*TAU/(view.wardrobe.STRIDE*view.ACTOR_SCALE))
+	else:
+		actor.pose(0,0.,1.,sin(elapsed*2.2))
+		actor.orient("Head",Basis(Vector3.UP,.35*sin(elapsed*1.6))*Basis(Vector3.RIGHT,.2))
+	if heading.length_squared()>.0001:
+		actor.rotation.y=lerp_angle(actor.rotation.y,atan2(heading.x,heading.z),1.-exp(-delta*18.) if delta else 1.)
+
 func sync(view,data: Dictionary) -> void:
 	var drills: Array=data.get("trainingTables",[])
-	if guests.is_empty() and data.get("parties",[]).is_empty() and training.is_empty() and drills.is_empty():return
+	var visit=data.get("sanitation",{}).get("visit")
+	var elapsed:=float(int(data.serverTime)-int(visit.at))*.001 if visit else VISIT_SECONDS
+	var visiting:=elapsed>=0. and elapsed<VISIT_SECONDS
+	if not visiting and inspector:
+		_remove(inspector)
+		inspector={}
+	if not visiting and guests.is_empty() and data.get("parties",[]).is_empty() and training.is_empty() and drills.is_empty():return
 	var next_signature:=hash([view.map_hash,data.layout.get("entrance")])
 	if next_signature!=signature:
 		signature=next_signature
@@ -203,7 +289,11 @@ func sync(view,data: Dictionary) -> void:
 		guests.clear()
 		for g in training.values():_stop_training(view,g)
 		training.clear()
+		if inspector:
+			_remove(inspector)
+			inspector={}
 		_routes(view,data.layout)
+	if visiting:_visit(view,data,visit,elapsed)
 	_sync_training(view,drills)
 	var seen:={}
 	var waiting:=0
@@ -226,7 +316,7 @@ func sync(view,data: Dictionary) -> void:
 					if g.wait==Vector3.ZERO:
 						g.wait=street+(_center(door)-street).normalized().cross(Vector3.UP)*(-.64*waiting)
 						g.path.append(g.wait)
-			g.meal=party.get("servicePhase","") in MEAL_PHASES
+			g.meal=party.platesOnTable>0 if party.has("platesOnTable") else party.get("servicePhase","") in MEAL_PHASES
 			g.drinks=party.get("drinksServed",false)
 	for id in guests:
 		var g: Dictionary=guests[id]
@@ -284,6 +374,7 @@ func _seat(view,g: Dictionary,delta: float) -> void:
 		_pose(g,amount,view.ACTOR_SCALE)
 
 func animate(view,delta: float) -> void:
+	if inspector:_inspect(view,delta)
 	for g in training.values():
 		g.clock+=delta
 		_pin(view,g)

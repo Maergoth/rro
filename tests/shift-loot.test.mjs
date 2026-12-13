@@ -69,12 +69,13 @@ async function setup(t,rehearsal=false) {
   return {db,live,url,owner,worker,open,shift,entry,score};
 }
 
-test("a covered step and an owner's finished ticket earn independent offers only at clock-out",async t=>{
-  const {owner,worker,shift,entry,score}=await setup(t);
+test("an owner covering another role earns Owner offers at clock-out while the covered role gets its XP",async t=>{
+  const {db,owner,worker,shift,entry,score}=await setup(t);
   await owner.join(shift,"owner");
   await worker.join(shift,"server");
   assert.equal(score(worker).completed,false);
-  assert.equal(score(owner,"owner-cash-runway",3).completed,true);
+  assert.equal(score(owner,"manager-lineup-deployment",3).completed,true);
+  assert.ok(db.prepare("SELECT xp FROM role_progress WHERE character_id=? AND role_id='manager'").get(owner.id).xp>0);
   assert.equal(entry(worker).state,"earned");
   assert.equal((await worker.bootstrap()).loot,null);
   await worker.leave(shift);

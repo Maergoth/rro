@@ -111,7 +111,10 @@ test("five friends choose builds before purchase, cover different seats together
   assert.equal((await api(0,"crew")).people.filter(p=>p.working).length,5);
   const command=(i,type,payload)=>exchange(sockets[i],{type:"command",command:{id:randomUUID(),type,shiftId:shift.id,payload}},"command.ack");
   for(let i=0;i<5;i++){
-    const {id:taskId,phaseCount}=snap.tasks.find(t=>t.ownerRoleId===roles[i]);
+    // The titleholder has no mandatory opening quiz. Volunteer for the
+    // Manager's existing check-in and earn progress for the work performed.
+    const duty=roles[i]==="owner"?"manager":roles[i];
+    const {id:taskId,phaseCount}=snap.tasks.find(t=>t.ownerRoleId===duty);
     await command(i,"task.claim",{taskId});
     for(let phase=0;phase<phaseCount;phase++){
       const task=live.snapshot(shift.id).tasks.find(t=>t.id===taskId);
@@ -120,7 +123,7 @@ test("five friends choose builds before purchase, cover different seats together
     }
     const person=(await api(i,"bootstrap")).character;
     assert(person.xp>0&&person.cashCents>wallets[i]);
-    assert(person.roleProgress.find(r=>r.roleId===roles[i]).xp>0);
+    assert(person.roleProgress.find(r=>r.roleId===duty).xp>0);
   }
   live.simulateNpc(shift.id);
   assert(db.prepare("SELECT COUNT(*) n FROM service_tasks WHERE service_shift_id=? AND owner_role_id='dishwasher' AND state='completed'").get(shift.id).n>0);

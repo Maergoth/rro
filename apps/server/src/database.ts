@@ -440,6 +440,7 @@ CREATE TABLE IF NOT EXISTS service_shifts (
   state TEXT NOT NULL,
   service_mode TEXT NOT NULL DEFAULT 'open',
   seating_limit INTEGER NOT NULL DEFAULT 8 CHECK (seating_limit IN (0,3,8)),
+  last_seating_minutes INTEGER NOT NULL DEFAULT 0 CHECK(last_seating_minutes IN (0,2,5)),
   opened_at INTEGER NOT NULL,
   closes_at INTEGER NOT NULL,
   closed_at INTEGER,
@@ -477,6 +478,7 @@ CREATE TABLE IF NOT EXISTS shift_work (
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
   worked_ms INTEGER NOT NULL DEFAULT 0,
+  owner_ms INTEGER NOT NULL DEFAULT 0,
   step_count INTEGER NOT NULL DEFAULT 0,
   points INTEGER NOT NULL DEFAULT 0,
   server_steps INTEGER NOT NULL DEFAULT 0,
@@ -508,10 +510,26 @@ CREATE TABLE IF NOT EXISTS world_shop_purchases (
   PRIMARY KEY(day,account_id)
 );
 
+CREATE TABLE IF NOT EXISTS station_soil (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  station TEXT NOT NULL,
+  label TEXT NOT NULL,
+  uses INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (restaurant_id,station)
+);
+CREATE TABLE IF NOT EXISTS sanitation_visits (
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  hour INTEGER NOT NULL,
+  due_at INTEGER,
+  visited_at INTEGER,
+  result_json TEXT,
+  PRIMARY KEY (shift_id,hour)
+);
 CREATE TABLE IF NOT EXISTS shift_cleanup (
   shift_id TEXT PRIMARY KEY REFERENCES service_shifts(id) ON DELETE CASCADE,
   covers INTEGER NOT NULL DEFAULT 0,
   dishes INTEGER NOT NULL DEFAULT 0,
+  pans INTEGER NOT NULL DEFAULT 0,
   trash INTEGER NOT NULL DEFAULT 0,
   spills INTEGER NOT NULL DEFAULT 0,
   maintenance INTEGER NOT NULL DEFAULT 0,
@@ -630,6 +648,7 @@ CREATE TABLE IF NOT EXISTS parties (
   size INTEGER NOT NULL,
   state TEXT NOT NULL,
   service_phase TEXT NOT NULL,
+  unbussed_covers INTEGER NOT NULL DEFAULT 0,
   table_label TEXT,
   satisfaction INTEGER NOT NULL DEFAULT 70,
   patience INTEGER NOT NULL DEFAULT 100,
@@ -646,6 +665,14 @@ CREATE TABLE IF NOT EXISTS party_tables (
   object_id TEXT NOT NULL REFERENCES object_instances(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS party_table_object ON party_tables(object_id);
+CREATE TABLE IF NOT EXISTS guest_standards (
+  party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  seat INTEGER NOT NULL,
+  standards INTEGER NOT NULL CHECK(standards BETWEEN 0 AND 100),
+  attention_roll INTEGER NOT NULL CHECK(attention_roll BETWEEN 0 AND 99),
+  chair_noticed INTEGER CHECK(chair_noticed IN (0,1)),
+  PRIMARY KEY(party_id,seat)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS training_tables (
   id TEXT PRIMARY KEY,
   service_shift_id TEXT NOT NULL,
@@ -1052,6 +1079,11 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   }
   if (!db.prepare("SELECT 1 FROM pragma_table_info('training_tables') WHERE name='next_step'").get())
     db.exec("ALTER TABLE training_tables ADD COLUMN next_step TEXT");
+  // Existing saves already added their delivered plates at drop-off.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('parties') WHERE name='unbussed_covers'").get())
+    db.exec("ALTER TABLE parties ADD COLUMN unbussed_covers INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_cleanup') WHERE name='pans'").get())
+    db.exec("ALTER TABLE shift_cleanup ADD COLUMN pans INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('practice_drills') WHERE name='training_id'").get())
     db.exec("ALTER TABLE practice_drills ADD COLUMN training_id TEXT REFERENCES training_tables(id) ON DELETE SET NULL");
   db.exec("CREATE INDEX IF NOT EXISTS practice_by_table ON practice_drills(training_id)");
@@ -1061,6 +1093,10 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
     db.exec("ALTER TABLE npc_protein_deliveries ADD COLUMN ingredients_seeded INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='seating_limit'").get())
     db.exec("ALTER TABLE service_shifts ADD COLUMN seating_limit INTEGER NOT NULL DEFAULT 8 CHECK (seating_limit IN (0,3,8))");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='last_seating_minutes'").get())
+    db.exec("ALTER TABLE service_shifts ADD COLUMN last_seating_minutes INTEGER NOT NULL DEFAULT 0 CHECK(last_seating_minutes IN (0,2,5))");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_work') WHERE name='owner_ms'").get())
+    db.exec("ALTER TABLE shift_work ADD COLUMN owner_ms INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('protein_lots') WHERE name='expires_at'").get())
     db.exec("ALTER TABLE protein_lots ADD COLUMN expires_at INTEGER");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='pricing'").get())

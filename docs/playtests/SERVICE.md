@@ -32,9 +32,40 @@ The revised lunch replay delivered at 42.2 seconds, released check-back at 51 se
 
 ## Group play
 
-The [Server policy](../../tools/playtest/service-plan.mjs) checks the worker’s visible queue once per simulated second between tickets. It finishes claimed work, then protects any ticket with less than five seconds left. After that it favors visible calls for another order, plates on the pass, first drinks, greetings, food orders, check-backs, payments and dessert preparation. The Server only covers the Host when their own queue is empty and a Host ticket has waited five seconds. An unseen call never participates.
+The [Server policy](../../tools/playtest/service-plan.mjs) checks the worker’s visible queue once per simulated second between tickets. It finishes claimed work, then protects any ticket with less than five seconds left. After that it favors visible calls for another order, plates on the pass, first drinks, greetings, food orders, check-backs, payments and dessert preparation. A Server with time to help looks for a Host ticket after five seconds if the Host is busy or absent, twelve if a Host is available, or immediately if urgent. An unseen call never participates.
 
 In one early five-person run with a three-table cap, the Server handled 88 greetings, 88 drink tickets, 109 tray runs and 82 payments. In an uncapped dinner run the same policy handled 88 greetings, 100 drinks, 128 tray runs and only 34 payments. Other staff and NPCs picked up unfinished work. These runs used different demand and seating settings and preceded the shorter Host action. They show where the handoffs went, not which change caused them. Watch the share of checks that return to the original server before tuning tips or NPC takeover speed.
+
+## Competing for tables and helping teammates
+
+**Greet the table** starts the drink order. When several Servers are on duty, **Host suggests** points to a free Server with the fewest active tables. Ties rotate by arrival time. Simultaneous greetings go to separate free Servers where possible. The suggestion never reserves a ticket. The first valid click still wins, even from someone else.
+
+**Tip lead** follows the Server with the most steps on completed Server tickets for this visit. Quality breaks ties, then earlier service. A teammate completing the last pour or issuing the check cannot take credit for your earlier steps. Work done while clocked in to other jobs still helps the guest. It earns no tip credit. On departure **My scores** shows winners their tip, rate and check amount. Helpers see who won. A new party starts fresh at that table. See the [in-game queue and receipts](../../artwork/review/career-service-leads.png).
+
+The replay workers give the recommended Server one second to greet. When another Server leads a table, a free teammate can run food immediately if the lead is busy, or after two seconds if the lead is free. Other work waits four or seven seconds respectively. Urgent tickets and calls for more food bypass these courtesies. These are choices made by the test players. No game timer limits who can help.
+
+| One-hour rush, six people, two Servers | Lost Server claims | Greeting conflicts | Served parties | Average review | Tables tipped to each Server |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Visible tip lead alone | 67 | 42 | 102 | 4.38 | 57 and 45 |
+| Host hints and revised handoffs | 11 | 3 | 102 | 4.38 | 59 and 43 |
+
+Both runs used adaptive seating, voluntary cover and an inspection at the same time. Generated parties and orders varied. The second run paid $1,073.95 and $660.83 in tips. Both players reached the original $100 loot score cap early. With the revised scale those same totals earn 100 and 73 after an hour. In an earlier lunch with two Servers the $891.30 and $607.29 totals translate to 99 and 67.
+
+**Server loot** gives one point per full $9 in tips up to 100. Until the first hour finishes, the score uses total tips. After that, divide total tips by the exact hours on the clock, including fractions. At 90 minutes, $13.50 in total tips earns one point. Time away and the one-minute eligibility grace never enter the divisor. The calculation changes only the odds for new offers. Wallet cash and offers already rolled stay intact.
+
+| Chance begins | Score | 1 hour | 90 minutes | 2 hours |
+| --- | ---: | ---: | ---: | ---: |
+| Purple | 86 | $774 | $1,161 | $1,548 |
+| Orange | 96 | $864 | $1,296 | $1,728 |
+| Maximum odds | 100 | $900 | $1,350 | $1,800 |
+
+In two separate six-minute dinners with two Servers and NPC coworkers, Godot replayed the live queue and receipts. The two workers settled 27 and 28 tables. Each run had one contested claim and one tip went to someone other than the greeter. The replay checked every contested claim against its input time, verified one payment per table and reconciled private totals.
+
+## What guests notice
+
+At arrival, every NPC diner draws independent expectations. The party’s budget above the regional base meal contributes up to one fifth. The meal they ultimately choose cannot change the draw. A second private roll decides whether they notice crumbs when the Host seats them. Wiping the chairs before seating still works. Someone noticing after a previous party creates one cleanliness complaint for that table, even if three diners notice. The manager can respond under **Guest care**. Wiping afterward protects the next group. The complaint remains in this visit’s review.
+
+For an average diner the three dirt levels give a 12%, 24% or 36% chance of noticing. One complaint costs 2, 4 or 6 cleanliness points respectively. After normal recovery, average expectations across the party scale unresolved losses by 0.70 to 1.30. Praise and clean service stay unchanged. Player visits retain performance-only reviews. Older parties without private draws receive neutral treatment.
 
 ## Reproduce
 
@@ -47,7 +78,13 @@ node --no-warnings tools/playtest/service.mjs --focus
 node --no-warnings tools/playtest/service.mjs --focus --rush --mistake
 node --no-warnings tools/playtest/service.mjs --empty
 node --no-warnings tools/playtest/crew.mjs --paced
+node --no-warnings tools/playtest/crew.mjs --full --rush --adaptive --cover --two-servers --visit
+node --no-warnings tools/playtest/service-pair.mjs
+node --no-warnings tools/playtest/service-pair.mjs --blind
+node --no-warnings --test tests/guest-standards.test.mjs tests/guest-experience.test.mjs tests/service-recovery.test.mjs tests/server-tips.test.mjs tests/loot-table.test.mjs
 node --no-warnings --test tests/menu.test.mjs tests/reorders.test.mjs tests/server-tips.test.mjs tests/visual-tasks.test.mjs
 ```
 
 Point `GODOT` at the Godot 4.4 console executable. Add `--render` to the Host or focused Server command to exercise native pointer input. The review images land in `run/models/career-host-seating.png` and `run/models/career-table-service.png`. The service sheet shows three successive interactions stacked for comparison. The game presents each board separately.
+
+The paired replay uses separate filtered views in one in-memory shift. Use `--lunch` to change the pace, `--blind` to hide both kinds of hints from test players or `--render` to open the queue and click **My scores** in an isolated Godot session. It saves the visit history under `run/playtest` and the rendered comparison at `run/models/career-service-leads.png`.

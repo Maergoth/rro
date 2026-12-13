@@ -652,7 +652,7 @@ func run() -> void:
 	if not await check(func():return is_instance_valid(game.menu_window) and game.menu_window.bulk,"double orders enabled"):return
 	game.menu_window.close()
 	game.career_view.team_room.open_button.pressed.emit()
-	if not await check(func():return is_instance_valid(game.current_task_panel) and game.current_task_panel.tasks.size()>0,"working"):return
+	if not await check(func():return is_instance_valid(game.current_task_panel) and not game.current_task_panel.staff_only and game.current_task_panel.all_tasks.size()>0,"working"):return
 	await shot("career-live")
 	var room=game.current_floor.iso
 	room.zoom=room.zoom_limit
@@ -662,8 +662,9 @@ func run() -> void:
 	var tickets=game.current_task_panel
 	tickets.play_key(KEY_SPACE)
 	if not tickets.selected_task.is_empty() or is_instance_valid(game.activity_window):push_error("Unrequested activity");quit(1);return
-	if not await check(func():return tickets.tasks.any(func(t):return t.ownerRoleId=="owner" and t.claimedByCharacterId==null),"owner ticket"):return
-	var ticket_id: String=tickets.tasks.filter(func(t):return t.ownerRoleId=="owner" and t.claimedByCharacterId==null)[0].id
+	tickets.show_cover.button_pressed=true
+	if not await check(func():return tickets.tasks.any(func(t):return t.activityId=="manager-lineup-deployment" and t.claimedByCharacterId==null),"opening handoff"):return
+	var ticket_id: String=tickets.tasks.filter(func(t):return t.activityId=="manager-lineup-deployment" and t.claimedByCharacterId==null)[0].id
 	tickets.select_task(tickets.tasks.filter(func(t):return t.id==ticket_id)[0])
 	tickets.play_key(KEY_SPACE)
 	await shot("career-preview")
@@ -816,7 +817,7 @@ func preview_specials(screen,hourly: Dictionary) -> void:
 	var example: Dictionary=pool.front()
 	var preview:=hourly.duplicate(true)
 	preview.merge({"roleId":"server","item":example,"priceCents":example.priceCents,"listPriceCents":example.priceCents,
-		"monthlyCents":example.monthlyCents,"discountPercent":0,"tipCents":9850,"tables":6,"score":98,"basis":"tips",
+		"monthlyCents":example.monthlyCents,"discountPercent":0,"tipCents":88200,"tables":55,"score":98,"basis":"tips",
 		"orangeChance":3,"purpleChance":13,"blueChance":84,"ownedQuantity":0},true)
 	screen.data.lootOffers=[real.front(),preview]
 	screen.show_loot()

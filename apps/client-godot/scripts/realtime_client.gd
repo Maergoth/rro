@@ -1,6 +1,9 @@
 class_name RroRealtimeClient
 extends Node
 
+static func claim_race(id: String, message: String) -> bool:
+	return id.begins_with("task.claim-") and message in ["A coworker already owns this task.","A coworker owns this task.","Available task not found."]
+
 signal connected_to_world
 signal snapshot_received(snapshot: Dictionary)
 signal action_queued

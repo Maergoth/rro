@@ -42,7 +42,7 @@ func _floor(view,layout: Dictionary,point: Vector3) -> Vector3:
 func sync(view,data: Dictionary) -> void:
 	var jobs: Dictionary={}
 	for task in data.get("tasks",[]):
-		var key: String=task.context.get("cleanup","")
+		var key: String=task.context.get("cleanup",task.context.get("surface",""))
 		if key and not jobs.has(key):jobs[key]=task
 	var pending: Array=data.get("pass",[])
 	var counts: Dictionary=data.get("cleanup",{})
@@ -59,6 +59,30 @@ func sync(view,data: Dictionary) -> void:
 	var stations:={}
 	for item in data.layout.objects:
 		if view.placed.has(item.id):stations[item.definitionId]=view.placed[item.id]
+	var lookup:={"grill":"range","prep":"prep","pass":"pass","drinks":"service-station","sink":"dish-machine","host":"host-stand"}
+	for id in jobs:
+		var task: Dictionary=jobs[id]
+		if not task.context.has("surface"):continue
+		var point: Vector3
+		var obj: Node3D
+		if id.begins_with("chairs:"):
+			var table: String=id.trim_prefix("chairs:")
+			if not view.placed.has(table):continue
+			obj=view.placed[table]
+			var seats: Array=view.diners.tables.get(table,{}).get("entry",{}).get("seats",[])
+			if seats.is_empty():continue
+			point=obj.transform*view.library.hip(seats[0])
+			point.y=.49
+		elif id=="floor":
+			obj=stations.get("host-stand",stations.get("service-station"))
+			if not obj:continue
+			point=_floor(view,data.layout,obj.position+Vector3(0,0,1.3))
+		else:
+			obj=stations.get(lookup[id])
+			if not obj:continue
+			point=obj.position+obj.basis*Vector3(.23,1.04,.09)
+			if id=="pass":point.y=1.19
+		_dirt(view,id,point,task.id)
 	var pit: Node3D=stations.get("dish-machine",stations.get("service-station"))
 	var window: Node3D=stations.get("pass",stations.get("prep"))
 	if pit and jobs.has("dishes"):
@@ -94,6 +118,35 @@ func sync(view,data: Dictionary) -> void:
 				var point:=window.position+window.basis*Vector3(-.49+.32*(plates%4),1.19,-.084+floori(plates/4.)*.2)
 				_marker(view,"plate"+str(plates),"P015",point,row.table if plate.number==1 else "",row.taskId,.69)
 				plates+=1
+
+# One cluster of spots on the real surface. Keep the pass and dining room free
+# of extra floating text. A click opens the work preview through at_pixel.
+func _dirt(view,id: String,point: Vector3,ticket: String) -> void:
+	var root:=Node3D.new()
+	view.room.add_child(root)
+	root.position=point
+	var mat:=StandardMaterial3D.new()
+	var crumbs:=id.begins_with("chairs:")
+	mat.albedo_color=Color("ffbd4f") if crumbs else Color("964421")
+	var patch:=SphereMesh.new()
+	patch.radius=1.
+	patch.height=2.
+	patch.radial_segments=10
+	patch.rings=4
+	patch.material=mat
+	var random:=RandomNumberGenerator.new()
+	random.seed=hash(id)
+	for i in 10:
+		var spot:=MeshInstance3D.new()
+		spot.mesh=patch
+		root.add_child(spot)
+		var r:=random.randf_range(.015,.042) if crumbs else random.randf_range(.025,.087)
+		var factor:=2.6 if id=="floor" else 1.
+		spot.position=Vector3(random.randf_range(-.14,.14)*factor,.01,random.randf_range(-.09,.09)*factor)
+		spot.scale=Vector3(r*factor,.012,r*.77*factor)
+		spot.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	props[id]=root
+	targets[id]=ticket
 
 func at_pixel(view,p: Vector2) -> String:
 	var nearest:=34.

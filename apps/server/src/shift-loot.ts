@@ -7,6 +7,7 @@ import {editionPreview} from "./gear-stats.js";
 import {ApiError,type AuthenticatedAccount,type Database,type RoleEquipmentDefinition} from "./types.js";
 
 const HOUR=3600000;
+const TIP_CENTS_PER_POINT=900;
 const discounts={green:35,blue:25,purple:0,orange:0};
 
 // Hour zero is the guaranteed shop discount. Preserve the first duty worked
@@ -40,7 +41,13 @@ export function rewardProgress(db:Database,shift:string,worker:string,at=Date.no
   const steps=Number(row?.step_count??0);
   const serving=steps ? Number(row?.server_steps)*2>=steps : row?.role_id==="server";
   const quality=steps ? Math.floor(Number(row?.points)/steps) : 0;
-  return {hours,tables,tipCents,quality,basis:serving?"tips":"quality",...gradeChances(serving?tipCents/100:quality)};
+  // Do not extrapolate a strong opening minute. After an hour, use the
+  // exact time on the clock so crossing an hour never halves the score.
+  // Grace grants eligibility only. The wallet always keeps the full tip.
+  const scoredTipCents=Math.floor(tipCents*HOUR/Math.max(HOUR,elapsed));
+  return {hours,tables,tipCents,quality,basis:serving?"tips":"quality",
+    ...(serving?{scoredTipCents}:{}),
+    ...gradeChances(serving?scoredTipCents/TIP_CENTS_PER_POINT:quality)};
 }
 
 // One disjoint 0..99 roll preserves the exact advertised chance of each

@@ -317,7 +317,9 @@ A human completing a table ticket gets 20 XP in its primary skill. A house ticke
 
 **Coverage.** Use a 460 × 440 play area. Generate 5–7 clusters of 3–5 dirt patches. Sample each center and up to eight points at radius 15 px. Discard duplicates and points outside the 145 px circle around (230, 220). Grazing an edge clears only that part of the stain. The sponge radius starts at 32 px. **Deep Scrub** adds 8 px per rank, for 40, 48 and 56 px. For each contact send the center as an integer `x + 512 × y`. Record a center only when it clears at least one new spot. One sweep can clear several. Submit at most one center per original spot. The server applies the radius inclusively and rejects invalid or incomplete coverage with status 400 and no progress.
 
-**Quality.** For a dense board let `W = 500 × ceil(sample count / 9)` in milliseconds. Older boards with at most 35 samples use `500 × sample count`. A complete round earns `round(8 × W / (W + elapsedMs))` before the other score modifiers. With 180 samples in 10 seconds that adds 4. More time gradually reduces the bonus toward zero. The server skips the separate late penalty and any priced or rival timer. The usual three-round mean determines the dish batch. At a mean of 60, a full batch clears five dishes. At 80 it clears six. A spill ticket clears one spill.
+**Quality.** For a dense board let `W = 500 × ceil(sample count / 9)` in milliseconds. Older boards with at most 35 samples use `500 × sample count`. A complete round earns `round(8 × W / (W + elapsedMs))` before the other score modifiers. With 180 samples in 10 seconds that adds 4. More time gradually reduces the bonus toward zero. The server skips the separate late penalty and any priced or rival timer. The usual three-round mean determines the dish batch. At a mean of 60, a scrub clears up to 20 pieces. At 80 it clears up to 24. A spill ticket clears one spill.
+
+**Working surfaces.** When a station crosses its soil threshold the server opens one `dishwasher-clean-inspection` ticket with `context.surface`. This is a single untimed wipe using the same coverage rule. Preview it through Sanitation, a floor mark or the idle suggestion. At completion remove only that station's dirt and show `restored` sanitation points. A chair job belongs to the physical table ID. An active wipe holds those seats. A preview does not. See [work areas and inspection rules](CAREER.md#keep-the-room-clean).
 
 **Check.** Clean the same board in opposite orders. With equal elapsed time, both earn the same bonus. Submit a path that misses one spot and confirm the phase stays open. Finish a slow round after the old deadline and confirm it still counts without a late deduction.
 
@@ -376,8 +378,9 @@ A career shift persists one workload in SQLite. Rehearsals retain their fixed ti
 
 | Source | Work created |
 |---|---|
-| Each served cover | Two dishes and one unit of trash. First delivery counts party size. Later courses and reorders count the additional portions delivered. Each 24 covers add a spill, each 64 a maintenance job. |
-| Heat control or plating | One dish per completed ticket. |
+| Food delivery | Each diner adds two pieces of tableware to `cleanup.incoming`. Later courses and reorders add two per extra portion. Guests still have these pieces, so they cannot enter a wash or slow the kitchen yet. |
+| Table cleared | The dessert check sends those pieces to the sink and adds one unit of trash per cover. The table reset picks up any late extras. Last call collects all leftovers before pricing relief. Each 24 cleared covers add a spill, each 64 a maintenance job. |
+| Heat control or plating | Each cooking ticket adds one pan. Plating adds one rackable piece. |
 | Knife prep or batch scaling | One dish and one unit of trash per completed ticket. |
 | Equipment anomaly | One maintenance job. |
 | Spill incident | A host gets the immediate containment ticket. Dish receives one spill for cleanup. |
@@ -386,14 +389,18 @@ Only tickets marked `context.cleanup` remove work. When a batch finishes, genera
 
 | `context.cleanup` | Activity suffix | Units removed on completion |
 |---|---|---|
-| dishes | soil-treatment or rack-geometry | `2 + floor(mean score / 20)` groups of four pieces for scrubbing or five for a rack. Reserve one dish per other live dish ticket. |
+| dishes | soil-treatment or rack-geometry | `2 + floor(mean score / 20)` groups of four pieces for scrubbing or five for a rack. Reserve one piece per other claimed or started load. Unopened tickets disappear if the sink empties. |
 | trash | scrape-waste | `5 × (1 + floor(mean score / 20))` units, capped at the remaining count |
 | spills | breakage-containment | One spill |
 | maintenance | preventative-maintenance | One job |
 
 Open one dish ticket per 24 pieces or fraction thereof, up to three simultaneous loads. Keep tickets already in progress when another worker finishes. The other queues normally have one ticket each. Distinct incidents can also create their own tickets. For every Cook and Chef step, including NPC work, subtract `clamp(floor((dishes + trash + 8 × spills + 8 × maintenance − 40) / 6), 0, 18)`. The snapshot exposes this deduction as `cleanup.penalty`. The individual step reports the applied value as `pressure`. The final cleanup receipt includes `cleared`, `kitchenBefore` and `kitchenAfter`.
 
-**Example of a kitchen bottleneck.** The first 24 covers produce 48 dishes, 24 trash and one spill. Weighted work reaches 80, so the kitchen loses 6 points per step. A dishwasher who scores 80 on a rack clears 30 dishes. The next kitchen step loses only 1 point. Clearing the spill reduces the deduction to zero.
+**Small loads.** When a fresh scrub ticket has `rackSteps`, offer **Quick rack** beside **Scrub**. Send `dishMethod: "rack"` with the visual `task.claim` to switch the same ticket to two sorting rounds. A regular claim keeps three scrubbing rounds. Recheck the load and ownership on the server. Return a conflict and refresh if another player has claimed it, if there is already a rack, or if another arrival has taken the sink over 24 pieces. A handoff preserves the chosen activity and progress.
+
+`cleanup.pans` is a subset of `cleanup.dishes`. Scrubbing handles pans first, then tableware. Racks can only handle tableware. Both methods train the corresponding skill normally and return the actual `cleared` count, including `pansCleared`. With 11 pieces and three pans, a good quick rack clears eight pieces and leaves three pans. A good scrub can finish all 11 in one visit. An early wash still earns full action XP.
+
+**Example of a kitchen bottleneck.** Clearing the first 24 covers produces 48 dishes, 24 trash and one spill. Weighted work reaches 80, so the kitchen loses 6 points per step. A dishwasher who scores 80 on a rack clears 30 dishes. The next kitchen step loses only 1 point. Clearing the spill reduces the deduction to zero.
 
 ### Last call
 
@@ -401,7 +408,7 @@ Scheduled close moves a staffed restaurant or a player venue with unfinished wor
 
 - Charge the facility $2 per elapsed minute and $1 per elapsed minute for each clocked human employee, including the owner on duty. Guests and NPCs add no labor. Accumulate elapsed milliseconds and round each cost category once to the nearest cent. The current rate is zero outside closing.
 - HTTP leave, logout and socket disconnect release claims and end that worker’s interval. Authenticated socket heartbeats, activity commands and snapshot requests maintain presence. An abandoned session expires after 90 seconds without a signal, with a closing cutoff no later than 90 seconds after the later of last call or its last signal. On restart, release stale claims using the last persisted contact.
-- After the final exit, relief charges $1.50 per remaining batch. Use `ceil(dishes / 30) + ceil(trash / 25) + spills + maintenance`, equivalent to an 80-quality rack and waste sort. The facility stays open for another 36 seconds per batch, capped at 180 seconds. The cap applies to time only. `relief.extraCents` combines remaining facility and crew costs. When no work remains, final exit settles immediately. Late ticks use the calculated finish time.
+- After the final exit, relief charges $1.50 per remaining batch. Price each load at 80 quality. Start with `scrubs = ceil(pans / 24)` and fill any spare space with tableware. The total is `scrubs + ceil(max(0, dishes − 24 × scrubs) / 30) + ceil(trash / 25) + spills + maintenance`. The facility stays open for another 36 seconds per batch, capped at 180 seconds. The cap applies to time only. `relief.extraCents` combines remaining facility and crew costs. When no work remains, final exit settles immediately. Late ticks use the calculated finish time.
 - Settlement posts separate `closing-labor`, `closing-facility` and `closing-relief` rows for positive costs. Apply them to treasury once within the same transaction as the ordinary shift ledger. When cleanup crosses midnight, charge daily fixed upkeep once on each service date and book shift receipts and overtime on the actual closing date. Preserve the scheduled duration for ordinary operating costs.
 
 **Example of the decision to stay.** Two employees spend one extra minute closing. One leaves while the other clears the final batch in 30 seconds. The total is $3 in facility costs plus $2.50 in labor. If both leave after a minute, the total is $3.20 in facility costs plus $2 in labor and $1.50 for relief. The worker who stayed saved the restaurant $1.20.
