@@ -13,6 +13,7 @@ import {LiveService} from "../../dist/server/live-service.js";
 import {attachRealtime} from "../../dist/server/realtime.js";
 
 const flags=process.argv.slice(2),test=flags.includes("--test");
+const graphics=test && flags.includes("--graphics");
 // A configured group uses the same Career client and signs in on its shared server.
 if(!test && existsSync("world.cfg")){
   const url=new URL(readFileSync("world.cfg","utf8").trim());
@@ -63,10 +64,17 @@ function launch(){
   if(slot>=12)return false;
   clients.add(slot);
   const token=desktopSession(db,reg,slot);
-  const args=["--path","apps/client-godot",...(test&&!flags.includes("--render")?["--headless"]:["--resolution",test?"1600x900":"1440x810"])];
-  if(test)args.push("--script","../../tools/three/career-check.gd","--",...flags);
+  const args=["--path","apps/client-godot"];
+  if(graphics) {
+    args.push("--resolution",flags.includes("--4k")?"3840x2160":"1600x900","--position","5000,5000");
+    args.push("--script","../../tools/three/check-graphics.gd","--",...flags);
+  } else {
+    args.push(...(test&&!flags.includes("--render")?["--headless"]:["--resolution",test?"1600x900":"1440x810"]));
+    if(test)args.push("--script","../../tools/three/career-check.gd","--",...flags);
+  }
+  const isolated=test?{APPDATA:resolve(profile),LOCALAPPDATA:resolve(profile),HOME:resolve(profile),XDG_DATA_HOME:resolve(profile),XDG_CONFIG_HOME:resolve(profile),XDG_CACHE_HOME:resolve(profile)}:{};
   const game=spawn(process.env.GODOT||"godot",args,{stdio:"inherit",windowsHide:test,
-    env:{...process.env,RRO_CAREER_TOKEN:token,RRO_CAREER_URL:"http://127.0.0.1:"+server.address().port},
+    env:{...process.env,...isolated,RRO_CAREER_TOKEN:token,RRO_CAREER_URL:"http://127.0.0.1:"+server.address().port},
     ...(test?{timeout:150000}:{})});
   game.on("error",e=>console.error(e.message));
   game.once("close",async code=>{

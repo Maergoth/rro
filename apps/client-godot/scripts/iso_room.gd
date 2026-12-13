@@ -1,4 +1,4 @@
-extends SubViewportContainer
+extends "res://scripts/preview_surface.gd"
 ## Shared orthographic restaurant. In a live shift the snapshot owns every position.
 signal camera_changed
 const MODEL_ROOT := "res://runtime3d/data/"
@@ -36,17 +36,15 @@ var focus := Vector3.ZERO
 var map_size := Vector2.ZERO
 var elapsed := 0.0
 var is_panning := false
+var sunlight: DirectionalLight3D
+var overhead: Array[OmniLight3D] = []
 
 static func available() -> bool:
 	return FileAccess.file_exists(MODEL_ROOT+"catalog.json") and ResourceLoader.exists(LIBRARY) and ResourceLoader.exists("res://runtime3d/wardrobe.gd") and FileAccess.file_exists(MODEL_ROOT+"wear-person.bin")
 
 func _ready() -> void:
-	stretch=true
-	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	viewport_3d.own_world_3d=true
-	viewport_3d.msaa_3d=Viewport.MSAA_2X
-	viewport_3d.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
-	add_child(viewport_3d)
+	mount(viewport_3d)
 	viewport_3d.add_child(room)
 	room.add_child(dressing)
 	room.add_child(lot)
@@ -68,9 +66,12 @@ func _ready() -> void:
 		sun.light_energy=.36 if i==0 else .21
 		sun.light_color=Color("#ffefdc") if i==0 else Color("#dce9ff")
 		sun.shadow_enabled=i==0
-		sun.directional_shadow_max_distance=100
+		if i==0:sunlight=sun
+		sun.directional_shadow_max_distance=76
 		sun.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL
 		room.add_child(sun)
+	add_to_group("room_lights")
+	refresh_lighting()
 	library=load(LIBRARY).new(MODEL_ROOT)
 	wardrobe=load("res://runtime3d/wardrobe.gd")
 	appearance=load("res://runtime3d/appearance.gd")
@@ -82,6 +83,40 @@ func _ready() -> void:
 	for m in library.data.models:
 		if m.key==m.code:ids[m.id]=m.key
 	resized.connect(refresh_camera)
+
+func refresh_lighting() -> void:
+	var quality := int(Video.values.get("sun",2))
+	sunlight.shadow_enabled = quality > 0
+	sunlight.shadow_bias = .045
+	sunlight.shadow_normal_bias = .6
+	var lights := int(Video.values.get("lamps",2))
+	viewport_3d.positional_shadow_atlas_size = 2048 if lights == 2 else 0
+	for lamp in overhead:
+		lamp.visible = lights > 0
+		lamp.shadow_enabled = lights == 2
+
+func place_lights(layout: Dictionary) -> void:
+	for lamp in overhead:lamp.free()
+	overhead.clear()
+	var centers: Array[Vector3] = []
+	for obj in layout.objects:
+		if obj.definitionId in ["pendant-light","pendants"] and centers.size()<4:
+			centers.append(placed[obj.id].position)
+	if centers.is_empty():
+		centers.append(Vector3(map_size.x*.35,0,map_size.y*.54))
+		if map_size.x > 6.0:centers.append(Vector3(map_size.x*.73,0,map_size.y*.46))
+	for spot in centers:
+		var light := OmniLight3D.new()
+		light.position = spot + Vector3.UP*2.29
+		light.omni_range = 4.8
+		light.omni_attenuation = 1.3
+		light.light_energy = .18
+		light.light_color = Color("ffdda7")
+		light.shadow_bias = .05
+		light.shadow_normal_bias = .6
+		room.add_child(light)
+		overhead.append(light)
+	refresh_lighting()
 
 func place(parent: Node3D, key: String, point: Vector3, yaw:=0.0) -> Node3D:
 	var model: Node3D=library.instantiate(key)
@@ -135,6 +170,7 @@ func stage(layout: Dictionary) -> void:
 				var part:=mounted_art(model,socket.sku,Vector3.UP*float(socket.height))
 				part.name="Tabletop"
 		if obj.get("state","operational")!="operational":badge(model,"Repair",library.index[key].max[2]+.21,Color("#ffcc6e"))
+	place_lights(layout)
 	refresh_camera()
 
 func refresh_camera() -> void:
@@ -152,10 +188,14 @@ func refresh_camera() -> void:
 
 func grid_to_screen(point: Vector2, elevation: float) -> Vector2:
 	# A grid cell spans half a metre in the furnished room.
-	var pixel := lens.unproject_position(Vector3(point.x * .5, elevation, point.y * .5))
+	return project_to_floor(Vector3(point.x * .5, elevation, point.y * .5))
+
+func project_to_floor(point: Vector3) -> Vector2:
+	var pixel := lens.unproject_position(point)
 	return pixel * size / Vector2(viewport_3d.size).max(Vector2.ONE)
 
 func on_floor(pixel: Vector2) -> Vector3:
+	pixel *= Vector2(viewport_3d.size) / size.max(Vector2.ONE)
 	var origin:=lens.project_ray_origin(pixel)
 	var dir:=lens.project_ray_normal(pixel)
 	return origin-dir*origin.y/dir.y

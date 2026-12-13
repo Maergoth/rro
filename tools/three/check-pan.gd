@@ -1,5 +1,5 @@
 extends SceneTree
-## An untimed grill ticket can stay on the stove during another activity.
+## Three pans cook alongside prep. A paid order uses the same controls.
 class TestSession:
 	extends RroSessionStore
 	func load_server_url() -> String:return OS.get_environment("RRO_CAREER_URL")
@@ -53,6 +53,32 @@ func start(id: String):
 	while not is_instance_valid(screen.activity_window) or not screen.activity_window.received:await process_frame
 	return screen.activity_window
 
+func start_pan(id: String):
+	var round_view=await start(id)
+	var view=round_view.workspace
+	if not view.live_grill or view.buttons[0].disabled:
+		fail("Start pan is unavailable")
+		return null
+	view.buttons[0].pressed.emit()
+	view.buttons[0].pressed.emit()
+	round_view.return_ticket()
+	if not round_view.waiting or not round_view.release.disabled or not round_view.risk.disabled:
+		fail("Conflicting controls available before acknowledgment")
+		return null
+	while round_view.waiting or not round_view.pan_active:await process_frame
+	if round_view.release.text!="Step away" or round_view.release.disabled:
+		fail("Cannot leave a working burner")
+		return null
+	return round_view
+
+func step_away(id: String,round_view) -> void:
+	round_view.release.pressed.emit()
+	round_view.release.pressed.emit()
+	while is_instance_valid(screen.activity_window) or task(id).context.get("panAttended"):await process_frame
+	var pan:=task(id)
+	if not pan.context.get("panActive") or pan.claimedByCharacterId!=screen.bootstrap.character.id or pan.phaseIndex!=0:
+		fail("A pan was released or scored early")
+
 func run() -> void:
 	create_timer(34.0).timeout.connect(fail.bind("timeout"))
 	root.add_child(screen)
@@ -63,61 +89,16 @@ func run() -> void:
 	var pan_id:=args[1]
 	var other_id:=args[2]
 	var timed_id:=args[3]
+	var third_id:=args[4]
+	var prep_id:=args[5]
 	while not is_instance_valid(screen.current_task_panel) or not screen.realtime.authenticated:await process_frame
-	stage="checking a time-limited sear"
-	var round_view=await start(timed_id)
-	if round_view.slow.is_visible_in_tree() or not round_view.last_seen.challenge.timeLimitMs:
-		fail("A paid ticket should not offer low heat")
-		return
-	round_view.release.pressed.emit()
-	while task(timed_id).state!="open":await process_frame
-
-	stage="preventing a switch to low heat halfway through a hold"
-	round_view=await start(other_id)
-	round_view.workspace.buttons[0].button_down.emit()
-	round_view.slow.pressed.emit()
-	await process_frame
-	await process_frame
-	if round_view.waiting or not round_view.slow.disabled:
-		fail("A live hold must block low heat immediately")
-		return
-	round_view.return_ticket()
-	while task(other_id).state!="open":await process_frame
-
-	stage="starting an ordinary grill ticket"
-	round_view=await start(pan_id)
-	if not round_view.slow.is_visible_in_tree() or round_view.slow.disabled:
-		fail("Low heat is missing on an untimed sear")
-		return
-	if not round_view.cue.visible or not round_view.cue.text.contains("T5"):
-		fail("The sensed table is missing from the active station")
-		return
-	await capture("career-low-heat.png")
-	stage="keeping a pan on the stove"
-	round_view.slow.pressed.emit()
-	round_view.slow.pressed.emit()
-	round_view.return_ticket()
-	if not round_view.waiting or not round_view.release.disabled or not round_view.risk.disabled:
-		fail("Conflicting controls available before acknowledgment")
-		return
-	while is_instance_valid(screen.activity_window) or not task(pan_id).context.get("panActive"):await process_frame
-	if task(pan_id).claimedByCharacterId!=screen.bootstrap.character.id or task(pan_id).phaseIndex!=0:
-		fail("The pan was released or scored early")
-		return
-
-	stage="working a separate ticket and sensing the pan"
-	round_view=await start(other_id)
-	if round_view.slow.visible:
-		fail("Two pans could be put on low heat at once")
-		return
-	while not round_view.cue.text.contains("Ready to turn"):await process_frame
-	if not round_view.cue.visible or not round_view.cue.text.contains("T4") or round_view.cue.text.contains("T5"):
-		fail("The cook's own pan must take priority over a table call")
+	stage="turning a time-limited sear in person"
+	var round_view=await start_pan(timed_id)
+	if not round_view.last_seen.challenge.timeLimitMs:
+		fail("Missing order deadline")
 		return
 	var view=round_view.workspace
-	var target:=int(round_view.last_seen.challenge.target)
-	view.buttons[0].button_down.emit()
-	while Time.get_ticks_msec()-view._down_at<target-140:await process_frame
+	while view._elapsed<round_view.last_seen.challenge.target-80:await process_frame
 	var key:=InputEventKey.new()
 	key.keycode=KEY_F
 	key.pressed=true
@@ -125,19 +106,43 @@ func run() -> void:
 	key.pressed=false
 	root.push_input(key,true)
 	if view._last_check!="Ready" or round_view.waiting:
-		fail("Checking the active sear must leave it cooking")
+		fail("Checking an attended sear must leave it cooking")
+		return
+	view.buttons[0].pressed.emit()
+	while round_view.phase!=1 or round_view.waiting:await process_frame
+	round_view.release.pressed.emit()
+	while task(timed_id).state!="open":await process_frame
+
+	stage="leaving three different pans cooking"
+	round_view=await start_pan(pan_id)
+	if not round_view.cue.visible or not round_view.cue.text.contains("T5"):
+		fail("The sensed table is missing from the active station")
+		return
+	await create_timer(.4).timeout
+	await capture("career-pan-start.png")
+	await step_away(pan_id,round_view)
+	round_view=await start_pan(other_id)
+	await step_away(other_id,round_view)
+	round_view=await start_pan(third_id)
+	for id in [pan_id,other_id,third_id]:
+		if not task(id).context.get("panActive"):
+			fail("Concurrent pan vanished")
+			return
+	await step_away(third_id,round_view)
+
+	stage="sensing one of three pans while preparing a different order"
+	round_view=await start(prep_id)
+	while not round_view.cue.text.contains("Ready to turn"):await process_frame
+	var message: String=round_view.cue.text
+	if not round_view.cue.visible or not message.contains("T6") or message.contains("T4") or message.contains("T5"):
+		fail("The active cue must identify only the sensed pan")
 		return
 	await capture("career-pan-cue.png")
-	while Time.get_ticks_msec()-view._down_at<target:await process_frame
-	view.buttons[0].button_up.emit()
-	while round_view.phase!=1 or round_view.waiting:await process_frame
-	if not task(pan_id).context.get("panActive") or task(pan_id).phaseIndex!=0:
-		fail("The first pan changed while working a different dish")
-		return
 	round_view.release.pressed.emit()
-	while task(other_id).state!="open":await process_frame
+	while task(prep_id).state!="open":await process_frame
+	while screen.current_floor.visits_blocked:await process_frame
 
-	stage="walking to the kitchen and turning the pan"
+	stage="choosing a specific pan at the stove"
 	var kitchen: Button=screen.current_floor.visits.badges.get("kitchen")
 	if not is_instance_valid(kitchen) or kitchen.disabled or not kitchen.is_visible_in_tree():
 		fail("Missing Kitchen badge")
@@ -145,18 +150,39 @@ func run() -> void:
 	kitchen.pressed.emit()
 	while not screen.latest_snapshot.get("checkResult"):await process_frame
 	var report: Dictionary=screen.latest_snapshot.checkResult
-	if not report.get("pan") or report.taskId!=pan_id or report.phase!=0 or not report.message.contains("Ready to turn"):
-		fail("The kitchen report did not identify the ready pan. "+str(report))
+	if report.pans.size()!=3 or report.pans[1].taskId!=other_id or report.pans[1].message!="Ready to turn":
+		fail("Kitchen inspection is incomplete. "+str(report))
 		return
 	await process_frame
-	if not screen.visit_note.action.is_visible_in_tree() or screen.visit_note.action.disabled:
-		fail("No manual turn available at the kitchen")
-		return
+	var note=screen.visit_note
+	for id in [pan_id,other_id,third_id]:
+		var choice: Button=note.pan_buttons.get(id)
+		if not is_instance_valid(choice) or not choice.is_visible_in_tree() or choice.disabled:
+			fail("No turn button for "+id)
+			return
 	await capture("career-pan-turn.png")
-	screen.visit_note.action.pressed.emit()
-	while task(pan_id).phaseIndex!=1:await process_frame
-	if task(pan_id).context.get("panActive") or task(pan_id).actionCount!=1:
-		fail("Turning should remove the pan and advance one step")
+	var third_position: Vector2=note.pan_buttons[third_id].global_position
+	note.pan_buttons[other_id].pressed.emit()
+	note.pan_buttons[other_id].pressed.emit()
+	while task(other_id).phaseIndex!=1:await process_frame
+	if task(other_id).context.get("panActive") or task(other_id).actionCount!=1:
+		fail("Turning should remove the selected pan and advance one step")
 		return
-	print("Verified low heat, competing cues, another dish and a manual kitchen turn")
+
+	stage="seeing a burnt pan without disturbing the other dish"
+	while not screen.latest_snapshot.get("panNotice"):await process_frame
+	if not note.alert.text.contains("Burnt") or not note.visible or screen.latest_snapshot.panNotice.taskId!=pan_id:
+		fail("The cook did not receive the correct burn result")
+		return
+	if note.pan_buttons[pan_id].text!="Burnt" or note.pan_buttons[other_id].text!="Turned" or note.pan_buttons[third_id].disabled:
+		fail("The kitchen panel confused the burnt, turned and still-cooking pans")
+		return
+	if task(pan_id).context.get("panActive") or task(third_id).phaseIndex!=0 or not task(third_id).context.get("panActive"):
+		fail("The wrong pan was removed")
+		return
+	if is_instance_valid(screen.activity_window) or third_position!=note.pan_buttons[third_id].global_position:
+		fail("The remaining pan moved or auto-started an activity. Was "+str(third_position)+" now "+str(note.pan_buttons[third_id].global_position))
+		return
+	await capture("career-pan-burn.png")
+	print("Verified concurrent pans, a manual reading, two turns, skilled sensing and an independent burn")
 	quit(0)

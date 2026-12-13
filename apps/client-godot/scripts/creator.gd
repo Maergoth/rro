@@ -1,6 +1,7 @@
 extends Control
 ## Career uses the same live wardrobe, inventory and save contract as the art studio.
 signal leave
+signal graphics_requested
 const UI = preload("res://scripts/atlas_ui.gd")
 const Tile = preload("res://scripts/creator_tile.gd")
 const SIZE := Vector2(1600, 900)
@@ -88,6 +89,8 @@ func setup(host) -> void:
 	UI.mark(logo, "logo", 10, 10, 34, BLUE)
 	heading = UI.text(self, Rect2(118, 38, 644, 64), "Create a character" if edit.first_setup else "Your character", 33, WHITE, 850)
 	heading_text = heading.text
+	var graphics := button(self,Rect2(667,43,146,51),"      Graphics",func():graphics_requested.emit(),WHITE,18)
+	UI.mark(graphics,"sliders",17,14,23,BLUE)
 	card = box(self, Rect2(866, 46, 654, 808), WHITE, 42, true)
 	counter = UI.text(card, Rect2(44, 27, 290, 32), "", 16, TEAL, 800, HORIZONTAL_ALIGNMENT_LEFT, false, 2)
 	for i in REVIEW + 1:

@@ -67,10 +67,13 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
                          ("apps/client-godot/runtime3d","*.json"),("apps/client-godot/runtime3d","*.bin"),
                          ("dist/server","*.js"),("packages/game-data","*.json"),("node_modules/ws","*")]:
         for path in sorted(Path(name).rglob(pattern)):
-            if path.is_file():z.write(path,base+path.as_posix())
+            if not path.is_file():continue
+            if name=="dist/server" and not (Path("apps/server/src")/path.relative_to(name).with_suffix(".ts")).exists():continue
+            z.write(path,base+path.as_posix())
     package_imports(z)
     for item in ("apps/client-godot/main.tscn","apps/client-godot/project.godot","package.json",
-                 "tools/three/career.mjs","tools/three/career-check.gd","tools/three/expand-region.mjs"):
+                 "tools/three/career.mjs","tools/three/career-check.gd","tools/three/check-graphics.gd",
+                 "tools/three/check-render-scale.gd","tools/three/expand-region.mjs"):
         z.write(item,base+item)
     z.write("output/pdf/RRO-Game-Design.pdf",base+"Game design.pdf")
     for doc in ["CAREER","ACTIVITIES","design/RESTAURANT_FLOW","design/SERVICE_RECOVERY","design/SERVICE","design/CAMPAIGN"]:
@@ -83,7 +86,12 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
 
 Extract the whole Rush and Revenue folder to a writable location and open Play.cmd.
 Artwork is already imported. Keep the console open during play.
-Choose Play to start or resume. Options saves display mode, frame limit and VSync.
+Choose Play to start or resume. Open Options to preview four graphics presets.
+High uses native pixels and 4x MSAA. Ultra renders at 150% per axis.
+Choose Windowed, Fullscreen or Borderless. Adjust resolution, VSync,
+frame limit, outlines and shadows independently.
+Ray-traced contact shadows only use visible surfaces in the depth buffer.
+Access Graphics inside the creator or via Career settings at home.
 Esc closes Options. Discord is unavailable. Return to title is in Career settings.
 Follow each appearance step. Lock favorites before Randomize, or undo a change.
 Review the look, choose a role and a preset. Edit two strengths under Stats.
@@ -112,9 +120,10 @@ service. Order more calls a server. A visitor may order again after each
 delivery until the check. Anyone who notices the call can cover it.
 Click a table or Kitchen to walk over, or use WASD and press F nearby.
 An in-person check can answer a call you missed. It leaves the ticket open.
-While searing, press F or right-click to check without letting go.
-For an untimed sear, Low heat lets you work elsewhere. Visit Kitchen
-and select Turn now to finish that step. Food keeps cooking while away.
+Choose Start pan. Tap the food, press F or right-click to check the crust.
+Turn now scores the sear. Step away or Esc keeps food cooking at the same heat.
+You can tend four pans while working other tickets. Visit Kitchen to inspect
+and turn individual pans. Burnt or abandoned pans cost the step.
 Listen First helps spot calls. Station Setup and Doneness Read help a Cook
 judge the crust. Rail Order warns a Chef when kitchen tickets are nearly due.
 Visitors can also buy challenges. If doubles are allowed they can use both

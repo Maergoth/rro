@@ -1,6 +1,7 @@
 extends Control
 ## One 960 × 460 station. The server judges the raw timing or choices.
 signal played(inputs: Array)
+signal pan_pressed
 
 const UI = preload("res://scripts/atlas_ui.gd")
 const INK := Color("103e5d")
@@ -30,6 +31,9 @@ var _elapsed := 0
 var _sear_touch := -1
 var _last_check := ""
 var _check_until := 0
+var live_grill := false
+var pan_scale := 1.0
+var pan_cue := ""
 var _picks: Array[int] = []
 var _bold := UI.font(790)
 var _body := UI.font(650)
@@ -56,6 +60,16 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	set_process_input(_game.kind == "sear")
 	match _game.kind:
 		"sear":
+			if live_grill:
+				instruction = "Start a pan. Turn when the crust matches."
+				var turn := _button("Start pan", Rect2(466, 352, 482, 92))
+				turn.pressed.connect(pan_pressed.emit)
+				var check := _button("Check crust", Rect2(12, 12, 430, 432))
+				check.tooltip_text = "Check the crust while the food cooks. You can also press F or right-click."
+				check.pressed.connect(_check_sear)
+				check.disabled = true
+				queue_redraw()
+				return
 			instruction = "Hold to sear. Check without letting go. Release when the crust matches."
 			var sear := _button("Sear", Rect2(12, 12, 936, 436))
 			sear.button_down.connect(_start_sear)
@@ -89,6 +103,23 @@ func _button(title: String, area: Rect2) -> Button:
 	buttons.append(b)
 	return b
 
+# During service the clock belongs to the server. This local copy drives
+# only the browning illustration and a manual reading while at the pan.
+func show_pan(scale_ms: float) -> void:
+	pan_scale = maxf(1.0, scale_ms)
+	buttons[0].name = "Turn now"
+	buttons[0].disabled = false
+	buttons[1].disabled = false
+	_start_sear()
+
+func finish_pan() -> void:
+	set_process(false)
+	set_process_input(false)
+	_down_at = -1
+	_done = true
+	buttons[1].disabled = true
+	queue_redraw()
+
 func _start_sear() -> void:
 	if _done or _down_at >= 0:return
 	_down_at = Time.get_ticks_msec()
@@ -104,7 +135,7 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and _down_at >= 0:
 		get_viewport().set_input_as_handled()
 		if event.pressed:_check_sear()
-	elif event is InputEventScreenTouch and not _done and event.device != InputEvent.DEVICE_ID_EMULATION:
+	elif not live_grill and event is InputEventScreenTouch and not _done and event.device != InputEvent.DEVICE_ID_EMULATION:
 		# Only the original finger can release the pan. A second tap samples it.
 		var local: Vector2 = get_global_transform_with_canvas().affine_inverse() * event.position
 		if event.pressed and buttons[0].get_rect().has_point(local):
@@ -121,22 +152,22 @@ func _input(event: InputEvent) -> void:
 
 func _check_sear() -> void:
 	if _done or _down_at < 0:return
-	# A fixed reading from the same monotonic clock as release, independent
-	# of passive sense rolls. It does not track the cut as the heat rises.
+	# A fixed reading from the animation clock, independent of skill rolls.
+	# It does not track the cut as the heat rises.
 	var now := Time.get_ticks_msec()
-	var remaining := int(_game.target) - (now - _down_at)
+	var remaining := int(_game.target) - floori((now - _down_at) / pan_scale)
 	var tolerance := int(_game.tolerance)
 	if remaining < -tolerance:_last_check = "Overdone"
 	elif remaining <= tolerance:_last_check = "Ready"
-	elif remaining <= tolerance + 350:_last_check = "Nearly done"
+	elif remaining <= tolerance + (400 if live_grill else 350):_last_check = "Nearly done"
 	else:_last_check = "Too pale"
 	_check_until = now + CHECK_DURATION_MS
 	queue_redraw()
 
 func _process(_delta: float) -> void:
 	if _down_at < 0:return
-	_elapsed = Time.get_ticks_msec() - _down_at
-	if _elapsed >= 5000:_release_sear()
+	_elapsed = floori((Time.get_ticks_msec() - _down_at) / pan_scale)
+	if not live_grill and _elapsed >= 5000:_release_sear()
 	else:queue_redraw()
 
 func _release_sear() -> void:
@@ -399,9 +430,10 @@ func _draw_sear() -> void:
 	var remaining := target - _elapsed
 	var message := "Searing…" if held else ("Submitted" if _done else "Hold to sear")
 	var tint := Color("ffcf72") if held else INK
-	if held and roll < SENSE_CHANCE[rank] and remaining >= -tolerance and remaining <= tolerance + SENSE_LEAD_MS[rank]:
-		var on_target := remaining <= tolerance
-		message = "Good crust" if on_target else "Almost…"
+	var noticed: bool = not pan_cue.is_empty() if live_grill else roll < SENSE_CHANCE[rank] and remaining >= -tolerance and remaining <= tolerance + SENSE_LEAD_MS[rank]
+	if held and noticed:
+		var on_target := pan_cue == "Ready to turn" if live_grill else remaining <= tolerance
+		message = pan_cue if live_grill else ("Good crust" if on_target else "Almost…")
 		if rank >= 2:
 			tint = Color("fff5c3") if on_target else Color("ffad57")
 		if rank == 3:
@@ -413,6 +445,21 @@ func _draw_sear() -> void:
 					_line(origin, origin + ray * (22 if on_target else 12), tint, 6 if on_target else 4)
 	var button := Rect2(466, 352, 482, 92)
 	_box(button, tint, 31, SEA if _focus(0) else Color.TRANSPARENT, 4)
+	if live_grill:
+		if _done:
+			_text(button, "Turned", 28, PAPER)
+			return
+		var title := "Turn now" if held else "Start pan"
+		if buttons[0].disabled:title = "Turning…" if held else "Starting…"
+		_text(Rect2(466, 359, 482, 42), title, 28, INK if held else PAPER)
+		_text(Rect2(466, 400, 482, 32), message if held else "Match the crust on the plate", 18, INK if held else GREEN)
+		if held:
+			var strip := Rect2(61, 366, 332, 60)
+			var checked := Time.get_ticks_msec() < _check_until
+			var label := "Last check   ·   " + _last_check if checked else "Check crust   ·   F  /  tap pan"
+			_box(strip, GREEN if checked else PAPER, 24, SEA if _focus(1) else INK, 3)
+			_text(strip, label, 20, RED if checked and _last_check == "Overdone" else INK)
+		return
 	if _done:
 		_text(button, message, 28, PAPER)
 		return

@@ -173,19 +173,21 @@ txt(314,y,"THE REGIONAL CAMPAIGN","Bold",10,green)
 for i,brief in enumerate(briefs):
     link(314,y+26+i*24,i+3,brief[0].split(" | ")[1])
 para(315,y+132,"C01 defines the strategic loop. C02 and C03 trace a contested arrival and a paid visit. C04 turns the next design questions into two-crew tests.",237,11.6,"Text",muted)
-link(44,605,54,"Career walkthrough")
-link(314,605,57,"Active ability examples")
-link(44,628,58,"Owner calendar")
-link(314,628,59,"A day on the floor")
-rect(44,643,524,1,sand)
-link(44,662,60,"Last call and the relief crew")
-link(314,662,61,"Restaurant flow experiments")
-link(44,684,62,"Set the menu")
-link(44,706,64,"Compete as a guest")
-link(314,684,63,"Service recovery")
-link(314,706,65,"Repeat orders and table calls")
-link(44,728,66,"Read the kitchen")
-link(314,728,67,"Check in person or step away")
+link(44,596,54,"Career walkthrough")
+link(314,596,57,"Active ability examples")
+link(44,616,58,"Owner calendar")
+link(314,616,59,"A day on the floor")
+rect(44,627,524,1,sand)
+link(44,647,60,"Last call and the relief crew")
+link(314,647,61,"Restaurant flow experiments")
+link(44,667,62,"Set the menu")
+link(314,667,63,"Service recovery")
+link(44,687,64,"Compete as a guest")
+link(314,687,65,"Repeat orders and table calls")
+link(44,707,66,"Read the kitchen")
+link(314,707,67,"Check in person or step away")
+link(44,727,68,"Four pans on the grill")
+link(314,727,69,"Graphics and display")
 end(733)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
@@ -363,26 +365,46 @@ for title,shot,intro,parts,fixture in [
 page("Service timing","Read the kitchen","Career",0)
 y=para(44,111,"A new Cook judges the dish against a sample. Training helps the worker notice a change as it happens. Everyone faces the same target for a given plate.",524,12.4,"Bold",green)+14
 for label,shot,info in [
-    ("Learning the station","sear-novice","Hold to sear. Compare the cut in the pan with the sample on the right. Watch for browning and widening grill marks. Release to finish."),
-    ("Recognizing doneness","sear-ready","Add Station Setup and Doneness Read ranks, up to three. Cue odds rise from zero to 45%, 75% and 100%. At ranks two and three, a successful read starts 150 or 300 ms before the window.")]:
+    ("Learning the station","career-pan-start","Select Start pan. The crust darkens as the cut cooks. Tap it or press F for a quick reading. Choose Turn now when the crust matches the plate on the right."),
+    ("Recognizing doneness","career-pan-cue","Station Setup and Doneness Read combine up to rank three. Notice chances are 0%, 45%, 75% and 100%. Each rank gives one second of lead on a normal plate. A cue identifies the pan and table.")]:
     txt(44,y+12,label,"Bold",12.3,green)
     photo(shot,44,y+24,302,146)
     para(362,y+26,info,206,11.4)
     y+=185
 txt(44,y+12,"Watching the queue","Bold",12.3,green)
 y=para(44,y+23,"Cook training or the Chef’s Rail Order can warn of a ticket deadline. Allow six seconds per rank minus a fixed offset under five seconds. At rank zero, show no warning. The timer for a paid challenge step is separate from food readiness.",524,11.6)+17
-end(check(y,"Hand a sear from a novice to a trained Cook. Preserve the plate and target. Recalculate cues for the new worker. Reopening the same step never rerolls its chance."))
+end(check(y,"Hand off a ticket before the pan starts. Preserve the target and apply the new worker’s skills. Once a pan heats, stepping away keeps its original clock and sensing roll."))
 page("Service timing","Check in person or step away","Career",0)
 y=para(44,111,"A worker can always go and look. Training saves the walk when an early cue reaches them at another station.",524,12.4,"Bold",green)+14
 for label,shot,info in [
     ("Check a table","career-check","Click a table or use WASD and press F nearby. The first worker to reach a waiting guest stops the response clock. The order stays open for anyone to take."),
-    ("Work two tickets","career-pan-cue","Press F during a hold to sample the crust. For an untimed sear, select Low heat before holding. A pan can keep cooking while you work another ticket. A successful cue appears above your activity."),
-    ("Return to Kitchen","career-pan-turn","Check the pan, then choose Turn now. The heat at the moment of the turn determines the score. Without a pan, a kitchen visit gives a frozen seven-second look at ticket times.")]:
+    ("Work two tickets","career-pan-cue","Select Step away or press Esc after starting a pan. Pick another ticket. The pan keeps cooking at exactly the same rate. In this example the cook senses Pan 2 while preparing another dish."),
+    ("Return to Kitchen","career-pan-turn","Visit the stove to inspect your pans and ticket times. The reading lasts seven seconds. Press F to check again. Turn now judges the selected pan at that instant, even if the last reading said it was ready.")]:
     txt(44,y+12,label,"Bold",12.3,green)
     photo(shot,44,y+23,264,149)
     para(324,y+26,info,244,11.4)
     y+=183
 end(y)
+page("Service timing","Four pans on the grill","Career",0)
+y=para(44,111,"Each cook has four burners and can actively work one task. Starting a pan takes one burner. Leaving it frees the cook while the dish stays on the stove.",524,12.4,"Bold",green)+10
+y=photo("career-pan-burn",44,y,524,295)+16
+for name,detail in [
+    ("Read the board","Pan 1 burnt, Pan 2 was turned, and Pan 3 still needs attention. Keep each button in its original position until the cook inspects again. An extra click must never turn the next piece of food."),
+    ("Score by the server clock","For a target of 1,500 and tolerance of 250, normal heat enters the good window at 10 seconds and leaves it at 14. The pan burns at 16.4 seconds. Paid and rival challenges keep the deadline that began with the step."),
+    ("Carry the mistake forward","A burn, expiry or abandonment costs the step, scoring 5 out of 100. A miss can lose the sale and lower the review. Reopen unfinished work for the crew. A failed final step earns no XP or pay.")]:
+    txt(44,y,name,"Bold",12.1,green)
+    y=para(44,y+7,detail,524,11.3)+16
+end(check(y,"Start four pans. Reject a fifth. Turn a later pan first, burn another and verify that both remaining clocks and scores are unchanged."))
+page("Client options","Graphics and display","Career",0)
+y=para(44,111,"Open Options at the title, Graphics in the creator, or Graphics & display at home. Compare settings on a live room or keep the character in view.",524,12.4,"Bold",green)+10
+y=photo("career-lighting-High",44,y,524,295)+16
+for name,detail in [
+    ("Choose a starting point","Performance renders at 75%. Balanced uses native resolution and 2× MSAA. High adds 4× MSAA, local shadows and contact rays. Ultra renders at 150% on each axis with more detailed shadows."),
+    ("Keep the silhouette readable","Change ink width, cel contrast and rim light separately. Point lights use room fixtures when available. Sun and lamp shadows use shadow maps. Short contact rays sample only visible surfaces in screen space."),
+    ("Choose the display","Fullscreen follows the monitor. Windowed sizes fit the desktop. Scale the render separately from UI layout. Frame limit and VSync persist independently of the preset. All choices save on this machine.")]:
+    txt(44,y,name,"Bold",12.1,green)
+    y=para(44,y+7,detail,524,11.3)+16
+end(check(y,"At 3840 × 2160 change High to Ultra. The creator draws 5760 × 3240 pixels. Clicking the same visible thumbnail still selects the same build."))
 assert not overflow,overflow
 count=c.getPageNumber()-1
 c.save()

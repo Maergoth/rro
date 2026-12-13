@@ -16,6 +16,7 @@ import { attachRealtime } from "../../dist/server/realtime.js";
 import { train } from "../../dist/server/training.js";
 import { buyStartingCar } from "../../dist/server/starting-car.js";
 import { visualChallenge } from "../../dist/server/visual-tasks.js";
+import { panScale } from "../../dist/server/pans.js";
 
 const registry = loadContent(), db = createDatabase(":memory:", registry);
 const live = new LiveService(db, registry, 10, 5, false, true);
@@ -40,10 +41,12 @@ try {
     .run(randomUUID(), worker, house.id, house.region_id, "cook", Date.now());
   const shift = live.openShift(house.id, null);
   const parties = db.prepare("SELECT id FROM parties WHERE service_shift_id=?").all(shift.id).map(p => p.id);
-  while (parties.length < 2) parties.push(live.createParty(shift.id, "npc", null, 2));
+  while (parties.length < 4) parties.push(live.createParty(shift.id, "npc", null, 2));
   parties.forEach((id, i) => db.prepare("UPDATE parties SET table_label=? WHERE id=?").run("T" + (4 + i), id));
   const panId = live.createTask(shift.id, "cook-heat-control", parties[0], null, {}, 110);
-  const otherId = live.createTask(shift.id, "cook-heat-control", null, null, {}, 109);
+  const otherId = live.createTask(shift.id, "cook-heat-control", parties[2], null, {}, 109);
+  const thirdId = live.createTask(shift.id, "cook-heat-control", parties[3], null, {}, 108);
+  const prepId = live.createTask(shift.id, "cook-mise-plan", null, null, {}, 108);
   const timedId = live.createTask(shift.id, "cook-heat-control", null, null, { orderCents: 800 }, 108);
   // A sensed table competes with the player's own pan for the cue strip.
   live.createTask(shift.id, "server-seat-order", parties[1], null, {
@@ -51,20 +54,28 @@ try {
     calledAt: Date.now() - 82000, respondBy: Date.now() + 38000,
   }, 107);
   const read = id => db.prepare("SELECT * FROM service_tasks WHERE id=?").get(id);
-  let warmed = false;
+  let warmed = false, scorched = false;
+  function setHeat(id, difference, rank) {
+    const pan = read(id), context = JSON.parse(pan.context_json);
+    const challenge = visualChallenge(pan, context);
+    const heat = challenge.target + challenge.tolerance * difference;
+    const start = Date.now() - Math.round(heat * panScale(challenge));
+    db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,
+      '$.panAt',?,'$.visualSenseRank',?,'$.visualStartedAt',?) WHERE id=?`).run(start, rank, start, id);
+  }
   pulse = setInterval(() => {
-    if (!warmed && read(otherId).state === "claimed") {
-      const pan = read(panId), context = JSON.parse(pan.context_json);
-      if (context.panAt) {
-        // Advance once to the start of the acceptable window. From here the
-        // server's clock runs normally, including while the worker walks.
-        const { target, tolerance } = visualChallenge(pan, context);
-        const start = Date.now() - (target - tolerance + 40) * 16;
-        db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,
-          '$.panAt',?,'$.visualSenseRank',3) WHERE id=?`).run(start, panId);
-        warmed = true;
-      }
+    // Advance the first two pans once. Only the middle pan has a
+    // successful sense roll. The paid ticket runs entirely in real time.
+    if (!warmed && read(prepId).state === "claimed") {
+      setHeat(panId, -2.5, 0);
+      setHeat(otherId, -.9, 3);
+      warmed = true;
     }
+    if (warmed && !scorched && read(otherId).action_count === 1) {
+      setHeat(panId, 4, 0);
+      scorched = true;
+    }
+    live.expirePans(shift.id);
     // Run six movement ticks per snapshot. Keep the actual route, collision
     // checks and arrival command while leaving time for GPU readback.
     for (let tick = 0; tick < 6; ++tick) live.applyMovement(.075);
@@ -77,7 +88,7 @@ try {
   const game = spawn(process.env.GODOT || "godot", [
     ...(render ? ["--resolution", "1600x900", "--position", "4000,4000", "--disable-vsync"] : ["--headless"]),
     "--path", "apps/client-godot", "--log-file", join(scratch, "pan.log"),
-    "--script", "../../tools/three/check-pan.gd", "--", shift.id, panId, otherId, timedId,
+    "--script", "../../tools/three/check-pan.gd", "--", shift.id, panId, otherId, timedId, thirdId, prepId,
   ], { windowsHide: true, timeout: 45000, env: {
     ...process.env, APPDATA: scratch, LOCALAPPDATA: scratch, HOME: scratch,
     XDG_DATA_HOME: scratch, XDG_CACHE_HOME: scratch, XDG_CONFIG_HOME: scratch,
@@ -89,18 +100,29 @@ try {
   clearInterval(pulse);
   assert.equal(status, 0, "Godot pan fixture failed " + (signal ?? ""));
   assert.doesNotMatch(output, /SCRIPT ERROR/);
-  assert.match(output, /Verified low heat/);
-  assert.ok(warmed);
+  assert.match(output, /Verified concurrent pans/);
+  assert.ok(warmed && scorched);
   const pan = read(panId);
   assert.equal(pan.phase_index, 1);
   assert.equal(pan.action_count, 1);
   assert.equal(JSON.parse(pan.context_json).panAt, undefined);
-  assert.equal(JSON.parse(pan.history_json)[0].visual.success, true);
-  assert.equal(read(otherId).phase_index, 1);
-  assert.equal(read(timedId).action_count, 0);
+  assert.equal(JSON.parse(pan.history_json)[0].visual.outcome, "Burnt");
+  assert.equal(JSON.parse(pan.history_json)[0].visual.success, false);
+  for (const id of [otherId, timedId]) {
+    const turned = read(id);
+    assert.equal(turned.phase_index, 1);
+    assert.equal(turned.action_count, 1);
+    assert.equal(JSON.parse(turned.history_json)[0].visual.success, true);
+  }
+  assert.equal(read(prepId).action_count, 0);
+  // The third pan was still cooking when Godot quit. Disconnecting is
+  // itself a failed step, and cannot silently put the pan back on the rail.
+  assert.equal(read(thirdId).action_count, 1);
+  assert.equal(JSON.parse(read(thirdId).history_json)[0].visual.outcome, "Abandoned");
   const log = db.prepare("SELECT command_type FROM command_log WHERE character_id=? AND command_type LIKE 'kitchen.%' ORDER BY rowid").all(worker);
-  assert.deepEqual(log.map(row => row.command_type), ["kitchen.slow", "kitchen.turn"]);
-  console.log("Verified one step each on separate tickets and a single manual turn at the stove.");
+  assert.deepEqual(log.map(row => row.command_type), ["kitchen.start", "kitchen.turn",
+    "kitchen.start", "kitchen.leave", "kitchen.start", "kitchen.leave", "kitchen.start", "kitchen.leave", "kitchen.turn"]);
+  console.log("Verified both turn scores, automatic burn, and independent pan histories.");
 } finally {
   clearInterval(pulse);
   await realtime.close();

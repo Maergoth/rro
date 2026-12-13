@@ -16,6 +16,7 @@ var shift_uses: Dictionary={}
 var desktop_career := false
 var career_view
 var title_screen
+var video_panel
 
 var latest_snapshot: Dictionary = {}
 var current_floor: RestaurantFloor
@@ -49,6 +50,7 @@ var debug_visible := false
 
 func _ready() -> void:
 	get_window().title = "Rush & Revenue Online"
+	preload("res://scripts/video_settings.gd").load_display(get_window())
 	api = RroApiClient.new()
 	add_child(api)
 	api.request_failed.connect(func(msg: String) -> void: show_status(msg); log_debug("[API] " + msg))
@@ -77,6 +79,15 @@ func _ready() -> void:
 
 func start_client() -> void:
 	show_title()
+
+func show_graphics() -> void:
+	if is_instance_valid(video_panel):return
+	video_panel = preload("res://scripts/graphics_panel.gd").new()
+	add_child(video_panel)
+	video_panel.dismissed.connect(func():
+		video_panel.queue_free()
+		video_panel = null)
+	video_panel.open(not is_instance_valid(current_editor))
 
 func show_title() -> void:
 	clear_screen()
@@ -332,6 +343,7 @@ func navigate_back() -> void:
 		show_home()
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if is_instance_valid(video_panel):return
 	if is_instance_valid(title_screen) or is_instance_valid(car_picker):return
 	if is_instance_valid(menu_window):
 		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
@@ -468,7 +480,11 @@ func show_guest_care() -> void:
 
 func begin_activity(ticket: Dictionary) -> void:
 	if ticket.context.get("panActive"):
-		if ticket.claimedByCharacterId==bootstrap.character.id:current_floor.request_visit("kitchen")
+		if ticket.claimedByCharacterId!=bootstrap.character.id:return
+		if ticket.context.get("panAttended"):
+			# A disconnected activity window may leave the stove attended.
+			realtime.send_command("kitchen.leave",current_shift_id,{"taskId":ticket.id,"phase":ticket.phaseIndex})
+		else:current_floor.request_visit("kitchen")
 		return
 	if is_instance_valid(care_window) or is_instance_valid(activity_window) or current_shift_id.is_empty():return
 	activity_window=preload("res://scripts/activity_round.gd").new()
@@ -756,15 +772,12 @@ func show_supplier() -> void:
 
 func open_studio(path: String, garage:=false, loadout:=false) -> void:
 	clear_screen()
-	var canvas:=SubViewportContainer.new()
-	canvas.stretch=true
+	var canvas:=preload("res://scripts/studio_canvas.gd").new()
 	add_child(canvas)
-	canvas.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var view:=SubViewport.new()
 	view.own_world_3d=true
-	view.msaa_3d=Viewport.MSAA_4X
 	view.gui_embed_subwindows=true
-	canvas.add_child(view)
+	canvas.mount(view)
 	var editor=load(path).new()
 	current_editor=editor
 	if path==CREATOR_PATH:
@@ -772,6 +785,7 @@ func open_studio(path: String, garage:=false, loadout:=false) -> void:
 		editor.guide=preload("res://scripts/creator.gd").new()
 		editor.guide.inventory_entry=loadout
 		editor.guide.leave.connect(show_title)
+		editor.guide.graphics_requested.connect(show_graphics)
 		view.transparent_bg=true
 		var sky:=preload("res://scripts/career_sky.gd").new()
 		sky.fitting=true

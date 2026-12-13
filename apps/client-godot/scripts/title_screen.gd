@@ -4,8 +4,6 @@ signal play_requested
 
 const UI = preload("res://scripts/atlas_ui.gd")
 const ART = preload("res://assets/ui/title.png")
-const CONFIG := "user://display.cfg"
-const FRAME_LIMITS := [0, 30, 60, 120, 144]
 const GOLD := Color("ffcb76")
 const CREAM := Color("fff5d9")
 const INK := Color("092c32")
@@ -14,16 +12,12 @@ const DESIGN := Vector2(1600, 900)
 
 var layout := Control.new()
 var menu := Control.new()
-var settings := Control.new()
+var settings := preload("res://scripts/graphics_panel.gd").new()
 var play: Button
 var options: Button
 var discord: Button
 var back: Button
-var display_mode: Button
-var frame_limit: Button
-var sync: Button
 var notice: Label
-var preferences := ConfigFile.new()
 
 func setup(version: String) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -49,7 +43,9 @@ func setup(version: String) -> void:
 	action(menu, 250, "Quit", get_tree().quit, "exit")
 	notice = UI.text(layout, Rect2(10, 790, 560, 42), "", 18, GOLD, 600, CENTER)
 	UI.text(layout, Rect2(65, 834, 450, 32), "v" + version, 15, Color("95aeb1"), 560, CENTER, false, 1)
-	build_options()
+	add_child(settings)
+	settings.dismissed.connect(show_menu)
+	back = settings.done
 	play.grab_focus()
 
 func fit() -> void:
@@ -132,70 +128,12 @@ func retry(message: String) -> void:
 	notice.text = message
 	play.grab_focus()
 
-func build_options() -> void:
-	UI.place(layout, settings, Rect2(86, 389, 408, 400))
-	settings.hide()
-	UI.text(settings, Rect2(0, 0, 408, 48), "Options", 34, CREAM, 720, CENTER, true)
-	display_mode = setting(66, "Display", toggle_window)
-	frame_limit = setting(144, "Frame limit", cycle_limit)
-	sync = setting(222, "VSync", toggle_sync)
-	back = action(settings, 310, "Back", show_menu, "left")
-	if preferences.load(CONFIG) == OK:
-		var fps := int(preferences.get_value("display", "fps", 0))
-		if fps in FRAME_LIMITS:Engine.max_fps = fps
-		get_window().mode = Window.MODE_FULLSCREEN if preferences.get_value("display", "fullscreen", false) else Window.MODE_WINDOWED
-		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if preferences.get_value("display", "vsync", true) else DisplayServer.VSYNC_DISABLED)
-
-func setting(y: int, caption: String, handler: Callable) -> Button:
-	var btn := action(settings, y, "", handler, "")
-	btn.alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	for state in ["normal", "hover", "pressed", "disabled"]:
-		var style := btn.get_theme_stylebox(state)
-		style.content_margin_left = 0
-		style.content_margin_right = 50
-	UI.text(btn, Rect2(27, 0, 154, 64), caption, 20, Color("c2dcda"), 580)
-	UI.mark(btn, "right", 365, 21, 22, GOLD)
-	return btn
-
 func show_options() -> void:
 	notice.text = ""
 	menu.hide()
-	settings.show()
-	refresh()
-	display_mode.grab_focus()
+	settings.open()
 
 func show_menu() -> void:
 	notice.text = ""
-	settings.hide()
 	menu.show()
 	options.grab_focus()
-
-func _unhandled_input(event: InputEvent) -> void:
-	if settings.visible and event.is_action_pressed("ui_cancel"):
-		show_menu()
-		get_viewport().set_input_as_handled()
-
-func toggle_window() -> void:
-	get_window().mode = Window.MODE_WINDOWED if get_window().mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
-	refresh(true)
-
-func cycle_limit() -> void:
-	Engine.max_fps = FRAME_LIMITS[(FRAME_LIMITS.find(Engine.max_fps) + 1) % FRAME_LIMITS.size()]
-	refresh(true)
-
-func toggle_sync() -> void:
-	var enabled := DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED if enabled else DisplayServer.VSYNC_ENABLED)
-	refresh(true)
-
-func refresh(save := false) -> void:
-	var fullscreen := get_window().mode == Window.MODE_FULLSCREEN
-	var vsync := DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED
-	display_mode.text = "Fullscreen" if fullscreen else "Windowed"
-	frame_limit.text = "%d FPS" % Engine.max_fps if Engine.max_fps else "Unlimited"
-	sync.text = "On" if vsync else "Off"
-	if save:
-		preferences.set_value("display", "fullscreen", fullscreen)
-		preferences.set_value("display", "fps", Engine.max_fps)
-		preferences.set_value("display", "vsync", vsync)
-		if preferences.save(CONFIG) != OK:notice.text = "Couldn’t save display settings."

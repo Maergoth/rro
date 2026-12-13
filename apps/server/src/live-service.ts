@@ -1,12 +1,12 @@
 import { FloorRounds } from "./floor-rounds.js";
-import { startPan, panHeat } from "./low-heat.js";
+import { freeBurner, startPan, leavePan, panHeat, panFailure, type PanFailure } from "./pans.js";
 import { regionalMarket } from "./market.js";
 import { addCovers, cleanupState, clockOut, finishWork, kitchenPenalty, queues, workload } from "./cleanup.js";
 import { gearForAction, spendBoost } from "./gear-stats.js";
 import { regionalEmployees, staffDirectory } from "./staff.js";
 import { restaurantMenu,drawOrder } from "./menu.js";
 import { callDetails, pendingOrder, orderStatus, nextOrderStep, answerCall } from "./reorders.js";
-import { tableCue, forObserver, kitchenRank } from "./perception.js";
+import { tableCue, forObserver, kitchenRank, recipeForClient } from "./perception.js";
 import { ranks } from "./mastery.js";
 import {operatingResult,supplyPressureFor} from "./settlement.js";
 import {serviceWindow,ticketReaction,nextReputation,lateness,orderTotals} from "./guest-experience.js";
@@ -215,6 +215,7 @@ export function timingBand(task:{owner_role_id:string;phase_index:number;updated
 
 export class LiveService extends EventEmitter {
   private readonly moveIntents = new Map<string, MoveIntent>();
+  private readonly cookingShifts = new Set<string>();
   private readonly rounds: FloorRounds;
   private timer: NodeJS.Timeout | null = null;
   private lastTick = Date.now();
@@ -537,6 +538,12 @@ export class LiveService extends EventEmitter {
     if (kind === "guest") {
       const emp = this.db.prepare("SELECT region_id FROM employments WHERE character_id = ? AND status = 'active'").get(account.characterId) as any;
       if (!emp || emp.region_id !== restaurant.region_id) throw new ApiError(403, "You can only visit restaurants in your employed region.");
+      // Guest seats cannot tend the kitchen. Switching directly must not
+      // strand hot food or hide it from the employee expiry pass.
+      if (this.cookingShifts.has(shiftId)) this.expirePans(shiftId);
+      if (this.db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND state='claimed'
+        AND claimed_by_character_id=? AND json_extract(context_json,'$.panAt') IS NOT NULL`)
+        .get(shiftId,account.characterId)) throw new ApiError(409,"Turn your pans before taking a guest seat.");
     }
     const spawn = this.findSafeSpawn(shift.restaurant_id, account.characterId);
     const now = Date.now();
@@ -588,6 +595,8 @@ export class LiveService extends EventEmitter {
 
   private releasePresence(current:any,now:number): void {
     const shiftId=current.service_shift_id;
+    // Leaving, disconnecting or restarting the host cannot reroll a hot pan.
+    if (current.kind==="employee") this.expirePans(shiftId,Date.now(),current.character_id);
     this.rounds.cancel(shiftId,current.character_id,true);
     clockOut(this.db,current,now);
     if (current.duty_slot_id) this.releaseDutySlot(current.duty_slot_id);
@@ -619,25 +628,31 @@ export class LiveService extends EventEmitter {
     this.heartbeat(account,shiftId);
     const cached = this.db.prepare("SELECT result_json FROM command_log WHERE character_id = ? AND command_id = ?").get(account.characterId, command.id) as any;
     if (cached) return json(cached.result_json, {});
+    if (this.cookingShifts.has(shiftId)) this.expirePans(shiftId);
     if(shift.state==="closing" && ["guest.challenge","guest.reorder"].includes(command.type))throw new ApiError(409,"Service has ended.");
     const payload = command.payload ?? {};
     let result: Record<string, unknown>;
     switch (command.type) {
       case "floor.check":
-      case "kitchen.slow":
+      case "kitchen.start":
+      case "kitchen.leave":
       case "kitchen.turn": {
         if (current.kind!=="employee") throw new ApiError(403,"Only working crew can check a station.");
         if (shift.state==="closing") throw new ApiError(409,"Service has ended.");
         if (command.type==="floor.check") {
           this.moveIntents.delete(shiftId+":"+account.characterId);
           result=this.rounds.go(this.snapshot(shiftId),current,String(payload.spotId??""));
-        } else if (command.type==="kitchen.slow") {
+        } else if (command.type==="kitchen.start") {
           result=startPan(this.db,shiftId,account.characterId,payload);
+          this.cookingShifts.add(shiftId);
+          this.bump(shiftId);
+        } else if (command.type==="kitchen.leave") {
+          result=leavePan(this.db,shiftId,account.characterId,payload);
           this.bump(shiftId);
         } else {
-          if (!this.rounds.atStove(this.snapshot(shiftId),current)) throw new ApiError(409,"Visit the kitchen to turn your pan.");
           result=this.actOnTask(account,current,shiftId,payload,true);
-          this.rounds.cancel(shiftId,account.characterId,true);
+          this.rounds.cancel(shiftId,account.characterId);
+          break;
         }
         this.emitSnapshot(shiftId);
         break;
@@ -862,7 +877,7 @@ export class LiveService extends EventEmitter {
     // brings their own training and starts a new clock for the unfinished step.
     return !!this.db.prepare(`UPDATE service_tasks SET claimed_by_character_id=NULL, state='open', updated_at=?,
       context_json=json_remove(context_json,'$.claimedRoleId','$.offRole','$.rolePenalty',
-        '$.panAt','$.visualSenseRank','$.visualMastery','$.visualResist','$.visualStartedAt')
+        '$.panAt','$.panAttended','$.burner','$.panLabel','$.visualSenseRank','$.visualMastery','$.visualResist','$.visualStartedAt')
       WHERE service_shift_id=? AND claimed_by_character_id=? AND state='claimed' AND (? IS NULL OR id=?)`)
       .run(Date.now(),shiftId,characterId,taskId,taskId).changes;
   }
@@ -874,14 +889,16 @@ export class LiveService extends EventEmitter {
     if (!task) throw new ApiError(404, "Available task not found.");
     if (task.claimed_by_character_id && task.claimed_by_character_id !== account.characterId) throw new ApiError(409, "A coworker already owns this task.");
     const stored = json<Record<string, unknown>>(task.context_json, {});
-    if (stored.panAt) throw new ApiError(409,"Visit the kitchen to turn your pan.");
+    if (stored.panAt!=null) throw new ApiError(409,"This pan is already cooking.");
     if (stored.reorderStage==="call" && !stored.answeredAt &&
         !tableCue(stored,account.characterId,ranks(this.db,account.characterId),Date.now()))
       throw new ApiError(404,"Available task not found.");
     if ((stored.visual || stored.reorderStage || (!this.rehearsal && (stored.rivalry || stored.orderCents))) && payload.visual !== true) throw new ApiError(409, "Start this activity in visual mode.");
     if (payload.visual === true && this.db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=?
-      AND claimed_by_character_id=? AND state='claimed' AND id<>? AND json_extract(context_json,'$.visual')=1 AND json_extract(context_json,'$.panAt') IS NULL`)
+      AND claimed_by_character_id=? AND state='claimed' AND id<>? AND json_extract(context_json,'$.visual')=1
+      AND (json_extract(context_json,'$.panAt') IS NULL OR json_extract(context_json,'$.panAttended')=1)`)
       .get(shiftId,account.characterId,task.id)) throw new ApiError(409, "Finish or release your current activity first.");
+    if (payload.visual===true && challengeKind(task)==="sear") freeBurner(this.db,shiftId,account.characterId);
     const offRole = current.role_id !== task.owner_role_id;
     const roles = training(this.db,this.registry,account.characterId).roles;
     const ability=roles.find(r=>r.id===task.owner_role_id);
@@ -902,22 +919,58 @@ export class LiveService extends EventEmitter {
     this.bump(shiftId);
     this.emitSnapshot(shiftId);
     return { taskId: task.id, claimed: true, offRole, rolePenalty,
-      ...(context.visual ? { challenge: visualChallenge(task, context), phaseIndex: task.phase_index } : {}) };
+      ...(context.visual ? { challenge: recipeForClient(visualChallenge(task, context)), phaseIndex: task.phase_index } : {}) };
   }
 
-  private actOnTask(account: AuthenticatedAccount, current: any, shiftId: string, payload: Record<string, unknown>, turnPan=false): Record<string, unknown> {
+  // The shift set merely avoids polling empty kitchens. Heat, deadlines and
+  // ownership come from the task row, including recovery after a host restart.
+  private expirePans(shiftId:string, now=Date.now(), abandoning?:string) {
+    const rows=this.db.prepare(`SELECT t.*,p.kind,p.role_id FROM service_tasks t
+      JOIN service_shifts s ON s.id=t.service_shift_id
+      JOIN shift_presences p ON p.character_id=t.claimed_by_character_id AND p.service_shift_id=t.service_shift_id
+      WHERE t.service_shift_id=? AND t.state='claimed' AND t.owner_role_id='cook'
+        AND json_extract(t.context_json,'$.panAt') IS NOT NULL AND s.state IN ('open','crew-call')
+        AND p.left_at IS NULL AND p.kind='employee' AND s.closes_at>?`).all(shiftId,now) as any[];
+    let cooking=false;
+    for (const task of rows) {
+      const context=JSON.parse(task.context_json);
+      const characterId=task.claimed_by_character_id;
+      const failure=panFailure(visualChallenge(task,context),context.panAt,context.visualStartedAt,now)
+        ?? (characterId===abandoning ? "Abandoned" : null);
+      if (!failure) {cooking=true; continue;}
+      this.actOnTask({characterId},task,shiftId,{taskId:task.id,phase:task.phase_index},true,failure);
+    }
+    if (!cooking) this.cookingShifts.delete(shiftId);
+  }
+
+  private actOnTask(account: Pick<AuthenticatedAccount,"characterId">, current: any, shiftId: string,
+    payload: Record<string, unknown>, turnPan=false, failure?:PanFailure): Record<string, unknown> {
     if (current.kind !== "employee") throw new ApiError(403, "Guests influence service through guest challenges, not employee task controls.");
     const task = this.db.prepare("SELECT * FROM service_tasks WHERE id = ? AND service_shift_id = ? AND state IN ('open','claimed')").get(String(payload.taskId ?? ""), shiftId) as any;
     if (!task) throw new ApiError(404, "Available task not found.");
     if (task.claimed_by_character_id && task.claimed_by_character_id !== account.characterId) throw new ApiError(409, "A coworker owns this task.");
     const context = json<Record<string, unknown>>(task.context_json, {});
     const visual = context.visual === true;
-    if (turnPan !== Boolean(context.panAt)) throw new ApiError(409,turnPan ? "That pan is no longer heating." : "Turn your pan in the kitchen.");
+    const now=Date.now();
+    const attended=context.panAttended===true;
+    const panLabel=String(context.panLabel??"Pan");
+    if (turnPan !== (context.panAt!=null)) throw new ApiError(409,turnPan ? "That pan is no longer heating." : "Turn your pan in the kitchen.");
+    if (!turnPan && !this.rehearsal && visual && challengeKind(task)==="sear")
+      throw new ApiError(409,"Start the pan before turning it.");
     if (turnPan) {
       if (task.claimed_by_character_id!==account.characterId || !visual)
         throw new ApiError(409,"This is not your pan.");
-      payload={taskId:task.id,phase:payload.phase,inputs:[panHeat(Number(context.panAt),Date.now())]};
+      if (!failure && !attended && !this.rounds.atStove(this.snapshot(shiftId),current))
+        throw new ApiError(409,"Visit the kitchen to turn your pan.");
+      const challenge=visualChallenge(task,context);
+      const start=Number(context.panAt);
+      failure ??= panFailure(challenge,start,Number(context.visualStartedAt),now) ?? undefined;
+      // Ignore any duration supplied by the player.
+      payload={taskId:task.id,phase:payload.phase,action:payload.action,inputs:[panHeat(challenge,start,now)]};
       delete context.panAt;
+      delete context.panLabel;
+      delete context.panAttended;
+      delete context.burner;
     }
     if (context.reorderStage && !visual) throw new ApiError(409,"Start this order in visual mode.");
     if(!this.rehearsal && !visual && (context.rivalry || context.orderCents))throw new ApiError(409,"Start this order in visual mode.");
@@ -932,8 +985,8 @@ export class LiveService extends EventEmitter {
     const action = String(payload.action ?? (visual ? phase.actions[0] : ""));
     const actionIndex = phase.actions.indexOf(action);
     if (actionIndex < 0) throw new ApiError(400, "Choose one of the current phase actions.");
-    const now = Date.now();
-    const step = visual ? judgeStep(visualChallenge(task, context), payload.inputs,
+    const step = failure ? {success:false,modifier:-88,softened:false,outcome:failure}
+      : visual ? judgeStep(visualChallenge(task, context), payload.inputs,
       now - Number(context.visualStartedAt), Number(context.visualResist)) : null;
     if (visual) context.visualStartedAt = now;
     const offRole = current.role_id !== task.owner_role_id;
@@ -955,7 +1008,7 @@ export class LiveService extends EventEmitter {
     const latePenalty = lateness(now-task.due_at,!!task.party_id);
     const activeRivalry = isRivalryMetadata(context.rivalry) && context.rivalry.status === "active" ? context.rivalry : null;
     const rivalryAction = activeRivalry
-      ? calculateRivalryActionEffect(activeRivalry, { controlled: actionIndex === 0, offRole })
+      ? calculateRivalryActionEffect(activeRivalry, { controlled: !failure && actionIndex === 0, offRole })
       : null;
     const band=timingBand(task,activeRivalry?.intensityRank??0);
     const marker=1-Math.abs(2*((now-band.start)%band.period)/band.period-1);
@@ -965,7 +1018,7 @@ export class LiveService extends EventEmitter {
       +Math.min(latePenalty,ability.late)+Math.min(Math.max(0,-timing),ability.miss+(context.ability==="steady-heat"?22:0)):0;
     const accessoryBonus=accessoryScore(this.db,account.characterId,!!task.party_id,actionIndex===0);
     const pressure=kitchenPenalty(this.db,shiftId,task.owner_role_id);
-    const score = Math.max(5, Math.min(100, (actionIndex === 0 ? 88 : 43) + timing + attributeBonus + furnitureModifier + accessoryBonus
+    const score = failure ? 5 : Math.max(5, Math.min(100, (actionIndex === 0 ? 88 : 43) + timing + attributeBonus + furnitureModifier + accessoryBonus
       + proficiency - latePenalty - rolePenalty - pressure));
     const history = json<any[]>(task.history_json, []);
     history.push({
@@ -979,7 +1032,7 @@ export class LiveService extends EventEmitter {
       attributeBonus, gearStats: gear.stats,
       furnitureModifier,
       proficiency,rolePenalty,accessoryBonus,pressure,
-      controlled: actionIndex === 0,
+      controlled: !failure && actionIndex === 0,
       rivalry: rivalryAction ? {
         challengeId: activeRivalry?.challengeId,
         dimension: activeRivalry?.dimension,
@@ -1002,21 +1055,28 @@ export class LiveService extends EventEmitter {
         resolution: { ...resolution, resolvedAt: now },
       } satisfies RivalryMetadata;
     }
-    transaction(this.db, () => {
-      if (gear.boost) spendBoost(this.db, gear.boost);
+    const saveStep=() => {
+      if (!failure && gear.boost) spendBoost(this.db, gear.boost);
       this.db.prepare(`UPDATE service_tasks SET state = ?, phase_index = ?, claimed_by_character_id = ?, score_total = score_total + ?,
         action_count = action_count + 1, context_json = ?, history_json = ?, updated_at = ?, completed_at = ? WHERE id = ?`)
         .run(finalPhase ? "completed" : "claimed", finalPhase ? task.phase_index : task.phase_index + 1, account.characterId, score, JSON.stringify({ ...context, offRole, rolePenalty }), JSON.stringify(history), now, finalPhase ? now : null, task.id);
-      if (turnPan && !finalPhase) this.unclaim(shiftId,account.characterId,task.id);
-      if (finalPhase) this.finishTask({ ...task, context_json: JSON.stringify(context), history_json: JSON.stringify(history) }, activity, account.characterId, Math.round((task.score_total + score) / (task.action_count + 1)), actionIndex > 0);
-      if(finalPhase){
+      if (turnPan && !finalPhase && (failure || !attended)) this.unclaim(shiftId,account.characterId,task.id);
+      if (finalPhase) this.finishTask({ ...task, context_json: JSON.stringify(context), history_json: JSON.stringify(history) }, activity, failure ? null : account.characterId, Math.round((task.score_total + score) / (task.action_count + 1)), actionIndex > 0);
+      if(finalPhase && !failure){
         growth=earn(this.db,account.characterId,task.activity_id,!!task.party_id);
         resolvePerk(this.db,task,account.characterId);
       }
       this.bump(shiftId);
-    });
-    if (!context.cleanup && !finalPhase && actionIndex > 0 && ["route", "precision", "process"].includes(activity.grammar)) this.maybeCreateIncident(shiftId, task.party_id, task.id, activity.grammar, score);
-    this.emitSnapshot(shiftId);
+    };
+    // Presence release already owns a transaction. A pan and its failed phase
+    // must be settled together before the worker's remaining claims reopen.
+    if (this.db.isTransaction) saveStep();
+    else transaction(this.db,saveStep);
+    if (turnPan) this.rounds.panFinished(shiftId,account.characterId,task.id,failure ? {
+      at:now,message:panLabel+" · "+failure,outcome:failure,taskId:task.id,phase:task.phase_index,
+    } : undefined);
+    if (!failure && !context.cleanup && !finalPhase && actionIndex > 0 && ["route", "precision", "process"].includes(activity.grammar)) this.maybeCreateIncident(shiftId, task.party_id, task.id, activity.grammar, score);
+    if (!failure) this.emitSnapshot(shiftId);
     return {
       taskId: task.id,
       phaseId: phase.id,
@@ -1745,6 +1805,7 @@ export class LiveService extends EventEmitter {
     this.snapshotAccumulator += delta;
     this.spawnAccumulator += delta;
     this.ecologyAccumulator += delta;
+    for (const shiftId of this.cookingShifts) this.expirePans(shiftId,now);
     this.applyMovement(delta);
     const expired = this.db.prepare("SELECT id FROM service_shifts WHERE state IN ('crew-call','open','closing') AND closes_at <= ?").all(now) as any[];
     for (const row of expired) this.advanceClosing(row.id,now);
@@ -1801,7 +1862,8 @@ export class LiveService extends EventEmitter {
         this.db.prepare("UPDATE service_shifts SET state='closing',version=version+1 WHERE id=?").run(shiftId);
         // Unfinished tables leave without generating a paid cover. Only the
         // real outstanding work remains available for the closing crew.
-        this.db.prepare(`UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL,updated_at=?
+        this.db.prepare(`UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL,updated_at=?,
+          context_json=json_remove(context_json,'$.panAt','$.panAttended','$.burner','$.panLabel')
           WHERE service_shift_id=? AND state IN ('open','claimed') AND json_extract(context_json,'$.cleanup') IS NULL`)
           .run(shift.closes_at,shiftId);
         this.db.prepare("UPDATE parties SET state='walked-out' WHERE service_shift_id=? AND departed_at IS NULL").run(shiftId);
@@ -1820,7 +1882,8 @@ export class LiveService extends EventEmitter {
       this.settleShift(shiftId,now);
       settleOpponent(this.db,shiftId);
       this.db.prepare("UPDATE shift_cleanup SET dishes=0,trash=0,spills=0,maintenance=0 WHERE shift_id=?").run(shiftId);
-      this.db.prepare(`UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL,updated_at=?
+      this.db.prepare(`UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL,updated_at=?,
+        context_json=json_remove(context_json,'$.panAt','$.panAttended','$.burner','$.panLabel')
         WHERE service_shift_id=? AND state IN ('open','claimed')`).run(now,shiftId);
       this.db.prepare("UPDATE service_shifts SET state = 'closed', closed_at = ?, version = version + 1 WHERE id = ?").run(now, shiftId);
       this.db.prepare("UPDATE shift_presences SET left_at = COALESCE(left_at, ?), last_seen_at = ? WHERE service_shift_id = ?").run(now, now, shiftId);
@@ -1828,6 +1891,7 @@ export class LiveService extends EventEmitter {
       return true;
     });
     if (!closed) return;
+    this.cookingShifts.delete(shiftId);
     this.rounds.close(shiftId);
     for (const key of this.moveIntents.keys()) {
       if (key.startsWith(`${shiftId}:`)) this.moveIntents.delete(key);

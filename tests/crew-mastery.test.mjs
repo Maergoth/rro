@@ -136,8 +136,10 @@ function room(t){
     for(const [phase,step] of reg.activityById.get(task.activityId).phases.entries()){
       const current=live.snapshot(shift).tasks.find(ticket=>ticket.id===task.id);
       const c=current.challenge;
-      if(c.kind==="pour" || c.kind==="sear")t.mock.timers.tick(c.target);
-      const result=command("task.action",{taskId:task.id,phase,action:step.actions[0],
+      const payload={taskId:task.id,phase,action:step.actions[0]};
+      if(c.kind==="pour")t.mock.timers.tick(c.target);
+      if(c.kind==="sear")t.mock.timers.tick(Math.ceil(c.target*command("kitchen.start",payload).panScale));
+      const result=c.kind==="sear"?command("kitchen.turn",payload):command("task.action",{...payload,
         inputs:c.sequence.length?c.sequence:[c.target]});
       assert.equal(result.success,true);
     }

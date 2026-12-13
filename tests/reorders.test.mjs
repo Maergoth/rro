@@ -52,8 +52,14 @@ function table(t, menu = fullMenu) {
     for (let phase = task.phaseIndex; phase < task.phaseCount; phase++) {
       const { challenge } = live.snapshot(shiftId).tasks.find(row => row.id === task.id);
       const { target, sequence } = challenge;
-      if (["sear", "pour"].includes(challenge.kind)) t.mock.timers.tick(target);
-      const step = send(who, "task.action", { taskId: task.id, phase, inputs: sequence.length ? sequence : [target] });
+      const payload = { taskId: task.id, phase };
+      if (challenge.kind === "pour") t.mock.timers.tick(target);
+      if (challenge.kind === "sear") {
+        const pan = send(who, "kitchen.start", payload);
+        t.mock.timers.tick(Math.ceil(target * pan.panScale));
+      }
+      const step = challenge.kind === "sear" ? send(who, "kitchen.turn", payload)
+        : send(who, "task.action", { ...payload, inputs: sequence.length ? sequence : [target] });
       assert.equal(step.success, true);
       assert.equal(step.completed, phase === task.phaseCount - 1);
     }
@@ -119,12 +125,13 @@ test("repeat orders use one call at a time, original prices and no rivalry caps 
   const { db, shiftId, edit, order, senseRoll, tasks, cash, debits, call, finish, greet, serve } = table(t);
   greet();
   const original = tasks()[0].id;
-  const start = Date.now();
+  let availableAt = Date.now();
   const before = cash();
   edit({ mains: ["house"], bulk: false });
   for (const [main, quantity, price] of [["tasting", 2, 5000], ["special", 1, 800], ["house", 1, 800]]) {
     const balance = cash();
     const receipt = call(main, quantity, main);
+    assert.equal(order().reorder.calledAt, availableAt);
     assert.deepEqual(call(main, quantity, main), receipt);
     assert.equal(receipt.main, main);
     assert.equal(receipt.quantity, quantity);
@@ -144,10 +151,10 @@ test("repeat orders use one call at a time, original prices and no rivalry caps 
     finish(calls[0]);
     assert.throws(() => call("special"), { status: 409 });
     serve(quantity);
+    availableAt = Date.now();
     assert.deepEqual(tasks().map(row => row.id), [original]);
     assert.equal(order().canReorder, true);
   }
-  assert.ok(Date.now() - start < 45_000);
   assert.equal(cash(), before - 6600);
   assert.deepEqual(debits(), [-5000, -800, -800]);
   assert.deepEqual(orderTotals(db, shiftId), { sales: 0, supplies: 5280 });
@@ -375,7 +382,7 @@ test("movement can cancel a walk and departing parties cannot be checked by stal
   assert.throws(()=>send(cook,"floor.check",{spotId:spot.id}),{status:409});
 });
 
-test("an untrained Cook checks a pan on site while low heat continues through another activity",t=>{
+test("a novice steps away mid-sear, works elsewhere and inspects in person without a passive cue",t=>{
   const f=table(t);
   const {live,shiftId,cook,server,claim,send,finish}=f;
   const taskId=live.createTask(shiftId,"cook-heat-control",null,null,{});
@@ -384,21 +391,37 @@ test("an untrained Cook checks a pan on site while low heat continues through an
   const pan=()=>view(cook).tasks.find(k=>k.id===taskId);
   const {challenge}=claim(cook,taskId);
   const step={taskId,phase:0};
-  const duration=challenge.target*16;
-  assert.ok(send(cook,"kitchen.slow",step).panActive);
+  assert.equal(challenge.senseRoll,undefined);
+  assert.equal(pan().challenge.senseRoll,undefined);
+  assert.equal(view(server).tasks.find(k=>k.id===taskId).challenge,undefined);
+  const started=send(cook,"kitchen.start",step,"start");
+  assert.ok(started.panActive);
+  assert.equal(started.panScale,8);
+  assert.equal(pan().context.panAttended,true);
+  const duration=challenge.target*started.panScale;
+  t.mock.timers.tick(500);
+  assert.deepEqual(send(cook,"kitchen.start",step,"start"),started);
+  assert.throws(()=>claim(cook,other),{status:409});
+  assert.throws(()=>send(cook,"floor.check",{spotId:"kitchen"}),{status:409});
+  assert.throws(()=>send(server,"kitchen.leave",step),{status:409});
+  assert.throws(()=>send(server,"kitchen.turn",step),{status:409});
+  assert.ok(send(cook,"kitchen.leave",step).panAway);
+  assert.throws(()=>live.join(cook,shiftId,{kind:"guest"}),/Turn your pans/);
+  assert.equal(pan().context.panAttended,false);
   assert.equal(pan().context.panCue,"");
   assert.equal(pan().context.panAt,undefined);
+  assert.equal(pan().elapsedMs,undefined);
   assert.equal(pan().challenge,undefined);
   assert.equal(view(server).tasks.find(k=>k.id===taskId).context.panCue,undefined);
   assert.throws(()=>send(cook,"task.action",{...step,inputs:[challenge.target]}),{status:409});
   assert.throws(()=>send(cook,"task.release",{taskId}),{status:409});
-  assert.throws(()=>send(cook,"kitchen.slow",step),{status:409});
+  assert.throws(()=>send(cook,"kitchen.start",step),{status:409});
   assert.throws(()=>send(cook,"kitchen.turn",step),{status:409});
   finish(view(cook).tasks.find(k=>k.id===other),cook);
   assert.equal(pan().state,"claimed");
   const early=floorVisit(f,cook,"kitchen");
   assert.match(early.message,/Still pale/);
-  t.mock.timers.tick(duration);
+  t.mock.timers.tick(duration-500);
   assert.equal(pan().context.panCue,"");
   assert.equal(view(cook).checkResult,null);
   const checked=floorVisit(f,cook,"kitchen");
@@ -430,26 +453,147 @@ test("a kitchen check samples every ticket privately, then expires without becom
   assert.equal(seen(cook).context.checkedTime,"68s left");
 });
 
-test("trained cooks sense doneness away from the stove and cannot substitute low heat for a timed step",t=>{
+test("trained cooks sense each stage away from the stove and cannot undo a hot pan by leaving",t=>{
   const f=table(t);
   const {db,live,shiftId,cook,claim,send}=f;
   db.prepare("INSERT INTO action_perks(character_id,perk,ranks) VALUES(?, 'cook-stations-1',3)").run(cook.characterId);
-  const paid=live.createTask(shiftId,"cook-heat-control",null,null,{orderCents:2500});
-  claim(cook,paid);
-  assert.throws(()=>send(cook,"kitchen.slow",{taskId:paid,phase:0}),{status:409});
-  send(cook,"task.release",{taskId:paid});
   const taskId=live.createTask(shiftId,"cook-heat-control",null,null,{});
   const {challenge}=claim(cook,taskId);
-  send(cook,"kitchen.slow",{taskId,phase:0});
+  const {panScale}=send(cook,"kitchen.start",{taskId,phase:0});
+  send(cook,"kitchen.leave",{taskId,phase:0});
   const cue=()=>live.view(live.snapshot(shiftId),cook.characterId).tasks.find(t=>t.id===taskId).context.panCue;
-  t.mock.timers.tick((challenge.target-challenge.tolerance-50)*16);
+  t.mock.timers.tick((challenge.target-challenge.tolerance-50)*panScale);
   assert.equal(cue(),"Almost ready");
-  t.mock.timers.tick((challenge.tolerance+50)*16);
+  t.mock.timers.tick((challenge.tolerance+50)*panScale);
   assert.equal(cue(),"Ready to turn");
-  t.mock.timers.tick((challenge.tolerance+1)*16);
+  t.mock.timers.tick((challenge.tolerance+1)*panScale);
   assert.equal(cue(),"Overdone");
   live.leave(cook,shiftId);
   const left=live.snapshot(shiftId).tasks.find(t=>t.id===taskId);
   assert.equal(left.state,"open");
+  assert.equal(left.phaseIndex,1);
+  assert.equal(left.scoreTotal,5);
+  const history=JSON.parse(db.prepare("SELECT history_json FROM service_tasks WHERE id=?").get(taskId).history_json);
+  assert.equal(history[0].visual.outcome,"Abandoned");
   assert.equal(left.context.panAt,undefined);
+});
+
+test("four independently staggered pans free the cook, keep cues private and accept turns in recipe order", t => {
+  const f=table(t);
+  const {db,live,shiftId,partyId,cook,server,guest,claim,send}=f;
+  db.prepare("INSERT INTO action_perks VALUES(?, 'cook-stations-1', 3)").run(cook.characterId);
+  const view=(who=cook)=>live.view(live.snapshot(shiftId),who.characterId);
+  const panTask=()=>live.createTask(shiftId,"cook-heat-control",partyId,null,{});
+  const pans=[];
+  for (let i=1;i<=4;i++) {
+    const taskId=panTask(), payload={taskId,phase:0};
+    const {challenge}=claim(cook,taskId);
+    const {panLabel,panScale}=send(cook,"kitchen.start",payload);
+    assert.ok(panLabel.startsWith("Pan "+i+" · "));
+    pans.push({payload,label:panLabel,at:Date.now()+challenge.target*panScale});
+    send(cook,"kitchen.leave",payload);
+    t.mock.timers.tick(350);
+  }
+  assert.equal(new Set(pans.map(p=>p.label)).size,4);
+  live.simulateNpc(shiftId);
+  const fifth=panTask();
+  assert.throws(()=>claim(cook,fifth),/four pans/);
+  // Other workers have independent capacity. The stove does not reserve their seats.
+  claim(server,fifth);
+  assert.match(send(server,"kitchen.start",{taskId:fifth,phase:0}).panLabel,/^Pan 1/);
+  send(server,"kitchen.leave",{taskId:fifth,phase:0});
+  const checking=floorVisit(f,cook,"kitchen");
+  assert.deepEqual(checking.pans.map(p=>p.label),pans.map(p=>p.label));
+  assert.ok(checking.pans.every(p=>p.message==="Still pale"));
+  const other=floorVisit(f,server,"kitchen");
+  assert.deepEqual(other.pans.map(p=>p.taskId),[fifth]);
+  const ticket=live.createTask(shiftId,"server-seat-order",null,null,{});
+  claim(cook,ticket);
+  const order=pans.toSorted((a,b)=>a.at-b.at);
+  for (const [i,{payload,label,at}] of order.entries()) {
+    t.mock.timers.tick(at-Date.now());
+    const pan=who=>view(who).tasks.find(t=>t.id===payload.taskId);
+    assert.equal(pan(cook).context.panCue,"Ready to turn");
+    for (const observer of [server,guest]) {
+      const hidden=pan(observer);
+      for (const key of ["panCue","panLabel","panAt","burner","panAttended"])
+        assert.equal(hidden.context[key],undefined);
+      for (const key of ["challenge","elapsedMs","dueAt","createdAt"]) assert.equal(hidden[key],undefined);
+    }
+    if (!i) {
+      assert.throws(()=>send(cook,"kitchen.turn",payload),{status:409});
+      send(cook,"task.release",{taskId:ticket});
+    }
+    const check=floorVisit(f,cook,"kitchen");
+    assert.equal(check.pans.length,4-i);
+    assert.deepEqual(check.pans.find(p=>p.taskId===payload.taskId),{...payload,label,message:"Ready to turn"});
+    const result=send(cook,"kitchen.turn",payload);
+    assert.ok(result.success);
+    assert.equal(pan(cook).state,"open");
+    assert.equal(pan(cook).phaseIndex,1);
+    const remaining=view().checkResult;
+    if (remaining) {
+      assert.equal(remaining.at,check.at);
+      assert.equal(remaining.pans.length,3-i);
+      assert.ok(!remaining.pans.some(p=>p.taskId===payload.taskId));
+    } else assert.equal(i,3);
+  }
+  assert.equal(view().panNotice,undefined);
+  const taskId=panTask();
+  claim(cook,taskId);
+  assert.ok(send(cook,"kitchen.start",{taskId,phase:0}).panLabel.startsWith("Pan 1 · "));
+});
+
+test("a forgotten paid plate loses the sale and hurts sentiment once even after two good turns",t=>{
+  const f=table(t);
+  const {db,live,shiftId,cook,greet,call,senseRoll,finish,tasks,claim,send}=f;
+  greet();
+  const receipt=call("tasting");
+  senseRoll(receipt.taskId,0);
+  finish(tasks("call")[0]);
+  const taskId=tasks("cook")[0].id;
+  claim(cook,taskId);
+  for (const phase of [0,1]) {
+    const {challenge}=tasks("cook")[0];
+    const {panScale}=send(cook,"kitchen.start",{taskId,phase});
+    t.mock.timers.tick(Math.ceil(challenge.target*panScale));
+    assert.ok(send(cook,"kitchen.turn",{taskId,phase}).success);
+  }
+  const assets=()=>db.prepare("SELECT xp,cash_cents FROM characters WHERE id=?").get(cook.characterId);
+  const before=assets();
+  const {challenge}=tasks("cook")[0];
+  const last={taskId,phase:2};
+  send(cook,"kitchen.start",last);
+  send(cook,"kitchen.leave",last);
+  t.mock.timers.tick(challenge.timeLimitMs+1);
+  live.tick();
+  live.tick();
+  const row=db.prepare("SELECT * FROM service_tasks WHERE id=?").get(taskId);
+  assert.equal(row.state,"completed");
+  assert.equal(row.action_count,3);
+  assert.equal(JSON.parse(row.history_json)[2].visual.success,false);
+  assert.equal(JSON.parse(row.context_json).servedOrder,0);
+  assert.equal(tasks("inspect").length,1);
+  const evidence=db.prepare("SELECT delta FROM review_evidence WHERE source_task_id=?").all(taskId);
+  assert.equal(evidence.length,1);
+  assert.ok(evidence[0].delta<0);
+  assert.deepEqual(assets(),before);
+  assert.throws(()=>send(cook,"kitchen.turn",last),{status:404});
+});
+
+test("last call clears unfinished pans and does not score them after service",t=>{
+  const {db,live,shiftId,cook,claim,send}=table(t);
+  const taskId=live.createTask(shiftId,"cook-heat-control",null,null,{});
+  claim(cook,taskId);
+  send(cook,"kitchen.start",{taskId,phase:0});
+  send(cook,"kitchen.leave",{taskId,phase:0});
+  db.prepare("UPDATE service_shifts SET closes_at=? WHERE id=?").run(Date.now()+1,shiftId);
+  // A delayed frame can cross both closing time and the theoretical burn.
+  t.mock.timers.tick(30000);
+  live.tick();
+  const row=db.prepare("SELECT * FROM service_tasks WHERE id=?").get(taskId);
+  assert.equal(row.state,"expired");
+  assert.equal(row.action_count,0);
+  const ctx=JSON.parse(row.context_json);
+  for (const key of ["panAt","panAttended","burner","panLabel"]) assert.equal(ctx[key],undefined);
 });

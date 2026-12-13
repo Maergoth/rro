@@ -40,10 +40,12 @@ const EXTRA_STEPS={"cook":"Cook","inspect":"Inspect","deliver":"Deliver"}
 var table_names: Dictionary={}
 var last_queue:=""
 var last_detail:=""
+var active_pans:=0
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 10)
 	title_label = Label.new()
+	title_label.clip_text=true
 	title_label.text = "ROLE WORKBOARD"
 	title_label.add_theme_font_size_override("font_size", 20)
 	title_label.add_theme_color_override("font_color", Color("7fd0b2"))
@@ -110,6 +112,9 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 	refresh_workload(snapshot)
 	if visual:
 		all_tasks = tasks
+		active_pans=0
+		for ticket in tasks:
+			if ticket.claimedByCharacterId==character_id and ticket.context.get("panActive"):active_pans+=1
 		var issues:=0
 		for p in snapshot.get("parties",[]):
 			if p.get("recovery",{}).get("eligible"):issues+=1
@@ -210,7 +215,7 @@ func refresh_queue() -> void:
 	for t in tasks:
 		var ctx: Dictionary=t.get("context",{})
 		key+=str(t.id,t.get("claimedByCharacterId"),t.get("phaseIndex"),t.get("dueAt"),ctx.get("orderCents"),
-			ctx.get("checkedTime"),ctx.get("panActive"),ctx.get("panCue"),ctx.get("reorderStage"),ctx.get("answeredAt"),ctx.get("assignedServerId"),ctx.get("sense"),ctx.get("kitchenSense"))
+			ctx.get("checkedTime"),ctx.get("panLabel"),ctx.get("panCue"),ctx.get("reorderStage"),ctx.get("answeredAt"),ctx.get("assignedServerId"),ctx.get("sense"),ctx.get("kitchenSense"))
 	if key==last_queue:
 		# Keep focus and mouse capture while a countdown ticks down.
 		for b in queue_box.get_children():
@@ -260,12 +265,14 @@ func refresh_queue() -> void:
 					var reading: String=task.context.get("checkedTime","")
 					button.set_meta("sense",task.context.kitchenSense if reading.is_empty() else "Checked · "+reading)
 				if task.context.get("panActive"):
-					title="On low heat"
+					prefix=task.context.get("panLabel",prefix)
+					title="Cooking"
 					button.set_meta("sense",task.context.get("panCue",""))
 				button.set_meta("caption","%s   /   %s\n%s"%[prefix,title,"YOURS" if claimed_by==character_id else marker])
 				if not button.has_meta("sense"):button.set_meta("due",task.dueAt)
 				set_time_left(button)
-			if visual and unanswered(task):button.add_theme_color_override("font_color",UI.GOLD)
+			if visual and task.context.get("panCue"):button.add_theme_color_override("font_color",UI.MINT)
+			elif visual and unanswered(task):button.add_theme_color_override("font_color",UI.GOLD)
 			elif task.rivalry:button.add_theme_color_override("font_color",Color("ffaf77"))
 			elif off_role:button.add_theme_color_override("font_color",Color("89a19e"))
 		button.custom_minimum_size = Vector2(315, 52)
@@ -283,6 +290,7 @@ func refresh_queue() -> void:
 	title_label.text = "ROLE WORKBOARD  ·  %d OWNED" % owned_count
 	if rehearsal:
 		title_label.text = "Tickets   ·   %d in your role"%owned_count
+		if active_pans:title_label.text+="   /   %d/4 pans"%active_pans
 		highlight_ticket()
 
 func set_time_left(b: Button) -> void:
@@ -306,6 +314,7 @@ func highlight_ticket() -> void:
 func select_task(task: Dictionary) -> void:
 	selected_task = task
 	var key:=str(task.id,task.context.get("panActive"),task.context.get("panCue"),task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("context",{}).get("ability"),task.get("rivalry"),kitchen_loss if task.ownerRoleId in ["cook","chef"] else 0)
+	if task.get("challengeKind")=="sear":key+=str(active_pans,task.context.get("panAttended"))
 	if visual and task.context.get("reorderStage"):
 		key+=str(task.context.get("reorderStage"),task.context.get("answeredAt"),task.context.get("assignedServerId"),task.context.get("sense"))
 	if last_detail==key:return
@@ -381,7 +390,7 @@ func select_task(task: Dictionary) -> void:
 			if task.context.get("requestNumber"):subtitle+="    ·    %d/%d"%[task.context.requestNumber,task.context.requestCount]
 			prompt_label.text=subtitle+"\n"+order_label(task.context)
 	var primary: Dictionary=primaries.get(task.get("primary",""),{})
-	if phase_index==0 and not task.rivalry and not task.context.get("guestChallenge") and not task.context.get("ability") and (claimed_by.is_empty() or claimed_by==character_id):
+	if phase_index==0 and not task.context.get("panActive") and not task.rivalry and not task.context.get("guestChallenge") and not task.context.get("ability") and (claimed_by.is_empty() or claimed_by==character_id):
 		for perk in primary.get("perks",[]):
 			if not perk.active or not uses.get(perk.id,0):continue
 			if perk.id in ["drink-forgiveness","floater","warm-welcome","honest-wait","hot-pass","final-touch","signature"] and not task.context.has("chainIndex"):continue
@@ -400,9 +409,13 @@ func select_task(task: Dictionary) -> void:
 		begin=Button.new()
 		begin.text="Resume" if claimed_by==character_id else "Start activity" if not off_role else "Start cover"
 		if task.context.get("panActive"):
-			begin.text="Visit kitchen"
-			prompt_label.text="On low heat"
-			consequence_label.text="The pan keeps cooking. Check the kitchen to see the crust and turn it."
+			begin.text="Step away" if task.context.get("panAttended") else "Visit kitchen"
+			prompt_label.text=task.context.panLabel+"\n"+str(task.context.get("panCue") if task.context.get("panCue") else "Cooking")
+			consequence_label.text="This pan can burn. Check the kitchen to see the crust and turn it."
+		elif task.get("challengeKind")=="sear" and active_pans>=4 and claimed_by.is_empty():
+			begin.text="All four pans in use"
+			begin.disabled=true
+			consequence_label.text="Turn one of your pans in the kitchen before starting this one."
 		UI.primary(begin)
 		begin.custom_minimum_size=Vector2(146,54)
 		begin.size_flags_horizontal=Control.SIZE_EXPAND_FILL

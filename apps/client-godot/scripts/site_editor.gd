@@ -101,7 +101,7 @@ func apply_edit(action: String,data: Dictionary) -> void:
 	edit.emit(action,data)
 
 func at(p: Vector3) -> Vector2:
-	return iso.lens.unproject_position(p)
+	return iso.project_to_floor(p)
 
 func ground(p: Vector2) -> Vector3:
 	return iso.on_floor(p)

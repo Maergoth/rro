@@ -5,6 +5,7 @@ signal country_selected(country: Dictionary)
 signal region_selected(region: Dictionary)
 
 const UI = preload("res://scripts/atlas_ui.gd")
+const Surface = preload("res://scripts/preview_surface.gd")
 const SURFACE = preload("res://assets/atlas/earth.gdshader")
 const MASK = preload("res://assets/ui/atlas/boundaries.png")
 const RELIEF = preload("res://assets/ui/atlas/relief.png")
@@ -62,7 +63,7 @@ func _ready() -> void:
 	viewport_3d = SubViewport.new()
 	viewport_3d.own_world_3d = true
 	viewport_3d.transparent_bg = true
-	viewport_3d.msaa_3d = Viewport.MSAA_2X
+	texture_filter = TEXTURE_FILTER_LINEAR
 	viewport_3d.gui_disable_input = true
 	add_child(viewport_3d)
 	camera = Camera3D.new()
@@ -82,14 +83,17 @@ func _ready() -> void:
 	earth_material.set_shader_parameter("map_ids",MASK)
 	planet.material_override = earth_material
 	viewport_3d.add_child(planet)
-	resized.connect(_resize_view)
+	add_to_group("scaled_views")
+	resized.connect(refresh_quality)
+	get_window().size_changed.connect(refresh_quality)
 	mouse_exited.connect(_clear_hover)
 	focus_exited.connect(_clear_hover)
-	_resize_view()
+	refresh_quality()
 
-func _resize_view() -> void:
+func refresh_quality() -> void:
 	if size.x < 1 or size.y < 1:return
-	viewport_3d.size = Vector2i((size*1.45).ceil())
+	viewport_3d.msaa_3d = Surface.Video.antialiasing()
+	viewport_3d.size = Surface.pixels(self)
 	_refresh()
 
 func set_countries(value: Array) -> void:

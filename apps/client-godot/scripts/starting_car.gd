@@ -105,16 +105,12 @@ func cost(b: Button, y: float, label: String, cents: int) -> void:
 	UI.text(b, Rect2(285, y, 151, 36), money(cents), 21, INK, 740, RIGHT)
 
 func preview(b: Button, item: Dictionary, variant: int) -> void:
-	var frame := SubViewportContainer.new()
-	frame.stretch = true
-	frame.mouse_filter = MOUSE_FILTER_IGNORE
+	var frame := preload("res://scripts/preview_surface.gd").new()
 	UI.place(b, frame, Rect2(35, 34, 400, 242))
 	var view := SubViewport.new()
 	view.own_world_3d = true
 	view.transparent_bg = true
-	view.msaa_3d = Viewport.MSAA_4X
-	view.gui_disable_input = true
-	frame.add_child(view)
+	frame.mount(view)
 	var renderer = load("res://runtime3d/look_render.gd").new()
 	view.add_child(renderer)
 	renderer.shaders()

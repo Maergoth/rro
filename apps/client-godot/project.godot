@@ -16,6 +16,7 @@ window/size/viewport_width=1600
 window/size/viewport_height=900
 window/size/window_width_override=1280
 window/size/window_height_override=720
+window/dpi/allow_hidpi=true
 window/stretch/mode="canvas_items"
 window/handheld/orientation=1
 

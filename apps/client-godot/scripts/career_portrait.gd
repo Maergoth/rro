@@ -1,18 +1,14 @@
-extends SubViewportContainer
+extends "res://scripts/preview_surface.gd"
 # Same modular wardrobe and bone rig used on the restaurant floor.
 var actor
 var renderer
 var elapsed:=0.0
 
 func setup(appearance: Dictionary) -> void:
-	stretch=true
-	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var view:=SubViewport.new()
 	view.own_world_3d=true
 	view.transparent_bg=true
-	view.msaa_3d=Viewport.MSAA_4X
-	view.gui_disable_input=true
-	add_child(view)
+	mount(view)
 	var camera:=Camera3D.new()
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
 	camera.size=2.26

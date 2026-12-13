@@ -4,6 +4,22 @@ Career is the only player flow. The shared world owns the addresses, competing r
 
 Use [the regional campaign](design/CAMPAIGN.md) to trace how a station task changes the next contested arrival. [Restaurant flow](design/RESTAURANT_FLOW.md) proposes how to connect the roles more closely. A visitor today joins an open restaurant in their region of employment. The travel timer in C04 is a design experiment.
 
+## Graphics and display
+
+Open **Options** on the title screen, **Graphics** in the creator or **Settings → Graphics & display** from home. Rotate the preview to see whether a chair casts a shadow across the boards. In the creator the current outfit stays visible. Adjustments apply immediately and persist in `user://display.cfg` independently of the career database.
+
+| Preset | Render scale | MSAA | Directional shadow map | Point lights | Screen-space rays | Ambient occlusion |
+| --- | --- | --- | --- | --- | --- | --- |
+| Performance | 75% | Off | Off | Off | Off | Off |
+| Balanced | 100% | 2× | 1024 | On | Off | Off |
+| High (default) | 100% | 4× | 4096 | With shadows | 12 steps | Subtle |
+| Ultra | 150% | 4× | 8192 | With shadows | 28 steps | Deep |
+
+- **Display** lists window sizes that fit the current desktop. Fullscreen uses the native panel size. Borderless uses the desktop window manager and can be a couple of pixels smaller. The frame limit and VSync work independently of quality presets.
+- **Cel shading** changes render scale, antialiasing, contrast, outline thickness and rim light. Select 125% for a middle step between High and Ultra. Scale is per axis. At 4K, Ultra renders the creator at 5760 × 3240 before downsampling. Each view is capped at 20 megapixels and 8192 pixels per axis. If the GPU struggles, lower render scale first.
+- **Lighting** sets directional shadows and up to four point lights per room. Lamps use pendant positions where available, with overhead lighting for rooms without pendants. The contact shader traces short rays against the visible depth buffer. It cannot see occluders outside the frame or behind visible surfaces. The renderer uses shadow maps for sun and lamp shadows. Hardware ray tracing and path-traced global illumination are outside this build.
+- **Restore defaults** selects High, a 1440 × 810 window where it fits, VSync on and no additional frame cap. **Done** and Esc close the panel.
+
 ## Play a five-person opening
 
 1. Open **Play.cmd** and select **Play** on the title screen. A fresh profile opens at character creation. A returning profile resumes its career. Repeat on this PC for another local profile in this world. Each active window has its own profile. The next window takes the first available slot. Closing the last window stops the process. The world and profiles persist in `data/career.sqlite`.
@@ -33,9 +49,9 @@ An unemployed worker can select **Choose a job**, pick one of six employee roles
 **Try a station first.** At home, open **Skills**, select a role and choose **Practice**. Select a station to play one step with your role's current assistance. Read the result and score modifier. **Try again** starts a fresh sample. **All stations** returns to the role's list. Use **Back to skills** to switch roles. Practice opens no live ticket, grants no XP or pay and has no consequences for a shift.
 
 1. Enter the floor with no ticket selected. A queue refresh can change the offers. It never chooses work for you. Clicking a ticket previews its activity, table or house, deadline, relevant skill and any cost to cover it. Previewing alone leaves it available to others. Career has no Space shortcut to claim or play.
-2. Choose **Start activity** or **Start cover** to take the ticket. If you already hold the claim, choose **Resume**. Only one visual ticket may be held at once. A coworker who wins the claim race gets the job. The shift continues while the game is open.
+2. Choose **Start activity** or **Start cover** to take the ticket. If you already hold the claim, choose **Resume**. You can work one activity while up to four other pans cook. An attended pan occupies both the activity and a burner. A coworker who wins the claim race gets the job. The shift continues while the game is open.
 3. Each ticket uses one visual game for three steps, with a new target each time. **Controlled** is the default for each step. **Risky** lowers the base score, can cause incidents and forfeits a paid defense. Either choice requires playing the step. Check the assistance shown below the game. The server scores the submitted input and advances even on a miss. A completed party ticket names the table and next station or confirms the review.
-4. **Return ticket** or **Esc** releases unfinished work. Partial taps in the current step are discarded. Completed steps, scores, the next target and the original deadline stay with the ticket. The next worker brings their own assistance and restarts the unfinished step's clock. An NPC can finish available work. Only a human finisher earns the ticket's XP. Completion and return both leave the board without a selection.
+4. **Return ticket** or **Esc** releases unfinished work. During a live sear, Esc steps away and leaves the pan cooking. Partial taps in the current step are discarded. Completed steps, scores, the next target and the original deadline stay with the ticket. The next worker brings their own assistance and restarts the unfinished step's clock. An NPC can finish available work. Only a human finisher earns the ticket's XP. Completion and return both leave the board without a selection.
 
 The 89 activities use 17 games. Cook and Chef share **Prep the order**. Each live activity still trains its own primary. See [the input and scoring contract](ACTIVITIES.md) for server fields and validation.
 
@@ -47,7 +63,7 @@ The 89 activities use 17 games. Cook and Chef share **Prep the order**. Each liv
 | Server | Load the tray | Tap the three food and drink items from left to right on the ticket. |
 | Server | Pour drinks | Hold to fill the glass. Release inside the green band. |
 | Cook and Chef | Prep the order | Tap the three ingredients in recipe order. |
-| Cook | Work the grill | Hold to sear. Press **F**, right-click or tap with a second finger for a reading. Release when the crust matches. Station Setup and Doneness Read give passive cues. |
+| Cook | Work the grill | Select **Start pan**. Tap the pan, press **F** or right-click for a reading. **Turn now** when the crust matches. **Step away** frees you to work on another ticket. Practice uses a short hold-and-release drill. |
 | Chef | Check the plates | Compare each plate with the order. Select the plate with a substitution. |
 | Dishwasher | Wash the dishes | Tap four or five numbered spots in order before time runs out. |
 | Dishwasher | Sort the rack | Put the incoming item in the rack for cups, plates or cutlery. |
@@ -163,7 +179,9 @@ The default has all three dishes and no doubles. Draw a main once per NPC party 
 
 **Visitor spending.** A visitor can put pressure on an untouched ticket or order extra work under [S11–12](design/SERVICE.md#s11--purchase-a-rival-challenge--career). Base requests cost $5 for allergy protocol, $8 for the Chef’s special, $12 for a split, $18 for pacing and $25 for tasting. Light, Focused and Expert cost 1, 1.6 and 2.4 times base, rounded to the nearest $0.50. Only the visitor pays the markup. Timing pressure shortens the ticket by 8, 16 or 24 seconds respectively. Leave at least five seconds without extending an earlier deadline. The purchase itself changes neither score nor patience. Adding a request to an already priced plate combines their base amounts for the timer, sale and supply cost. The visitor pays for the added request at their selected intensity. A released visual ticket is already in progress and cannot take a modifier. Under **Challenge**, two new specials or two tastings can use both slots in one purchase when doubles are enabled. Both tickets have separate stakes. Two Expert tastings cost $120. Separate purchases need 45 seconds between them.
 
-**Check the kitchen.** Click Kitchen or use **Locations**. You get a seven-second look at ticket times as measured on arrival. Refresh by checking again. An untimed sear also offers **Low heat · Step away** before the hold starts. One pan can cook while you work another ticket. End or return the other activity and visit Kitchen. **Turn now** scores the current step using the heat at the instant you turn it. An unfinished ticket returns to the queue for its next step. Your shift and service clocks keep running.
+**Check the kitchen.** Click Kitchen or use **Locations**. You get a seven-second snapshot of ticket times and all your pans. Use **F** at the stove to refresh it. Select **Turn now** under the pan you want. Completed and burnt pans stay in place until the next check to prevent a double-click from turning a second dish.
+
+**Juggle pans.** A cook can have four sears going at once. Start each on a separate ticket. **Step away** or Esc keeps the same heat, ownership and deadline. A trained cook can sense specific pans while doing other work. Returning to the stove always works even if the skill check failed. A burn costs the step, scores 5/100 and can lose a paid sale. Clocking out abandons hot pans with the same penalty. The other pans keep their original timing. See [live searing](ACTIVITIES.md#read-kitchen-timing).
 
 **Step timer.** A priced order from $8 to under $18 is tier 1. At $18 and above it is tier 2. Use the base price to determine the tier. Other orders are tier 0. On a special NPC order start with 11 seconds per step. On a visitor challenge use 9, 7 or 5 for Light, Focused or Expert. Subtract 0.75 seconds per tier, add 0.1 seconds per point of Mastery and allow at least 3.5 seconds. Exceeding that limit counts as a miss. Holds lose 15 ms of tolerance per tier. Precision challenges remove an additional 20 ms per intensity rank.
 
@@ -254,4 +272,4 @@ Use the [shared settlement formula](../apps/server/src/settlement.ts) for staffe
 
 Run `npm run build:server`, then `node --test tests/*.test.mjs`. The crew mastery tests connect five clients over HTTP and WebSockets and test all seven perk pairs. The starting car, style shop, inventory and personal upkeep tests cover payment, ownership, scoring and calendar boundaries. [Roster tests](../tests/region-roster.test.mjs) check stable names, hires and privacy. [Visual ticket tests](../tests/visual-tasks.test.mjs) check all 89 mappings, handoffs, input limits and assistance.
 
-Run `node tools/three/career.mjs --test --render` with a staged and imported Godot project. It uses an isolated database. Review appearance, training, car, equipment, crew, district, schedule and ticket captures in `run/models`. The additional mechanics in [the drills](design/DRILLS.md), recurring invitations, automatic reconnection and large-scale hosting remain future work.
+Run `node tools/three/career.mjs --test --render` with a staged and imported Godot project. It uses an isolated database and preferences. Review appearance, training, car, equipment, crew, district, schedule and ticket captures in `run/models`. Add `--graphics` to test live rendering and persistence or `--graphics --4k` to test 4K output and pointer alignment. The additional mechanics in [the drills](design/DRILLS.md), recurring invitations, automatic reconnection and large-scale hosting remain future work.

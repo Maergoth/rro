@@ -1,15 +1,11 @@
-extends SubViewportContainer
+extends "res://scripts/preview_surface.gd"
 ## Render this option in the player's own colors without running an idle loop.
 
 func setup(data: Dictionary, kind: String) -> void:
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stretch = true
 	var view := SubViewport.new()
 	view.own_world_3d = true
 	view.transparent_bg = true
-	view.msaa_3d = Viewport.MSAA_4X
-	add_child(view)
-	view.gui_disable_input = true
+	mount(view)
 
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -67,13 +63,11 @@ func setup(data: Dictionary, kind: String) -> void:
 	actor.pose(0, 0.0)
 	# On the first page the enclosing viewport is still sizing its canvas.
 	# Give the skeleton its first update before freezing this render.
-	view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	set_process(true)
 
 var frames := 0
 func _process(_delta: float) -> void:
 	frames += 1
 	if frames >= 3:
-		var view := get_child(0) as SubViewport
-		view.render_target_update_mode = SubViewport.UPDATE_ONCE
+		surface.render_target_update_mode = SubViewport.UPDATE_ONCE
 		set_process(false)

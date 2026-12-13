@@ -36,7 +36,13 @@ function kitchen(t,now=Date.UTC(2027,0,7,18)) {
   const act=(who,taskId,wrong=false)=>{
     const task=read().tasks.find(x=>x.id===taskId);
     const c=task.challenge;
-    if(c.kind==="pour"||c.kind==="sear")t.mock.timers.tick(c.target);
+    if(c.kind==="sear"){
+      const payload={taskId,phase:task.phaseIndex};
+      const {panScale}=send(who,"kitchen.start",payload);
+      if(!wrong)t.mock.timers.tick(Math.ceil(c.target*panScale));
+      return send(who,"kitchen.turn",payload);
+    }
+    if(c.kind==="pour")t.mock.timers.tick(c.target);
     const inputs=c.sequence.length?c.sequence:[c.target];
     return send(who,"task.action",{taskId,phase:task.phaseIndex,inputs:wrong?inputs.map(x=>(x+1)%(c.sequence.length?5:3)):inputs});
   };

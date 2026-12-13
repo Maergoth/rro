@@ -6,6 +6,7 @@ import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { LiveService } from "../dist/server/live-service.js";
 import { challengeKind, judgeStep, visualChallenge } from "../dist/server/visual-tasks.js";
+import { panReading } from "../dist/server/pans.js";
 
 const registry = loadContent();
 const answer = c => c.sequence.length ? c.sequence : [c.target];
@@ -247,7 +248,9 @@ test("using a perk before Start reserves the ticket and the same worker can star
   assert.equal(reserved.actionCount, 0);
   assert.equal(claim(taskId).challenge.kind, "sear");
   assert.equal(read(taskId).context.ability, "steady-heat");
-  const miss = send("task.action", { taskId, phase: 0, inputs: [0] });
+  reject(409, () => send("task.action", { taskId, phase: 0, inputs: [0] }));
+  send("kitchen.start", { taskId, phase: 0 });
+  const miss = send("kitchen.turn", { taskId, phase: 0 });
   assert.equal(miss.success, false);
   assert.equal(miss.proficiency, -8 + 22);
 });
@@ -275,4 +278,120 @@ test("training assists its own role, cross-role training softens misses and riva
   assert.equal(opposed.timeLimitMs, 5100);
   assert.equal(opposed.target, assisted.target);
   assert.ok(opposed.tolerance < assisted.tolerance);
+});
+
+test("sensing checks are per pan, stable on polling, and do not gate hands-on readings",()=>{
+  const base={kind:"sear",target:1500,tolerance:230,timeLimitMs:0};
+  for (const [senseRank,threshold] of [[0,0],[1,45],[2,75],[3,100]]) {
+    for (const senseRoll of [0,44,45,74,75,99]) {
+      const challenge={...base,senseRank,senseRoll};
+      for (let tick=0;tick<3;tick++) {
+        assert.equal(panReading(challenge,0,12000+tick,false),senseRoll<threshold?"Ready to turn":"");
+        assert.equal(panReading(challenge,0,12000+tick,true),"Ready to turn");
+      }
+    }
+  }
+});
+
+test("an attended sear uses the server clock, validates the phase and records the chosen action",t=>{
+  const {ticket,claim,read,send,db}=crew(t);
+  const taskId=ticket("cook-heat-control");
+  const payload={taskId,phase:0};
+  reject(409,()=>send("kitchen.start",payload));
+  const {challenge}=claim(taskId);
+  const forged={...payload,inputs:[challenge.target],panAt:0,panScale:1,elapsedMs:9999};
+  reject(409,()=>send("task.action",forged));
+  reject(409,()=>send("kitchen.start",{...payload,phase:1}));
+  const {panScale}=send("kitchen.start",forged);
+  assert.equal(panScale,8);
+  t.mock.timers.tick(challenge.target);
+  reject(409,()=>send("kitchen.leave",{...payload,phase:1}));
+  reject(409,()=>send("kitchen.turn",{...payload,phase:1}));
+  reject(400,()=>send("kitchen.turn",{...payload,action:"invented"}));
+  const miss=send("kitchen.turn",forged);
+  assert.equal(miss.success,false);
+  assert.match(miss.outcome,/Too pale/);
+  const next=read(taskId);
+  assert.equal(next.phaseIndex,1);
+  assert.equal(next.state,"claimed");
+  const second={taskId,phase:1};
+  send("kitchen.start",second);
+  t.mock.timers.tick(next.challenge.target*panScale);
+  const hit=send("kitchen.turn",{...second,action:next.phase.actions[1]});
+  assert.equal(hit.success,true);
+  const history=JSON.parse(db.prepare("SELECT history_json FROM service_tasks WHERE id=?").get(taskId).history_json);
+  assert.equal(history[1].controlled,false);
+  assert.equal(history[1].action,next.phase.actions[1]);
+});
+
+test("a busy cook and an idle grill both burn food, without stealing the current activity or duplicating misses",t=>{
+  const {db,live,worker,shift,hire,ticket,claim,send,read}=crew(t);
+  const other=hire("Parker","cook");
+  const view=who=>live.view(live.snapshot(shift.id),who.characterId);
+  const hot=[];
+  for (let i=0;i<2;i++) {
+    const taskId=ticket("cook-heat-control");
+    claim(taskId);
+    send("kitchen.start",{taskId,phase:0});
+    send("kitchen.leave",{taskId,phase:0});
+    hot.push(taskId);
+  }
+  const working=ticket("dishwasher-soil-treatment");
+  claim(working);
+  const attended=ticket("cook-heat-control");
+  claim(attended,other);
+  send("kitchen.start",{taskId:attended,phase:0},other);
+  t.mock.timers.tick(25000);
+  live.tick();
+  live.tick();
+  assert.equal(read(working).claimedByCharacterId,worker.characterId);
+  assert.deepEqual(view(worker).panNotices.map(n=>n.taskId).sort(),hot.toSorted());
+  assert.equal(view(other).panNotices.length,1);
+  assert.equal(view(other).panNotice.taskId,attended);
+  assert.equal(view(other).panNotice.outcome,"Burnt");
+  for (const taskId of [...hot,attended]) {
+    const reopened=read(taskId);
+    assert.equal(reopened.state,"open");
+    assert.equal(reopened.phaseIndex,1);
+    assert.equal(reopened.scoreTotal,5);
+    assert.equal(reopened.context.panAt,undefined);
+    const history=JSON.parse(db.prepare("SELECT history_json FROM service_tasks WHERE id=?").get(taskId).history_json);
+    assert.equal(history.length,1);
+    assert.equal(history[0].visual.outcome,"Burnt");
+    assert.equal(history[0].visual.success,false);
+    reject(409,()=>send("kitchen.turn",{taskId,phase:0}));
+  }
+  t.mock.timers.tick(7000);
+  assert.equal(view(worker).panNotice,undefined);
+  assert.equal(view(other).panNotices,undefined);
+});
+
+test("a rival's deadline runs from claim even when the cook delays the start and walks away",t=>{
+  const {db,live,shift,worker,ticket,claim,read,send}=crew(t);
+  const taskId=ticket("cook-heat-control");
+  db.prepare("UPDATE service_tasks SET context_json=? WHERE id=?")
+    .run(JSON.stringify({orderCents:2500,rivalry:rival()}),taskId);
+  const {challenge}=claim(taskId);
+  assert.equal(challenge.timeLimitMs,3500);
+  t.mock.timers.tick(1000);
+  const step={taskId,phase:0};
+  const {panScale}=send("kitchen.start",step);
+  assert.ok(challenge.target*panScale<challenge.timeLimitMs);
+  send("kitchen.leave",step);
+  t.mock.timers.tick(2500);
+  live.tick();
+  assert.equal(read(taskId).phaseIndex,0);
+  t.mock.timers.tick(1);
+  // The command is checked even in between simulation ticks.
+  reject(409,()=>send("kitchen.turn",{...step,inputs:[challenge.target]}));
+  const failure=live.view(live.snapshot(shift.id),worker.characterId).panNotice;
+  assert.match(failure.message,/Time expired/);
+  assert.equal(failure.outcome,"Time expired");
+  assert.equal(read(taskId).scoreTotal,5);
+  assert.equal(read(taskId).phaseIndex,1);
+  const next=claim(taskId).challenge;
+  const nextStep={taskId,phase:1};
+  const fresh=send("kitchen.start",nextStep);
+  t.mock.timers.tick(Math.ceil(next.target*fresh.panScale));
+  assert.ok(send("kitchen.turn",nextStep).success);
 });

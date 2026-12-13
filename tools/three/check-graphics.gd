@@ -1,0 +1,92 @@
+extends SceneTree
+## Run through career.mjs --test --render --graphics with a disposable settings directory.
+const Video = preload("res://scripts/video_settings.gd")
+var game
+var folder := ProjectSettings.globalize_path("res://").path_join("../../run/models").simplify_path()
+func _initialize() -> void:
+	run.call_deferred()
+
+func shot(name_key: String) -> void:
+	for n in 8:await process_frame
+	await RenderingServer.frame_post_draw
+	var image := root.get_texture().get_image()
+	print(name_key," ",image.get_size())
+	if image.save_png(folder.path_join("career-"+name_key+".png")) != OK:quit(1)
+
+func pixels(panel) -> String:
+	for i in 4:await process_frame
+	await RenderingServer.frame_post_draw
+	var img: Image = panel.scene.scene.viewport_3d.get_texture().get_image()
+	return Marshalls.raw_to_base64(img.get_data()).sha256_text()
+
+func run() -> void:
+	create_timer(70).timeout.connect(func():push_error("Graphics timeout");quit(1))
+	game = load("res://scripts/main.gd").new()
+	root.add_child(game)
+	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var title = game.title_screen
+	title.options.pressed.emit()
+	var panel = title.settings
+	await shot("display")
+	panel.tabs.Lighting.pressed.emit()
+	for name_key in ["Performance","Balanced","High","Ultra"]:
+		panel.presets[name_key].pressed.emit()
+		if Video.current_preset()!=name_key:quit(1);return
+		await shot("lighting-"+name_key)
+	panel.tabs["Cel shading"].pressed.emit()
+	panel.rows.ink.next.pressed.emit()
+	if Video.current_preset()!="Custom":quit(1);return
+	await shot("cel")
+	panel.presets.High.pressed.emit()
+	# Hold the pose still and verify individual switches affect actual pixels.
+	if root.size.x<=1920:
+		panel.scene.set_process(false)
+		for key in ["rim","cel","ink","sun","lamps","rays","ao","aa","scale"]:
+			panel.switch("Cel shading" if key in panel.GROUPS["Cel shading"] else "Lighting")
+			var before: String = await pixels(panel)
+			panel.change(key,1)
+			var after: String = await pixels(panel)
+			if before==after:
+				push_error("No visual change for "+key)
+				quit(1)
+				return
+			panel.change(key,-1)
+		print("All nine quality switches changed the rendered scene.")
+	title.back.pressed.emit()
+	title.play.pressed.emit()
+	while not is_instance_valid(game.current_editor):await process_frame
+	var editor = game.current_editor
+	var studio: SubViewport = editor.get_viewport()
+	await shot("creator-hd")
+	if studio.size!=root.size:
+		push_error("Expected native resolution, got "+str(studio.size)+" at "+str(root.size))
+		quit(1)
+		return
+	editor.guide.graphics_requested.emit()
+	game.video_panel.tabs["Cel shading"].pressed.emit()
+	game.video_panel.presets.Ultra.pressed.emit()
+	await shot("creator-settings")
+	if studio.size!=Vector2i(Vector2(root.size)*1.5):quit(1);return
+	game.video_panel.done.pressed.emit()
+	await shot("creator-ultra")
+	var tile: Button = editor.guide.choices[1]
+	var center := root.get_final_transform() * tile.get_global_rect().get_center()
+	var move := InputEventMouseMotion.new()
+	move.position = center
+	root.push_input(move)
+	for down in [true,false]:
+		var click := InputEventMouseButton.new()
+		click.position = center
+		click.pressed = down
+		click.button_index = MOUSE_BUTTON_LEFT
+		root.push_input(click)
+		await process_frame
+	if not editor.look.broad:
+		push_error("Creator hit test failed at "+str(center))
+		quit(1)
+		return
+	Video.preset("Performance")
+	Video.load_display(root)
+	if Video.current_preset()!="Ultra":quit(1);return
+	print("Graphics presets, save, live preview and scaled creator input passed")
+	quit(0)

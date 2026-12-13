@@ -188,11 +188,20 @@ test("a seated party keeps its menu and two simultaneous cooks must both finish 
     const [first, secondPlate] = plates();
     assert.equal(first.claimedByCharacterId, owner.characterId);
     assert.equal(secondPlate.claimedByCharacterId, second.account.characterId);
-    t.mock.timers.tick(Math.max(first.challenge.target, secondPlate.challenge.target));
-    const result = play(second.account, secondPlate);
-    assert.equal(inspections().length, 0);
-    if (step === 2) assert.equal(result.completed, true);
-    play(owner, first);
+    // Independent normal-heat pans. The order that finishes first varies
+    // with the two recipes. Neither can push out inspection on its own.
+    const cooking = [first,secondPlate].map((plate,i)=>{
+      const payload={taskId:plate.id,phase:step};
+      const { panScale }=send(cooks[i],"kitchen.start",payload);
+      return {payload,cook:cooks[i],readyAt:Date.now()+Math.ceil(panScale*plate.challenge.target)};
+    }).sort((a,b)=>a.readyAt-b.readyAt);
+    for (const [index,pan] of cooking.entries()) {
+      t.mock.timers.tick(pan.readyAt-Date.now());
+      const result=send(pan.cook,"kitchen.turn",pan.payload);
+      assert.equal(result.success,true);
+      assert.equal(result.completed,step===2);
+      if (index===0) assert.equal(inspections().length,0);
+    }
   }
   assert.equal(inspections().length, 1);
   assert.deepEqual(tasks().map(task => task.activityId), ["chef-plate-inspection"]);

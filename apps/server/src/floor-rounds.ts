@@ -3,17 +3,18 @@ import {ApiError, type Database, type Snapshot} from "./types.js";
 import {type ContentRegistry} from "./content.js";
 import {answerCall} from "./reorders.js";
 import {visualChallenge} from "./visual-tasks.js";
-import {panReading} from "./low-heat.js";
+import {panReading,type PanSample,type PanNotice} from "./pans.js";
 import {randomUUID} from "node:crypto";
 
 type Route = {shift:string,worker:string,restaurant:string,to:CheckSpot,steps:{x:number,y:number}[]};
-type Reading = {id:string,spotId:string,at:number,message:string,taskId?:string,pan?:boolean,phase?:number,rail?:Record<string,string>};
+type Reading = NonNullable<Snapshot["checkResult"]>;
 type Traverse = (house:string,ax:number,ay:number,bx:number,by:number)=>boolean;
 
 export class FloorRounds {
   private readonly spots = new Map<string,{list:CheckSpot[], signature:string}>();
   private readonly walks = new Map<string,Route>();
   private readonly results = new Map<string,Reading>();
+  private readonly losses = new Map<string,PanNotice[]>();
 
   constructor(private db:Database,private registry:ContentRegistry,private traverse:Traverse) {}
 
@@ -39,7 +40,26 @@ export class FloorRounds {
       const note=sample.rail![String(t.id)];
       return note ? {...t,context:{...(t.context as object),checkedTime:note}} : t;
     }) : state.tasks;
-    return {...state,tasks,checkSpots:this.locations(state),walkingTo:this.walks.get(key)?.to.id??"",checkResult:sample};
+    const panNotices = this.losses.get(key)?.filter(n=>state.serverTime-n.at<7000);
+    return {...state,tasks,checkSpots:this.locations(state),walkingTo:this.walks.get(key)?.to.id??"",checkResult:sample,
+      ...(panNotices?.length ? {panNotices,panNotice:panNotices.at(-1)!} : {})};
+  }
+
+  // Keep the other samples exactly as read. Turning a pan is not a fresh
+  // inspection and must not extend the seven-second display.
+  panFinished(shift:string,worker:string,taskId:string,loss?:PanNotice) {
+    const key=shift+":"+worker;
+    if (loss) {
+      const recent=(this.losses.get(key)??[]).filter(n=>loss.at-n.at<7000);
+      this.losses.set(key,[...recent,loss]);
+    }
+    const reading=this.results.get(key);
+    if (!reading?.pans?.some(p=>p.taskId===taskId)) return;
+    const pans=reading.pans.filter(p=>p.taskId!==taskId);
+    const first=pans[0];
+    if (first) this.results.set(key,{...reading,id:randomUUID(),pans,taskId:first.taskId,phase:first.phase,
+      message:first.label+" · "+first.message});
+    else this.results.delete(key);
   }
 
   cancel(shift:string,worker:string,forget=false) {
@@ -49,7 +69,7 @@ export class FloorRounds {
 
   close(shift:string) {
     this.spots.delete(shift);
-    for (const map of [this.walks,this.results]) {
+    for (const map of [this.walks,this.results,this.losses]) {
       for (const key of map.keys()) if (key.startsWith(shift+":")) map.delete(key);
     }
   }
@@ -63,7 +83,8 @@ export class FloorRounds {
 
   private busy(shift:string,worker:string) {
     return !!this.db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND claimed_by_character_id=?
-      AND state='claimed' AND json_extract(context_json,'$.panAt') IS NULL`).get(shift,worker);
+      AND state='claimed' AND (json_extract(context_json,'$.panAt') IS NULL
+        OR json_extract(context_json,'$.panAttended')=1)`).get(shift,worker);
   }
 
   atStove(state:Snapshot,p:any) {
@@ -89,36 +110,37 @@ export class FloorRounds {
     return {walkingTo:steps.length?spotId:""};
   }
 
-  private report(route:Route,message:string,taskId?:string,phase?:number,rail?:Record<string,string>) {
+  private report(route:Route,message:string,taskId?:string,rail?:Record<string,string>,pans?:PanSample[]) {
     const key=route.shift+":"+route.worker;
     this.walks.delete(key);
     this.results.set(key,{id:randomUUID(),at:Date.now(),spotId:route.to.id,message,
-      ...(taskId ? {taskId}:{}),...(phase!==undefined ? {pan:true,phase}:{}),...(rail ? {rail}:{})});
+      ...(taskId ? {taskId}:{}),...(pans?.length ? {pan:true,phase:pans[0]!.phase,pans}:{}),...(rail ? {rail}:{})});
   }
 
   private inspect(route:Route) {
     const {shift,worker,to}=route;
     const now=Date.now();
     if (to.kind==="kitchen") {
-      const pan=this.db.prepare(`SELECT * FROM service_tasks WHERE service_shift_id=? AND state='claimed'
-        AND claimed_by_character_id=? AND json_extract(context_json,'$.panAt') IS NOT NULL`).get(shift,worker) as any;
-      if (pan) {
-        const ctx=JSON.parse(pan.context_json);
-        const reading=panReading(visualChallenge(pan,ctx),ctx.panAt,now,true);
-        return this.report(route,"Your pan  ·  "+reading,pan.id,pan.phase_index);
-      }
       const tickets=this.db.prepare(`SELECT t.*,p.table_label FROM service_tasks t LEFT JOIN parties p ON t.party_id=p.id
         WHERE t.service_shift_id=? AND t.state IN ('open','claimed') AND t.owner_role_id IN ('cook','chef')
         ORDER BY (t.party_id IS NULL), t.due_at, t.id`).all(shift) as any[];
       if (!tickets.length) return this.report(route,"Kitchen  ·  The rail is clear.");
       const rail:Record<string,string>={};
+      const pans:PanSample[]=[];
       for (const t of tickets) {
         const left=Math.ceil((t.due_at-now)/1000);
         rail[t.id]=left>=0 ? left+"s left" : -left+"s late";
+        if (t.claimed_by_character_id!==worker) continue;
+        const ctx=JSON.parse(t.context_json);
+        if (ctx.panAt!=null) pans.push({taskId:t.id,phase:t.phase_index,label:ctx.panLabel,
+          message:panReading(visualChallenge(t,ctx),ctx.panAt,now,true)});
       }
+      pans.sort((a,b)=>a.label.localeCompare(b.label));
+      const pan=pans[0];
+      if (pan) return this.report(route,pan.label+" · "+pan.message,pan.taskId,rail,pans);
       const first=tickets[0];
       const label=(first.table_label??"House")+" · "+(first.owner_role_id==="chef"?"Chef":"Cook");
-      return this.report(route,label+" · "+rail[first.id]+"\nTimes on tickets",first.id,undefined,rail);
+      return this.report(route,label+" · "+rail[first.id]+"\nTimes on tickets",first.id,rail);
     }
     const party=this.db.prepare("SELECT * FROM parties WHERE id=? AND service_shift_id=? AND departed_at IS NULL AND state<>'walked-out'").get(to.id,shift);
     if (!party) return this.report(route,to.label+"  ·  The guests have left.");

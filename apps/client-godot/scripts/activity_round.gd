@@ -35,10 +35,9 @@ var countdown: Label
 var deadline_ms:=0
 var release: Button
 var risk: Button
-var slow: Button
-var low_tip: Label
+var pan_tip: Label
 var cue: Label
-var owns_pan:=false
+var pan_active:=false
 var stepping_away:=false
 var workspace
 var waiting:=false
@@ -82,12 +81,8 @@ func setup(host,task: Dictionary) -> void:
 	step_label=UI.text(panel,Rect2(42,112,136,52),"",18,SEA,850)
 	help=UI.text(panel,Rect2(176,103,827,69),"Waiting for the ticket…",21,INK,730)
 	help.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	low_tip=UI.text(panel,Rect2(176,137,580,34),"Keep cooking while you work. Turn the pan in Kitchen.",18,SEA,720)
-	low_tip.hide()
-	slow=UI.button(panel,Rect2(773,110,231,54),"Low heat  ·  Step away",step_away,17)
-	UI.skin(slow,SEA,SEA,Color("118d94"),26)
-	slow.tooltip_text="Your pan stays on the stove while you work on another ticket. Return to Kitchen to check it and turn it."
-	slow.hide()
+	pan_tip=UI.text(panel,Rect2(176,137,827,34),"",18,SEA,720)
+	pan_tip.hide()
 	var footer:=Panel.new()
 	UI.place(panel,footer,Rect2(26,648,992,123))
 	footer.add_theme_stylebox_override("panel",UI.box(INK,Color.TRANSPARENT,26))
@@ -103,26 +98,30 @@ func setup(host,task: Dictionary) -> void:
 	else:
 		command=game.realtime.send_command("task.claim",game.current_shift_id,{"taskId":task_id,"visual":true})
 	watch_other_tickets(game.latest_snapshot.get("tasks",[]))
-	update_slow()
+
+# Only include a pan if its cook passed the sense check. A burn is a result
+# rather than a prediction and is always reported to the affected worker.
+static func pan_messages(snapshot: Dictionary,worker: String,except: String="") -> Array[String]:
+	var lines: Array[String]=[]
+	for ticket in snapshot.get("tasks",[]):
+		if ticket.id==except or ticket.claimedByCharacterId!=worker:continue
+		if ticket.context.get("panCue"):
+			lines.append(ticket.context.panLabel+"  ·  "+ticket.context.panCue)
+	for notice in snapshot.get("panNotices",[]):
+		lines.append(notice.message)
+	return lines
 
 # Only display information the server has already revealed to this worker.
 func watch_other_tickets(tasks: Array) -> void:
-	owns_pan=false
 	var best:=0
 	var message:=""
 	for ticket in tasks:
 		var context: Dictionary=ticket.context
-		var mine: bool=ticket.claimedByCharacterId==game.bootstrap.character.id
-		if mine and context.get("panActive"):owns_pan=true
 		if ticket.id==task_id:continue
 		var level:=0
 		var source:=""
 		var reading:=""
-		if mine and context.get("panCue"):
-			level=30
-			source="Your pan"
-			reading=context.panCue
-		elif not ticket.claimedByCharacterId and context.get("sense"):
+		if not ticket.claimedByCharacterId and context.get("sense"):
 			level=20
 			source="Server call"
 			reading=context.sense
@@ -136,34 +135,30 @@ func watch_other_tickets(tasks: Array) -> void:
 		best=level
 		var table: String=game.current_task_panel.table_names.get(ticket.partyId,"")
 		message=source+("    ·    "+table if table else "")+"    ·    "+reading
+	var pans:=pan_messages(game.latest_snapshot,game.bootstrap.character.id,task_id)
+	if pans:message="     /     ".join(pans.slice(0,4))
 	cue.visible=not message.is_empty()
 	cue.text=message
 	if cue.visible:
-		var width:=clampf(cue.get_theme_font("font").get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+72.,280.,900.)
+		cue.add_theme_color_override("font_color",UI.GOLD if game.latest_snapshot.get("panNotice") else MINT)
+		var width:=clampf(cue.get_theme_font("font").get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+72.,280.,1536.)
 		cue.size.x=width
 		cue.position.x=roundf(800.-width*.5)
 
-func update_slow() -> void:
-	if not is_instance_valid(workspace) or stepping_away:return
-	var show_low: bool=last_seen.challenge.kind=="sear" and last_seen.challenge.get("timeLimitMs",0)==0 \
-		and not last_seen.rivalry and not last_seen.context.get("orderCents") and not owns_pan and not finished
-	slow.visible=show_low
-	low_tip.visible=show_low
-	slow.disabled=not show_low or waiting or workspace._down_at>=0
-	help.size=Vector2(580,35) if show_low else Vector2(827,69)
-	help.text="Hold to sear. Release when the crust matches." if show_low else workspace.instruction
-
-func step_away() -> void:
-	if finished or waiting or not slow.is_visible_in_tree() or slow.disabled:return
-	if workspace._down_at>=0 or phase!=int(last_seen.phaseIndex):return
-	stepping_away=true
+func send_pan(operation: String) -> void:
+	if finished or waiting or phase!=int(last_seen.phaseIndex):return
 	waiting=true
 	release.disabled=true
 	risk.disabled=true
-	slow.disabled=true
-	slow.text="Setting low heat…"
-	workspace.process_mode=Node.PROCESS_MODE_DISABLED
-	command=game.realtime.send_command("kitchen.slow",game.current_shift_id,{"taskId":task_id,"phase":phase})
+	workspace.buttons[0].disabled=true
+	workspace.queue_redraw()
+	var payload:={"taskId":task_id,"phase":phase}
+	if operation=="turn":payload.action=phase_actions[int(risky)]
+	stepping_away=operation=="leave"
+	command=game.realtime.send_command("kitchen."+operation,game.current_shift_id,payload)
+
+func cook_pan() -> void:
+	send_pan("turn" if pan_active else "start")
 
 func toggle_risk() -> void:
 	if waiting or finished:return
@@ -180,13 +175,19 @@ func snapshot(tasks: Array) -> void:
 	watch_other_tickets(tasks)
 	for task in tasks:
 		if task.id!=task_id:continue
+		# Once a pan starts the server hides the step target and clock.
+		# Keep this attended illustration alive until an explicit turn or exit.
+		if task.claimedByCharacterId==game.bootstrap.character.id and task.context.get("panActive"):
+			if is_instance_valid(workspace):
+				workspace.pan_cue=task.context.get("panCue","")
+				last_seen.context=task.context
+			return
 		if task.claimedByCharacterId==game.bootstrap.character.id and task.get("challenge"):
 			received=true
 			last_seen=task
 			if task.challenge.get("timeLimitMs",0)>0:
 				deadline_ms=Time.get_ticks_msec()+int(task.challenge.timeLimitMs)-int(task.get("elapsedMs",0))
 			if not waiting and phase!=int(task.phaseIndex):display_step()
-			update_slow()
 		elif received and not waiting:close()
 		return
 	if not waiting:
@@ -195,7 +196,6 @@ func snapshot(tasks: Array) -> void:
 
 func _process(_delta: float) -> void:
 	if not received or waiting or finished or not is_instance_valid(countdown):return
-	if slow.visible:slow.disabled=workspace._down_at>=0
 	# A timed input is separate from a ticket's due time or food readiness.
 	var kitchen: bool=last_seen.context.has("kitchenSense")
 	if kitchen and (not deadline_ms or last_seen.challenge.kind=="sear"):
@@ -219,10 +219,16 @@ func display_step() -> void:
 	phase_actions=last_seen.phase.actions
 	workspace=make_station(challenge.kind)
 	UI.place(panel,workspace,Rect2(42,176,960,460))
-	workspace.played.connect(submit)
+	if challenge.kind=="sear":
+		workspace.live_grill=true
+		workspace.pan_pressed.connect(cook_pan)
+	else:workspace.played.connect(submit)
 	workspace.setup(challenge,phase)
 	step_label.text="STEP  %d / %d"%[phase+1,last_seen.phaseCount]
 	help.text=workspace.instruction
+	help.size.y=35 if challenge.kind=="sear" else 69
+	pan_tip.visible=challenge.kind=="sear"
+	pan_tip.text="You can tend four pans. Each keeps cooking while you’re away."
 	effect.text=challenge.assist
 	if last_seen.rivalry:effect.text="Rival challenge   ·   "+effect.text
 	if phase==0:result.text="Complete the ticket for +%d XP."%(20 if last_seen.partyId else 10)
@@ -237,25 +243,41 @@ func submit(inputs: Array) -> void:
 	if waiting or finished or phase<0:return
 	waiting=true
 	risk.disabled=true
-	slow.disabled=true
 	command=game.realtime.send_command("task.action",game.current_shift_id,{
 		"taskId":task_id,"phase":phase,"inputs":inputs,"action":phase_actions[int(risky)]})
 
 func acknowledge(id: String, data: Dictionary) -> void:
 	if finished or id!=command:return
-	if stepping_away:
-		if data.get("panActive"):
-			game.show_status("On low heat. Return to Kitchen to check and turn the pan.")
-			close()
+	if data.get("panAway"):
+		close()
+		return
+	if data.get("panActive"):
+		pan_active=true
+		workspace.show_pan(float(data.panScale))
+		help.text=data.panLabel+"    /    Turn when the crust matches."
+		pan_tip.text="Step away to work another ticket. Get back to the kitchen before this burns."
+		release.text="Step away"
+		release.tooltip_text="Leave the pan cooking at full heat. Visit Kitchen to check it and turn it."
+		UI.skin(release,SEA,SEA,Color("118d94"),26)
+		release.disabled=false
+		risk.disabled=false
+		waiting=false
 		return
 	if not data.has("score"):return
+	if pan_active:
+		pan_active=false
+		workspace.finish_pan()
+		release.disabled=false
+		release.text="Return ticket"
+		release.tooltip_text="Give the unfinished ticket back to the crew. Completed steps stay on the ticket."
+		UI.skin(release,INK,INK,Color("225c79"),27)
 	result.text="%d / 100    ·    %s"%[data.score,str(data.outcome).capitalize()]
 	if data.get("pressure",0)>0:result.text+="    ·    Cleanup −%d"%data.pressure
 	result.add_theme_color_override("font_color",MINT if data.get("success",false) else UI.GOLD)
 	if data.completed:
 		finished=true
 		cue.hide()
-		update_slow()
+		pan_tip.hide()
 		release.text="Back to floor"
 		countdown.text=""
 		risk.hide()
@@ -278,7 +300,10 @@ func acknowledge(id: String, data: Dictionary) -> void:
 	snapshot(game.latest_snapshot.get("tasks",[]))
 
 func return_ticket() -> void:
-	if stepping_away:return
+	if stepping_away or release.disabled:return
+	if pan_active:
+		send_pan("leave")
+		return
 	if not finished:
 		game.realtime.send_command("task.release",game.current_shift_id,{"taskId":task_id})
 		game.show_status("Returning ticket to the crew…")

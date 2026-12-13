@@ -4,6 +4,19 @@ var fills := Shader.new()
 var strokes := ShaderMaterial.new()
 var contours: Array = []
 
+func refresh_ink() -> void:
+	var video: Dictionary = Engine.get_meta("rro_video",{})
+	var cel := Vector2(video.get("cel",1),video.get("rim",0))
+	if not Engine.has_meta("rro_cel_initialized"):
+		RenderingServer.global_shader_parameter_add("rro_cel",RenderingServer.GLOBAL_VAR_TYPE_VEC2,cel)
+		Engine.set_meta("rro_cel_initialized",true)
+	else:
+		RenderingServer.global_shader_parameter_set("rro_cel",cel)
+	if strokes.shader:
+		strokes.set_shader_parameter("ink_width",[0.,1.,2.,3.2][video.get("ink",1)])
+		strokes.set_shader_parameter("ray_steps",[0,12,28][video.get("rays",0)])
+		strokes.set_shader_parameter("occlusion",[0.,.22,.38][video.get("ao",0)])
+
 func load_art(path: String, idx: int) -> Node3D:
 	var loader:=GLTFDocument.new()
 	var state:=GLTFState.new()
@@ -28,9 +41,12 @@ func load_art(path: String, idx: int) -> Node3D:
 	return model
 
 func shaders() -> void:
+	add_to_group("cel_passes")
+	refresh_ink()
 	fills.code="""
 shader_type spatial;
 render_mode unshaded,cull_disabled;
+global uniform vec2 rro_cel;
 uniform vec4 pigment: source_color;
 uniform bool use_vertex;
 uniform bool supply;
@@ -72,6 +88,8 @@ void fragment(){
 	vec3 base=mix(shadow,rgb,light);
 	base=mix(base,base*vec3(.69,.72,.82),dark);
 	if(look==0){base=mix(base,rgb*(.92+.14*v),.56);}
+	if(rro_cel.x < .5){base=mix(base,rgb*(.94+.1*v),.66);}
+	if(rro_cel.x > 1.5){base=mix(mix(rgb*vec3(.49,.47,.60),rgb,light),rgb*.4,dark);}
 	if(supply){
 		vec3 n=normalize(cross(dFdx(VERTEX),dFdy(VERTEX)));
 		if(n.z<0.) n=-n;
@@ -79,6 +97,9 @@ void fragment(){
 		float tone=smoothstep(-.22,-.16,a)*.165+smoothstep(.29,.35,a)*.20+smoothstep(.64,.68,a)*.10;
 		base=rgb*(vec3(.648,.655,.706)+vec3(tone,tone*.98,tone*.88));
 	}
+	float facing=abs(dot(normalize(NORMAL),normalize(VIEW)));
+	float rim=(1.-smoothstep(.17,.27,facing))*smoothstep(.08,.35,v);
+	base+=vec3(1.,.90,.72)*(.085*rro_cel.y)*rim;
 	ALBEDO=mix(base,rgb,flat_color);
 }
 """
@@ -89,26 +110,71 @@ render_mode unshaded,cull_disabled,depth_test_disabled,depth_draw_never;
 uniform sampler2D screen_depth : hint_depth_texture, repeat_disable, filter_nearest;
 uniform int choice;
 uniform bool enabled;
+uniform float ink_width = 1.0;
+uniform int ray_steps = 0;
+uniform float occlusion = 0.0;
+
+// All game cameras using this pass are orthographic. A projected metre
+// stays the same length anywhere along the ray. In reversed Z the visible
+// blocker is closer than the ray when the sampled depth is larger.
+float trace_shadow(sampler2D depths,vec2 uv, float origin, vec2 uv_per_m, float depth_span){
+	vec3 direction=normalize(vec3(-.52,.8,.49));
+	float visibility=0.;
+	for(int i=1;i<=28;i++){
+		if(i>ray_steps){break;}
+		float t=float(i)/float(ray_steps);
+		float travel=.38*t*(.5+.5*t);
+		vec2 probe=uv+direction.xy*uv_per_m*travel;
+		if(any(lessThan(probe,vec2(0.)))||any(greaterThan(probe,vec2(1.)))){break;}
+		float depth=textureLod(depths,probe,0.).r;
+		float gap=(depth-origin)*depth_span-direction.z*travel;
+		// Reject self-intersections and unrelated foreground geometry.
+		float hit=smoothstep(.008,.026,gap)*(1.-smoothstep(.065,.155,gap));
+		visibility=max(visibility,hit*(1.-t*t));
+	}
+	return visibility;
+}
+float contact(sampler2D depths,vec2 uv,float origin,vec2 uv_per_m,float depth_span){
+	float sum=0.;
+	// Opposing depth samples cancel the slope of a flat surface.
+	for(int i=0;i<4;i++){
+		float a=float(i)*.785398;
+		vec2 delta=vec2(cos(a),sin(a))*uv_per_m*.082;
+		float lo=(textureLod(depths,uv-delta,0.).r-origin)*depth_span;
+		float hi=(textureLod(depths,uv+delta,0.).r-origin)*depth_span;
+		sum+=smoothstep(.006,.052,lo+hi)*(1.-smoothstep(.14,.38,max(abs(lo),abs(hi))));
+	}
+	return sum*.25;
+}
 void vertex(){
 	POSITION=vec4(VERTEX.xy,1.0,1.0);
 }
 void fragment(){
 	int look=choice<0 ? int(floor(3.0*SCREEN_UV.x)) : choice;
-	vec2 d=(look==0?.8:look==1?1.58:1.1)/VIEWPORT_SIZE;
+	float px=max(.8,(look==0?.8:look==1?1.58:1.1)*ink_width*max(1.,VIEWPORT_SIZE.y/1050.));
+	vec2 d=px/VIEWPORT_SIZE;
 	float here=textureLod(screen_depth,SCREEN_UV,0.).r;
+	float span=abs(INV_PROJECTION_MATRIX[2].z)*(OUTPUT_IS_SRGB?2.:1.);
+	vec2 uv_per_m=vec2(PROJECTION_MATRIX[0].x,-PROJECTION_MATRIX[1].y)*.5;
+	float shade=0.;
+	if(here>0. && ray_steps>0){shade=.23*trace_shadow(screen_depth,SCREEN_UV,here,uv_per_m,span);}
+	if(here>0. && occlusion>0.){shade+=occlusion*contact(screen_depth,SCREEN_UV,here,uv_per_m,span);}
 	float farther=0.;
-	for(int i=-1;i<=1;i++){
-		for(int j=-1;j<=1;j++){
-			vec2 v=vec2(float(i),float(j));
-			float near_depth=textureLod(screen_depth,SCREEN_UV+d*v/max(1.,length(v)),0.).r;
-			farther=max(farther,near_depth-here);
+	if(enabled && ink_width>0.){
+		for(int i=-1;i<=1;i++){
+			for(int j=-1;j<=1;j++){
+				vec2 v=vec2(float(i),float(j));
+				float near_depth=textureLod(screen_depth,SCREEN_UV+d*v/max(1.,length(v)),0.).r;
+				farther=max(farther,near_depth-here);
+			}
 		}
 	}
-	float line=smoothstep(.00032,.00135,farther);
+	float line=smoothstep(.026,.114,farther*span);
 	ALBEDO=vec3(.096,.067,.107);
-	ALPHA=enabled?line*(look==0?.60:look==1?.97:.87):0.0;
+	ALPHA=max(shade,line*(look==0?.60:look==1?.97:.87));
 }
 """
+	refresh_ink()
 	var edge:=MeshInstance3D.new()
 	var quad:=QuadMesh.new()
 	quad.size=Vector2(2,2)

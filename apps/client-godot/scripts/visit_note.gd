@@ -1,17 +1,43 @@
 extends Panel
 ## A reading is a sample taken on arrival. Only perception supplies ongoing notices.
 const UI=preload("res://scripts/atlas_ui.gd")
+const Round=preload("res://scripts/activity_round.gd")
+const CENTER=HORIZONTAL_ALIGNMENT_CENTER
 var game
 var caption: Label
+var alert: Label
 var action: Button
 var reading: Dictionary={}
 var dismissed:=""
+var pan_buttons: Dictionary={}
+var cards: Dictionary={}
+var pan_sample:=-1
+
+# The color is a snapshot of the crust at inspection time. Never animate it
+# toward the target or reveal its progress after walking away.
+class PanSketch:
+	extends Control
+	var crust:=Color("de6960")
+	func _draw() -> void:
+		var center:=Vector2(20,23)
+		draw_line(center,Vector2(41,2),Color("adcaca"),7,true)
+		draw_circle(center,19,Color("adcaca"),true,-1,true)
+		draw_circle(center,16.5,Color("0e2336"),true,-1,true)
+		draw_set_transform(center,-.51)
+		draw_style_box(UI.box(crust,Color("eac28e"),8),Rect2(-12,-9,24,18))
+		for x in [-6,0,6]:
+			draw_line(Vector2(x,-6),Vector2(x,6),Color("66291da6"),2,true)
+		draw_set_transform(Vector2.ZERO)
+		draw_arc(center,22,.1*PI,.9*PI,16,Color("ffc167"),2.5,true)
 
 func setup(host) -> void:
 	game=host
 	add_theme_stylebox_override("panel",UI.box(Color("103448f5"),UI.MINT,25,2))
 	caption=UI.text(self,Rect2(),"",17,UI.PAPER,710)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	alert=UI.text(self,Rect2(),"",16,UI.GOLD,750,CENTER)
+	alert.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	alert.hide()
 	action=UI.button(self,Rect2(),"",respond,16)
 	UI.skin(action,Color("167163"),UI.MINT,Color("218979"),20)
 	get_parent().resized.connect(arrange)
@@ -20,38 +46,136 @@ func setup(host) -> void:
 
 func arrange() -> void:
 	var area: Vector2=get_parent().size
-	size=Vector2(minf(590,area.x-28),64)
-	position=Vector2((area.x-size.x)*.5,area.y-137).round()
+	var head:=38 if cards else 64
+	var count:=cards.size()
+	var width:=minf(area.x-28,clampf(count*256,590,850))
+	if alert.visible and not cards:width=minf(850,area.x-28)
+	var notices:=0
+	if cards:notices=50
+	elif alert.visible:
+		notices=32 if alert.text.length()<49 else 56
+		if width<700 and alert.text.length()>100:notices=76
+	size=Vector2(width,head+notices+(108 if cards else 0))
+	position=Vector2((area.x-size.x)*.5,area.y-73-size.y).round()
 	caption.position=Vector2(20,0)
-	caption.size=Vector2(size.x-(175 if action.visible else 40),64)
+	caption.size=Vector2(size.x-(175 if action.visible else 40),head)
+	caption.horizontal_alignment=CENTER if cards else HORIZONTAL_ALIGNMENT_LEFT
+	alert.position=Vector2(14,size.y-notices-4)
+	alert.size=Vector2(size.x-28,notices)
 	action.position=Vector2(size.x-148,10)
 	action.size=Vector2(136,44)
+	if not cards:return
+	var span:=floorf((width-16)/count)
+	var x:=8.
+	for id in cards:
+		var card: Panel=cards[id]
+		card.position=Vector2(x,head)
+		card.size=Vector2(span-6,96)
+		var sketch: Control=card.get_node("Pan")
+		sketch.visible=card.size.x>=198
+		sketch.position.x=roundf(card.size.x*.5-94)
+		var inset:=26 if sketch.visible else 0
+		for part in ["Title","Reading"]:
+			card.get_node(part).position.x=inset
+			card.get_node(part).size.x=card.size.x-inset
+		var turn: Button=pan_buttons[id]
+		turn.size.x=minf(166,card.size.x-16)
+		turn.position.x=roundf((card.size.x-turn.size.x)*.5)
+		x+=span
+
+func show_pans(sample: Dictionary) -> void:
+	# Leave every pan in its original slot until the next inspection. A
+	# double-click after a turn must never land on another cut.
+	if pan_sample!=int(sample.get("at",-1)):
+		for card in cards.values():
+			card.hide()
+			card.queue_free()
+		cards.clear()
+		pan_buttons.clear()
+		pan_sample=int(sample.get("at",-1))
+		for pan in sample.get("pans",[]):
+			var card:=Panel.new()
+			add_child(card)
+			card.add_theme_stylebox_override("panel",UI.box(Color("1d4253"),Color.TRANSPARENT,17))
+			var sketch:=PanSketch.new()
+			sketch.name="Pan"
+			sketch.mouse_filter=MOUSE_FILTER_IGNORE
+			match pan.message:
+				"Almost ready":sketch.crust=Color("ee9353")
+				"Ready to turn":sketch.crust=Color("c5752d")
+				"Overdone":sketch.crust=Color("784332")
+			UI.place(card,sketch,Rect2(0,3,42,46))
+			UI.text(card,Rect2(0,2,0,23),pan.label,16,UI.PAPER,780,CENTER).name="Title"
+			var tint: Color=UI.MINT if pan.message=="Ready to turn" else UI.GOLD if pan.message=="Overdone" else Color("d2e9ed")
+			UI.text(card,Rect2(0,23,0,24),pan.message,15,tint,690,CENTER).name="Reading"
+			var turn:=UI.button(card,Rect2(8,50,128,38),"Turn now",turn_pan.bind(pan),16)
+			UI.skin(turn,Color("167163"),UI.MINT,Color("218979"),19)
+			pan_buttons[pan.taskId]=turn
+			cards[pan.taskId]=card
+	for task_id in cards:
+		if sample.pans.any(func(p):return p.taskId==task_id):continue
+		var card: Panel=cards[task_id]
+		card.modulate=Color(1,1,1,.77)
+		card.get_node("Reading").text="Off heat"
+		card.get_node("Reading").add_theme_color_override("font_color",UI.DIM)
+		var failure:=""
+		for notice in game.latest_snapshot.get("panNotices",[]):
+			if notice.taskId==task_id and notice.at>=pan_sample:failure=notice.get("outcome","Missed")
+		var turn: Button=pan_buttons[task_id]
+		turn.text=failure if failure else "Turned"
+		turn.disabled=true
+		if failure:
+			UI.skin(turn,Color("924031"),Color("f7a996"),Color("924031"),19)
+			turn.add_theme_color_override("font_disabled_color",UI.PAPER)
+
+func turn_pan(pan: Dictionary) -> void:
+	if game.current_floor.visits_blocked or not pan_buttons.has(pan.taskId):return
+	var button: Button=pan_buttons[pan.taskId]
+	if button.disabled:return
+	button.disabled=true
+	button.text="Turning…"
+	game.realtime.send_command("kitchen.turn",game.current_shift_id,{"taskId":pan.taskId,"phase":pan.phase})
 
 func update_state(snapshot: Dictionary) -> void:
-	hide()
-	if game.current_floor.visits_blocked or snapshot.shift.state=="closing":return
+	if game.current_floor.visits_blocked or snapshot.shift.state=="closing":
+		hide()
+		return
 	var sample: Dictionary=snapshot.get("checkResult") if snapshot.get("checkResult") else {}
+	var messages:=Round.pan_messages(snapshot,game.bootstrap.character.id)
+	# Manual readings are frozen. Don't repeat a matching skill cue below
+	# the same cut, but let the cook know if the skill sees a change.
+	for pan in sample.get("pans",[]):
+		messages.erase(pan.label+"  ·  "+pan.message)
+	alert.text="    /    ".join(messages.slice(0,4))
+	alert.visible=not messages.is_empty()
+	show_pans(sample if sample.get("pans") else {})
+	if cards and not messages:
+		alert.text="The heat stays on. Turn each pan separately."
+		alert.show()
+	action.disabled=false
 	if sample and sample.id!=dismissed:
 		reading=sample
 		var age:=maxi(0,floori((snapshot.serverTime-sample.at)/1000.))
-		caption.text=sample.message
+		caption.text="Kitchen" if cards else sample.message
 		if sample.spotId=="kitchen":caption.text+="   ·   "+("Just checked" if age==0 else "%ds ago"%age)
-		action.visible=sample.has("taskId")
-		action.text="Turn now" if sample.get("pan") else "View ticket"
-		action.disabled=false
-		show()
-		arrange()
+		if cards:caption.text+="   ·   F to check again"
+		action.visible=not cards and sample.has("taskId")
+		action.text="View ticket"
+	elif messages:
+		reading={"id":"cue","cue":true}
+		var has_pan: bool=snapshot.tasks.any(func(t):return not str(t.context.get("panCue","")).is_empty())
+		caption.text="On the stove" if has_pan else "Kitchen"
+		if messages.size()==1:
+			caption.text=messages[0]
+			alert.hide()
+		action.text="Visit kitchen"
+		action.visible=has_pan
+		action.disabled=snapshot.get("walkingTo","")=="kitchen"
+	else:
+		hide()
 		return
-	for ticket in snapshot.tasks:
-		if ticket.claimedByCharacterId==game.bootstrap.character.id and ticket.context.get("panCue"):
-			reading={"id":"cue","cue":true}
-			caption.text="Your pan    ·    "+ticket.context.panCue
-			action.text="Visit kitchen"
-			action.visible=true
-			action.disabled=snapshot.get("walkingTo","")=="kitchen"
-			show()
-			arrange()
-			return
+	show()
+	arrange()
 
 func respond() -> void:
 	if reading.is_empty() or game.current_floor.visits_blocked:return
@@ -60,9 +184,6 @@ func respond() -> void:
 		return
 	dismissed=reading.id
 	hide()
-	if reading.get("pan"):
-		game.realtime.send_command("kitchen.turn",game.current_shift_id,{"taskId":reading.taskId,"phase":reading.phase})
-		return
 	for ticket in game.latest_snapshot.tasks:
 		if ticket.id==reading.taskId:
 			var panel=game.current_task_panel

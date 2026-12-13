@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { ranks } from "./mastery.js";
-import { panReading } from "./low-heat.js";
+import { panReading } from "./pans.js";
+import type { Challenge } from "./visual-tasks.js";
 import type { Database, Snapshot } from "./types.js";
 
 function rollFor(key:string, characterId:string) {
@@ -28,6 +29,12 @@ function kitchenCue(task:any, id:string, rank:number, now:number) {
   return seconds <= 0 ? "Behind" : seconds <= 4 ? "Due now" : "Coming up";
 }
 
+// The worker needs the recipe to draw a target crust. The future result of
+// the skill check is private even before the first pan starts.
+export function recipeForClient({senseRoll, ...recipe}:Challenge) {
+  return recipe;
+}
+
 // Keep the authoritative simulation snapshot intact. Feed each client an
 // independent projection, including the very first HTTP join response.
 export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
@@ -46,13 +53,24 @@ export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
       context.sense = sense;
     }
     const result = {...t,context};
-    if (context.panAt) {
+    if (context.panAt!=null) {
       context.panActive=true;
       if (t.claimedByCharacterId===id && t.challenge)
         context.panCue=panReading(t.challenge,context.panAt,now,false);
+      else {
+        delete context.panAttended;
+        delete context.panLabel;
+      }
+      delete context.burner;
       delete context.panAt;
       delete result.elapsedMs;
       delete result.challenge;
+    } else if (t.challenge?.kind==="sear") {
+      if (t.claimedByCharacterId===id) result.challenge=recipeForClient(t.challenge);
+      else {
+        delete result.elapsedMs;
+        delete result.challenge;
+      }
     }
     if (context.reorderStage) {
       delete context.calledAt;
