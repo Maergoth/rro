@@ -11,7 +11,8 @@ From the repository root run `godot --path artwork/3d res://fitting.tscn`. Appen
 | Source | What to edit |
 | --- | --- |
 | [portraits.py](../tools/three/portraits.py) and [facepaint.py](../tools/three/facepaint.py) | Twenty head sculpts and twenty hairstyles. The nose, brow ridge, lips and jaw form a continuous skin surface. The eyelids, brow hairs, nostrils, lip edges and freckles use UV paint. Keep the silhouette clear at profile. |
-| [wardrobe.py](../tools/three/wardrobe.py) and [index.json](../artwork/3d/wardrobe/index.json) | Generate the rig, separate garments, shared seam vertices, named shape keys and 69 hashed GLBs. The index also lists the default visible collections for Blender. |
+| [wardrobe.py](../tools/three/wardrobe.py) and [index.json](../artwork/3d/wardrobe/index.json) | Generate the rig, separate garments, shared seam vertices, named shape keys and 118 hashed GLBs. The 69 original modules share one rig with 35 editions and 14 set cuffs. |
+| [Rare gear source](../artwork/source/RRO-Rare-Gear.blend) and [edition_build.py](../tools/three/edition_build.py) | Seven collections and seven standalone shoe pairs. The gallery instances share their mesh data with the hidden fitted originals. |
 | [appearance.gd](../artwork/3d/appearance.gd) | Swatches, two clothing colors, facial hair, field ranges and the default appearance. Both builds can wear every head and haircut. The skin swatch also drives the neckline, arms, ears and hands. |
 | [wardrobe.gd](../artwork/3d/wardrobe.gd) | The equipment resolver, compatible skin checks, single skeleton, changeable build, head scale and pose application. |
 | [fitting.gd](../artwork/3d/fitting.gd) and [atelier.gd](../artwork/3d/atelier.gd) | The camera, preview controls, per-instance palette and cel shader. The shader uses UV maps embedded inside the head GLBs. |
@@ -44,6 +45,25 @@ To rebuild the creator, save manual edits separately. Run `blender --background 
 
 The signup creator, standalone studio and 3D shift share the modular presenter. Creator choices stay local until completion. Persist completed slot choices and dyes through SQLite. Preserve the painted artwork and stable identifiers when revising the rig. Check [the gameplay handoff](OPERATIONS.md) before editing. Retest seating, equipment contacts, interruption, reconnect and late join.
 
+### Limited edition workflow
+
+Open [RRO-Rare-Gear.blend](../artwork/source/RRO-Rare-Gear.blend) to compare the seven sets above the seven Legendary pairs. The gallery uses linked meshes. Inspect the rigged collections at their original scale before exporting. Edit [edition_footwear.py](../tools/three/edition_footwear.py) for lasts, soles and ornaments, [edition_accessories.py](../tools/three/edition_accessories.py) for pens and emblems, [edition_shirts.py](../tools/three/edition_shirts.py) for the shirts, [edition_tools.py](../tools/three/edition_tools.py) for job tools and [edition_build.py](../tools/three/edition_build.py) for palettes, cuffs, anchors and arrangement. Keep the violet or orange stone and the shape of the emblem legible against both shirt colors.
+
+To rebuild only rare gear, start at the repository root with an existing wardrobe. The Blender command writes the 49 modules and wardrobe index, then saves a new gallery under `release`. Keep manual edits separate. The Godot [review script](../tools/three/edition-review.gd) uses a graphics device to render each model to its own WebP. Stage once before the review so the renderer sees the new meshes, then stage again to include its icons.
+
+```powershell
+& 'D:/Blender/blender.exe' -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/three/wardrobe.py -- --rare-only
+node tools/three/stage.mjs
+New-Item -ItemType Directory -Force run/models | Out-Null
+& 'run/godot/Godot_v4.4.1-stable_win64_console.exe' --path apps/client-godot --resolution 1800x1200 --script ../../tools/three/edition-review.gd
+node tools/three/stage.mjs
+node tools/art/directory.mjs
+node tools/three/check.mjs
+node tools/three/shop.mjs --check
+```
+
+Review `run/models/career-rare-catalog.png` for clipped icons and `run/models/career-rare-lineup.png` for legibility on a character. The model validator compares vertex positions across the 35 editions to catch recolored duplicates. It also checks that the directory names, renders and set assignments agree with the wardrobe. After review, update the checked-in Blender source from `release/RRO-Rare-Gear.blend`. Rebuild the portable directory with `node tools/art/directory.mjs --pack` when distributing the standalone HTML.
+
 ## First five minutes
 
 1. Open [RRO-Model-Library.blend](../artwork/source/RRO-Model-Library.blend) in Blender 5.3.1. Scene 01 opens at frame 108. Scrub 0–168 or press Space. In scene 02 press Home to frame the library. Select a collection by code in the Outliner, or use Asset Browser → Current File to instance an asset. Save artist edits to a separate file before rebuilding.
@@ -61,13 +81,13 @@ The signup creator, standalone studio and 3D shift share the modular presenter. 
 | F001–F229 | 458 | Standard and alternate designs for every placeable furniture and equipment definition. Both designs use the same definition, price, footprint and stats. |
 | B001–B047 | 47 | Twelve floors, six wall finishes with solid, regular door, service door, window and arch versions, then five utilities. |
 | I001–I045 | 45 | 31 mounts and 14 freestanding consumables. Six base items belong to the personal shop and 39 belong to the restaurant closet. |
-| I046–I080 | 0 | Seven four-piece purple sets and seven standalone orange items reuse I002 shoes, I008 tin, I013 notebook and I016 pen. Resolve the model by `artId`. |
+| I046–I080 | 35 | Skinned wardrobe models for seven four-piece Epic sets and seven standalone Legendary shoes. The 14 cuff modules are visual rewards outside the inventory. |
 | P001–P036 | 36 | World, service, course and event props. P015 represents a course. Individual recipes can reuse that model until they receive their own artwork. |
 | C001–C020 | 20 | Four staff appearances in each of five uniform silhouettes. Six palettes are applied at runtime. |
 | T001 | 1 | Kitchen tongs, a station prop excluded from purchasable inventory. |
 | P037–P079 and V001–V010 | 0 | Activity symbols, skill badges, seasonal images and 2D graphics remain in the image library. |
 
-The [465-entry directory](../artwork/directory.html) contains 377 base entries with dedicated 3D art, 35 limited editions that reuse art and 53 2D entries. Add 229 alternate furniture designs and T001 to the base models for 607 GLBs. The separate [supplier catalog](../artwork/3d/operations/index.json) has 264 families with six variants each. Run `node tools/three/families.mjs` after directory changes to regenerate [61 comparison groups](../artwork/3d/families.json), including 30 six-collection furniture families.
+The [465-entry directory](../artwork/directory.html) contains 377 base entries with dedicated 3D art, 35 skinned limited editions and 53 2D entries. The 377 base models, 229 alternate furniture designs and T001 make up the 607 studio GLBs. The [wardrobe index](../artwork/3d/wardrobe/index.json) lists the editions separately. The [supplier catalog](../artwork/3d/operations/index.json) has 264 families with six variants each. Run `node tools/three/families.mjs` after changes to base entries to regenerate [61 comparison groups](../artwork/3d/families.json), including 30 six-collection furniture families.
 
 Use `id` to join the relevant gameplay table. Use `key` for model lookup, for example `F001` and `F001-alt` both resolve to `table-two`. A placed object's unique identifier is separate. Store a validated visual variant with the placement. Missing values on old saves mean `standard`. Derive the art lookup locally. The server should never accept a file path or a cost supplied by the client. Map construction through the surface, wall style and opening type, or utility ID. See [catalog.mjs](../tools/three/catalog.mjs) for the exact ordering.
 
@@ -75,7 +95,7 @@ Use `id` to join the relevant gameplay table. Use `key` for model lookup, for ex
 
 ### 1. Load assets and reproduce the studio camera
 
-- `npm run stage:models` runs in the normal build. [stage.mjs](../tools/three/stage.mjs) verifies catalog hashes and copies 607 catalog GLBs, 69 wardrobe modules and 264 supplier GLBs as `.bin` files to the ignored `apps/client-godot/runtime3d/data` directory. It rewrites the staged index and copies the shared presenter scripts. The export filter includes the data and index. Keep Blender sources, review shots and studio controls outside the PCK.
+- `npm run stage:models` runs in the normal build. [stage.mjs](../tools/three/stage.mjs) verifies catalog hashes and copies 607 catalog GLBs, 118 wardrobe modules and 264 supplier GLBs as `.bin` files to the ignored `apps/client-godot/runtime3d/data` directory. It also stages `editions.json`, 35 `icon-<itemId>.bin` images and the shared presenter scripts. The export filter includes the data and index. Keep Blender sources, review shots and studio controls outside the PCK.
 - [library.gd](../artwork/3d/library.gd) reads raw buffers using `GLTFDocument` and caches up to 22 templates. The studio keeps `models/.gdignore` to avoid a second import. Test the exported game on a machine without the checkout.
 - Preserve linear vertex colors and the studio's Compatibility renderer conversion for painted materials. Keep floor textures and mipmaps, separate dye materials, metal roughness and emission. Check both light and dark palettes. Share immutable meshes. Apply staff colors through per-instance surface overrides. Load assets on demand, reuse floor meshes and measure frame times before selecting a cache size.
 - Enter a shift with staged assets. [iso_room.gd](../apps/client-godot/scripts/iso_room.gd) reads presences, equipment, layout, walls and incidents from the shift snapshot. Turn with Q and E, middle-drag to pan, scroll to zoom and press Home to reset. Match 45° azimuth and 30° elevation for a 2:1 floor diamond. [site_editor.gd](../apps/client-godot/scripts/site_editor.gd) projects edits onto that same floor plane. Test with `node tools/three/try-restaurant.mjs --test --design --render`. Check that the east and south edges expand along the correct axes after rotating and that furniture and parking use the same occupied space as the server.
@@ -109,7 +129,9 @@ The seven-second studio loop is a pose reference. In the live room, test the wal
 
 The catalog rigs have 16 bones, including an apron joint, and five sampled actions named `Idle`, `Walk`, `Sit`, `Seated` and `Stand`. See [rig.py](../tools/three/rig.py) for their rest proportions. [motion.gd](../artwork/3d/motion.gd) binds equipment to hand targets and solves the arm links. [work.gd](../artwork/3d/work.gd) defines the station-local targets and timing. Try F133 and press A to cycle prep, plating and garnish. Test F027 for flipping, F034 for washing, F024 for entering an order and F005 for a bell. Check contacts at both extremes of the loop. The procedural station clips run in the studio.
 
-Resolve the active outfit through `inventory-service.ts`. Every duty can equip shoes, notebook, pen and keepsake. See the [edition map](ART_INVENTORY.md#limited-editions-i046i080) for source models. The [house closet](../apps/server/src/closet.ts) supplies one borrowed item separately. The wardrobe replaces footwear and attaches hand and torso props through `BoneAttachment3D`. The keepsake uses a scaled copy of the I008 mesh on the pelvis, adjusted for aprons. Its shop counterpart is consumable and stays off the rig. Test all four pieces together, change outfits, return borrowed equipment and reconnect. Remove obsolete attachments on each swap.
+Resolve the active outfit through `inventory-service.ts`. All duties can equip personal shirts, pens, shoes and emblems. Include the active house loan. Keep exact item IDs in shift appearance data. Resolve them in `editions` via [outfit_gear.gd](../artwork/3d/outfit_gear.gd). Shoes replace the foot meshes. The shirt replaces the torso garment and its pocket pen follows `Spine`. The emblem and holstered tool follow `Pelvis` on opposite sides. The cuffs follow `UpperArm_L` and `UpperArm_R`. Keep the [house closet](../apps/server/src/closet.ts) loan and ordinary rigid prop attachments separate.
+
+Check the [edition map](ART_INVENTORY.md#limited-editions-i046i080) using the same character on two clients. A single piece shows its own silhouette. Equip two matching pieces for the left cuff, then all four for both cuffs. Replace one pair with a pair from a different set and expect two differently colored cuffs. Switch back to ordinary gear and verify both cuffs disappear. Repeat while walking, in an apron, and after reconnecting. Check for a second sole, a buried emblem, a floating tool or a stranded accessory after a swap.
 
 ## Verification and delivery
 

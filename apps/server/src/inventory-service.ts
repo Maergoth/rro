@@ -2,7 +2,7 @@ import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
 import { assertOffClock, clockedIn } from "./style-shop.js";
 import { isRestaurantTool, personalRoleSlots, personalSlot } from "./work-gear.js";
-import { editionPreview } from "./gear-stats.js";
+import { currentLoans, editionPreview } from "./gear-stats.js";
 import { ApiError, type AuthenticatedAccount, type Database, type RoleEquipmentDefinition } from "./types.js";
 
 const MAX_PURCHASE_QUANTITY = 99;
@@ -81,10 +81,12 @@ export function getInventoryState(db: Database, account: AuthenticatedAccount): 
     WHERE character_id = ?
     ORDER BY role_id, slot_id
   `).all(account.characterId);
+  const [loan]=currentLoans(db,account.characterId);
   return {
     cashCents: character.cashCents,
     clockedIn: clockedIn(db,account.characterId),
     activeRoleId: character.activeRoleId,
+    ...(loan?{borrowedTool:{roleId:loan.role_id,itemId:loan.item_id}}:{}),
     ownedItems: ownedItems.filter(row=>!isRestaurantTool(String(row.itemId))),
     loadouts: equipped.filter(row=>!isRestaurantTool(String(row.itemId))),
     queuedBoosts: db.prepare("SELECT role_id AS roleId, item_id AS itemId, quantity FROM queued_gear WHERE character_id=? ORDER BY id")

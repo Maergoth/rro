@@ -788,7 +788,7 @@ func check_loot(worked: String) -> bool:
 	if item.kind=="equipment":
 		if store.controls.equip.disabled:return false
 		store.controls.equip.pressed.emit()
-		if item.id not in store.shop.equipment() or item.artId not in store.shop.equipped_art():return false
+		if item.id not in store.shop.equipment() or item.id not in store.shop.equipped_art():return false
 	store.controls.save_gear.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Gear"),"save won gear"):return false
 	if item.kind=="equipment" and not game.bootstrap.inventory.loadouts.any(func(row):return row.itemId==item.id):return false

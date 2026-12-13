@@ -5,16 +5,41 @@ const Motion=preload("res://motion.gd")
 const BELT_TIN="manager-morale-candy-tin"
 var library
 var ids:={}
+static var editions: Dictionary={}
 
 func _init(shared=null) -> void:
 	library=shared if shared else Library.new()
+	if editions.is_empty():
+		editions=JSON.parse_string(FileAccess.get_file_as_string("res://wardrobe/index.json")).editions
 	for entry in library.data.models:
 		if entry.key.begins_with("I") and entry.get("wearable",false):ids[entry.id]=entry.key
 
 func prepare(look: Dictionary, kit: Array) -> void:
 	look.work_shoes=""
+	look.work_shirt=""
 	if "economy-nonslip-shoes" in kit:look.work_shoes="clogs"
 	if "compression-service-shoes" in kit:look.work_shoes="work_sneakers"
+	var pieces: Array=look.get("wearables",[]).filter(func(k):return not k.begins_with("ed_") and not k.begins_with("band_"))
+	var groups: Dictionary={}
+	for item in kit:
+		if not editions.has(item):continue
+		var entry: Dictionary=editions[item]
+		if entry.slot=="shoes":look.work_shoes=entry.model
+		elif entry.slot=="shirt":look.work_shirt=entry.model
+		elif entry.model not in pieces:pieces.append(entry.model)
+		if entry.set:
+			if not groups.has(entry.theme):groups[entry.theme]={}
+			groups[entry.theme][item]=true
+	# Stable ordering for two mixed pairs regardless of the order of equip.
+	var themes:=groups.keys()
+	themes.sort()
+	var bands:=0
+	for key in themes:
+		for pair in floori(groups[key].size()/2.):
+			if bands>=2:break
+			pieces.append("band_"+key+("_l" if bands==0 else "_r"))
+			bands+=1
+	look.wearables=pieces
 	if "server-cork-tray" in kit:look.tray=true
 	elif kit.size()>0:look.tray=false
 

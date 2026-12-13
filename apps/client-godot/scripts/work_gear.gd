@@ -45,6 +45,7 @@ static func progress(item: Dictionary,role_id: String,wallet: Dictionary) -> Dic
 	var owned:={}
 	for link in wallet.get("loadouts",[]):
 		if link.roleId==role_id:equipped[link.itemId]=true
+	if wallet.get("borrowedTool",{}).get("roleId")==role_id:equipped[wallet.borrowedTool.itemId]=true
 	for row in wallet.get("ownedItems",[]):
 		if row.quantity>0:owned[row.itemId]=true
 	var amount:=0
@@ -81,8 +82,8 @@ static func effects(parent: Control,rect: Rect2,item: Dictionary,role_id: String
 	var count: String="%d / %d equipped"%[state.count,ed.members.size()] if group else "Equipped" if state.active else "Not equipped"
 	_line(box,Rect2(15,7,w-160,30),title,20,accent,840).name="SetName"
 	_line(box,Rect2(w-155,7,140,30),count,16,green if state.active else quiet,790,HORIZONTAL_ALIGNMENT_RIGHT).name="Progress"
-	var rule: String="Any 2 different pieces" if group else "Single item"
-	_line(box,Rect2(15,37,w-30,24),rule+"   ·   "+role(role_id)+" loadout",16,ink,660).name="Requirement"
+	var rule: String="Match any 2   ·   Borrow the tool on shift" if group else "Single item   ·   "+role(role_id)+" loadout"
+	_line(box,Rect2(15,37,w-30,24),rule,16,ink,660).name="Requirement"
 	if group:
 		var col:=(w-26.)*.5
 		for i in ed.members.size():
@@ -92,7 +93,8 @@ static func effects(parent: Control,rect: Rect2,item: Dictionary,role_id: String
 			var y: float=65+floori(i/2.)*27
 			var current: bool=member.id==item.id
 			var name_color:=green if wearing else accent if current else quiet
-			if wearing:UI.mark(box,"check",x,y+4,17,green)
+			if member.slotLabel=="House tool":UI.mark(box,"bag",x,y+4,17,accent)
+			elif wearing:UI.mark(box,"check",x,y+4,17,green)
 			else:_line(box,Rect2(x,y,17,25),"•" if state.owned.has(member.id) else "–",18,name_color,800,HORIZONTAL_ALIGNMENT_CENTER)
 			_line(box,Rect2(x+19,y,col-22,25),member.name,15,name_color,800 if current or wearing else 610).name="Member%d"%i
 	var start:=122 if group else 70
@@ -114,16 +116,32 @@ static func members_tip(item: Dictionary,role_id: String,wallet: Dictionary) -> 
 	var lines:=PackedStringArray()
 	for member in ed.members:
 		var status: String="Equipped" if state.equipped.has(member.id) else "Owned" if state.owned.has(member.id) else "Missing"
+		if member.slotLabel=="House tool":status="Borrow from the supply closet"
 		lines.append("%s   ·   %s   ·   %s"%[member.name,member.slotLabel,status])
 	if ed.required>1:lines.append("Two different pieces activate the set once. Spares do not count.")
 	lines.append("Both bonuses follow the task, even when covering another role.")
 	lines.append("Total extra quality from these effects is capped at +8 per action.")
 	return "\n".join(lines)
 
-static func icon(parent: Control,item: Dictionary,rect: Rect2) -> TextureRect:
+static var portraits: Dictionary={}
+
+static func thumbnail(item: Dictionary) -> Texture2D:
+	if portraits.has(item.id):return portraits[item.id]
+	if item.get("edition") and str(item.id).is_valid_filename():
+		var source: String="res://runtime3d/data/icon-"+item.id+".bin"
+		if FileAccess.file_exists(source):
+			var image:=Image.new()
+			if image.load_webp_from_buffer(FileAccess.get_file_as_bytes(source))==OK:
+				image.generate_mipmaps()
+				portraits[item.id]=ImageTexture.create_from_image(image)
+				return portraits[item.id]
 	var path: String="res://assets/items/"+item.iconId.replace(".","-")+".png"
+	return load(path) if ResourceLoader.exists(path) else null
+
+static func icon(parent: Control,item: Dictionary,rect: Rect2) -> TextureRect:
 	var image:=TextureRect.new()
-	image.texture=load(path)
+	image.texture=thumbnail(item)
+	image.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	image.mouse_filter=Control.MOUSE_FILTER_IGNORE

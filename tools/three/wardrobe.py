@@ -421,15 +421,20 @@ def add_frame(ob):
         if z>1.465 and abs(x)<.062:
             v.co.x=x*(1+.35*scaled(z,1.465,1.511))
 
+rare_only="--rare-only" in sys.argv
 personal_only="--personal-only" in sys.argv
 personal={"clogs","work_sneakers","socks","compression_socks","bracelet","pocket_timer","memo","crosswords"}
-if personal_only:index=json.loads((output/"index.json").read_text(encoding="utf-8"))
+if personal_only or rare_only:index=json.loads((output/"index.json").read_text(encoding="utf-8"))
+if not personal_only:
+    import edition_build
+    index["parts"]={k:v for k,v in index["parts"].items() if not k.startswith(("ed_","band_"))}
+    index["editions"]=edition_build.build(part,sleeve_strip,chest,upper)
 rest=None
 for key,objects in modules.items():
     bpy.ops.object.select_all(action="DESELECT")
     rig.select_set(True)
     for ob,weights in objects:
-        if key in ["oxford","chef","denim","oxford_front","chef_front","denim_front","bib"] or (key=="person" and weights==neck):
+        if key in ["oxford","chef","denim","oxford_front","chef_front","denim_front","bib"] or (key=="person" and weights==neck) or key.startswith(("band_","ed_shirt_")) or (key.startswith("ed_") and weights=="Spine"):
             add_frame(ob)
         ob.select_set(True)
         ob.parent=rig
@@ -444,6 +449,7 @@ for key,objects in modules.items():
                 assert abs(sum(entries.values())-1)<.00001
                 for b,w in entries.items():
                     if w>0:groups[b].add([v.index],w,"REPLACE")
+    if rare_only and not key.startswith(("ed_","band_")):continue
     if personal_only and key not in personal:continue
     target=output/(key+".glb")
     res=bpy.ops.export_scene.gltf(filepath=str(target),export_format="GLB",use_selection=True,
@@ -488,5 +494,9 @@ g.scene["Head scale"]="Locked to 150% in the creator and during play."
 g.scene["Build"]="Use Broad on the neck, shirt, sleeve, chest insert and bib together."
 Path("release").mkdir(exist_ok=True)
 bpy.context.preferences.filepaths.save_version=0
-bpy.ops.wm.save_as_mainfile(filepath=str(Path("release/RRO-Fine-Contour-Kit.blend" if personal_only else "release/RRO-Fine-Contour.blend").resolve()),compress=True)
+blend="release/RRO-Fine-Contour-Kit.blend" if personal_only else "release/RRO-Fine-Contour.blend"
+if rare_only:
+    edition_build.arrange(index["editions"],modules)
+    blend="release/RRO-Rare-Gear.blend"
+bpy.ops.wm.save_as_mainfile(filepath=str(Path(blend).resolve()),compress=True)
 print("Exported",len(modules),"independent parts •",len(arm.bones),"common bones")

@@ -16,6 +16,7 @@ signal movement_input(direction: Vector2)
 signal object_selected(object_data: Dictionary)
 signal visit_requested(spot_id: String)
 signal event_selected(ticket_id: String)
+signal player_selected(character_id: String, at: Vector2)
 
 var snapshot: Dictionary = {}
 var content: Dictionary = {}
@@ -153,6 +154,7 @@ func toggle_iso() -> bool:
 	return iso.visible
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if visits_blocked:return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F and can_visit():
 		visits.check_nearby()
 		get_viewport().set_input_as_handled()
@@ -244,7 +246,40 @@ func _notification(what: int) -> void:
 func _exit_tree() -> void:
 	last_sent_direction=Vector2.ZERO
 
+# Pick the projected head-to-foot segment, with the same camera and smoothed
+# positions used to draw it. Keep mouse events on build mode's normal path.
+func player_at(pixel: Vector2) -> String:
+	var nearest:=""
+	var best:=INF
+	for person in snapshot.get("presences",[]):
+		var id: String=person.characterId
+		var score: float
+		if is_instance_valid(iso) and iso.visible:
+			if not iso.actors.has(id):continue
+			var body: Node3D=iso.actors[id].actor
+			var foot:=iso.project_to_floor(body.global_position)
+			var head:=iso.project_to_floor(body.to_global(Vector3.UP*1.76))
+			var label:=iso.project_to_floor(body.to_global(Vector3.UP*2.04))
+			var height:=foot.distance_to(head)
+			var closest:=Geometry2D.get_closest_point_to_segment(pixel,head,foot)
+			var radius:=clampf(height*.19,10.,68.)
+			score=pixel.distance_to(closest)/radius
+			var hit:=Vector2(maxf(21.,height*.04*str(person.name).length()),maxf(8.,height*.07))
+			if Rect2(label-hit,hit*2.).has_point(pixel):score=minf(score,pixel.distance_to(label)/hit.length())
+		else:
+			score=grid_to_screen(Vector2(person.x,person.y)).distance_to(pixel)/18.
+		if score<=1. and score<best:
+			nearest=id
+			best=score
+	return nearest
+
 func _gui_input(event: InputEvent) -> void:
+	if not build_mode and not visits_blocked and is_processing() and event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:
+		var id:=player_at(event.position)
+		if id:
+			player_selected.emit(id,get_global_transform()*event.position)
+			accept_event()
+			return
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and can_visit():
 		if is_instance_valid(iso) and iso.visible:
 			var ticket: String=iso.events.at_pixel(iso,event.position)

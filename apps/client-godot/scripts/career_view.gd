@@ -617,6 +617,8 @@ func show_recap(record: Dictionary) -> void:
 	if record.get("closing"):
 		var cost: float=record.cleanup.overtimeCents/100.
 		note="Extra restaurant costs at last update    ·    $%.2f\nFinal charges settle after the crew and cleanup finish."%cost
+		var relief: Dictionary=record.cleanup.get("relief",{})
+		if relief:note="Overtime so far    ·    $%.2f\n%d loads left    ·    +$%.2f if everyone clocks out now."%[cost,relief.batches,relief.extraCents/100.]
 	paragraph(box,486,note,78)
 	controls.done=button(box,Rect2(43,576,642,59),"Back home",dismiss,LIME)
 

@@ -138,7 +138,7 @@ function show(code,setHash=true){
   const links=r.links?.length?'<section class="metrics"><h3>'+r.links.length+' linked '+(r.group==="Skills"?"skills":"activities")+'</h3><ul class="links">'+r.links.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></section>':"";
   const detail=$("detail");
   detail.innerHTML=bar+'<div class="spread"><figure class="exhibit" id="exhibit"></figure><div class="information"><div class="kicker">'+esc([r.kind,r.tier].filter(Boolean).join(" · "))+'</div><h2 id="name">'+esc(r.name)+'</h2><div id="actions" class="actions">'+detailActions(r)+'</div>'+(r.note?'<p>'+esc(r.note)+'</p>':'')+
-    (r.family?'<p>'+act("family","Browse "+r.family+" collection","All "+esc(r.family)+" designs")+'</p>':'')+metrics+links+'<p class="subtle">'+esc(r.id)+'</p></div></div>';
+    (r.family?'<p>'+act("family","Browse "+r.family+" collection",r.model?"View all four "+esc(r.family)+" pieces":"All "+esc(r.family)+" designs")+'</p>':'')+metrics+links+'<p class="subtle">'+esc(r.id)+'</p></div></div>';
   if(!detail.open)detail.showModal();
   detail.scrollTop=0;display();
 }
@@ -162,7 +162,9 @@ function display(){
     caption=r.wear&&!gear?"The body hides this item at this angle.":words(c.outfit)+" · "+palettes[palette];
   }else{
     content=img(path,"single");
-    caption='<a href="'+src(path)+'" download="'+(portable?r.code+"-"+variant+"-"+angle*90+".webp":path.split("/").pop())+'">Save '+(portable?"preview":path.endsWith(".svg")?"SVG":"PNG")+'</a>';
+    const format=path.endsWith(".webp")?"WebP":path.endsWith(".svg")?"SVG":"PNG";
+    caption='<a href="'+src(path)+'" download="'+(portable?r.code+"-"+variant+"-"+angle*90+".webp":path.split("/").pop())+'">Save '+(portable?"preview":format)+'</a>';
+    if(r.model&&!portable)caption+=' · <a href="3d/wardrobe/'+esc(r.model)+'.glb" download>Save 3D model</a>';
   }
   const active=document.activeElement,previous=active?.closest("#exhibit")&&(active.dataset.act||active.id);
   $("exhibit").innerHTML='<div class="showcase" role="img" aria-label="'+esc(r.name+" "+variant+" "+(angle===4?"front":angle*90+" degrees"))+'">'+content+'</div>'+(options?'<div class="actions">'+options+'</div>':'')+tools+'<figcaption aria-live="polite">'+caption+'</figcaption>';
@@ -205,7 +207,10 @@ document.addEventListener("click",event=>{
     case "unpick":picks=[];store();draw();if($("detail").open)$("actions").innerHTML=detailActions(current);$("matrix").close();break;
     case "forward":step(1);break;
     case "back":step(-1);break;
-    case "family":$("detail").close();clear("Furniture");$("query").value=current.family;draw(true);$("query").focus();break;
+    case "family":
+      $("detail").close();clear(current.kind);
+      if(current.model)$("group").value=current.group;
+      $("query").value=current.family;draw(true);$("query").focus();break;
     case "view":variant=value;display();break;
     case "turnLeft":case "turnRight":angle=angle===4?(action==="turnLeft"?3:0):(angle+(action==="turnLeft"?3:1))%4;display();break;
     case "face":angle=4;display();break;

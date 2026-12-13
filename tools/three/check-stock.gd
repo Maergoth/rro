@@ -49,6 +49,14 @@ func run() -> void:
 	var shop=game.menu_window
 	if not await ready_for(func():return shop.data.get("firstOrder",false),"first purchase"):return
 	assert(shop.immediate.visible and shop.pay.disabled)
+	assert(shop.starter.visible and not shop.starter.disabled)
+	shop.starter.pressed.emit()
+	assert(shop.starter.disabled and not shop.pay.disabled and shop._total(shop.rows)==120)
+	assert(shop.due.text==shop._money(shop.data.starterBasket.totalCents))
+	assert(shop.data.firstOrder and not shop.request)
+	await shot("basket")
+	shop.reset.pressed.emit()
+	assert(not shop.starter.disabled and shop.pay.disabled)
 	shop.rows.medallion.count.text="500"
 	shop.rows.medallion.count.text_changed.emit("500")
 	assert(shop.pay.disabled and shop.rows.patty.plus.disabled)
@@ -140,6 +148,13 @@ func run() -> void:
 	room.close()
 	game.join_shift(OS.get_environment("RRO_TEST_SHIFT"),"employee","chef")
 	if not await ready_for(func():return is_instance_valid(game.current_task_panel),"clock in"):return
+	if key=="stock":
+		var strip=game.prep_strip
+		if not await ready_for(func():return game.realtime.authenticated and strip.seating.visible,"seating"):return
+		for cap in [3,0,8]:
+			strip.limits[cap].pressed.emit()
+			if not await ready_for(func():return strip.limit==cap and strip.seating_request=="","change pace"):return
+			if cap==3:await shot("pace")
 	game.open_menu(game.current_restaurant_id)
 	if not await ready_for(func():return is_instance_valid(game.menu_window) and not game.menu_window.pending,"service menu"):return
 	var menu=game.menu_window

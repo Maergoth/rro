@@ -39,7 +39,7 @@ try{
   const shift=live.openShift(house.id,null);
   const items=reg.content.roleEquipment.items.filter(x=>x.edition?.roleId==="cook");
   const legendary=items.find(x=>x.rarity==="orange");
-  const set=items.filter(x=>x.rarity==="purple");
+  const set=items.filter(x=>x.rarity==="purple" && !x.restaurantOnly);
   const second=set.find(x=>x.edition.slotLabel===legendary.edition.slotLabel);
   const [first,...extra]=set.filter(x=>x!==second);
   // Two copies of one piece must not turn on the set until a different one is worn.

@@ -53,11 +53,15 @@ export function kitchenCapacity(db:Database,registry:ContentRegistry,restaurant:
 function occupiedBurners(db:Database, shift:string):OccupiedBurner[] {
   // A restaurant has one active shift. Every worker, including off-role
   // cover, competes for this same set of appliance positions.
-  return db.prepare(`SELECT t.id AS taskId, t.claimed_by_character_id AS workerId, c.name AS workerName,
+  // An NPC pan has a persisted ticket but no character or account. Use the
+  // same display identity as publicTask so the grill can show its occupant.
+  return db.prepare(`SELECT t.id AS taskId, COALESCE(t.claimed_by_character_id,'npc:'||t.id) AS workerId,
+      COALESCE(c.name,'NPC cook') AS workerName,
       json_extract(t.context_json,'$.panLabel') AS label, json_extract(t.context_json,'$.burner') AS slot,
       json_extract(t.context_json,'$.burnerObjectId') AS applianceId, json_extract(t.context_json,'$.burnerPosition') AS position
-    FROM service_tasks t JOIN characters c ON c.id=t.claimed_by_character_id
+    FROM service_tasks t LEFT JOIN characters c ON c.id=t.claimed_by_character_id
     WHERE t.service_shift_id=? AND t.state='claimed' AND t.owner_role_id='cook'
+      AND (t.claimed_by_character_id IS NOT NULL OR json_extract(t.context_json,'$.npcPan')=1)
       AND json_extract(t.context_json,'$.panAt') IS NOT NULL ORDER BY slot`).all(shift) as OccupiedBurner[];
 }
 

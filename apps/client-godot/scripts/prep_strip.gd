@@ -18,6 +18,14 @@ var monthly:=false
 var eligible:=false
 var closed:=false
 var asking:=false
+var seating: HBoxContainer
+var limits:={}
+var limit:=8
+var can_seat:=false
+var circulation:=0
+var seating_request:=""
+var stock_button: Button
+var alert: Dictionary={}
 var no_stock:=false
 var has_whole:=false
 var pending:=false
@@ -40,6 +48,21 @@ func _ready() -> void:
 	notice.name="PrepNotice"
 	notice.size_flags_horizontal=SIZE_EXPAND_FILL
 	notice.mouse_filter=MOUSE_FILTER_PASS
+	notice.clip_text=true
+	notice.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	seating=HBoxContainer.new()
+	row.add_child(seating)
+	for cap in [8,3,0]:
+		var text: String={8:"Open",3:"Limit to 3",0:"Pause seating"}[cap]
+		var b:=_button(seating,"Seat%d"%cap,text,{8:86,3:112,0:153}[cap],_seat.bind(cap))
+		b.tooltip_text={
+			8:"Accept new parties at free tables, up to eight groups at once.",
+			3:"Accept new parties only while fewer than three tables are in service.",
+			0:"Finish seated parties. New guests can go to competitors. Operating costs continue."
+		}[cap]
+		limits[cap]=b
+	stock_button=_button(row,"OrderStock","Kitchen stock",168,_stock)
+	UI.primary(stock_button)
 	declare=_button(row,"DeclareTraining","Training only…",172,_ask)
 	confirm=_button(row,"ConfirmTraining","Confirm training",175,_confirm)
 	cancel=_button(row,"CancelTraining","Cancel",113,_cancel)
@@ -54,7 +77,20 @@ func _button(row: HBoxContainer,key: String,caption: String,width: int,callback:
 func setup(host,snapshot: Dictionary) -> void:
 	game=host
 	shift_id=game.current_shift_id
+	game.realtime.command_acknowledged.connect(_seat_reply)
+	game.realtime.command_rejected.connect(_seat_reply)
+	game.realtime.realtime_error.connect(func(_reason):seating_request="")
 	refresh(snapshot)
+
+func _seat(value: int) -> void:
+	if not can_seat or seating_request or limit==value or game.current_shift_id!=shift_id:return
+	seating_request=game.realtime.send_command("shift.seating",shift_id,{"limit":value})
+	_render()
+
+func _seat_reply(id: String,_result) -> void:
+	if id!=seating_request:return
+	seating_request=""
+	if visible:_render()
 
 func refresh(snapshot: Dictionary) -> void:
 	var shift: Dictionary=snapshot.get("shift",{})
@@ -67,6 +103,10 @@ func refresh(snapshot: Dictionary) -> void:
 	single_hour=int(shift.get("closesAt",0))-int(shift.get("openedAt",0))==3600000
 	monthly=shift.get("trainingAvailable",false)
 	eligible=snapshot.get("canDeclareTraining",false)
+	limit=int(shift.get("seatingLimit",8))
+	can_seat=game.current_role_id=="manager" or snapshot.restaurant.get("ownerCharacterId")==game.bootstrap.character.id
+	circulation=snapshot.get("parties",[]).size()
+	alert=snapshot.get("stockAlert",{})
 	no_stock=snapshot.has("proteinDrawer") and not snapshot.proteinDrawer.any(func(p):return p.portions>0)
 	has_whole=snapshot.get("wholeStock",[]).any(func(p):return p.units>0)
 	if not eligible:asking=false
@@ -87,12 +127,25 @@ func _process(_delta: float) -> void:
 
 func _render() -> void:
 	seconds=_left()
-	if not closed and not seconds:
+	if not closed and not seconds and not alert and not can_seat and limit==8:
 		_reset()
 		return
 	show()
-	set_process(not closed)
+	set_process(not closed and seconds>0)
+	seating.visible=can_seat and not closed and not asking and not pending
+	if seating.visible:
+		for value in limits:
+			var b: Button=limits[value]
+			var active: bool=value==limit
+			b.disabled=active or seating_request!=""
+			var color:=Color("fbd294") if value==0 else MINT
+			b.add_theme_stylebox_override("disabled",UI.box(color if active else Color("28546d"),Color.TRANSPARENT,16))
+			b.add_theme_color_override("font_disabled_color",Color("123652") if active else GOLD)
+	stock_button.visible=not closed and alert.get("canOrder",false) and not asking and not pending
+	stock_button.text="Stock the kitchen" if alert.get("instant") else "Kitchen stock"
 	clock.text="Training only" if closed else "Prep   %d:%02d"%[floori(seconds/60.),seconds%60]
+	if not closed and not seconds:
+		clock.text="Stock forecast" if alert.get("minutesLeft") else "Low stock" if alert.get("free",0)>0 else "Seating paused" if alert or limit==0 else "Seating"
 	clock.add_theme_color_override("font_color",MINT if closed else GOLD)
 	declare.visible=eligible and not closed and not asking and not pending
 	confirm.visible=eligible and not closed and asking and not pending
@@ -105,12 +158,33 @@ func _render() -> void:
 		notice.text="Use this month’s training hour? No sales. The restaurant still pays operating costs."
 	elif error:
 		notice.text=error
+	elif alert.get("minutesLeft"):
+		notice.text="%d mains left. About %d min at this pace. "%[alert.free,alert.minutesLeft]
+		if alert.canPrep:notice.text+="Use Prep ahead to portion whole cuts."
+		elif can_seat and limit==8:notice.text+="Limit seating to stretch supplies."
+		elif can_seat:notice.text+="Pause seating to slow demand."
+		else:notice.text+="Ask the manager to slow seating."
+	elif alert:
+		if alert.free:
+			notice.text="%d more main%s available for new orders. "%[alert.free,"s" if alert.free!=1 else ""]
+		else:
+			notice.text="The kitchen needs a main before guests can sit down. " if seconds else "No unreserved mains left. "
+		if alert.canPrep:notice.text+="Choose Prep ahead to portion your whole cuts."
+		elif not alert.canOrder:notice.text+="Ask the owner or a chef to stock the kitchen."
+		elif alert.instant:notice.text+="The first delivery is instant."
+		else:notice.text+="Check deliveries or change the menu."
+	elif limit==0:
+		notice.text="New arrivals paused. Finish current tables while costs continue."
+	elif not seconds:
+		notice.text=("%d parties seated   ·   "%circulation if circulation!=1 else "1 party seated   ·   ")+("At three tables, new parties can go to rivals." if limit==3 else "Slow arrivals to give the kitchen time to catch up.")
+	elif limit==3:
+		notice.text="Up to three parties at once. Change the limit anytime."
 	elif no_stock and has_whole:
 		notice.text="The drawer is empty. Choose Prep ahead to portion meat before opening."
 	elif no_stock:
 		notice.text="Empty protein drawer. The owner or chef can order in Kitchen stock before opening."
 	elif eligible:
-		notice.text="Doors open when prep ends. You can reserve this hour for training instead."
+		notice.text="Doors open after prep. Set your pace or reserve this hour for training."
 	elif not single_hour:
 		notice.text="Doors open when prep ends. Choose a 1-hour shift for training without guests."
 	elif not monthly:
@@ -119,6 +193,9 @@ func _render() -> void:
 		notice.text="Doors open when prep ends unless your owner or manager reserves the hour for training."
 	notice.tooltip_text=notice.text
 	notice.add_theme_color_override("font_color",Color("ffb8a5") if error and not closed else Color("e5f5fc"))
+
+func _stock() -> void:
+	if game.current_shift_id==shift_id and alert.get("canOrder"):game.open_kitchen_stock()
 
 func _ask() -> void:
 	if not eligible or pending or closed or not _left():return

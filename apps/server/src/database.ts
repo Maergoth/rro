@@ -1,6 +1,6 @@
 import {syncSites} from "./opponents.js";
 import {installHouseStock} from "./house-upkeep.js";
-import {migratePersonalGear} from "./work-gear.js";
+import {migrateEditionIds,migratePersonalGear} from "./work-gear.js";
 import {migrateStyles} from "./style-shop.js";
 import {migrateVehicleTerms} from "./vehicle-terms.js";
 import {RESTED_XP_LIMIT} from "./rested-xp.js";
@@ -439,6 +439,7 @@ CREATE TABLE IF NOT EXISTS service_shifts (
   opened_by_character_id TEXT REFERENCES characters(id),
   state TEXT NOT NULL,
   service_mode TEXT NOT NULL DEFAULT 'open',
+  seating_limit INTEGER NOT NULL DEFAULT 8 CHECK (seating_limit IN (0,3,8)),
   opened_at INTEGER NOT NULL,
   closes_at INTEGER NOT NULL,
   closed_at INTEGER,
@@ -591,6 +592,35 @@ CREATE TABLE IF NOT EXISTS shift_presences (
   left_at INTEGER,
   PRIMARY KEY(service_shift_id, character_id)
 );
+
+CREATE TABLE IF NOT EXISTS character_mutes (
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  target_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  CHECK(character_id <> target_id),
+  PRIMARY KEY(character_id,target_id)
+);
+
+-- Each participant has a separate, bounded inbox. Traffic with someone
+-- else must not evict the recipient's copy or reveal a global sequence.
+CREATE TABLE IF NOT EXISTS shift_inbox (
+  sequence INTEGER PRIMARY KEY,
+  shift_id TEXT NOT NULL,
+  character_id TEXT NOT NULL,
+  message_id TEXT NOT NULL,
+  sender TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  recipient TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 240),
+  sent_at INTEGER NOT NULL,
+  CHECK(character_id IN (sender,recipient) AND sender <> recipient),
+  FOREIGN KEY(shift_id,character_id) REFERENCES shift_presences(service_shift_id,character_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS shift_inbox_owner ON shift_inbox(shift_id,character_id,sequence);
+CREATE TRIGGER IF NOT EXISTS clear_messages_at_close AFTER UPDATE OF state ON service_shifts
+WHEN NEW.state = 'closed'
+BEGIN
+  DELETE FROM shift_inbox WHERE shift_id=NEW.id;
+  DELETE FROM command_log WHERE service_shift_id=NEW.id AND command_type IN ('social.dm','social.mute');
+END;
 
 CREATE TABLE IF NOT EXISTS parties (
   id TEXT PRIMARY KEY,
@@ -860,6 +890,8 @@ CREATE TABLE IF NOT EXISTS command_log (
 );
 
 CREATE INDEX IF NOT EXISTS sessions_token_idx ON sessions(token_hash);
+CREATE INDEX IF NOT EXISTS recent_social_commands ON command_log(service_shift_id,character_id,command_type,created_at)
+  WHERE command_type IN ('social.dm','social.mute');
 CREATE INDEX IF NOT EXISTS character_inventory_item_idx ON character_inventory(item_id, character_id);
 CREATE INDEX IF NOT EXISTS character_loadouts_role_idx ON character_role_loadouts(character_id, role_id);
 CREATE INDEX IF NOT EXISTS character_inventory_events_idx ON character_inventory_events(character_id, created_at DESC);
@@ -1027,6 +1059,8 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
     db.exec("ALTER TABLE npc_protein_deliveries ADD COLUMN whole_seeded INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('npc_protein_deliveries') WHERE name='ingredients_seeded'").get())
     db.exec("ALTER TABLE npc_protein_deliveries ADD COLUMN ingredients_seeded INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='seating_limit'").get())
+    db.exec("ALTER TABLE service_shifts ADD COLUMN seating_limit INTEGER NOT NULL DEFAULT 8 CHECK (seating_limit IN (0,3,8))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('protein_lots') WHERE name='expires_at'").get())
     db.exec("ALTER TABLE protein_lots ADD COLUMN expires_at INTEGER");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='pricing'").get())
@@ -1078,6 +1112,7 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   // A pre-existing world can have unsettled career months before personal upkeep launched.
   db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('personal_upkeep_since',?)").run(String(worldDate().period));
   transaction(db,()=>migrateStyles(db));
+  transaction(db,()=>migrateEditionIds(db,registry,worldDate().ordinal));
   transaction(db,()=>trackPersonalOwnership(db));
   transaction(db,()=>{migratePersonalGear(db,registry);installHouseStock(db);});
   seedWorld(db, registry);

@@ -81,7 +81,7 @@ func sync(view,data: Dictionary) -> void:
 					location=view.placed[item.id]
 					break
 		if location:_marker(view,"repair","P034",location.position+Vector3(0,1.08,.13),"Equipment fault" if broken else "Blocked drain",job.id,.84)
-		if not broken and stations.has("host-stand"):
+		if not broken and job.context.get("reporter") and stations.has("host-stand"):
 			var from: String=job.context.get("reporter","")
 			var label: Label3D=view.badge(stations["host-stand"],(from+"   ·   " if from else "")+"Guest reported a clog",1.43,GOLD)
 			label.font_size=34

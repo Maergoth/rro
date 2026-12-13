@@ -50,6 +50,7 @@ export function isCleaning(kind: Kind) {
 // A pre-update save can already be on a later step. Finish that step once.
 export function phaseCount(task:Ticket,context:Record<string,unknown>){
   const kind=challengeKind(task);
+  if(kind==="seat" && context.seating)return Math.max(1,task.phase_index+1);
   const meal=courseDish(context.menuId,context.course);
   if(!meal)return 3;
   let count=3;
@@ -58,6 +59,7 @@ export function phaseCount(task:Ticket,context:Record<string,unknown>){
   if(kind==="order" && !context.practice){
     if(task.activity_id==="server-contextual-greeting")count=1;
     else if(task.activity_id==="server-seat-order")count=meal.phaseCounts.order;
+    else if(serviceStage(task,context))count=1;
   }
   return Math.max(count,task.phase_index+1);
 }
@@ -78,6 +80,69 @@ export interface Challenge {
   senseRank?: number;
   senseRoll?: number;
   recipe?: NonNullable<ReturnType<typeof ticketRecipe>>;
+  service?: ReturnType<typeof serviceBoard>["service"];
+  seating?: {guests:number,capacity:number,table:string};
+}
+
+// A seated table has one request after each handoff. Existing saves without
+// the table context finish their current order game, as do menu drills.
+function serviceStage(task:Ticket,context:Record<string,unknown>) {
+  if(context.practice || !context.partySize || !context.menuId || task.owner_role_id!=="server")return;
+  switch(task.activity_id) {
+    case "server-two-bite-check": return "checkback";
+    case "server-dessert-check-read": return "dessert";
+    case "server-split-payment": if(context.checkCents)return "payment";
+  }
+}
+
+function serviceBoard(stage:NonNullable<ReturnType<typeof serviceStage>>,hash:Uint8Array,context:Record<string,unknown>) {
+  const guests=Math.min(6,Math.max(1,Math.floor(Number(context.partySize))));
+  const seat=hash[6]!%guests+1;
+  const two=guests>1 && (context.expectation==="high-touch" || hash[7]!%2===0);
+  const seats=two ? [seat,seat%guests+1] : [seat];
+  const service={stage,guests,seats,checkCents:Number(context.checkCents??0),
+    main:courseDish(context.menuId,1)!.label};
+  if(stage==="checkback") {
+    const first=hash[11]!%3;
+    return {service,sequence:two?[first,(first+1+hash[12]!%2)%3]:[first],
+      assist:"Bring each guest the item they asked for."};
+  }
+  if(stage==="dessert") {
+    // The meal is finished. Leave drinks in use, clear empties and box food
+    // by request. This step never sells a dessert the menu doesn't offer.
+    return {service,sequence:[hash[12]!%2+1,hash[13]!%2],
+      assist:"Keep drinks in use. Only box food when asked."};
+  }
+  return {service,sequence:[hash[14]!%guests+1,hash[15]!%2],
+    assist:"Check the split before you send the receipt. Tips come after service."};
+}
+
+function judgeService(challenge:Challenge,inputs:unknown,elapsed:number,resist:number) {
+  const {stage,guests,seats}=challenge.service!;
+  const {sequence,timeLimitMs}=challenge;
+  const valid=(value:number,index:number)=>{
+    if(!Number.isInteger(value))return false;
+    if(stage==="checkback")return value>=0 && value<=2;
+    if(index===1)return value===0 || value===1;
+    return value>=1 && value<=(stage==="payment"?guests:2);
+  };
+  if(!Array.isArray(inputs) || inputs.length!==sequence.length || ![...inputs].every(valid))
+    throw new ApiError(400,"Finish the table request using the available choices.");
+  if(timeLimitMs && elapsed>timeLimitMs)return missedStep(40,"Time expired",resist);
+  const wrong=sequence.findIndex((value,i)=>inputs[i]!==value);
+  if(wrong>=0) {
+    const expected=sequence[wrong]!;
+    let outcome:string;
+    if(stage==="checkback")outcome="Seat "+seats[wrong]+" asked for "+["water","a napkin","a fork"][expected];
+    else if(stage==="dessert"){
+      if(wrong===0)outcome=expected===2?"Box the leftovers":"Clear the plate";
+      else outcome=expected?"Clear the glass":"Leave the drink";
+    }else if(wrong===0)outcome=expected===1?"Keep the check together":"Split "+expected+" ways";
+    else outcome=expected?"Send the digital receipt":"Print a paper receipt";
+    return missedStep(40,outcome,resist);
+  }
+  return {success:true,modifier:8,softened:false,outcome:
+    stage==="checkback"?"Guests looked after":stage==="dessert"?"Ready for dessert":"Check settled"};
 }
 
 // Claim, preview and practice all take the same subset of the ticket role's
@@ -312,6 +377,19 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   let tolerance = 0;
   let assist = "Exact match";
   let mix:Challenge["mix"];
+  if(kind==="seat" && context.seating) {
+    const seating=context.seating as NonNullable<Challenge["seating"]>;
+    const sequence=Array.from({length:seating.guests},(_,i)=>i);
+    return {kind,seed,variant,seating,sequence,target:0,tolerance,timeLimitMs,
+      assist:"Each guest needs a separate place. Your server can greet them once everyone has a menu."};
+  }
+  const stage=serviceStage(task,context);
+  if(stage && recipe) {
+    const board=serviceBoard(stage,hash,context);
+    const chance=Number(context.visualSafety??0);
+    return {kind,seed,variant,recipe,service:board.service,sequence:board.sequence,target:board.sequence[0]!,
+      tolerance,timeLimitMs,assist:board.assist+(chance?` · ${chance}% chance to halve a miss`:"")};
+  }
   if(kind==="inspect" || kind==="tray"){
     const meal=recipe??ticketRecipe({...context,menuId:"house"},phase)!;
     const board=assembly(kind,meal);
@@ -388,6 +466,15 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
 
 export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number, resist: number, livePan=false) {
   const { kind, target, tolerance, sequence } = challenge;
+  if(challenge.seating){
+    const {guests,capacity,table}=challenge.seating;
+    if(!Array.isArray(inputs) || inputs.length!==guests || new Set(inputs).size!==guests ||
+      [...inputs].some(n=>!Number.isInteger(n) || n<0 || n>=capacity))
+      throw new ApiError(400,"Set one menu per guest at a different seat.");
+    if(challenge.timeLimitMs && elapsed>challenge.timeLimitMs)return missedStep(40,"Time expired",resist);
+    return {success:true,modifier:8,softened:false,outcome:`${guests} seated at ${table}`};
+  }
+  if (challenge.service) return judgeService(challenge,inputs,elapsed,resist);
   if (isCleaning(kind)) return judgeCleaning(challenge, inputs, elapsed);
   if (kind==="prep") return judgeSlicing(challenge, inputs, elapsed, resist);
   if (kind==="inspect" || kind==="tray") return judgeAssembly(challenge,inputs,elapsed,resist);

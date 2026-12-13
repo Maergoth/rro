@@ -9,7 +9,7 @@ Source filenames refer to the [core pack](../packages/game-data/core/), [server]
 - `furniture.json` has 16 definitions, `furniture-production.json` adds 210 and [seasonal furniture](../packages/game-data/seasonal/summer-street-fair/furniture.json) adds 3. The 229 objects comprise 40 Dining, 39 Service, 50 Kitchen, 39 Utility, 27 Decor, 20 Storage and 14 Office.
 - [The 3D catalog](../artwork/3d/models/catalog.json) has 607 GLBs. Its 458 furniture models share 229 gameplay IDs. For a placement, use the definition ID to find the model and its footprint. Use the instance ID for occupancy, fittings, wear and selection.
 - [The supplier index](../artwork/3d/operations/index.json) has 264 families, including 12 personal garage models, 7 fleet models, 13 parking entries and 11 restroom entries. Each GLB offers Patchwork, Service and Signature in Line and Arc styles. The 1,584 variants are indexed separately from the main directory.
-- The 2D set contains 229 overhead furniture images, 1,832 isometric views and 45 base gear icons. Resolve `artwork/isometric/<assetId>/<rotation>.png` or `alt-<rotation>.png` for the four quarter turns. A limited edition inherits its icon and mesh from `artId`.
+- The 2D set contains 229 overhead furniture images, 1,832 isometric views and 45 base gear icons. Resolve `artwork/isometric/<assetId>/<rotation>.png` or `alt-<rotation>.png` for the four quarter turns. All 35 limited editions have separate [wardrobe](../artwork/3d/wardrobe/index.json) models and matching WebP renders.
 - The ten original SVGs in [assets](../apps/client-godot/assets/) include eight furniture fallbacks `objects/{dish-machine,host-stand,plant,prep-table,range,service-station,table-four,table-two}.svg`, a spill `objects/spill.svg` and the brand mark `ui/rro-mark.svg`. `draw_incident` uses circles.
 
 ## 2. Construction and rooms
@@ -140,21 +140,21 @@ The table records source rig mounts and slot compatibility. Restaurant tools use
 
 ### Limited editions I046–I080
 
-The 80 inventory entries use 45 source models and 35 limited editions. The regular personal shop sells six green or blue items. The restaurant closet holds the other 39 base items. Qualifying shift offers and the World shop supply the editions. Preserve each purchase ID, price and monthly upkeep. Resolve icons and meshes through [work-gear.ts](../apps/server/src/work-gear.ts).
+The 80 inventory entries have 45 original models and 35 unique skinned editions. The regular personal shop sells six green or blue items. The restaurant closet holds the other 39 base items. Qualifying shift offers and the World shop supply the 28 personal editions. The house buys seven Epic tools through the closet. Preserve each purchase ID, price and monthly upkeep. In the [item directory](../artwork/directory.html#I046), open any Epic piece and choose **View all four** to see its set. The source directory also offers a **Save 3D model** link. The standalone HTML keeps the rendered icons.
 
-| Collection | Purple notebook | Purple pen | Purple shoes | Purple keepsake | Orange standalone |
-|---|---|---|---|---|---|
-| Rush Hour | I046 | I060 | I061 | I062 | I047 Lucky Laces |
-| Carbon Copy | I048 | I063 | I064 | I065 | I049 Founder’s Oxfords |
-| The Regular | I066 | I050 | I067 | I068 | I051 Orbit Shoes |
-| High Tide | I052 | I069 | I070 | I071 | I053 Turbine Shoes |
-| Tasting Flight | I054 | I072 | I073 | I074 | I055 Lucky Penny Loafers |
-| On the Line | I056 | I075 | I076 | I077 | I057 Hot Streak Sneakers |
-| Gilt Welcome | I058 | I078 | I079 | I080 | I059 Cloudstep Shoes |
+| Epic set | Recognizable design | Shirt with pen | House tool | Shoes | Emblem | Standalone Legendary |
+|---|---|---|---|---|---|---|
+| [Rush Hour](../artwork/directory.html#I046) | Navy and tangerine, winged train wheel | I046 | I060 | I061 | I062 | I047 Lucky Laces |
+| [Carbon Copy](../artwork/directory.html#I048) | Graphite and ice blue, layered diamonds | I048 | I063 | I064 | I065 | I049 Founder’s Oxfords |
+| [The Regular](../artwork/directory.html#I050) | Berry and cream, heart | I066 | I050 | I067 | I068 | I051 Orbit Shoes |
+| [High Tide](../artwork/directory.html#I052) | Ocean blue and mint, breaking wave | I052 | I069 | I070 | I071 | I053 Turbine Shoes |
+| [Tasting Flight](../artwork/directory.html#I054) | Oxblood and brass, three feathers | I054 | I072 | I073 | I074 | I055 Lucky Penny Loafers |
+| [On the Line](../artwork/directory.html#I056) | Charcoal and red, checks and flame | I056 | I075 | I076 | I077 | I057 Hot Streak Sneakers |
+| [Gilt Welcome](../artwork/directory.html#I058) | Jade and gold, sunburst key | I058 | I078 | I079 | I080 | I059 Cloudstep Shoes |
 
-Use I013 for notebooks, I016 for pens, I002 for both shoe grades and I008 for keepsakes. The [wardrobe](../artwork/3d/outfit_gear.gd) mounts a scaled tin on the belt. The standalone I008 candy remains consumable. The 2D directory shows the tin’s icon. Check the belt in 3D.
+Use the exact purchase ID to read `editions[id]` in the [wardrobe index](../artwork/3d/wardrobe/index.json). Its `model` selects `<model>.glb` and the purchase ID selects `<id>.webp`. For example, Orbit Shoes use [ed_server_orbit_tray.glb](../artwork/3d/wardrobe/ed_server_orbit_tray.glb) and [server-orbit-tray.webp](../artwork/3d/wardrobe/server-orbit-tray.webp). The older name remains stable for saves. Keep `artId` for the base item family and fallback art. The standalone I008 candy remains consumable.
 
-Any duty can wear each piece. Two distinct purple pieces from one set enable its two effects once. An orange item enables both of its own effects alone. A trigger checks the actual work, including coverage. Swapping gear or clocking out removes the associated attachments.
+Any duty can wear each piece. Two distinct purple pieces from one set activate both effects and add its left cuff. Four add a matching right cuff with no further stat bonus. Two pairs from different sets show one cuff per set. Each orange item enables both of its own effects alone. A trigger checks the actual work, including coverage. The [wardrobe](../artwork/3d/outfit_gear.gd) rebuilds these visuals when equipment changes. See [the Blender workflow](MODEL_HANDOFF.md#limited-edition-workflow) for model, icon and fit checks.
 
 ## 4. World, styles and season
 

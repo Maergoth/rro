@@ -16,6 +16,7 @@ export function installHouseStock(db:Database){
       UNIQUE(shift_id,borrower), CHECK((shift_id IS NULL)=(borrower IS NULL))
     );
     CREATE INDEX IF NOT EXISTS by_closet ON house_stock(restaurant_id,item_id);
+    CREATE INDEX IF NOT EXISTS current_house_loans ON house_stock(borrower,shift_id) WHERE borrower IS NOT NULL;
     CREATE TABLE IF NOT EXISTS npc_closet(restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE);
     CREATE TRIGGER IF NOT EXISTS release_borrowed AFTER UPDATE OF left_at,role_id,kind ON shift_presences
       WHEN NEW.left_at IS NOT NULL OR OLD.kind IS NOT NEW.kind OR OLD.role_id IS NOT NEW.role_id

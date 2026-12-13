@@ -2,6 +2,7 @@ extends Control
 ## A prediction is never a receipt. Finish this bar only on the actual reply.
 const UI=preload("res://scripts/atlas_ui.gd")
 const LABELS={
+	"shift.seating":"Changing seating","social.dm":"Sending message","social.mute":"Updating messages",
 	"task.claim":"Taking ticket","task.action":"Working ticket","task.release":"Returning ticket",
 	"timer.wind":"Winding timer","timer.set":"Starting timer","timer.clear":"Clearing timer",
 	"kitchen.portion":"Stocking the drawer",
@@ -70,7 +71,10 @@ func receipt(id: String,result: Dictionary) -> void:
 	fraction=1.
 	hide_at=Time.get_ticks_msec()+630
 	var text:="Confirmed"
-	if result.get("completed"):text="Ticket complete"
+	if result.get("sent"):text="Message sent"
+	elif result.has("seatingLimit"):text={0:"New arrivals paused",3:"Up to three parties",8:"Seating open"}[int(result.seatingLimit)]
+	elif result.has("muted"):text="Player muted" if result.muted else "Player unmuted"
+	elif result.get("completed"):text="Ticket complete"
 	elif result.has("score"):text="Step recorded"
 	elif id.begins_with("task.claim-"):text="Ticket claimed"
 	elif id.begins_with("kitchen.start-"):text="Pan started"

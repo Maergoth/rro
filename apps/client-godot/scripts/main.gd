@@ -34,6 +34,7 @@ var activity_window
 var care_window
 var menu_window
 var guest_orders
+var social
 var visit_note
 var wallet_label: Label
 var current_builder: BuilderPalette
@@ -246,6 +247,7 @@ func clear_screen() -> void:
 	status_label = null
 	staff_hub = null
 	current_floor = null
+	social=null
 	current_task_panel = null
 	prep_strip = null
 	portion_button = null
@@ -405,6 +407,7 @@ func navigate_back() -> void:
 		show_home()
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if is_instance_valid(social) and social.mode:return
 	if is_instance_valid(portion_board):
 		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
 			portion_board.close()
@@ -554,6 +557,16 @@ func join_shift(shift_id: String, kind: String, role_id: String) -> void:
 		current_shift_id = shift_id; current_restaurant_id = str(data.get("restaurantId", "")); presence_kind = kind; current_role_id = "" if kind=="guest" else str(data.get("roleId",role_id)); latest_snapshot = data.get("snapshot", {})
 		realtime.connect_world(api.server_url, api.session_token); realtime.subscribe(shift_id); show_shift()
 	)
+
+func open_kitchen_stock() -> void:
+	if not is_instance_valid(current_floor) or current_floor.visits_blocked or is_instance_valid(menu_window):return
+	send_movement(Vector2.ZERO)
+	current_floor.visits_blocked=true
+	menu_window=preload("res://scripts/protein_orders.gd").new()
+	add_child(menu_window)
+	menu_window.setup(self,current_restaurant_id)
+	menu_window.dismissed.connect(func():
+		if is_instance_valid(current_floor):current_floor.visits_blocked=false)
 
 func open_menu(house: String) -> void:
 	if is_instance_valid(menu_window) or is_instance_valid(activity_window) or is_instance_valid(care_window):return
@@ -742,6 +755,10 @@ func show_shift() -> void:
 		guest_orders=preload("res://scripts/guest_orders.gd").new()
 		panel.add_child(guest_orders)
 		guest_orders.setup(self)
+	social=preload("res://scripts/social_panel.gd").new()
+	add_child(social)
+	social.setup(self,top)
+	current_floor.player_selected.connect(social.player_menu)
 
 
 
@@ -780,6 +797,7 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	if str(snapshot.get("shift", {}).get("id", "")) != current_shift_id: return
 	latest_snapshot = snapshot
 	refresh_portions(snapshot)
+	if is_instance_valid(social):social.sync(snapshot)
 	if is_instance_valid(prep_strip):prep_strip.refresh(snapshot)
 	if is_instance_valid(egg_timer):egg_timer.refresh(snapshot)
 	if is_instance_valid(training_button):training_button.disabled=snapshot.shift.state!="open"
@@ -798,9 +816,12 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 			for p in snapshot.presences:
 				if p.kind=="employee":people.append(p.name+" ("+str(p.roleId).capitalize()+")")
 			shift_label.add_theme_color_override("font_color",Color("f6c572"))
-			shift_label.tooltip_text="Still on duty\n"+"\n".join(people)+"\n$2/min for the restaurant plus $1/min per worker.\nRelief finishes any remaining cleanup after the last exit."
+			shift_label.tooltip_text="Still on duty\n"+"\n".join(people)+"\n$2/min for the restaurant plus $1/min per worker."
+			var relief: Dictionary=snapshot.cleanup.get("relief",{})
+			if relief:
+				shift_label.tooltip_text+="\nIf everyone clocks out now\n%d loads   ·   $%.2f for relief + $%.2f for the restaurant."%[relief.batches,relief.crewCents/100.,(relief.extraCents-relief.crewCents)/100.]
 	if is_instance_valid(current_floor):
-		current_floor.visits_blocked=is_instance_valid(staff_hub) or is_instance_valid(activity_window) or is_instance_valid(menu_window) or is_instance_valid(care_window) or is_instance_valid(portion_board)
+		current_floor.visits_blocked=is_instance_valid(staff_hub) or is_instance_valid(activity_window) or is_instance_valid(menu_window) or is_instance_valid(care_window) or is_instance_valid(portion_board) or (is_instance_valid(social) and social.mode!="")
 		current_floor.set_snapshot(snapshot)
 		if is_instance_valid(visit_note):visit_note.update_state(snapshot)
 	if is_instance_valid(current_task_panel): current_task_panel.set_state(snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)

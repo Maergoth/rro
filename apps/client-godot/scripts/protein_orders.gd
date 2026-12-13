@@ -36,6 +36,7 @@ var heading: Label
 var active_tab := "ready"
 var savings: Label
 var deliveries: Panel
+var starter: Button
 var orders_title: Label
 var orders_body: Label
 var orders_detail: Label
@@ -224,6 +225,19 @@ func _build_deliveries() -> void:
 	orders_body = UI.text(deliveries,Rect2(26,52,758,36),"",21,SEA,800)
 	orders_detail = UI.text(deliveries,Rect2(26,85,756,104),"",18,MID,610)
 	orders_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	starter=button(deliveries,Rect2(508,22,275,59),"Fill cart",_fill_starter,18,INK,WHITE)
+	starter.tooltip_text="Fills an empty cart with sealed portions for the saved menu. Adjust quantities before placing the order."
+	starter.hide()
+
+func _fill_starter() -> void:
+	if starter.disabled or not data.get("starterBasket"):return
+	for item in data.starterBasket.items:
+		var row: Dictionary=rows[item.protein]
+		row.qty=int(item.portions)
+		_commit(row)
+	_tab("ready")
+	last_notice="Review your quantities. Choose Place order to buy from restaurant funds."
+	_update_totals()
 
 func _build_checkout() -> void:
 	var box := panel(card,Rect2(875,117,435,655),INK,30)
@@ -426,6 +440,14 @@ func _show_deliveries() -> void:
 	following.disabled = page>=total-1
 	index_label.text = "%d / %d"%[page+1,total]
 	orders_detail.add_theme_font_size_override("font_size",18)
+	starter.visible=data.has("starterBasket") and data.get("firstOrder",false) and not total
+	if starter.visible:
+		var plan: Dictionary=data.starterBasket
+		orders_title.text="Opening order"
+		orders_body.text="%d sealed portions   ·   %s"%[plan.portions,_money(plan.totalCents)]
+		starter.text="Fill cart for opening"
+		orders_detail.text="Based on your saved menu and local demand. A busy dinner can use more. Add whole cuts for your crew to slice, or extra ready portions that keep between shifts."
+		return
 	if not total:
 		orders_title.text = "No deliveries in transit"
 		orders_body.text = "Stock your first service" if data.firstOrder else "Plan the next service"
@@ -537,6 +559,8 @@ func _update_totals() -> void:
 	back.disabled = busy
 	refresh.disabled = loading or busy or not request.is_empty()
 	reset.disabled = not editing or count==0
+	starter.disabled = not editing or loading or stale or count>0
+	starter.text = "Reset to fill cart" if count>0 else "Fill cart for opening"
 	var shipping_cost := 0 if data.get("firstOrder",false) or not count else int(shipping[selected].fee)
 	var total := sum+shipping_cost
 	var left := int(data.treasuryCents)-total if data.get("treasuryCents")!=null else 0
@@ -558,7 +582,7 @@ func _update_totals() -> void:
 	elif count>LIMIT:_message("Reduce the order to 500 portions or fewer.",true)
 	elif left<0:_message("The restaurant needs %s more."%_money(-left),true)
 	elif last_notice:_message(last_notice)
-	elif not count:_message("Select quantities for your order.")
+	elif not count:_message("Use Fill cart for opening or choose your own quantities." if starter.visible else "Select quantities for your order.")
 	elif data.firstOrder and meats+uncut==0:_message("Include meat for opening day. Your next delivery takes at least an hour.",true)
 	else:_message("Paid from restaurant funds.\n"+("Delivery is immediate." if data.firstOrder else "Delivery in "+shipping[selected].eta.text+"."))
 

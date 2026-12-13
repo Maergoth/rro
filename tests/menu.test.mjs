@@ -273,7 +273,13 @@ test("a seated party keeps its menu and two simultaneous cooks must both finish 
       assert.equal(drinksServed(),false);
     }
     start(owner, next.id);
-    assert.equal(next.phaseCount,({"server-contextual-greeting":1,"server-beverage-discovery":2,"server-seat-order":2,"cook-knife-prep":1})[activity]??3);
+    assert.equal(next.phaseCount,({"host-busser-arrival-dialogue":1,"server-contextual-greeting":1,"server-beverage-discovery":2,"server-seat-order":2,"cook-knife-prep":1})[activity]??3);
+    if(activity==="host-busser-arrival-dialogue"){
+      const p=live.snapshot(shiftId).parties.find(p=>p.id===partyId);
+      assert.equal(next.context.seating.guests,p.size);
+      assert.equal(next.context.seating.table,p.tableLabel);
+      assert.ok(next.context.seating.capacity>=p.size);
+    }
     for (let step = 0; step < next.phaseCount; ++step) {
       const [current] = tasks();
       if(activity.startsWith("server-")) {
@@ -382,6 +388,9 @@ test("a seated party keeps its menu and two simultaneous cooks must both finish 
   assert.equal(pass()[0].cut,"Grilled tomato");
   serve();
   assert.deepEqual(pass(),[]);
+  assert.equal(tasks().length,0,"The guests eat before the two-bite check");
+  t.mock.timers.tick(8000);
+  live.tick();
   assert.equal(tasks()[0].activityId,"server-two-bite-check");
   const extras=db.prepare(`SELECT SUM(json_extract(context_json,'$.orderCents')) total FROM service_tasks WHERE party_id=?`).get(partyId);
   assert.equal(extras.total,5200);

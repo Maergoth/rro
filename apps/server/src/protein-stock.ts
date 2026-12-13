@@ -1,6 +1,9 @@
 import { randomInt } from "node:crypto";
 import { newId, transaction } from "./database.js";
-import { mains } from "./menu.js";
+import { mains,restaurantMenu } from "./menu.js";
+import {forecast,audience} from "./menu-demand.js";
+import {PREP_MS} from "./shift-prep.js";
+import type {ContentRegistry} from "./content.js";
 import {expirePrep,pantry,produce,storeIngredient,meatDates,pullIngredients} from "./pantry.js";
 import { ApiError, type Database } from "./types.js";
 
@@ -173,10 +176,10 @@ export function takeWhole(db:Database,house:string,protein:Protein){
 
 // A promise reserves the type, not a specific cut. The cook can still
 // choose any pile. When the pan starts, physical stock replaces the hold.
-export function availableMains(db:Database,house:string,shift:string){
-  // Before the instant opening purchase the team can buy to the first
-  // tables' requests. Nothing can cook until it actually arrives.
-  if(firstOrder(db,house))return null;
+export function availableMains(db:Database,house:string,shift:string,liveService=false){
+  // Untimed rehearsals can use a practice order. A live table always needs
+  // an available cut, including during the first instant delivery window.
+  if(!liveService && firstOrder(db,house))return null;
   const counts=new Map<string,number>();
   for(const {protein,portions} of drawerStock(db,house)){
     const id=cuts.find(c=>c.protein===protein)!.menuId;
@@ -241,6 +244,58 @@ function access(db:Database,house:string,character?:string){
 
 function firstOrder(db:Database,house:string){
   return !db.prepare("SELECT 1 FROM protein_orders WHERE restaurant_id=? LIMIT 1").get(house);
+}
+
+export function stockAlert(db:Database,house:string,shift:string,character:string,drawer:StockRow[],whole:WholeRow[]){
+  const active=restaurantMenu(db,house).mains;
+  const canUse=catalog.filter(row=>active.includes(row.menuId));
+  const held=promises(db,shift);
+  const free=canUse.reduce((n,cut)=>{
+    const onHand=drawer.reduce((s,row)=>s+(cut.protein===row.protein?row.portions:0),0);
+    return n+Math.max(0,onHand-(held.get(cut.menuId)??0));
+  },0);
+  const canOrder=access(db,house,character).eligible;
+  let minutesLeft:number|undefined;
+  if(free>5){
+    if(!canOrder && !db.prepare(`SELECT 1 FROM shift_presences WHERE service_shift_id=? AND character_id=?
+      AND role_id='manager' AND kind='employee' AND left_at IS NULL`).get(shift,character))return undefined;
+    const session=db.prepare(`SELECT opened_at,closes_at FROM service_shifts WHERE id=? AND service_mode='open'
+      AND seating_limit>0`).get(shift);
+    if(!session)return undefined;
+    const now=Date.now();
+    const lookback=Math.min(600000,now-Number(session.opened_at)-PREP_MS);
+    if(lookback<180000)return undefined;
+    // Count tickets issued to the grill, including extra plates. Whole cuts,
+    // inbound deliveries and portions already promised cannot seat new diners.
+    const demand=Number(db.prepare(`SELECT COUNT(*) n FROM service_tasks WHERE service_shift_id=?
+      AND activity_id='cook-heat-control' AND party_id IS NOT NULL AND created_at>=?`).get(shift,now-lookback)!.n);
+    if(demand<3)return undefined;
+    minutesLeft=Math.ceil(free*lookback/demand/60000);
+    if(now+(minutesLeft+3)*60000>=Number(session.closes_at))return undefined;
+  }
+  return {free,canOrder,minutesLeft,instant:firstOrder(db,house),
+    canPrep:whole.some(row=>row.units>0 && canUse.some(c=>c.protein===row.protein))};
+}
+
+// Distribute sealed portions in packs of five using the restaurant's real
+// menu forecast. Reserve one pack per enabled dish before rounding. No
+// supplies are ordered by this preview, and changing the cart is always free.
+export function starterBasket(db:Database,reg:ContentRegistry,house:string){
+  const menu=restaurantMenu(db,house);
+  const plan=forecast(menu,audience(db,house,reg)).plans.find(p=>p.id===menu.pricing)!;
+  const enabled=catalog.filter(p=>menu.mains.includes(p.menuId));
+  const packs=24;
+  const shares=enabled.map(c=>plan.shares[c.menuId]??0);
+  const total=shares.reduce((a,b)=>a+b,0);
+  const order=enabled.map((cut,i)=>{
+    const share=total?shares[i]!/total:1/enabled.length;
+    const exact=share*(packs-enabled.length);
+    return {cut,count:1+Math.floor(exact),fraction:exact-Math.floor(exact)};
+  });
+  const left=packs-order.reduce((n,item)=>n+item.count,0);
+  for(const row of [...order].sort((a,b)=>b.fraction-a.fraction).slice(0,left))row.count++;
+  return {items:order.map(({cut,count})=>({protein:cut.protein,portions:count*5})),portions:packs*5,
+    totalCents:order.reduce((n,{cut,count})=>n+cut.unitCents*count*5,0)};
 }
 
 export function proteinStock(db:Database,restaurantId:string,characterId?:string){

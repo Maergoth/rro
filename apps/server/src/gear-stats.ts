@@ -52,7 +52,7 @@ const statByItem: Record<string, string> = {
 };
 
 export function gearStats(item: RoleEquipmentDefinition, roles: ReadonlyMap<string, RoleDefinition>): RoleEquipmentDefinition["roleStats"] {
-  if (item.lootOnly) return item.roleStats;
+  if (item.edition) return item.roleStats;
   return Object.fromEntries(item.allowedRoleIds.map(roleId => {
     const weights = roles.get(roleId)!.attributeWeights;
     // A flashlight helps a dishwasher with repairs and the floor crew with checks.
@@ -84,9 +84,31 @@ function wornGear(db:Database,reg:ContentRegistry,character:string,duty?:string)
   return outfits;
 }
 
+// A loan completes the worn set even if this worker is covering another
+// station. Its base stats still only apply to the matching job's tasks.
+export function currentLoans(db:Database,character:string,shift?:string){
+  return db.prepare(`SELECT h.id,h.item_id,p.role_id FROM shift_presences p
+    JOIN house_stock h ON h.shift_id=p.service_shift_id AND h.borrower=p.character_id
+    JOIN service_shifts s ON s.id=h.shift_id AND s.restaurant_id=h.restaurant_id
+    WHERE p.character_id=? AND p.kind='employee' AND p.left_at IS NULL
+      AND s.state IN ('crew-call','open','closing') AND (? IS NULL OR h.shift_id=?)`)
+    .all(character,shift??null,shift??null);
+}
+
+export function wornEditions(db:Database,reg:ContentRegistry,character:string,duty?:string,shift?:string){
+  const worn=wornGear(db,reg,character,duty);
+  for(const row of currentLoans(db,character,shift)){
+    const item=reg.roleEquipmentById.get(String(row.item_id)),role=String(row.role_id);
+    if(!item?.restaurantOnly || !item.edition || (duty && role!==duty))continue;
+    if(!worn.has(role))worn.set(role,new Map());
+    worn.get(role)!.set(item.id,item);
+  }
+  return worn;
+}
+
 // Generate character-specific previews without mutating shared content.
 export function editionPreview(db:Database,reg:ContentRegistry,character:string){
-  const worn=wornGear(db,reg,character);
+  const worn=wornEditions(db,reg,character);
   return (item:RoleEquipmentDefinition):RoleEquipmentDefinition=>{
     const edition=item.edition;
     if(!edition)return item;
@@ -158,8 +180,8 @@ export function workTags(activityId:string){
   return [...(tagsByTask.get(activityId)??[])];
 }
 
-export function editionBonus(db:Database,reg:ContentRegistry,character:string,duty:string,_taskRole:string,step:WorkStep){
-  const pieces=wornGear(db,reg,character,duty).get(duty);
+export function editionBonus(db:Database,reg:ContentRegistry,character:string,duty:string,_taskRole:string,step:WorkStep,shift?:string){
+  const pieces=wornEditions(db,reg,character,duty,shift).get(duty);
   if(!pieces)return 0;
   const losses={late:Math.max(0,step.late),miss:Math.max(0,-step.timing)};
   const check={...step,opening:step.first && step.controlled,house:!step.guest};
@@ -194,8 +216,7 @@ export function gearForAction(db: Database, registry: ContentRegistry, character
     .get(character, role) as Boost | undefined;
   const boost=queued && !registry.roleEquipmentById.get(queued.itemId)?.restaurantOnly ? queued : undefined;
   if (boost) items.push(boost);
-  const unit=shift ? db.prepare("SELECT id,item_id FROM house_stock WHERE shift_id=? AND borrower=?")
-    .get(shift,character) : undefined;
+  const unit=shift ? currentLoans(db,character,shift)[0] : undefined;
   const tool=unit && registry.roleEquipmentById.get(String(unit.item_id));
   if(tool?.restaurantOnly && tool.allowedRoleIds.includes(role))items.push({itemId:tool.id});
   const stats: Record<string, number> = {};

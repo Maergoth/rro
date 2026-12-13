@@ -1,0 +1,53 @@
+# First Round · Server and Host playtest
+
+## What a player should notice
+
+The fun choice is whether to run hot food, keep a new table from waiting on drinks or finish the check that will free a seat. A rush should make another pair of hands valuable. A quiet room should let one server look after a table from greeting through payment.
+
+Two venue guides informed this pass. [Tavern on the Point’s service outline](https://tavernonthepoint.com/wp-content/uploads/2020/06/Day-2-SOP-12-Steps-of-Service.pdf) connects beverage service, seat numbers, the food runner and the server’s first check after delivery. [RestaurantOwner’s service training handout](https://www.restaurantowner.com/webinar/data/2020/CompetentServiceCaringHospitality-StepsofService.pdf) suggests greeting within a minute of seating, bringing drinks back in two to four minutes, running prepared food immediately and checking back after the first bites. These are examples of house standards. Use the sequence and urgency in the game. Keep the existing guest patience and review systems instead of imposing a second set of real-time deadlines.
+
+## Timed playthroughs
+
+I ran the actual server in memory, using a new financed restaurant in the Mid-Atlantic, a one-hour booking, five minutes of prep and one-second simulation ticks. The solo samples covered the first 120 seconds at lunch and 165 seconds at dinner. The player clocked in as Server or Host. NPCs filled the other jobs. Scripted inputs specified the pointer choices and pour lengths. A separate Godot run replayed the new controls with mouse events against those same ticket descriptions. These timings measure game behavior, not human reaction speed or a network round trip.
+
+| Test | Before | Result after the changes |
+| --- | --- | --- |
+| Seat a party | Two guests reserved T1. One arrival asked for parties of four, two and five at T3, T4 and T8. | T1 actually had two seats. One sweep placed two menus. The party of three at T2 received three. The Server greeting appeared after seating. |
+| Burger and plain soda at lunch | Check-in, dessert and payment all asked for the main, side and drink again. Nine picks repeated the same order. | The first round was out at 7.8 s. The kitchen received the order at 11.8 s. I collected the finished burger at 34.4 s, checked the guest, cleared the plate and glass and issued a receipt. A $52.92 check yielded a $10.05 tip after reset. |
+| Steak duo and Sunset cocktail at dinner | The NPC cook could finish a steak in one second. One- and two-course tables converged too quickly. | A deliberately long first pour showed “Rum · 20 ml over” and scored 43. The other two pours scored 100. The first course reached the pass at 53 s and grilled tomato at 77 s. A fork went to seat 2 and water to seat 3. The guest kept their drink. A single $104.38 check earned $16.70 at departure. |
+| No opening stock | Eight tables ordered and no sear could start. All tips remained at zero. | In timed service an empty kitchen admitted no new parties during the sample. A first purchase of ready portions let service proceed. |
+
+The first drink matters because pouring it promptly frees the order ticket. The overpour feedback works particularly well. I knew what went wrong and could make the next two pours count. The first run exposed a pacing problem. I could sprint straight through check-back and clearing without giving the guests a chance to eat.
+
+The revised lunch replay delivered at 42.2 seconds, released check-back at 51 seconds and cleared for dessert at 68 seconds. Over dinner, the final course landed at 85.7 seconds and the two follow-ups appeared at 91 and 103 seconds. The gaps let a server greet another table or run a drink. The service timer begins when the task becomes available.
+
+## What changed
+
+* **Host.** Admission reserves a real table. The host taps or sweeps across distinct place settings. Any set of seats on that table works if the party fits. The host cannot displace a seated group or occupy a training table.
+* **Eating.** After the final course, wait at least eight seconds for check-back, then twelve seconds from check-back to clearing. The dinner rush shortens these waits to five and eight seconds. The first simulation tick after each pause opens the ticket with its full service window. The server persists waiting tasks in the dining state. Neither humans nor NPCs can claim them early. Genuine extra orders can still be placed and answered, and unfinished dining tasks expire at close. Practice and untimed fixtures have no wait.
+* **Two-bite check.** Drag water, a napkin or a fork to the requesting seat. A larger party can have two simultaneous requests. High-touch groups with at least two diners always do.
+* **Before dessert.** Drag the actual plate to the bus tub or takeaway box and clear or leave the drink. This prepares the table. There is no dessert sale in the current menu.
+* **Payment.** Choose the number of checks, review the shares and issue the paper or digital receipt the guest requested. Spare cents are distributed across checks. The bill uses the same regional amount, price adjustment and successfully served extras as tips. A mistake affects service performance. It cannot change a guest’s spending, pay a second time or choose a tip. A digital receipt is an in-game interaction only.
+* **Compatibility.** Practice and old tickets without seat or check data finish their previous steps. New boards contribute one scored step apiece. Returning a partly filled board discards the unfinished gesture. The next worker sees the same request.
+
+## Group play
+
+The [Server policy](../../tools/playtest/service-plan.mjs) checks the worker’s visible queue once per simulated second between tickets. It finishes claimed work, then protects any ticket with less than five seconds left. After that it favors visible calls for another order, plates on the pass, first drinks, greetings, food orders, check-backs, payments and dessert preparation. The Server only covers the Host when their own queue is empty and a Host ticket has waited five seconds. An unseen call never participates.
+
+In one early five-person run with a three-table cap, the Server handled 88 greetings, 88 drink tickets, 109 tray runs and 82 payments. In an uncapped dinner run the same policy handled 88 greetings, 100 drinks, 128 tray runs and only 34 payments. Other staff and NPCs picked up unfinished work. These runs used different demand and seating settings and preceded the shorter Host action. They show where the handoffs went, not which change caused them. Watch the share of checks that return to the original server before tuning tips or NPC takeover speed.
+
+## Reproduce
+
+Run from the repository root. The first purchase is 16 portions. Use `--empty` to skip it and `--focus` to follow the first claimed table. Ticket IDs, guest requests and scores can vary between runs.
+
+```powershell
+npm.cmd run build:server
+node --no-warnings tools/playtest/service.mjs --host
+node --no-warnings tools/playtest/service.mjs --focus
+node --no-warnings tools/playtest/service.mjs --focus --rush --mistake
+node --no-warnings tools/playtest/service.mjs --empty
+node --no-warnings tools/playtest/crew.mjs --paced
+node --no-warnings --test tests/menu.test.mjs tests/reorders.test.mjs tests/server-tips.test.mjs tests/visual-tasks.test.mjs
+```
+
+Point `GODOT` at the Godot 4.4 console executable. Add `--render` to the Host or focused Server command to exercise native pointer input. The review images land in `run/models/career-host-seating.png` and `run/models/career-table-service.png`. The service sheet shows three successive interactions stacked for comparison. The game presents each board separately.

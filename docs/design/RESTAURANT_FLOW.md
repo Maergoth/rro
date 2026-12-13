@@ -31,11 +31,11 @@ These are examples of full-service workflows. The sources describe operations. T
 
 ### 2. Show the cost of dirty dishes while the kitchen can still respond
 
-**Career.** Arrivals and preparation create work throughout service. Affected Cook and Chef tickets show the [current kitchen deduction](../../apps/server/src/cleanup.ts). **Wash the dishes** and **Sort the rack** clear dishes. On plates and spills, drag the sponge over every spot in any order. There is no timeout. A faster wash can clear more dishes, reducing kitchen pressure and [overtime](../ACTIVITIES.md#cleanup-and-operating-costs). **Sort the trash**, **Mop a spill** and **Fix the washer** address their own queues.
+**Career.** Delivered meals and kitchen work create dirty dishes throughout service. Affected Cook and Chef tickets show the [current kitchen deduction](../../apps/server/src/cleanup.ts). **Wash the dishes** and **Sort the rack** clear dishes. On plates and spills, drag the sponge over every spot in any order. There is no timeout. A faster wash can clear more dishes, reducing kitchen pressure and [overtime](../ACTIVITIES.md#cleanup-and-operating-costs). **Sort the trash**, **Mop a spill** and **Maintenance** address their own queues.
 
-**Build.** Offer a single reason beside the corresponding **Dishwasher** job, such as “Wash dishes · Helps grill and pass.” When the deduction changes, show the result on the completed ticket, for example “Kitchen penalty cleared.”
+**Feedback.** Each completed load shows the amount cleared and any points restored to Cook and Chef. At closing, compare the estimate for hiring relief to the running clock.
 
-**Test.** With only 20 dishes outstanding, the kitchen loses one point. A dish ticket at quality 60 clears five. At 15 dishes the deduction is zero. Compare an identical Cook action before and after. Keep other modifiers fixed and avoid the score cap. The second scores one higher. Never add a separate supply bar or halt the kitchen.
+**Test.** With only 46 dishes outstanding, the kitchen loses one point. A scrub at quality 60 clears 20. At 26 dishes the deduction is zero. Compare an identical Cook action before and after. Keep other modifiers fixed and avoid the score cap. The second scores one higher. Never add a separate supply bar or halt the kitchen.
 
 ### 3. Let a Manager point out the best use of a spare worker
 
@@ -51,7 +51,7 @@ These are examples of full-service workflows. The sources describe operations. T
 
 **Build.** Surface a delivery mismatch only when a supplier order needs attention. Point **Cook** or **Chef** to **Prep the order** when a prep job is waiting. Routine checks resolve in the background. Put the largest avoidable delay on the receipt as a hint for the next opening.
 
-**Test.** Leave one spill at last call. If everyone leaves, 36 seconds of relief at $2 per facility minute costs $1.20. If one worker stays, the extra $1 per worker minute brings the rate to $3 per minute. Finishing and clocking out within 20 seconds costs $1.00. At 24 seconds the costs match. Compare overtime alone, since only a human completion can earn personal pay and XP. Reopening the receipt changes neither balance.
+**Test.** Leave one spill at last call. If everyone leaves, relief adds $1.50 plus $1.20 for 36 seconds of facility time. If one worker stays, the extra $1 per worker minute brings the rate to $3 per minute. Finishing and clocking out in 20 seconds costs $1.00. At 54 seconds the costs match. Compare overtime alone, since only a human completion can earn personal pay and XP. Reopening the receipt changes neither balance.
 
 ## Keep the interface small
 

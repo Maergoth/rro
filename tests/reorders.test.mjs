@@ -13,10 +13,10 @@ import { setMenu } from "../dist/server/menu.js";
 const registry = loadContent();
 const fullMenu = { mains: ["house", "special", "tasting"], drinks:["soda"], bulk: true };
 
-function table(t, menu = fullMenu) {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 3, 16, 16) });
+function table(t, menu = fullMenu, timedHour) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 3, 16, timedHour??16) });
   const db = createDatabase(":memory:", registry);
-  const live = new ServiceAfterPrep(db, registry, 10, 5);
+  const live = new ServiceAfterPrep(db, registry, 10, 5,false,timedHour!==undefined);
   t.after(() => { live.stop(); db.close(); });
   const player = username => signup(db, registry, {
     username, displayName: username, email: username + "@example.invalid", password: "Meals4All!",
@@ -305,6 +305,49 @@ test("a visual cover claim stops the wait clock exactly once, even across handof
     assert.equal(evidence.all(taskId).length, 1);
   }
 });
+
+for(const [hour,firstBites,finishEating] of [[16,8000,12000],[22,5000,8000]]){
+  test(`a timed ${hour} UTC visit leaves room for orders between bites and before clearing`,t=>{
+    const {db,live,shiftId,partyId,server,order,call,tasks,claim,greet,mainStep}=table(t,fullMenu,hour);
+    greet();
+    for(const activity of ["server-beverage-discovery","server-seat-order","cook-knife-prep",
+      "cook-heat-control","chef-plate-inspection","server-delivery-seat-match"])mainStep(activity);
+    const waiting=()=>db.prepare("SELECT * FROM service_tasks WHERE party_id=? AND state='dining'").get(partyId);
+    const check=waiting();
+    assert.equal(check.activity_id,"server-two-bite-check");
+    assert.equal(check.created_at,Date.now()+firstBites);
+    assert.equal(order().canReorder,true);
+    assert.equal(tasks().length,0);
+    t.mock.timers.tick(firstBites-1);
+    live.tick();
+    assert.throws(()=>claim(server,check.id),{status:404});
+    // The first tick after a host pause must give the full response allowance.
+    t.mock.timers.tick(1650);
+    live.tick();
+    const [ready]=tasks();
+    assert.equal(ready.id,check.id);
+    assert.equal(ready.createdAt,Date.now());
+    assert.equal(ready.dueAt-ready.createdAt,check.due_at-check.created_at);
+    mainStep("server-two-bite-check");
+    const clear=waiting();
+    assert.equal(clear.activity_id,"server-dessert-check-read");
+    assert.equal(clear.created_at,Date.now()+finishEating);
+    assert.equal(tasks().length,0);
+    call("house");
+    assert.equal(order().reorder.stage,"call");
+    assert.equal(db.prepare("SELECT patience FROM parties WHERE id=?").get(partyId).patience,100);
+    if(hour===16){
+      t.mock.timers.tick(finishEating);
+      live.tick();
+      assert.equal(tasks()[0].id,clear.id);
+    }else{
+      db.prepare("UPDATE service_shifts SET closes_at=? WHERE id=?").run(Date.now()+1000,shiftId);
+      t.mock.timers.tick(finishEating);
+      live.tick();
+      assert.equal(db.prepare("SELECT state FROM service_tasks WHERE id=?").get(clear.id).state,"expired");
+    }
+  });
+}
 
 test("a dessert-time reorder blocks payment until the extra delivery and allows just one final review", t => {
   const { db, shiftId, partyId, tasks, order, cash, call, senseRoll, finish, mainStep, greet, serve } = table(t);

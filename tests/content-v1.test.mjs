@@ -11,8 +11,9 @@ test("V1 content compiles to the production baseline", () => {
   assert.equal(baseRoles.reduce((sum, role) => sum + role.skills.length, 0), 196);
   assert.equal(registry.content.activities.length, 89);
   assert.equal(registry.content.furniture.length, 229);
-  assert.equal(registry.content.roleEquipment.items.filter(item=>!item.lootOnly).length, 45);
-  assert.equal(registry.content.roleEquipment.items.filter(item=>item.lootOnly).length, 35);
+  assert.equal(registry.content.roleEquipment.items.filter(item=>!item.edition).length, 45);
+  assert.equal(registry.content.roleEquipment.items.filter(item=>item.lootOnly).length, 28);
+  assert.equal(registry.content.roleEquipment.items.filter(item=>item.edition && item.restaurantOnly).length, 7);
   assert.equal(registry.manifest.counts.roleEquipment, 80);
   assert.ok(registry.content.construction.surfaces.length >= 12);
   assert.ok(registry.content.events.length >= 1);

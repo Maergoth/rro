@@ -50,6 +50,19 @@ func run() -> void:
 	if screen.current_role_id!="server" or screen.latest_snapshot.shift.state!="open":
 		fail("Expected an on-duty server at an open restaurant")
 		return
+	stage="finding a cover opportunity"
+	while panel.cover_suggestion().is_empty():await process_frame
+	var offers:=panel.queue_box.get_children().filter(func(b):return not b.is_queued_for_deletion() and b.has_meta("support_id"))
+	if offers.size()!=1 or not panel.tasks.is_empty() or is_instance_valid(screen.activity_window):
+		fail("An idle station should offer just one optional preview")
+		return
+	await capture("career-cover-offer.png")
+	offers[0].pressed.emit()
+	if panel.selected_task.get("id")!=offers[0].get_meta("support_id") or is_instance_valid(screen.activity_window):
+		fail("Previewing cover must leave the task unclaimed")
+		return
+	if panel.cleanup_only:panel.toggle_cleanup()
+	panel.show_cover.button_pressed=false
 	if DisplayServer.get_name()!="headless":
 		stage="checking the physical cleanup events"
 		if panel.tasks.any(func(t):return t.context.has("cleanup")):fail("Server saw off-role cleanup before opting in");return

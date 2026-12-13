@@ -218,11 +218,13 @@ export interface CommandEnvelope {
 }
 
 export interface Snapshot {
+  social?:ReturnType<typeof import("./social.js").privateInbox>;
   pass?:ReturnType<typeof import("./service-pass.js").servicePass>;
   scorecard?:ReturnType<typeof import("./work-assessment.js").scorecard>;
   restedXp?:number;
   restedClaimed?:boolean;
   canDeclareTraining?:boolean;
+  stockAlert?:ReturnType<typeof import("./protein-stock.js").stockAlert>;
   proteinDrawer?:ReturnType<typeof import("./protein-stock.js").drawerStock>;
   wholeStock?:ReturnType<typeof import("./protein-stock.js").wholeStock>;
   pantry?:Array<ReturnType<typeof import("./pantry.js").pantry>[number] & {board?:import("./visual-tasks.js").Challenge}>;

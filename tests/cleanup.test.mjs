@@ -79,10 +79,10 @@ test("covers and cooking produce parallel dish loads, spills and repairs. Kitche
   assert.equal(first[0].pressure,0);
   assert.equal(read().cleanup.dishes,11);
   assert.equal(read().cleanup.trash,6);
-  for(let i=0;i<4;i++)serve(5);
+  for(let i=0;i<14;i++)serve(5);
   const hot=read().cleanup;
-  assert.equal(hot.dishes,51);
-  assert.equal(hot.trash,26);
+  assert.equal(hot.dishes,151);
+  assert.equal(hot.trash,76);
   assert.equal(hot.spills,3);
   assert.equal(hot.maintenance,1);
   assert.equal(hot.penalty,18);
@@ -93,6 +93,7 @@ test("covers and cooking produce parallel dish loads, spills and repairs. Kitche
   assert.deepEqual(new Set(dishes().map(x=>x.challengeKind)),new Set(["scrub","rack"]));
   const before=read().cleanup.dishes;
   play(server,dishes().find(task=>task.challengeKind==="rack").id,true);
+  assert.equal(dishes().filter(task=>task.challengeKind==="rack").length,1);
   const middle=read().cleanup.dishes;
   play(server,dishes().find(task=>task.challengeKind==="scrub").id);
   assert.ok(before>middle && middle-read().cleanup.dishes>before-middle);
@@ -102,17 +103,41 @@ test("covers and cooking produce parallel dish loads, spills and repairs. Kitche
 test("every live plate or spill reduces the actual backlog and earns normal action XP",t=>{
   const {serve,id,live,owner,join,read,play}=kitchen(t);
   join(owner,"dishwasher");
-  for(let i=0;i<3;i++)serve(5);
+  for(let i=0;i<4;i++)serve(5);
   for (const [kind,queue,path] of [["scrub","dishes","chemistry"],["spill","spills","reliability"]]) {
     const before=read().cleanup[queue];
     const task=read().tasks.find(x=>x.challengeKind===kind);
     assert.equal(task.context.cleanup,queue);
     const steps=play(owner,task.id);
     const quality=Math.round(steps.reduce((sum,s)=>sum+s.score,0)/steps.length);
-    assert.equal(before-read().cleanup[queue],kind==="scrub"?2+Math.floor(quality/20):1);
+    assert.equal(before-read().cleanup[queue],kind==="scrub"?4*(2+Math.floor(quality/20)):1);
+    assert.equal(steps.at(-1).cleared,before-read().cleanup[queue]);
+    assert.equal(steps.at(-1).kitchenAfter,read().cleanup.penalty);
+    if(kind==="scrub")assert.ok(steps.at(-1).kitchenBefore>steps.at(-1).kitchenAfter);
     assert.equal(steps.at(-1).growth.node,"dishwasher/"+path);
     assert.equal(steps.at(-1).growth.amount,10);
   }
+});
+
+test("two teammates finish a small load without claiming credit for the same dish",t=>{
+  const {serve,owner,join,hire,read,claim,act}=kitchen(t);
+  join(owner,"dishwasher");
+  const cover=hire("Parker","server");
+  serve(8);
+  const jobs=read().tasks.filter(task=>task.context.cleanup==="dishes");
+  assert.equal(jobs.length,2);
+  const rack=jobs.find(x=>x.challengeKind==="rack").id;
+  const scrub=jobs.find(x=>x.challengeKind==="scrub").id;
+  claim(owner,rack);
+  claim(cover,scrub);
+  act(owner,rack);
+  act(owner,rack);
+  assert.equal(act(owner,rack).cleared,25);
+  act(cover,scrub);
+  act(cover,scrub);
+  assert.equal(act(cover,scrub).cleared,1);
+  assert.equal(read().cleanup.dishes,0);
+  assert.ok(!read().tasks.some(t=>t.context.cleanup==="dishes"));
 });
 
 test("proactive jobs cannot create pretend plates or spills outside of rehearsal",t=>{
@@ -138,8 +163,7 @@ test("only cleanup survives last call. Off-role assistance and parallel handoffs
   const {serve,db,id,owner,live,join,hire,read,claim,act,play,tick,money,post}=kitchen(t);
   join(owner,"dishwasher");
   const server=hire("Joseph","server");
-  serve(6);
-  serve(5);
+  serve(59);
   const task=read().tasks.find(x=>x.context.cleanup==="dishes");
   claim(server,task.id);
   act(server,task.id);
@@ -151,6 +175,7 @@ test("only cleanup survives last call. Off-role assistance and parallel handoffs
   assert.deepEqual(new Set(closing.tasks.map(x=>x.challengeKind)),new Set(["rack","scrub","trash","spill","maintenance"]));
   assert.ok(closing.tasks.every(x=>x.context.cleanup));
   assert.equal(closing.cleanup.workers,2);
+  assert.deepEqual(closing.cleanup.relief,{batches:11,crewCents:1650,extraCents:2250});
   assert.equal(closing.cleanup.perMinuteCents,400);
   assert.throws(()=>live.join(owner,id,{kind:"guest"}),/Last call/);
   assert.equal(live.allocateCustomers(regionId,2),null);
@@ -204,9 +229,12 @@ test("logout releases an unfinished ticket. A late tick bills bounded relief onl
   assert.equal(read().shift.state,"closing");
   tick(hour);
   assert.equal(read().shift.state,"closed");
-  assert.equal(read().cleanup.overtimeCents,750);
+  assert.equal(read().cleanup.overtimeCents,2400);
   assert.equal(read().tasks.length,0);
-  assert.deepEqual(post(),[{category:"closing-facility",cents:-700},{category:"closing-labor",cents:-50}]);
+  const charges=[{category:"closing-facility",cents:-700},{category:"closing-labor",cents:-50},{category:"closing-relief",cents:-1650}];
+  assert.deepEqual(post(),charges);
+  live.closeShift(id);
+  assert.deepEqual(post(),charges);
 });
 
 test("restart stops ghost labor at the last heartbeat and settles unfinished work exactly once",t=>{
@@ -222,7 +250,7 @@ test("restart stops ghost labor at the last heartbeat and settles unfinished wor
     resumed.tick();
     resumed.tick();
     assert.equal(read().shift.state,"closed");
-    assert.deepEqual(post(),[{category:"closing-facility",cents:-680},{category:"closing-labor",cents:-100}]);
+    assert.deepEqual(post(),[{category:"closing-facility",cents:-440},{category:"closing-labor",cents:-100},{category:"closing-relief",cents:-300}]);
   } finally { resumed.stop(); }
 });
 
@@ -241,11 +269,13 @@ test("an orphaned join expires while a connected employee can stay to help",t=>{
   assert.equal(read().cleanup.overtimeCents,900);
   tick(hour);
   assert.equal(read().shift.state,"closed");
-  assert.deepEqual(post(),[{category:"closing-facility",cents:-980},{category:"closing-labor",cents:-400}]);
+  assert.deepEqual(post(),[{category:"closing-facility",cents:-740},{category:"closing-labor",cents:-400},{category:"closing-relief",cents:-300}]);
 });
 
 test("handoff previews and final acknowledgments follow the actual table chain only",t=>{
-  const {db,id,live,owner,join,read,play}=kitchen(t);
+  const {db,id,live,owner,join,read,play,tick}=kitchen(t);
+  // Follow one player through every handoff without an NPC taking the other table.
+  live.simulateNpc=()=>{};
   join(owner,"server");
   const [guest,regular]=read().parties;
   db.prepare("UPDATE party_orders SET menu_id='house',quantity=1,order_cents=0 WHERE party_id=?").run(regular.id);
@@ -260,7 +290,7 @@ test("handoff previews and final acknowledgments follow the actual table chain o
   for(const party of [guest,regular]){
     const labels=["Server next","Server next","Server next","Cook next","Cook next",
       ...(party===guest?["Other plate pending"]:[]),"Chef next",
-      "Server next","Server next","Server next","Server next","Host next",
+      "Server next","Eating · Check back shortly","Eating · Clear later","Server next","Host next",
       party===guest?"Guest request pending":"Review posted"];
     for(const label of labels){
       const ticket=read().tasks.find(x=>x.partyId===party.id && x.id!==extra);
@@ -268,6 +298,8 @@ test("handoff previews and final acknowledgments follow the actual table chain o
       const replies=play(owner,ticket.id);
       for(const step of replies.slice(0,-1))assert.equal(step.handoff,undefined);
       assert.equal(replies.at(-1).handoff,label);
+      if(label==="Eating · Check back shortly")tick(8000);
+      if(label==="Eating · Clear later")tick(12000);
       if(label==="Other plate pending")assert.ok(!read().tasks.some(x=>x.partyId===party.id && x.ownerRoleId==="chef"));
     }
     if(party===guest){
@@ -299,5 +331,5 @@ test("a crew cleaning through month end stays playable. Monthly upkeep and each 
   assert.equal(second.source,"crew");
   assert.ok(first.passive===0 && second.passive===0);
   assert.equal(money(),before+upkeep.cost+second.revenue-second.expenses);
-  assert.deepEqual(post(),[{category:"closing-facility",cents:-680},{category:"closing-labor",cents:-100}]);
+  assert.deepEqual(post(),[{category:"closing-facility",cents:-440},{category:"closing-labor",cents:-100},{category:"closing-relief",cents:-300}]);
 });

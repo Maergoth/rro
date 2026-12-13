@@ -44,7 +44,7 @@ export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now
       .all(region,start,start+WAVE_MS);
   const served=new Map(arrivals.map(row=>[String(row.restaurant),Number(row.covers)]));
   const used=Array.from(served.values()).reduce((a,b)=>a+b,0);
-  const live=db.prepare(`SELECT r.id,r.rating,r.sanitation,d.cell,s.id AS shift,m.pricing,
+  const live=db.prepare(`SELECT r.id,r.rating,r.sanitation,d.cell,s.id AS shift,s.seating_limit,m.pricing,
       (SELECT COUNT(*) FROM parties p WHERE p.service_shift_id=s.id AND p.departed_at IS NULL) AS active
       FROM restaurants r JOIN service_shifts s ON r.id=s.restaurant_id JOIN district_sites d ON d.restaurant_id=r.id
       LEFT JOIN restaurant_menus m ON m.restaurant_id=r.id WHERE r.region_id=? AND r.status='active' AND s.state='open' AND s.service_mode='open' AND s.closes_at>? ORDER BY r.id`).all(region,now);
@@ -59,7 +59,7 @@ export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now
     // Value draws a bigger share of the finite regional crowd.
     const appeal=row.pricing==="value"?1.15:1;
     const weight=Math.max(.01,appeal*rating*rating*(.5+Number(row.sanitation)/200)*site.arrivalRate*(1+.025*site.access)*localDraw(location));
-    return {id,shift:String(row.shift),location,covers:served.get(id)??0,eligible:Number(row.active)<8,weight};
+    return {id,shift:String(row.shift),location,covers:served.get(id)??0,eligible:Number(row.active)<Number(row.seating_limit),weight};
   });
   const total=candidates.reduce((sum,c)=>sum+c.weight,0);
   const places=candidates.map(c=>({...c,share:Math.round(1000*c.weight/total)/10,

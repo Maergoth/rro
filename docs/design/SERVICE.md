@@ -278,9 +278,9 @@ Clear dishes, trash, spills and maintenance while the kitchen works. Last call l
 
 **Pressure** Cook and Chef lose up to 18 points as work piles up. Only a matching cleanup ticket removes work. Better scores clear more dishes or trash per batch. Build the next routing test by blocking one path with a spill and measuring the delay to S27.
 
-**Closing** Unfinished tables leave without paying. Charge the house $2 per minute plus $1 per minute per employee still on duty. Clock out after cleanup. Once everyone leaves, relief clears any remaining work in 36 seconds per batch up to three minutes. Prorate costs by time.
+**Closing** Unfinished tables leave without paying. Charge the house $2 per minute plus $1 per minute per employee still on duty. Clock out after cleanup. Once everyone leaves, relief costs $1.50 for every unfinished batch. The facility stays open another 36 seconds per batch for up to three minutes. Prorate costs by time.
 
-**Check** With only 20 dirty dishes the penalty is one. At quality 60 a dish load removes five and ends the penalty. Two workers staying 30 seconds past close with no work left cost $2 total.
+**Check** With only 46 dirty dishes the penalty is one. At quality 60 a scrub removes 20 and ends the penalty. Two workers staying 30 seconds past close with no work left cost $2 total.
 
 ## S29 | Replicate a shared world | Build
 

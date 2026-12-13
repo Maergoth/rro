@@ -60,6 +60,45 @@ test("the greeting, bar and food tickets use only this table's active options", 
   }
 });
 
+test("live seating accepts any distinct set of actual seats and preserves existing drills",()=>{
+  const host={id:"h",owner_role_id:"host-busser",activity_id:"host-busser-arrival-dialogue",phase_index:0};
+  const seating={table:"T8",guests:2,capacity:4};
+  const board=visualChallenge(host,{seating});
+  assert.equal(phaseCount(host,{seating}),1);
+  assert.equal(phaseCount(host,{}),3);
+  assert.deepEqual(board.seating,seating);
+  assert.equal(judgeStep(board,[3,1],1800,0).outcome,"2 seated at T8");
+  for(const input of [[0],[1,1],[1,4],[3,1,2]])reject(400,()=>judgeStep(board,input,1800,0));
+});
+
+test("after delivery the server tends seats, clears real food and settles the actual check",()=>{
+  const meal={menuId:"tasting",course:2,drinkId:"sunset",partySize:3,checkCents:10438,expectation:"high-touch"};
+  for(const [suffix,stage] of [["two-bite-check","checkback"],["dessert-check-read","dessert"],["split-payment","payment"]]){
+    const task={id:suffix,activity_id:"server-"+suffix,owner_role_id:"server",phase_index:0};
+    const c=visualChallenge(task,meal);
+    assert.equal(phaseCount(task,meal),1);
+    assert.equal(phaseCount(task,{...meal,practice:true}),3);
+    assert.equal(phaseCount(task,{menuId:"house"}),3);
+    assert.equal(c.service.stage,stage);
+    assert.equal(c.recipe.name,"Grilled tomato");
+    assert.equal(c.recipe.drink,"Sunset cocktail");
+    assert.equal(c.service.main,"Onion steak duo");
+    assert.equal(c.service.checkCents,10438);
+    assert.equal(c.service.guests,3);
+    assert.equal(new Set(c.service.seats).size,2);
+    assert.ok(c.service.seats.every(seat=>seat>=1 && seat<=3));
+    assert.equal(judgeStep(c,answer(c),3500,0).success,true);
+    for(const invalid of [[0],[9,9],[-1,-1]])reject(400,()=>judgeStep(c,invalid,3500,0));
+    const bad=answer(c);
+    bad[1]=bad[1]===1?0:1;
+    const failed=judgeStep(c,bad,3500,0);
+    assert.equal(failed.success,false);
+    assert.match(failed.outcome,/Seat |glass|drink|receipt/);
+    const timed=visualChallenge(task,{...meal,rivalry:rival()});
+    assert.equal(judgeStep(timed,answer(timed),timed.timeLimitMs+1,0).outcome,"Time expired");
+  }
+});
+
 test("generic activities without a recipe have three distinct server-generated steps", () => {
   const kinds = new Set();
   for (const activity of registry.content.activities) {

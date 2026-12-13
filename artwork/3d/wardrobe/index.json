@@ -306,6 +306,202 @@
     "crosswords": {
       "meshes": 1,
       "sha256": "fd8fd60e5df4e76c8bfb87dbd457813557f9d2655d0afffbb80255a1972e6ad9"
+    },
+    "ed_shirt_rush_hour": {
+      "meshes": 4,
+      "sha256": "fbf631b2e7ca0405abb7bc8b5c3b3460c8ff101a1b0e1dfbd497fbeea05d2148"
+    },
+    "ed_manager_clear_channel": {
+      "meshes": 2,
+      "sha256": "d570666ca1d07eeeebf109ef59115c21bcce2c05ce4c9d72cdc4b3bc69672475"
+    },
+    "ed_shirt_carbon_copy": {
+      "meshes": 4,
+      "sha256": "55f49c7ba552946c2d598b7ec97169314a3242ed407acc2296429e287ad83d8a"
+    },
+    "ed_owner_forecast_tablet": {
+      "meshes": 2,
+      "sha256": "5615f206c280ca64053d0f6db80f333ba993e967d367b3bb4664b1b6af6d44d9"
+    },
+    "ed_the_regular_tool": {
+      "meshes": 1,
+      "sha256": "e633f6791d1de06fd94312bdcba2a7e0921307bf64743a15db218859a99e0c2a"
+    },
+    "ed_server_orbit_tray": {
+      "meshes": 2,
+      "sha256": "fb0f46bd94220a3c80d5b02eb4c8711d20f7c7b3770f25ee00c289d11733538a"
+    },
+    "ed_shirt_high_tide": {
+      "meshes": 4,
+      "sha256": "56e711c78abd22f0b2a90c1f628a40dd25dcd9f56ee6d03b223ecd298951fa9c"
+    },
+    "ed_dish_turbine_nozzle": {
+      "meshes": 2,
+      "sha256": "5d738fce22cec0701f051781388e73a825f5942add6cbe9d3e2d0b7728f257f1"
+    },
+    "ed_shirt_tasting_flight": {
+      "meshes": 4,
+      "sha256": "f60506bd7e7182f95bf2b777b5755436cd15038f5c847ada1aaed7d1506dae5c"
+    },
+    "ed_chef_pinpoint_probe": {
+      "meshes": 2,
+      "sha256": "3450879347b54480851e3b2c1df8a30e8030a1d15618541bddec0972a2737a25"
+    },
+    "ed_shirt_on_the_line": {
+      "meshes": 4,
+      "sha256": "9741005af71bfaeeb530ea4bbed7f20ba5ffe6ac6c638fef71fbbde747ea1c29"
+    },
+    "ed_cook_pulse_timer": {
+      "meshes": 2,
+      "sha256": "ea9e203adcde44d39188c593b5f87d6467bde235b1d253af8dae155a2a965071"
+    },
+    "ed_shirt_gilt_welcome": {
+      "meshes": 4,
+      "sha256": "be6ee1afe4b575d1d8758918d61fd56f2416a8c1e29fa64a1d05ef3039a63da3"
+    },
+    "ed_host_counterweight": {
+      "meshes": 2,
+      "sha256": "506ac0451f515a909ffc146dbc6acd6de41b1232f99d357ee4b53f95f292f3d9"
+    },
+    "ed_rush_hour_tool": {
+      "meshes": 1,
+      "sha256": "f6da88929cb15478b950394a0dadfc603540ff0510941832fd79c28b0b0db52c"
+    },
+    "ed_manager_rush_hour_shoes": {
+      "meshes": 2,
+      "sha256": "fc600d4333004b15341914d4f0afb2003c2fae1cbfe3d7b17de2a4ac65d95892"
+    },
+    "ed_manager_rush_hour_tin": {
+      "meshes": 1,
+      "sha256": "b370161351d6c73a61ecf86b4e2e1c4c2d35f7e4900b024a7f4c89e08cde804f"
+    },
+    "ed_carbon_copy_tool": {
+      "meshes": 1,
+      "sha256": "28ccef2f577ed6be46ed34653bc8e8320e57d22de4b0108da3dfae436be4241c"
+    },
+    "ed_owner_carbon_copy_shoes": {
+      "meshes": 2,
+      "sha256": "c84d932ddd5225c31f2ed063b3aedc05d0e0d5c21dc608835e6a6c861cb23d58"
+    },
+    "ed_owner_carbon_copy_tin": {
+      "meshes": 1,
+      "sha256": "abda0c2d72657cd842e4ca48690e867471cb0aa841f05defa84c1c10a4ce2bbc"
+    },
+    "ed_shirt_the_regular": {
+      "meshes": 4,
+      "sha256": "4b3118302c5168035dd4d23bdc137d656c7ee3132c1388fefd12aa789ea1008e"
+    },
+    "ed_server_the_regular_shoes": {
+      "meshes": 2,
+      "sha256": "a2affa59f0a180d3d9ac5a82236af68ce04b664041fce5de4ffefd21e2b85c8d"
+    },
+    "ed_server_the_regular_tin": {
+      "meshes": 1,
+      "sha256": "9d78e01b12ecb6ac4ec4a07d8ec43c228d84990329553b460c106a7bdb46242c"
+    },
+    "ed_high_tide_tool": {
+      "meshes": 1,
+      "sha256": "a811abfb90765c690bcb2a5a2705cfa61817688c31b917fe7a45900e6984027f"
+    },
+    "ed_dishwasher_high_tide_shoes": {
+      "meshes": 2,
+      "sha256": "eb66985346277c3dfaf139e764ae6dcd945c556e82a701c4c3abc4fc04443512"
+    },
+    "ed_dishwasher_high_tide_tin": {
+      "meshes": 1,
+      "sha256": "3ef7a59e56aae8d1aa64389075a80762cd0a18574072c005dfa009b73948d1b8"
+    },
+    "ed_tasting_flight_tool": {
+      "meshes": 1,
+      "sha256": "358f7830acc34a3daa8a24eb6314d851da52b4968a92c9f5e55ab41b9f75a9f0"
+    },
+    "ed_chef_tasting_flight_shoes": {
+      "meshes": 2,
+      "sha256": "f72b54f2dbef475c8bbebb035c5c3ccc127106a2c624f3357a24c72c9f96f994"
+    },
+    "ed_chef_tasting_flight_tin": {
+      "meshes": 1,
+      "sha256": "a2f42ff730c1c7788f615e5b8578141d254ee1ade81de9c98b19b2eab1081427"
+    },
+    "ed_on_the_line_tool": {
+      "meshes": 1,
+      "sha256": "54eda1f6605e6dc0d59c9116dbfb652a86316c903474f0dea1f1b81f7eef10e2"
+    },
+    "ed_cook_on_the_line_shoes": {
+      "meshes": 2,
+      "sha256": "a245a7a0eee24a77f5d362740212c9ca1356f184f67be7c57fb3c37b3871750e"
+    },
+    "ed_cook_on_the_line_tin": {
+      "meshes": 1,
+      "sha256": "cac98bbe6b00f0dc47cf965c9c221bc7707d0d7ec0ece05c72f8d04f69145adc"
+    },
+    "ed_gilt_welcome_tool": {
+      "meshes": 1,
+      "sha256": "7854de83b8a8aee98e41669248f1ac461b26035a5a4d61be43c3bae0cb9b6fc4"
+    },
+    "ed_host_busser_gilt_welcome_shoes": {
+      "meshes": 2,
+      "sha256": "172c3577f91d53c3a956711dc949c6058b302d3fa9c8add8bab095118fa0278e"
+    },
+    "ed_host_busser_gilt_welcome_tin": {
+      "meshes": 1,
+      "sha256": "46b74bd03eea67ae5149f7ece2ece2459a5d56f155b843c18c1b65566200d8f3"
+    },
+    "band_rush_hour_l": {
+      "meshes": 1,
+      "sha256": "9fc0e0ac8abfc8232877314112f87c1d3b5a4efbd4146c8b5d6c385913939f45"
+    },
+    "band_rush_hour_r": {
+      "meshes": 1,
+      "sha256": "5cb133c8923a078266497898830f0e07b40961dfb83533ba113cb7dc472b6f83"
+    },
+    "band_carbon_copy_l": {
+      "meshes": 1,
+      "sha256": "5c9eeb87afb6ca6e04d81751433abd518da80f639ba46d62b655dd8e6bd8a851"
+    },
+    "band_carbon_copy_r": {
+      "meshes": 1,
+      "sha256": "95ecdeba2057cf732b1ae7a5576957f85ef358cfb73c08bd17333ed183036820"
+    },
+    "band_the_regular_l": {
+      "meshes": 1,
+      "sha256": "ae7fc69bcf0fbcc10ff2fa65363b91535120e780ef72774d5a40316596a44ead"
+    },
+    "band_the_regular_r": {
+      "meshes": 1,
+      "sha256": "b9f503203c3b33a4911b2667a7f07c60bb27b2e166bc058bf9671e7baf557dae"
+    },
+    "band_high_tide_l": {
+      "meshes": 1,
+      "sha256": "e7fe46bd1e55f157c4db11d4a1312e96390ccb9b721b8227059b7be2e7ded2b7"
+    },
+    "band_high_tide_r": {
+      "meshes": 1,
+      "sha256": "fe08e479ffb8e928fc1c47103362273891c8aaf222d3e7ea549a693296009b9c"
+    },
+    "band_tasting_flight_l": {
+      "meshes": 1,
+      "sha256": "57e0bcccd6d541d6a7f5f6d60f5eaac1c06975a58ab6a7dd0fe002fcab275316"
+    },
+    "band_tasting_flight_r": {
+      "meshes": 1,
+      "sha256": "ee650f6298d6391e116cabf049bef731e5d0114de493e196001e35709f5dbc88"
+    },
+    "band_on_the_line_l": {
+      "meshes": 1,
+      "sha256": "52138ebbf157b585ad3fda4645017a6fab25fc9e317c73a8fb519d848f370919"
+    },
+    "band_on_the_line_r": {
+      "meshes": 1,
+      "sha256": "2a233ca137dd0e29436b3af7e26562a07c6d2b183903e4a40f5cda62ef4d2bb9"
+    },
+    "band_gilt_welcome_l": {
+      "meshes": 1,
+      "sha256": "76bd871859ab68faf3839d243a5a92f5602b6edb287289e880728700d90de14f"
+    },
+    "band_gilt_welcome_r": {
+      "meshes": 1,
+      "sha256": "c09724fb9af2517aa4bd793f40d8e960c195099d2adfa41eff45f41bf61145d0"
     }
   },
   "heads": [
@@ -352,5 +548,252 @@
     "hightop",
     "topknot"
   ],
-  "headScale": 1.16
+  "headScale": 1.16,
+  "editions": {
+    "rush-hour-shirt": {
+      "model": "ed_shirt_rush_hour",
+      "slot": "shirt",
+      "theme": "rush_hour",
+      "title": "Rush Hour Shirt",
+      "set": "Rush Hour"
+    },
+    "manager-clear-channel": {
+      "model": "ed_manager_clear_channel",
+      "slot": "shoes",
+      "theme": "clover",
+      "title": "Lucky Laces",
+      "set": ""
+    },
+    "carbon-copy-shirt": {
+      "model": "ed_shirt_carbon_copy",
+      "slot": "shirt",
+      "theme": "carbon_copy",
+      "title": "Carbon Copy Shirt",
+      "set": "Carbon Copy"
+    },
+    "owner-forecast-tablet": {
+      "model": "ed_owner_forecast_tablet",
+      "slot": "shoes",
+      "theme": "founder",
+      "title": "Founder's Oxfords",
+      "set": ""
+    },
+    "the-regular-tool": {
+      "model": "ed_the_regular_tool",
+      "slot": "tool",
+      "theme": "the_regular",
+      "title": "Regular\u2019s Drink Pad",
+      "set": "The Regular"
+    },
+    "server-orbit-tray": {
+      "model": "ed_server_orbit_tray",
+      "slot": "shoes",
+      "theme": "orbit",
+      "title": "Orbit Shoes",
+      "set": ""
+    },
+    "high-tide-shirt": {
+      "model": "ed_shirt_high_tide",
+      "slot": "shirt",
+      "theme": "high_tide",
+      "title": "High Tide Shirt",
+      "set": "High Tide"
+    },
+    "dish-turbine-nozzle": {
+      "model": "ed_dish_turbine_nozzle",
+      "slot": "shoes",
+      "theme": "turbine",
+      "title": "Turbine Shoes",
+      "set": ""
+    },
+    "tasting-flight-shirt": {
+      "model": "ed_shirt_tasting_flight",
+      "slot": "shirt",
+      "theme": "tasting_flight",
+      "title": "Sampler\u2019s Jacket",
+      "set": "Tasting Flight"
+    },
+    "chef-pinpoint-probe": {
+      "model": "ed_chef_pinpoint_probe",
+      "slot": "shoes",
+      "theme": "penny",
+      "title": "Lucky Penny Loafers",
+      "set": ""
+    },
+    "on-the-line-shirt": {
+      "model": "ed_shirt_on_the_line",
+      "slot": "shirt",
+      "theme": "on_the_line",
+      "title": "Line Cook\u2019s Shirt",
+      "set": "On the Line"
+    },
+    "cook-pulse-timer": {
+      "model": "ed_cook_pulse_timer",
+      "slot": "shoes",
+      "theme": "streak",
+      "title": "Hot Streak Sneakers",
+      "set": ""
+    },
+    "gilt-welcome-shirt": {
+      "model": "ed_shirt_gilt_welcome",
+      "slot": "shirt",
+      "theme": "gilt_welcome",
+      "title": "Gilt Welcome Shirt",
+      "set": "Gilt Welcome"
+    },
+    "host-counterweight": {
+      "model": "ed_host_counterweight",
+      "slot": "shoes",
+      "theme": "cloud",
+      "title": "Cloudstep Shoes",
+      "set": ""
+    },
+    "rush-hour-tool": {
+      "model": "ed_rush_hour_tool",
+      "slot": "tool",
+      "theme": "rush_hour",
+      "title": "Rush Hour Radio",
+      "set": "Rush Hour"
+    },
+    "manager-rush-hour-shoes": {
+      "model": "ed_manager_rush_hour_shoes",
+      "slot": "shoes",
+      "theme": "rush_hour",
+      "title": "Rush Hour Wingtips",
+      "set": "Rush Hour"
+    },
+    "manager-rush-hour-tin": {
+      "model": "ed_manager_rush_hour_tin",
+      "slot": "charm",
+      "theme": "rush_hour",
+      "title": "Rush Hour Token",
+      "set": "Rush Hour"
+    },
+    "carbon-copy-tool": {
+      "model": "ed_carbon_copy_tool",
+      "slot": "tool",
+      "theme": "carbon_copy",
+      "title": "Carbon Calculator",
+      "set": "Carbon Copy"
+    },
+    "owner-carbon-copy-shoes": {
+      "model": "ed_owner_carbon_copy_shoes",
+      "slot": "shoes",
+      "theme": "carbon_copy",
+      "title": "Carbon Copy Brogues",
+      "set": "Carbon Copy"
+    },
+    "owner-carbon-copy-tin": {
+      "model": "ed_owner_carbon_copy_tin",
+      "slot": "charm",
+      "theme": "carbon_copy",
+      "title": "Carbon Copy Seal",
+      "set": "Carbon Copy"
+    },
+    "the-regular-shirt": {
+      "model": "ed_shirt_the_regular",
+      "slot": "shirt",
+      "theme": "the_regular",
+      "title": "Regular\u2019s Shirt",
+      "set": "The Regular"
+    },
+    "server-the-regular-shoes": {
+      "model": "ed_server_the_regular_shoes",
+      "slot": "shoes",
+      "theme": "the_regular",
+      "title": "Regular\u2019s Low Tops",
+      "set": "The Regular"
+    },
+    "server-the-regular-tin": {
+      "model": "ed_server_the_regular_tin",
+      "slot": "charm",
+      "theme": "the_regular",
+      "title": "Regular\u2019s First Tip",
+      "set": "The Regular"
+    },
+    "high-tide-tool": {
+      "model": "ed_high_tide_tool",
+      "slot": "tool",
+      "theme": "high_tide",
+      "title": "High Tide Sprayer",
+      "set": "High Tide"
+    },
+    "dishwasher-high-tide-shoes": {
+      "model": "ed_dishwasher_high_tide_shoes",
+      "slot": "shoes",
+      "theme": "high_tide",
+      "title": "High Tide Clogs",
+      "set": "High Tide"
+    },
+    "dishwasher-high-tide-tin": {
+      "model": "ed_dishwasher_high_tide_tin",
+      "slot": "charm",
+      "theme": "high_tide",
+      "title": "High Tide Shell",
+      "set": "High Tide"
+    },
+    "tasting-flight-tool": {
+      "model": "ed_tasting_flight_tool",
+      "slot": "tool",
+      "theme": "tasting_flight",
+      "title": "Sampler\u2019s Tweezers",
+      "set": "Tasting Flight"
+    },
+    "chef-tasting-flight-shoes": {
+      "model": "ed_chef_tasting_flight_shoes",
+      "slot": "shoes",
+      "theme": "tasting_flight",
+      "title": "Sampler\u2019s Oxfords",
+      "set": "Tasting Flight"
+    },
+    "chef-tasting-flight-tin": {
+      "model": "ed_chef_tasting_flight_tin",
+      "slot": "charm",
+      "theme": "tasting_flight",
+      "title": "Sampler\u2019s Medal",
+      "set": "Tasting Flight"
+    },
+    "on-the-line-tool": {
+      "model": "ed_on_the_line_tool",
+      "slot": "tool",
+      "theme": "on_the_line",
+      "title": "Line Cook\u2019s Turner",
+      "set": "On the Line"
+    },
+    "cook-on-the-line-shoes": {
+      "model": "ed_cook_on_the_line_shoes",
+      "slot": "shoes",
+      "theme": "on_the_line",
+      "title": "Line Cook\u2019s High Tops",
+      "set": "On the Line"
+    },
+    "cook-on-the-line-tin": {
+      "model": "ed_cook_on_the_line_tin",
+      "slot": "charm",
+      "theme": "on_the_line",
+      "title": "Line Cook\u2019s Matchbook",
+      "set": "On the Line"
+    },
+    "gilt-welcome-tool": {
+      "model": "ed_gilt_welcome_tool",
+      "slot": "tool",
+      "theme": "gilt_welcome",
+      "title": "Gilt Seating Tablet",
+      "set": "Gilt Welcome"
+    },
+    "host-busser-gilt-welcome-shoes": {
+      "model": "ed_host_busser_gilt_welcome_shoes",
+      "slot": "shoes",
+      "theme": "gilt_welcome",
+      "title": "Gilt Welcome Slippers",
+      "set": "Gilt Welcome"
+    },
+    "host-busser-gilt-welcome-tin": {
+      "model": "ed_host_busser_gilt_welcome_tin",
+      "slot": "charm",
+      "theme": "gilt_welcome",
+      "title": "Gilt Welcome Charm",
+      "set": "Gilt Welcome"
+    }
+  }
 }

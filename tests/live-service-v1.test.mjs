@@ -49,7 +49,7 @@ test("presence includes only the active role's visible gear, and removes it on u
   } finally { db.close(); }
 });
 
-test("a limited edition keeps its own gameplay ID and bonus while wearing the compatible model",t=>{
+test("a limited edition keeps its own model ID in shift snapshots and pays its own bonus",t=>{
   const {registry, db, live, account, shift}=fixture();
   t.after(()=>{live.stop();db.close()});
   const roleId="server",itemId="server-orbit-tray",slotId="server-attire";
@@ -58,7 +58,7 @@ test("a limited edition keeps its own gameplay ID and bonus while wearing the co
   equipInventoryItem(db,registry,account,{itemId,roleId,slotId});
   const {snapshot}=live.join(account,shift.id,{kind:"employee",roleId});
   const wearer=snapshot.presences.find(p=>p.characterId===account.characterId);
-  assert.deepEqual(wearer.equippedItemIds,["compression-service-shoes"]);
+  assert.deepEqual(wearer.equippedItemIds,[itemId]);
   assert.equal(getInventoryState(db,account).loadouts[0].itemId,itemId);
   const task=snapshot.tasks.find(task=>task.ownerRoleId===roleId);
   const step=live.handleCommand(account,{id:randomUUID(),type:"task.action",shiftId:shift.id,

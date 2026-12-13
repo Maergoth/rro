@@ -36,11 +36,11 @@ try {
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
     .run(randomUUID(),worker,house.id,house.region_id,"server",Date.now());
   const shift=live.openShift(house.id,null).id;
-  // A seated party creates no dirty plates. Simulate the workload from 16
-  // delivered covers, enough to fill the bin, spill and report a clog.
+  // A seated party creates no dirty plates. Simulate delivered covers
+  // and a final guest reporting a clog through the host.
   assert.equal(db.prepare("SELECT dishes FROM shift_cleanup WHERE shift_id=?").get(shift).dishes,0);
-  addCovers(db,shift,16);
-  live.refillCleanup(shift);
+  addCovers(db,shift,64);
+  live.refillCleanup(shift,db.prepare("SELECT id FROM parties WHERE service_shift_id=? LIMIT 1").get(shift).id);
   // Keep the fixture's mess in place while the first client loads its
   // models. The station worker would otherwise clear it before first paint.
   const advanceNPC=live.simulateNpc.bind(live);

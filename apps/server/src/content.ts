@@ -136,7 +136,7 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
   for (const item of roleEquipmentCatalog.items) {
     if (!item.id || !item.name || !item.iconId) throw new Error("Role-equipment items require stable ids, names, and iconIds.");
     if (!/^[a-z0-9][a-z0-9.-]*$/.test(item.iconId)) throw new Error(`${item.id} has an invalid stable iconId.`);
-    if (!item.lootOnly && iconIds.has(item.iconId)) throw new Error(`Duplicate role-equipment iconId ${item.iconId}.`);
+    if (!item.edition && iconIds.has(item.iconId)) throw new Error(`Duplicate role-equipment iconId ${item.iconId}.`);
     iconIds.add(item.iconId);
     if (item.kind !== "equipment" && item.kind !== "consumable") throw new Error(`${item.id} has an invalid role-equipment kind.`);
     if (!["basic", "professional", "specialist", "premium"].includes(item.qualityTier)) throw new Error(`${item.id} has an invalid quality tier.`);

@@ -104,7 +104,13 @@ test("the first click wins the greeting, the server doing most steps keeps the t
   const prior=cash(a),other=cash(b);
   assert.deepEqual(tips(a),none,"payment waits for departure");
   const review=()=>db.prepare("SELECT dimensions_json FROM restaurant_reviews WHERE party_id=?").get(id);
-  for(let n=0;n<22 && !review();n++)live.simulateNpc(shift);
+  for(let n=0;n<22 && !review();n++){
+    const pause=db.prepare("SELECT created_at FROM service_tasks WHERE party_id=? AND state='dining'").get(id);
+    if(pause){
+      t.mock.timers.tick(pause.created_at-Date.now());
+      live.tick();
+    }else live.simulateNpc(shift);
+  }
   assert.ok(review(),"the NPC crew should finish the visit");
   const {service,food}=JSON.parse(review().dimensions_json);
   const rate=Math.round((.75*service+.25*food-1)*5);

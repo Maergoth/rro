@@ -6,8 +6,8 @@ import {assertOffClock} from "./style-shop.js";
 import {editionPreview} from "./gear-stats.js";
 import {ApiError,type AuthenticatedAccount,type Database,type RoleEquipmentDefinition} from "./types.js";
 
-// Cycle seven themes and five offers independently. Each role sees its
-// four set pieces and one standalone orange exactly once every 35 days.
+// Seven themes, each with three personal set pieces and one standalone
+// orange. House equipment stays in the supply closet throughout the 28 days.
 function featuredItem(reg:ContentRegistry,day:number) {
   const themes=new Map<string,RoleEquipmentDefinition[]>();
   for(const item of reg.content.roleEquipment.items){

@@ -34,7 +34,7 @@ test("the role-equipment catalog has durable icon identities and broad role cove
   const baseRoles = registry.content.roles.filter((role) => role.kind === "base");
   assert.equal(catalog.schemaVersion, 1);
   assert.equal(catalog.items.length, 80);
-  const stock=catalog.items.filter(item=>!item.lootOnly);
+  const stock=catalog.items.filter(item=>!item.edition);
   assert.equal(stock.length,45);
   assert.equal(stock.filter(item=>!item.restaurantOnly).length,6);
   assert.equal(new Set(stock.map((item) => item.iconId)).size, stock.length);
@@ -67,7 +67,7 @@ test("the role-equipment catalog has durable icon identities and broad role cove
       continue;
     }
     for (const [role, stats] of Object.entries(item.roleStats)) {
-      const expected=item.lootOnly?{purple:22,orange:30}[item.rarity]:bonuses[item.qualityTier];
+      const expected=item.edition?{purple:22,orange:30}[item.rarity]:bonuses[item.qualityTier];
       assert.deepEqual(Object.values(stats), [expected]);
       assert.ok(registry.roleById.get(role).attributeWeights[Object.keys(stats)[0]] > 0, item.id + " affects " + role);
     }
@@ -100,7 +100,7 @@ test("the closet never enters a personal sale, reward, loadout, consumable queue
   ]);
   assert.deepEqual(catalog.roleSlots.dishwasher,["dish-protective","dish-utility"]);
   const tools=reg.content.roleEquipment.items.filter(item=>item.restaurantOnly);
-  assert.equal(tools.length,39);
+  assert.equal(tools.length,46);
   for (const item of tools) {
     const itemId=item.id,roleId=item.allowedRoleIds[0];
     const body={itemId,roleId,slotId:item.equipSlots[0]??"ignored",restaurantOnly:false};
@@ -165,7 +165,7 @@ test("limited edition spares cost the offer price and monthly upkeep for each co
     assert.deepEqual(gearForAction(db,registry,id,roleId).stats,{});
     assert.equal(costs(),monthly+2*item.monthlyCents);
   }
-  assert.equal(catalog().length,41);
+  assert.equal(catalog().length,34);
   const events=db.prepare("SELECT * FROM character_inventory_events WHERE action='purchase'").all();
   assert.equal(events.length,rewards.length*2);
   for(const event of events) {

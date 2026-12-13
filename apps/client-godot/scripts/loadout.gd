@@ -191,7 +191,7 @@ func bag() -> void:
 	for slot_id in slots:
 		var outfit: bool=slot_id in ["top","legs"]
 		var shoes: bool=shop.goods.any(func(product):return product.category=="footwear" and slot_id in product.equipSlots)
-		var slot_name: String={"top":"Shirt","legs":"Trousers"}.get(slot_id,"Shoes" if shoes else "Pocket")
+		var slot_name: String={"top":"Base shirt","legs":"Trousers"}.get(slot_id,"Shoes" if shoes else "Pocket")
 		var equipped := {}
 		if outfit:
 			for item in state.catalog:
@@ -352,6 +352,7 @@ func category(item: Dictionary) -> String:
 		if item.slot=="socks":return "Footwear"
 		if item.slot in ["cream","scent"]:return "Grooming"
 		return "Accessories"
+	if item.category=="shirt":return "Clothing"
 	return "Footwear" if item.category=="footwear" else "Pocket"
 
 func item_name(item: Dictionary) -> String:

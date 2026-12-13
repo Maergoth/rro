@@ -131,6 +131,10 @@ test("NPC closets seed durable tools once, excluding personal gear and consumabl
   assert.equal(entry(worker).available,1);
   assert.equal(entry(manager).total,1);
   assert.equal(entry(worker,soap).total,0);
+  assert.equal(entry(worker,"high-tide-tool").total,0);
+  assert.throws(()=>act(worker,"buy","high-tide-tool"),{status:403});
+  act(manager,"buy","high-tide-tool");
+  assert.equal(entry(worker,"high-tide-tool").available,1);
   assert.equal(entry(worker,"server-palate-mints"),undefined);
   act(worker,"borrow");
   assert.equal(entry(manager).available,0);

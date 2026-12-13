@@ -8,25 +8,35 @@ globalThis.window = {};
 await import("../../artwork/directory-data.js");
 const entries = window.DIRECTORY.rows.filter(r => /^[FIBC]/.test(r.code) ||
   (r.code.startsWith("P") && Number(r.code.slice(1)) <= 36));
-// Limited editions reuse an existing wearable mesh and are checked as aliases.
-const rows = entries.filter(r => !r.artId || r.artId===r.id);
-for(const entry of entries.filter(r=>r.artId && r.artId!==r.id)){
-  const source=rows.find(r=>r.id===entry.artId && r.img===entry.img);
-  assert.ok(source,entry.id);
-  if(entry.mount==="Pelvis"){
-    assert.equal(source.code,"I008");
-    assert.equal(source.id,"manager-morale-candy-tin");
-    assert.equal(entry.fields.Inventory.Slot,"Keepsake");
-  }else assert.ok(source.wear,entry.id);
-}
 const root = "artwork/3d/models";
 const read = f => JSON.parse(readFileSync(f, "utf8"));
+const sha = b => createHash("sha256").update(b).digest("hex");
+// The studio catalog owns the original items. Limited editions are skinned
+// wardrobe parts, identified by the purchased item ID across both clients.
+const rows = entries.filter(r => !r.model);
+const limited = entries.filter(r => r.model);
+const bindings = read("artwork/3d/wardrobe/index.json").editions;
+const icons = new Set();
+assert.deepEqual(limited.map(r=>r.id).sort(),Object.keys(bindings).sort());
+for (const entry of limited) {
+  const binding=bindings[entry.id];
+  assert.ok(rows.some(r=>r.id===entry.artId && r.kind==="Inventory"),entry.id);
+  assert.equal(entry.model,binding.model,entry.id);
+  assert.equal(entry.name,binding.title,entry.id);
+  assert.equal(entry.family??"",binding.set,entry.id);
+  assert.equal(entry.fields.Inventory.Slot,{shirt:"Shirt",tool:"House tool",shoes:"Shoes",charm:"Emblem"}[binding.slot],entry.id);
+  assert.equal(entry.img,"artwork/3d/wardrobe/"+entry.id+".webp");
+  const image=readFileSync(entry.img);
+  assert.equal(image.toString("ascii",8,12),"WEBP",entry.id);
+  const hash=sha(image);
+  assert.ok(!icons.has(hash),entry.id+" reuses another edition's artwork");
+  icons.add(hash);
+}
 const {models, fps, cellsToMetres, palettes} = read(join(root, "catalog.json"));
 const {furniture, roleItems} = read("planning/art-production.json");
 const expected = new Map(rows.flatMap(r => r.code.startsWith("F")
   ? [[r.code, r], [r.code + "-alt", r]] : [[r.code, r]]));
 expected.set("T001",{code:"T001",id:"kitchen-tongs",kind:"Inventory",name:"Kitchen Tongs"});
-const sha = b => createHash("sha256").update(b).digest("hex");
 const glbs = readdirSync(root, {recursive: true}).filter(p => p.endsWith(".glb"));
 const files = new Set(glbs.map(f => f.replaceAll("\\", "/")));
 const bodies = [], mounts = new Set(), buffers = new Map();
@@ -106,7 +116,28 @@ console.log("3D library verified", {models: models.length, rigs: bodies.length, 
 const partsDir = "artwork/3d/wardrobe";
 const kit = read(join(partsDir, "index.json"));
 const parts = Object.keys(kit.parts);
-assert.equal(parts.length,69);
+const rewards=read("packages/game-data/core/role-equipment.json").shiftRewards;
+assert.deepEqual(Object.keys(kit.editions).sort(),rewards.map(r=>r.id).sort());
+const signatures=new Set();
+for(const item of rewards){
+  const model=kit.editions[item.id];
+  assert.equal(model.title,item.name);
+  assert.equal(model.set,item.setId?rewards.find(r=>r.setId===item.setId && r.setName).setName:"");
+  assert.equal(kit.parts[model.model].meshes,model.slot==="shoes"?2:model.slot==="shirt"?4:1);
+  if(item.setName)for(const side of ["l","r"])assert.ok(kit.parts["band_"+model.theme+"_"+side]);
+  const data=readFileSync(join(partsDir,model.model+".glb"));
+  const doc=JSON.parse(data.toString("utf8",20,20+data.readUInt32LE(12)));
+  const start=28+data.readUInt32LE(12);
+  // Compare positions rather than the material names or JSON headers.
+  const points=doc.meshes.flatMap(m=>m.primitives.map(p=>{
+    const a=doc.accessors[p.attributes.POSITION],v=doc.bufferViews[a.bufferView];
+    const off=start+(v.byteOffset||0)+(a.byteOffset||0);
+    return data.subarray(off,off+a.count*12);
+  }));
+  signatures.add(sha(Buffer.concat(points)));
+}
+assert.equal(signatures.size,35,"every Epic and Legendary needs its own geometry");
+assert.equal(parts.length,69+35+14);
 assert.ok(["clogs","work_sneakers","socks","compression_socks","bracelet","pocket_timer","memo","crosswords"].every(k=>parts.includes(k)));
 assert.equal(new Set(kit.heads).size,20);
 assert.equal(new Set(kit.hair).size,20);
@@ -128,7 +159,7 @@ for(const id of parts) {
     assert.ok(doc.materials.find(m=>m.name==="portrait_"+id)?.pbrMetallicRoughness.baseColorTexture,id);
     assert.ok(doc.images.length===1 && doc.images[0].bufferView!=null,id+" missing packed UV paint");
   }
-  if(["oxford","oxford_front","denim","denim_front","chef","chef_front","bib"].includes(id)){
+  if(["oxford","oxford_front","denim","denim_front","chef","chef_front","bib"].includes(id) || id.startsWith("ed_shirt_")){
     assert.ok(doc.meshes.every(m=>m.extras.targetNames.includes("Broad")),id);
   }
   const skin=doc.skins[0];

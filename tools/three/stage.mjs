@@ -15,6 +15,11 @@ for(const f of ["library.gd","work.gd","motion.gd"]){
   if(!fs.existsSync(target)||script!==fs.readFileSync(target,"utf8")) fs.writeFileSync(target,script);
 }
 const wardrobe = JSON.parse(fs.readFileSync(path.join(from,"wardrobe/index.json"),"utf8"));
+fs.writeFileSync(path.join(dest,"data/editions.json"),JSON.stringify({editions:wardrobe.editions}));
+for(const id of Object.keys(wardrobe.editions)){
+  const icon=path.join(from,"wardrobe",id+".webp");
+  if(fs.existsSync(icon))fs.copyFileSync(icon,path.join(dest,"data","icon-"+id+".bin"));
+}
 for (const [id,part] of Object.entries(wardrobe.parts)) {
   assert.match(id,/^[a-z0-9_]+$/);
   const source=path.join(from,"wardrobe",id+".glb");
@@ -44,6 +49,7 @@ for (const name of ["supplier","wardrobe","appearance","look_render","atelier","
     .replaceAll(/res:\/\/([a-z_]+\.gd)/g,"res://runtime3d/$1")
     .replaceAll("res://operations/index.json","res://runtime3d/data/supply.json")
     .replaceAll("res://operations/%s.glb","res://runtime3d/data/supply-%s.bin")
+    .replaceAll("res://wardrobe/index.json","res://runtime3d/data/editions.json")
     .replaceAll("res://wardrobe/%s.glb","res://runtime3d/data/wear-%s.bin")
     .replaceAll("res://models/furniture/F048-craftsman-cafe-two-top.glb","res://runtime3d/data/F048.bin");
   fs.writeFileSync(path.join(dest,name+".gd"),script);

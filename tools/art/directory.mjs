@@ -37,6 +37,11 @@ for(const o of objects){
 }
 const roleMap=new Map(core("roles").map(role=>[role.id,role]));
 const editions=core("role-equipment").shiftRewards;
+const wardrobe=read("artwork/3d/wardrobe/index");
+const iconPath=id=>"artwork/3d/wardrobe/"+id+".webp";
+const editionIcons=editions.map(i=>iconPath(i.id));
+const mounts={shirt:"Torso with pocket pen",tool:"Loan slot · belt",shoes:"Both feet",charm:"Belt"};
+assert.deepEqual(Object.keys(wardrobe.editions).sort(),editions.map(i=>i.id).sort());
 for(const [index,i] of compileWorkItems(items,editions).entries()){
   const consumable=i.kind==="consumable";
   const group=i.restaurantOnly?"Restaurant closet":i.lootOnly?"Limited editions":"Personal shop";
@@ -60,22 +65,31 @@ for(const [index,i] of compileWorkItems(items,editions).entries()){
     const [stat,value]=Object.entries(stats)[0];
     return [words(role),"+"+value+" "+words(stat)];
   }))};
+  const model=wardrobe.editions[i.id];
   if(i.edition){
     const e=i.edition;
+    assert.ok(model && wardrobe.parts[model.model] && mounts[model.slot],i.id);
+    assert.equal(model.title,i.name);
+    assert.ok(fs.existsSync(iconPath(i.id)),iconPath(i.id));
+    fields.Inventory.Worn=mounts[model.slot];
+    fields.Inventory.Slot=e.slotLabel;
     fields[e.setName??"Standalone edition"]={
       Activate:e.required===1?"Equip this item":"Equip any two different pieces",
       Special:e.special,Specialty:e.specialty,
-      ...(e.setName?{Pieces:e.members.map(m=>m.name).join(", ")}:{}),
+      ...(e.setName?{Pieces:e.members.map(m=>m.name).join(", "),
+        Tool:"Borrow from the supply closet during a shift. The restaurant pays for the tool.",
+        Cuffs:"Two pieces add one cuff. All four add a matching pair. Two different sets can share the two arms."}:{}),
       Limit:"Up to +8 quality per action across all active editions"
     };
   }
-  // The legacy 2D atlas only has a still for this tin. Its live model clips
-  // to the worker's belt using the wardrobe rig.
-  const belt=i.edition?.slotLabel==="Keepsake";
-  if(!consumable && !belt)assert.ok(characters.every(c=>c.gear.some(g=>g.id===i.artId)),i.id);
-  add({code:code("I",index+1),id:i.id,artId:i.artId,name:i.name,kind:"Inventory",group,price:i.priceCents,tier:words(i.restaurantOnly?i.qualityTier:i.rarity),
-    tag:words(i.category),roles:i.allowedRoleIds,img:i.icon,wear:!consumable&&!belt,...(belt?{mount:"Pelvis"}:{}),
-    note:i.description,fields,keys:[i.iconId,i.edition?.setName,...i.tags,...i.equipSlots].join(" ")});
+  // Try-on in the HTML viewer uses the original 2D uniform overlays.
+  // A limited edition has its own model render and can be fitted in game.
+  const wear=!consumable && !model;
+  if(wear)assert.ok(characters.every(c=>c.gear.some(g=>g.id===i.artId)),i.id);
+  add({code:code("I",index+1),id:i.id,artId:i.artId,name:i.name,kind:"Inventory",group,price:i.priceCents,tier:words(i.restaurantOnly && !i.edition?i.qualityTier:i.rarity),
+    tag:words(i.category),roles:i.allowedRoleIds,img:model?iconPath(i.id):i.icon,wear,
+    ...(model?{model:model.model,family:i.edition.setName??null}:{}),
+    note:i.description,fields,keys:[i.iconId,i.edition?.setName,...(model?[model.model,i.rarity==="purple"?"Epic":"Legendary"]:[]),...i.tags,...i.equipSlots].join(" ")});
 }
 function material(r,wall=false){
   const pct=v=>(v>0?"+":"")+v+"%";
@@ -117,12 +131,12 @@ for(const [i,path] of files.filter(f=>f.endsWith(".svg")).entries()){
     name:({"rro-mark":"Rush & Revenue mark","table-two":"Two-top","table-four":"Four-top"})[id]||words(id),note:"Original vector artwork from the overhead client.",keys:path});
 }
 // The first page samples the different departments. Catalog ordering remains available.
-const feature=["F057","F065","F111","I019","F229","F004","F048","F158","F007","I002","B008","C008","F203","F014","P015","F218","F015","F011","F227","I017","F073","F082","F030","F228"];
+const feature=["F057","F065","F111","I019","I057","F004","F048","I052","F007","I002","B008","C008","F203","F014","P015","I080","F015","F011","F227","I017","F073","I050","F030","F228"];
 const data={rows,characters,palettes,roles:Object.keys(roles),feature};
 assert.equal(new Set(rows.map(x=>x.code)).size,430+editions.length);
 const paths=new Set(rows.flatMap(x=>[x.img,x.top,...(x.views||[]),...(x.alt||[])]).filter(Boolean));
 for(const c of characters)for(const v of [...c.uniforms,...c.gear].flatMap(x=>x.views))if(v)paths.add(v[0]);
-assert.deepEqual([...paths].sort(),files);
+assert.deepEqual([...paths].sort(),[...files,...editionIcons].sort());
 const encode=value=>JSON.stringify(value).replaceAll("<","\\u003c");
 const dataJS="window.DIRECTORY="+encode(data)+";\n";
 const src=name=>fs.readFileSync("artwork/directory"+name,"utf8").replaceAll("\r\n","\n");
@@ -131,6 +145,8 @@ else fs.writeFileSync("artwork/directory-data.js",dataJS);
 console.log("Directory covers",rows.length,"entries and",paths.size,"source files.");
 if(process.argv.includes("--pack")){
   const pictures=await previews();
+  // Wardrobe thumbnails are already WebP. Preserve the original alpha and edge detail.
+  for(const path of editionIcons)pictures[path]=fs.readFileSync(path).toString("base64");
   const html=src(".html").replace('<link rel="stylesheet" href="directory.css">',()=>"<style>"+src(".css")+"</style>")
     .replace('<script src="directory-data.js"></script>',()=>"<script>"+dataJS+"window.ART_PREVIEWS="+encode(pictures)+";</script>")
     .replace('<script src="directory.js"></script>',()=>"<script>"+src(".js")+"</script>");

@@ -148,7 +148,11 @@ guest complaints. Sort racks and waste by dragging each item to its slot.
 Each 100 XP earned in a skill gives one point for that skill alone.
 Spend it to raise a starter passive or learn a linked perk, up to rank 3.
 Player restaurants get five minutes of prep inside the booked shift.
-Equip tools or try a drill. The doors open automatically when prep ends.
+Stock the kitchen first. Fill cart for opening suggests 120 portions.
+Adjust it and choose Place order. The first order arrives immediately.
+The doors open after prep. New tables need available mains on the menu.
+Owners and managers can limit seating to three parties or pause arrivals
+while existing tables finish. Operating costs continue while paused.
 During prep on a one-hour booking the owner or an on-duty manager can
 confirm Training only. This keeps guests out for the entire hour. Each
 restaurant gets one such shift per New York calendar month. Operating
@@ -162,7 +166,12 @@ Choose your job at clock-in for 10% more character XP on that work.
 Covering another job earns regular XP. Skill XP follows the action.
 Match two different purple pieces from one four-piece set. Orange works
 alone. Both effects follow the activity, even when covering a teammate.
+Each set has a shirt with a pocket pen, shoes and an emblem. The owner or
+manager buys the matching tool in Closet. Borrow it to complete a pair.
+Right-click another player or open People to examine their outfit, rotate
+an item, send a private message or mute them. Chats end with the shift.
 Hours are whole hours of real time. Click or Tab to preview a ticket.
+An idle station can show a single offer. Preview cover leaves it open.
 Choose Cover to see other roles' open work. My role only hides it again.
 Only Start activity or Start cover takes it. Activate perks before step one.
 Act as soon as the next step appears. A short bar shows pending actions.
@@ -250,9 +259,10 @@ with zipfile.ZipFile(dest) as archive:
     assert archive.testzip() is None
     assert sum(s.endswith(".ogg") for s in archive.namelist())==25
     for feature in ["shift-loot","character-checkout","movement","commute-xp","world-shop","server-tips",
-                    "pantry","duty-xp","gear-stats","protein-stock","protein-prep","portions","rested-xp","practice-grill","egg-timer","shift-prep"]:
+                    "social","pantry","duty-xp","gear-stats","protein-stock","protein-prep","portions","rested-xp","practice-grill","egg-timer","shift-prep"]:
         assert base+"dist/server/"+feature+".js" in archive.namelist()
-    for screen in ["pantry_board","portion_board","portion_surface","protein_orders"]:
+    assert sum("/data/icon-" in s and s.endswith(".bin") for s in archive.namelist())==35
+    for screen in ["gear_view","social_panel","table_service","pantry_board","portion_board","portion_surface","protein_orders"]:
         assert base+"apps/client-godot/scripts/"+screen+".gd" in archive.namelist()
     assert sum(s.endswith(".bin") for s in archive.namelist())>930
 digest=hashlib.sha256(dest.read_bytes()).hexdigest()

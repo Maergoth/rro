@@ -12,6 +12,7 @@ var menu_button: Button
 var info: Label
 var balance: Label
 var scroll_y:=0
+var held_tool:=false
 var training_shift:=""
 var training_table:=""
 var reservation_requested:=false
@@ -152,6 +153,38 @@ func timer_row(list: VBoxContainer) -> void:
 		actions["buy-"+timer.id]=buy
 		label(shared,Rect2(865,59,228,31),"$%.2f / month"%(timer.monthlyCents/100.),15,MID,650,CENTER)
 
+# A single checked-out tool goes in the temporary work bag. Show the
+# restaurant's stock separately from this worker's actual set progress.
+func edition_row(list: VBoxContainer,item: Dictionary,copies: Dictionary) -> void:
+	var ed: Dictionary=item.edition
+	var tint:=Gear.tint(item)
+	var tile:=panel(list,Rect2(0,0,1114,167),Color("f3edfc"),22)
+	tile.custom_minimum_size=Vector2(1114,167)
+	var count:=int(copies.setPieces)
+	var effect: String="Set active" if copies.setActive else ("Borrow to activate" if count==1 and not copies.mine else "Match any two")
+	Gear.icon(tile,item,Rect2(13,18,116,116))
+	label(tile,Rect2(144,7,552,35),item.name+"   ·   Epic",22,tint,810)
+	label(tile,Rect2(144,44,552,26),Gear.bonus(item,role_id)+"   ·   "+Gear.role(role_id),17,SEA,720)
+	label(tile,Rect2(144,79,568,25),"%s   ·   %d / 4   ·   %s"%[ed.setName,count,effect],17,tint,800)
+	label(tile,Rect2(144,106,551,23),ed.special,16,BLUE,650)
+	label(tile,Rect2(144,130,551,23),ed.specialty,16,BLUE,650)
+	var state: String="In your work bag" if copies.mine else "%d / %d available"%[copies.available,copies.total]
+	label(tile,Rect2(708,10,197,35),state,17,BLUE,770,CENTER)
+	var take:=button(tile,Rect2(723,52,167,54),"Return" if copies.mine else "Swap" if held_tool else "Borrow",request.bind("return" if copies.mine else "borrow",item.id),AMBER if copies.mine else LIME)
+	take.disabled=not copies.mine and copies.available==0
+	take.tooltip_text="Uses your one work bag slot. Returns to the closet when you clock out."
+	actions[item.id]=take
+	var who:=label(tile,Rect2(710,111,192,36),", ".join(copies.holders) if copies.holders else "On shelf" if copies.total else "Out of stock",16,MID,630,CENTER)
+	who.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	if stock.manage:
+		var buy:=button(tile,Rect2(909,52,188,54),"Buy   "+money(item.priceCents),request.bind("buy",item.id),WHITE,BLUE,17)
+		buy.disabled=stock.treasuryCents<item.priceCents
+		buy.tooltip_text="Buy a copy for the restaurant with restaurant funds."
+		label(tile,Rect2(902,110,200,35),"$%.2f / month"%(item.monthlyCents/100.),15,MID,650,CENTER)
+		actions["buy-"+item.id]=buy
+	else:
+		label(tile,Rect2(900,41,206,86),"Supplied by the\nowner or manager",16,MID,700,CENTER)
+
 func refresh_stock() -> void:
 	if is_instance_valid(shelf):
 		shelf.hide()
@@ -166,8 +199,9 @@ func refresh_stock() -> void:
 	actions.clear()
 	for key in tabs:UI.skin(tabs[key],LIME if key==role_id else PALE,Color.TRANSPARENT,AMBER,24)
 	if stock.manage:balance.text="Restaurant funds    "+money(stock.treasuryCents)
-	timer_row(list)
+	held_tool=stock.stock.any(func(row):return row.mine)
 	var held:=""
+	var ordinary: Array=[]
 	for item in data.content.roleEquipment.items:
 		if not item.get("restaurantOnly",false):continue
 		var index: int=stock.stock.find_custom(func(entry):return entry.id==item.id)
@@ -175,6 +209,12 @@ func refresh_stock() -> void:
 		var copies: Dictionary=stock.stock[index]
 		if copies.mine:held=item.name
 		if role_id not in item.allowedRoleIds:continue
+		if item.get("edition"):edition_row(list,item,copies)
+		else:ordinary.append([item,copies])
+	timer_row(list)
+	for entry in ordinary:
+		var item: Dictionary=entry[0]
+		var copies: Dictionary=entry[1]
 		var tile:=panel(list,Rect2(0,0,1114,108),Color("dbf6e9") if copies.mine else PALE,22)
 		tile.custom_minimum_size=Vector2(1114,108)
 		Gear.icon(tile,item,Rect2(15,12,84,84))
@@ -192,6 +232,6 @@ func refresh_stock() -> void:
 			buy.disabled=stock.treasuryCents<item.priceCents
 			label(tile,Rect2(905,65,196,31),"$%.2f / month"%(item.monthlyCents/100.),15,MID,650,CENTER)
 			actions["buy-"+item.id]=buy
-	info.text=("Equipped   ·   "+held+"     /     Choose another to swap." if held else "Equip one tool. It helps while you work that duty and returns when you clock out.")
+	info.text=("Work bag   ·   1 / 1     ·     "+held+"     ·     Returns at clock-out" if held else "Work bag   ·   0 / 1     ·     Borrow one tool for your shift. It returns at clock-out.")
 	rows.set_deferred("scroll_vertical",scroll_y)
 	rows.get_v_scroll_bar().value_changed.connect(func(v: float):scroll_y=int(v))

@@ -8,7 +8,7 @@ import {buyStartingCar,requireStartingCar,startingCar,previewCars,previewNewCars
 import {checkout, draftRevision, nextLineupSeed} from "./character-checkout.js";
 import {assertCanShop, assertStyleOwnership, changeStyle, styleShop} from "./style-shop.js";
 import { restaurantMenu, setMenu, menuDraft } from "./menu.js";
-import { orderProteins, proteinStock } from "./protein-stock.js";
+import { orderProteins, proteinStock, starterBasket } from "./protein-stock.js";
 import {audience,forecast} from "./menu-demand.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -352,7 +352,11 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res,201,live.openShift(decodeURIComponent(match[1]!),account,1,body.hours??1));
       }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/proteins$/);
-      if (method==="GET" && match) return send(res,200,proteinStock(db,decodeURIComponent(match[1]!),account.characterId));
+      if (method==="GET" && match) {
+        const info=proteinStock(db,decodeURIComponent(match[1]!),account.characterId);
+        return send(res,200,info.firstOrder && info.eligible
+          ? {...info,starterBasket:starterBasket(db,registry,info.restaurantId)} : info);
+      }
       if (method==="POST" && match) return send(res,200,orderProteins(db,decodeURIComponent(match[1]!),account.characterId,await readBody(req)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/menu\/preview$/);
       if (method==="POST" && match) {

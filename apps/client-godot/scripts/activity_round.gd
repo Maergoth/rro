@@ -12,18 +12,12 @@ const URGENCY={
 	"Glancing around":1,"Looking for service":2,"Waving":3,"Still waiting":4,
 	"Coming up":1,"Due now":2,"Behind":3
 }
-const CLEANUP={
-	"dishes":"Wash a load to clear the backlog.",
-	"trash":"Better scores clear more waste.",
-	"spills":"Clear a spill to ease kitchen pressure.",
-	"maintenance":"Restore the washer to ease kitchen pressure."
-}
 const TITLES={
 	"seat":"Find a table","reset":"Clear the table","order":"Take the order","tray":"Load the tray",
 	"pour":"Bartender · Mix a drink","scrub":"Wash the dishes","rack":"Sort the rack","prep":"Prep the order",
 	"sear":"Work the grill","inspect":"Plate the order","staff":"Call for help","dispatch":"Direct the rush",
 	"invoice":"Check the delivery","budget":"Plan an upgrade",
-	"spill":"Mop a spill","maintenance":"Fix the washer","trash":"Sort the trash"
+	"spill":"Mop a spill","maintenance":"Maintenance","trash":"Sort the trash"
 }
 var game
 var task_id: String
@@ -67,6 +61,15 @@ static func make_station(kind: String) -> Control:
 	elif kind in ["trash","maintenance"]:file="cleanup_games"
 	return load("res://scripts/"+file+".gd").new()
 
+static func station_title(task: Dictionary) -> String:
+	if task.context.get("seating"):return "Seat the party"
+	if task.context.get("partySize"):
+		match task.activityId:
+			"server-two-bite-check":return "Two-bite check"
+			"server-dessert-check-read":return "Make room for dessert"
+			"server-split-payment":return "Settle the check"
+	return TITLES.get(task.get("challengeKind",""),task.label)
+
 func ticket_title(task: Dictionary) -> String:
 	var subtitle: String=task.ownerRoleId.capitalize()+"    /    "+str(task.label)
 	if task.context.get("menuId"):
@@ -89,7 +92,7 @@ func setup(host,task: Dictionary) -> void:
 	panel.add_theme_stylebox_override("panel",UI.box(WHITE,Color.TRANSPARENT,43))
 	UI.place(self,panel,Rect2(278,51,1044,798))
 	UI.mark(panel,task.ownerRoleId,39,36,51,SEA)
-	var heading: String=TITLES.get(task.get("challengeKind",""),task.label)
+	var heading:=station_title(task)
 	UI.text(panel,Rect2(111,20,620,53),heading,35,INK,850)
 	order_title=UI.text(panel,Rect2(113,69,622,35),ticket_title(task),18,SEA,720)
 	countdown=UI.text(panel,Rect2(548,19,208,56),"",22,SEA,850,CENTER)
@@ -389,19 +392,31 @@ func _browse_grill() -> void:
 		pick_panel.move_to_front()
 	sync_grill()
 
+static func cleanup_summary(task: Dictionary, work: Dictionary) -> String:
+	var queue: String=task.context.cleanup
+	var kind: String=task.get("challengeKind","")
+	var count:=int(work.get(queue,0))
+	if queue=="maintenance":
+		if task.context.get("damageReport"):return "Repair the damaged equipment."
+		if task.context.get("reporter"):return "%s reported a clogged drain."%task.context.reporter
+		return "Check the blocked drain."
+	if queue=="spills":return str(task.context.get("event","Mop the wet floor."))
+	var amount:="%d dirty dish%s"%[count,"" if count==1 else "es"] if queue=="dishes" else "%d waste item%s"%[count,"" if count==1 else "s"]
+	var limit:=int(work.get("capacity",{}).get(kind,0))
+	if limit and count>limit:amount+="   ·   Up to %d per load"%limit
+	return amount
+
 func wash_status() -> void:
 	var work: Dictionary=game.latest_snapshot.get("cleanup",{})
 	countdown.text=""
 	if work.is_empty() or not last_seen.context.get("cleanup"):return
-	var dishes:=int(work.dishes)
-	var spills:=int(work.spills)
-	result.text="%d dirty dish%s   ·   %d spill%s"%[dishes,"" if dishes==1 else "es",spills,"" if spills==1 else "s"]
-	if work.penalty>0:
-		result.text+="   ·   Kitchen backed up"
+	result.text=cleanup_summary(last_seen,work)
+	if work.penalty>0 and not work.perMinuteCents:
+		result.text+="   ·   Cook & Chef −%d"%work.penalty
 	if work.perMinuteCents>0:
 		effect.text="Overtime so far   $%.2f     ·     $%.2f per minute while %d on duty"%[work.overtimeCents/100.,work.perMinuteCents/100.,work.workers]
 	else:
-		effect.text="The kitchen slows down as dirty dishes and spills pile up." if not work.penalty else "The backlog is hurting the cooks’ work. Finish this load to help."
+		effect.text="A growing backlog lowers Cook and Chef scores." if not work.penalty else "Clear the backlog to restore Cook and Chef scores."
 
 func _process(_delta: float) -> void:
 	if not received or waiting or finished or not is_instance_valid(countdown):return
@@ -444,7 +459,7 @@ func display_step() -> void:
 	var challenge: Dictionary=last_seen.challenge
 	phase=int(last_seen.phaseIndex)
 	phase_actions=last_seen.phase.actions
-	workspace=make_station(challenge.kind)
+	workspace=preload("res://scripts/table_service.gd").new() if challenge.has("service") or challenge.has("seating") else make_station(challenge.kind)
 	UI.place(panel,workspace,Rect2(42,176,960,460))
 	if challenge.kind=="sear":
 		workspace.live_grill=true
@@ -463,7 +478,7 @@ func display_step() -> void:
 	effect.text=challenge.assist
 	if last_seen.rivalry:effect.text="Rival challenge   ·   "+effect.text
 	if phase==0:result.text="Complete the ticket for +%d skill XP."%(20 if last_seen.partyId else 10)
-	if phase==0 and last_seen.context.get("cleanup"):result.text=CLEANUP[last_seen.context.cleanup]+"    ·    +10 skill XP"
+	if phase==0 and last_seen.context.get("cleanup"):result.text=cleanup_summary(last_seen,game.latest_snapshot.get("cleanup",{}))
 	if phase==0 and last_seen.context.get("orderCents"):
 		result.text="Finish on time with no misses and average 70+ to earn the sale."
 	if phase==0 and last_seen.ownerRoleId==game.current_role_id:result.text+="    ·    +10% character XP"
@@ -557,6 +572,12 @@ func acknowledge(id: String, data: Dictionary) -> void:
 		countdown.text=""
 		risk.hide()
 		effect.text=Scores.reward(data) if data.has("personalXp") else "Ticket complete"
+		if data.has("cleared"):
+			var count:=int(data.cleared)
+			var labels:={"dishes":"dish washed" if count==1 else "dishes washed","trash":"waste item sorted" if count==1 else "waste items sorted","spills":"spill cleared","maintenance":"repair completed"}
+			effect.text+="\n%d %s"%[count,labels[last_seen.context.cleanup]]
+			if data.kitchenBefore>data.kitchenAfter and not game.latest_snapshot.get("cleanup",{}).get("perMinuteCents"):
+				effect.text+="   ·   Cook & Chef regain %d points"%int(data.kitchenBefore-data.kitchenAfter)
 		if data.get("handoff"):
 			var table: String=game.current_task_panel.table_names.get(last_seen.partyId,"Table")
 			effect.text+="    ·    "+table+"   /   "+data.handoff

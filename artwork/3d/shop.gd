@@ -80,11 +80,7 @@ func equipment() -> Array:
 	return selected
 
 func equipped_art() -> Array:
-	var selected:=equipment()
-	var art: Array=[]
-	for item in goods:
-		if item.id in selected:art.append(item.get("artId",item.id))
-	return art
+	return equipment()
 
 func owned(id: String) -> int:
 	for row in wallet.ownedItems:

@@ -3,6 +3,7 @@ import type {ContentRegistry} from "./content.js";
 import {ApiError,type Database} from "./types.js";
 import {timerSource} from "./burners.js";
 import {EGG_TIMER_ID} from "./work-gear.js";
+import {wornEditions} from "./gear-stats.js";
 
 // Each physical copy has one owner and at most one borrower. A worker can
 // carry one house tool alongside personal gear, including when covering.
@@ -22,7 +23,7 @@ export function closet(db:Database,reg:ContentRegistry,character:string,body:Rec
     // NPC operators supply a starter kit. Player restaurants start empty.
     if(presence.npc && !presence.owner && db.prepare("INSERT OR IGNORE INTO npc_closet VALUES (?)").run(house).changes){
       const insert=db.prepare("INSERT INTO house_stock(id,restaurant_id,item_id,acquired_at) VALUES(?,?,?,?)");
-      for(const item of stock)if(item.kind==="equipment")insert.run(newId("stock"),house,item.id,Date.now());
+      for(const item of stock)if(item.kind==="equipment" && !item.edition)insert.run(newId("stock"),house,item.id,Date.now());
     }
     const action=body.action??"list";
     const shared=action==="timer" || (action==="buy" && body.itemId===timer.id);
@@ -37,7 +38,6 @@ export function closet(db:Database,reg:ContentRegistry,character:string,body:Rec
       db.prepare("INSERT INTO house_stock(id,restaurant_id,item_id,acquired_at) VALUES(?,?,?,?)").run(serial,house,item.id,now);
       db.prepare(`INSERT INTO ledger_entries(id,restaurant_id,character_id,category,amount_cents,reference_type,reference_id,created_at)
         VALUES(?,?,?,'closet-purchase',?,'stock',?,?)`).run(newId("ledger"),house,character,-item.priceCents,serial,now);
-      if(shared)db.prepare("UPDATE service_shifts SET version=version+1 WHERE id=?").run(shift);
     }else if(action==="borrow" || action==="return"){
       if(!item)throw new ApiError(400,"Select restaurant equipment.");
       if(action==="return"){
@@ -53,6 +53,9 @@ export function closet(db:Database,reg:ContentRegistry,character:string,body:Rec
         db.prepare("UPDATE house_stock SET borrower=?,shift_id=? WHERE id=?").run(character,shift,unit.id!);
       }
     }else if(action!=="list")throw new ApiError(400,"Unknown closet action.");
+    if(action!=="list")db.prepare("UPDATE service_shifts SET version=version+1 WHERE id=?").run(shift);
+    const duty=String(presence.duty);
+    const equipped=wornEditions(db,reg,character,duty,shift).get(duty);
     const rows=db.prepare(`SELECT i.item_id itemId,c.name holder,i.borrower=? mine FROM house_stock i
       LEFT JOIN characters c ON c.id=i.borrower WHERE i.restaurant_id=? ORDER BY i.acquired_at`).all(character,house);
     return {manage,duty:presence.duty,treasuryCents:manage?db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(house)!.treasury_cents:null,
@@ -60,7 +63,9 @@ export function closet(db:Database,reg:ContentRegistry,character:string,body:Rec
       eggTimer:{id:timer.id,iconId:timer.iconId,priceCents:timer.priceCents,monthlyCents:timer.monthlyCents},
       stock:stock.map(item=>{
         const copies=rows.filter(r=>r.itemId===item.id);
+        const setPieces=item.edition?.members.filter(member=>equipped?.has(member.id)).length??0;
         return {id:item.id,available:copies.filter(row=>!row.holder).length,total:copies.length,
+          ...(item.edition?{setPieces,setActive:setPieces>=item.edition.required}:{}),
           holders:copies.filter(row=>row.holder).map(row=>row.holder),mine:copies.some(row=>row.mine)};
       })};
   });

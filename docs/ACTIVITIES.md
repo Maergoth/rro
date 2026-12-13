@@ -367,14 +367,16 @@ A career shift persists one workload in SQLite. Rehearsals retain their fixed ti
   "shift": {"state":"closing"},
   "cleanup": {
     "dishes":10, "trash":5, "spills":0, "maintenance":0,
-    "workers":2, "perMinuteCents":400, "overtimeCents":600, "penalty":0
+    "workers":2, "perMinuteCents":400, "overtimeCents":600, "penalty":0,
+    "capacity":{"scrub":28,"rack":35,"trash":30},
+    "relief":{"batches":2,"crewCents":300,"extraCents":540}
   }
 }
 ```
 
 | Source | Work created |
 |---|---|
-| Each arriving guest | Two dishes and one unit of trash. Every eighth cumulative cover adds one spill. Every sixteenth adds a maintenance job. |
+| Each served cover | Two dishes and one unit of trash. First delivery counts party size. Later courses and reorders count the additional portions delivered. Each 24 covers add a spill, each 64 a maintenance job. |
 | Heat control or plating | One dish per completed ticket. |
 | Knife prep or batch scaling | One dish and one unit of trash per completed ticket. |
 | Equipment anomaly | One maintenance job. |
@@ -384,14 +386,14 @@ Only tickets marked `context.cleanup` remove work. When a batch finishes, genera
 
 | `context.cleanup` | Activity suffix | Units removed on completion |
 |---|---|---|
-| dishes | soil-treatment or rack-geometry | `2 + floor(mean score / 20)` pieces, capped at the remaining count |
-| trash | scrape-waste | `1 + floor(mean score / 20)` units, capped at the remaining count |
+| dishes | soil-treatment or rack-geometry | `2 + floor(mean score / 20)` groups of four pieces for scrubbing or five for a rack. Reserve one dish per other live dish ticket. |
+| trash | scrape-waste | `5 × (1 + floor(mean score / 20))` units, capped at the remaining count |
 | spills | breakage-containment | One spill |
 | maintenance | preventative-maintenance | One job |
 
-One dish ticket is available for every seven pieces or fraction thereof, up to three simultaneous loads. Other queues each allow one active ticket. The first 19 weighted units of work incur no penalty. For every cooking and chef step, including NPC work, subtract `clamp(floor((dishes + trash + 4 × spills + 3 × maintenance − 16) / 4), 0, 18)`. The snapshot exposes this deduction as `cleanup.penalty`. The individual step reports the applied value as `pressure`.
+Open one dish ticket per 24 pieces or fraction thereof, up to three simultaneous loads. Keep tickets already in progress when another worker finishes. The other queues normally have one ticket each. Distinct incidents can also create their own tickets. For every Cook and Chef step, including NPC work, subtract `clamp(floor((dishes + trash + 8 × spills + 8 × maintenance − 40) / 6), 0, 18)`. The snapshot exposes this deduction as `cleanup.penalty`. The individual step reports the applied value as `pressure`. The final cleanup receipt includes `cleared`, `kitchenBefore` and `kitchenAfter`.
 
-**Example of a kitchen bottleneck.** Ten covers produce 20 dishes, 10 trash and one spill. Weighted work reaches 34, so the kitchen loses 4 points per step. A server and dishwasher each clear six pieces with a mean of 80. The next kitchen step loses only 1 point. Clearing the spill reduces the deduction to zero.
+**Example of a kitchen bottleneck.** The first 24 covers produce 48 dishes, 24 trash and one spill. Weighted work reaches 80, so the kitchen loses 6 points per step. A dishwasher who scores 80 on a rack clears 30 dishes. The next kitchen step loses only 1 point. Clearing the spill reduces the deduction to zero.
 
 ### Last call
 
@@ -399,10 +401,10 @@ Scheduled close moves a staffed restaurant or a player venue with unfinished wor
 
 - Charge the facility $2 per elapsed minute and $1 per elapsed minute for each clocked human employee, including the owner on duty. Guests and NPCs add no labor. Accumulate elapsed milliseconds and round each cost category once to the nearest cent. The current rate is zero outside closing.
 - HTTP leave, logout and socket disconnect release claims and end that worker’s interval. Authenticated socket heartbeats, activity commands and snapshot requests maintain presence. An abandoned session expires after 90 seconds without a signal, with a closing cutoff no later than 90 seconds after the later of last call or its last signal. On restart, release stale claims using the last persisted contact.
-- After the final exit, relief takes 36 seconds per remaining batch, capped at 180 seconds. Estimate batches as `ceil(dishes / 5) + ceil(trash / 4) + spills + maintenance`. Facility cost continues. When no work remains, final exit settles immediately. Late ticks use the calculated finish time.
-- Settlement posts separate `closing-labor` and `closing-facility` rows for positive costs. Apply them to treasury once within the same transaction as the ordinary shift ledger. When cleanup crosses midnight, charge daily fixed upkeep once on each service date and book shift receipts and overtime on the actual closing date. Preserve the scheduled duration for ordinary operating costs.
+- After the final exit, relief charges $1.50 per remaining batch. Use `ceil(dishes / 30) + ceil(trash / 25) + spills + maintenance`, equivalent to an 80-quality rack and waste sort. The facility stays open for another 36 seconds per batch, capped at 180 seconds. The cap applies to time only. `relief.extraCents` combines remaining facility and crew costs. When no work remains, final exit settles immediately. Late ticks use the calculated finish time.
+- Settlement posts separate `closing-labor`, `closing-facility` and `closing-relief` rows for positive costs. Apply them to treasury once within the same transaction as the ordinary shift ledger. When cleanup crosses midnight, charge daily fixed upkeep once on each service date and book shift receipts and overtime on the actual closing date. Preserve the scheduled duration for ordinary operating costs.
 
-**Example of the decision to stay.** Two employees spend one extra minute closing. One leaves while the other clears the final batch in 30 seconds. The total is $3 in facility costs plus $2.50 in labor. Leaving that batch to relief instead costs $3.20 in facility costs plus $2 in labor. The crew saves money by completing a single batch in under 24 seconds with one employee, or by clearing multiple loads in parallel.
+**Example of the decision to stay.** Two employees spend one extra minute closing. One leaves while the other clears the final batch in 30 seconds. The total is $3 in facility costs plus $2.50 in labor. If both leave after a minute, the total is $3.20 in facility costs plus $2 in labor and $1.50 for relief. The worker who stayed saved the restaurant $1.20.
 
 ## Verification
 

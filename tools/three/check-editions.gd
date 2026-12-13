@@ -61,7 +61,7 @@ func run() -> void:
 	assert(store.shop.owned(first)==2)
 	store.controls.equip.pressed.emit()
 	check_card(store.edition_panel,item,"2 / 4 equipped",true)
-	assert(item.id in store.shop.equipment() and item.artId in store.shop.equipped_art())
+	assert(item.id in store.shop.equipment() and item.id in store.shop.equipped_art())
 	await shot("set")
 	store.show_box(store.buttons[item.id],store.active_item)
 	await shot("hover")
@@ -80,7 +80,7 @@ func run() -> void:
 	for id in extra:
 		store.shop_pick(id)
 		store.controls.equip.pressed.emit()
-	check_card(store.edition_panel,item,"4 / 4 equipped",true)
+	check_card(store.edition_panel,item,"3 / 4 equipped",true)
 	store.controls.back.pressed.emit()
 	await shot("slots")
 	for id in extra:

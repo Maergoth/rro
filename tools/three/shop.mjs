@@ -13,15 +13,22 @@ const items=catalog.filter(item=>!item.restaurantOnly && !item.lootOnly);
 const roleSlots=personalRoleSlots(allSlots,items);
 const {startingCashCents} = pack("world-rules").player;
 const models = JSON.parse(fs.readFileSync("artwork/3d/models/catalog.json","utf8")).models;
+const wardrobe = JSON.parse(fs.readFileSync("artwork/3d/wardrobe/index.json","utf8"));
 assert.equal(items.length,6);
 for (const item of catalog) {
   item.roleStats=gearStats(item,roles);
   item.monthlyCents=itemMonthlyCents(item.priceCents);
-  const m = models.find(m => m.id===item.artId && m.key.startsWith("I"));
-  if(item.edition?.slotLabel==="Keepsake"){
-    assert.equal(m?.key,"I008",item.id);
-    assert.ok(fs.readFileSync("artwork/3d/outfit_gear.gd","utf8").includes(`const BELT_TIN="${item.artId}"`));
-  }else assert.ok(m && (item.kind!=="equipment" || m.mounts?.length),item.id);
+  if(item.edition){
+    const binding=wardrobe.editions[item.id];
+    assert.equal(binding?.title,item.name,item.id);
+    assert.equal(binding.set,item.edition.setName??"",item.id);
+    assert.ok(wardrobe.parts[binding.model] && fs.existsSync("artwork/3d/wardrobe/"+binding.model+".glb"),item.id);
+    assert.ok(fs.existsSync("artwork/3d/wardrobe/"+item.id+".webp"),item.id);
+  }else{
+    const m = models.find(m => m.id===item.id && m.key.startsWith("I"));
+    assert.ok(m && (item.kind!=="equipment" || m.mounts?.length),item.id);
+  }
+  // Keep an ordinary fallback icon even for limited editions.
   assert.ok(fs.existsSync("apps/client-godot/assets/items/"+item.iconId.replaceAll(".","-")+".png"),item.iconId);
 }
 const target = "artwork/3d/shop.json";

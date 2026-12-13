@@ -84,18 +84,23 @@ for (const role of baseRoles) {
   assert.ok(starter.some(item=>item.kind==="consumable" && !item.lootOnly),role.id+" needs a starter consumable.");
   assert.ok(starter.filter(item=>item.rarity==="blue").length>=2,role.id+" needs two blue personal rewards.");
   const rewards=starter.filter(item=>item.lootOnly);
-  assert.equal(rewards.length,35);
-  const themed=rewards.filter(item=>item.edition.roleId===role.id);
+  assert.equal(rewards.length,28);
+  const themed=allEquipment.filter(item=>item.edition?.roleId===role.id);
   const set=themed.filter(item=>item.rarity==="purple"),solo=themed.filter(item=>item.rarity==="orange");
   assert.equal(set.length,4);
+  const loans=set.filter(item=>item.restaurantOnly);
+  assert.equal(loans.length,1);
+  assert.ok(!loans[0].lootOnly && loans[0].allowedRoleIds.includes(role.id));
+  assert.deepEqual(set.map(i=>i.edition.slotLabel).sort(),["Emblem","House tool","Shirt","Shoes"]);
   assert.equal(new Set(set.map(i=>i.edition.setId)).size,1);
   assert.ok(set.every(i=>i.edition.required===2 && i.edition.members.length===4));
   assert.equal(solo.length,1);
   assert.equal(solo[0].edition.required,1);
   assert.equal(solo[0].edition.setId,null);
   for(const duty of Object.keys(roleEquipment.roleSlots)){
-    const slots=set.flatMap(item=>item.equipSlots.filter(slot=>roleEquipment.roleSlots[duty].includes(slot)));
-    assert.deepEqual(slots.sort(),[...roleEquipment.roleSlots[duty]].sort());
+    const slots=set.filter(i=>!i.restaurantOnly).flatMap(item=>item.equipSlots.filter(slot=>roleEquipment.roleSlots[duty].includes(slot)));
+    assert.equal(slots.length,3);
+    assert.equal(new Set(slots).size,3);
   }
   for(const item of rewards) {
     assert.ok(item.equipSlots.some(slot=>roleEquipment.roleSlots[role.id].includes(slot)),item.id);
@@ -112,7 +117,7 @@ assert.equal(roleEquipment.items.length, 45);
 assert.equal(allEquipment.length,80);
 const restaurantTools = allEquipment.filter(item=>item.restaurantOnly);
 const personalShop = allEquipment.filter(item=>!item.restaurantOnly && !item.lootOnly);
-assert.equal(restaurantTools.length,39);
+assert.equal(restaurantTools.length,46);
 assert.equal(personalShop.length,6);
 assert.ok(allEquipment.filter(item=>item.lootOnly).every(item=>!item.restaurantOnly && personalShop.some(art=>art.id===item.artId)));
 assert.ok(allEquipment.some(i=>i.rarity==="orange" && i.priceCents<3000));

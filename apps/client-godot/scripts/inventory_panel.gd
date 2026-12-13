@@ -272,10 +272,10 @@ func make_icon(item: Dictionary) -> Control:
 	var icon_id := str(item.get("iconId", item.get("id", "item")))
 	var file_name := icon_id.replace(".", "-").replace("/", "-")
 	var path := "res://assets/items/%s.png" % file_name
-	if ResourceLoader.exists(path):
+	if item.get("edition") or ResourceLoader.exists(path):
 		var texture_rect := TextureRect.new()
 		texture_rect.custom_minimum_size = Vector2(66, 66)
-		texture_rect.texture = load(path) as Texture2D
+		texture_rect.texture = Gear.thumbnail(item)
 		texture_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		texture_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		return texture_rect

@@ -289,7 +289,15 @@ func staff(p: Dictionary, kit: Array) -> Node3D:
 	gear.fit(actor,kit)
 	actor.pose(0,0.)
 	renderer.contours.clear()
-	badge(actor,str(p.name),2.04,Color("#fff4ca"))
+	var epic:=false
+	var legendary:=false
+	for item in kit:
+		if not gear.editions.has(item):continue
+		if gear.editions[item].set:epic=true
+		else:legendary=true
+	var mark:=("★ " if legendary else "")+("◆ " if epic else "")
+	var tint:=Color("#ffb658") if legendary else Color("#e5baff") if epic else Color("#fff4ca")
+	badge(actor,mark+str(p.name),2.04,tint)
 	return actor
 
 func lot_block(span: Vector3,origin: Vector3,tone: Color) -> void:
