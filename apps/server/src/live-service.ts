@@ -20,12 +20,13 @@ import { callDetails, pendingOrder, orderStatus, nextOrderStep, answerCall } fro
 import { tableCue, forObserver, kitchenRank, recipeForClient } from "./perception.js";
 import { ranks } from "./mastery.js";
 import {operatingResult,supplyPressureFor} from "./settlement.js";
-import {serviceWindow,ticketReaction,nextReputation,lateness,orderTotals} from "./guest-experience.js";
-import {arriveGuests,seatGuests,guestReview,chairComplaint} from "./guest-standards.js";
+import {serviceWindow,ticketReaction,lateness,orderTotals} from "./guest-experience.js";
+import {friendChanceBp,drawSpecialGuest,guestRating,reputationAfterVisit,growFriendNetwork,
+  arriveGuests,seatGuests,guestReview,chairComplaint} from "./guest-standards.js";
 import {adjustTimer,kitchenTimer} from "./egg-timer.js";
 import {PREP_MS,changeSeating,declareTraining,prepState,seatingNow,trainingLead} from "./shift-prep.js";
 import {suggestCover} from "./support.js";
-import {inUse,inspectionCleaning,inspectionTick,reopenSurfaces,sanitationState,useStation,wipeStation} from "./sanitation.js";
+import {applyPaidCleaning,inUse,inspectionDraw,inspectionCleaning,inspectionTick,reopenSurfaces,sanitationState,useStation,wipeStation} from "./sanitation.js";
 import {restedClaimed,restedXp,useRestedXp} from "./rested-xp.js";
 import {startCommute,commuteBonus} from "./commute-xp.js";
 import {earnShiftLoot,rollShiftLoot,rewardProgress} from "./shift-loot.js";
@@ -229,6 +230,9 @@ function publicRestaurantRow(row: any, furnitureEffects: FurnitureEffectsSummary
     furnitureRating,
     furnitureEffects,
     sanitation: row.sanitation,
+    inspectionWarningUntil: Number(row.inspection_warning_until??0),
+    attraction: inspectionDraw(row.inspection_warning_until,Date.now()),
+    friendChanceBp: friendChanceBp(Number(row.friend_bonus_bp??0)),
     treasuryCents: row.treasury_cents,
     buildWidth: row.build_width,
     buildHeight: row.build_height,
@@ -551,7 +555,7 @@ export class LiveService extends EventEmitter {
       const market=regionalMarket(this.db,this.registry,restaurant.region_id);
       const opening=market.places.find(p=>p.shift===id);
       if(opening && !opening.covers){
-        let available=Math.min(5,market.remaining,Math.ceil(market.budget*opening.share/100));
+        let available=Math.min(Math.floor(5*opening.attraction),market.remaining,Math.ceil(market.budget*opening.share/100));
         for(const requested of [2,3]){
           const n=Math.min(available,requested);
           if(n>0)this.createParty(id,"npc",null,n);
@@ -1115,6 +1119,13 @@ export class LiveService extends EventEmitter {
       cleanup: cleanupState(this.db,shift).snapshot,
       ...(this.timedService && !this.rehearsal && shift.service_mode==="open"
         ? {sanitation:sanitationState(this.db,shift.restaurant_id,shiftId)}:{}),
+      friendGrowth:this.db.prepare(`SELECT p.table_label AS label,v.friend_gain_bp AS gainBp,v.created_at AS at
+        FROM parties p JOIN restaurant_reviews v ON v.party_id=p.id
+        WHERE p.service_shift_id=? AND v.friend_gain_bp>0 ORDER BY v.created_at DESC,v.rowid DESC LIMIT 1`).get(shiftId)??null,
+      specialReviews:this.db.prepare(`SELECT p.special_guest AS kind,p.table_label AS label,v.rating,v.summary,v.created_at AS at
+        FROM parties p JOIN restaurant_reviews v ON v.party_id=p.id
+        WHERE p.service_shift_id=? AND p.special_guest<>'regular' AND p.departed_at IS NOT NULL
+        ORDER BY v.created_at DESC,v.rowid DESC LIMIT 2`).all(shiftId),
       visitorReviews:this.db.prepare(`SELECT v.party_id AS partyId,v.rating,v.summary FROM parties p
         JOIN restaurant_reviews v ON v.party_id=p.id JOIN shift_presences s
         ON s.service_shift_id=p.service_shift_id AND s.character_id=p.guest_character_id
@@ -1142,7 +1153,7 @@ export class LiveService extends EventEmitter {
         FROM parties p LEFT JOIN party_tables pt ON pt.party_id=p.id LEFT JOIN party_orders o ON o.party_id=p.id
         LEFT JOIN drink_orders d ON d.party_id=p.id
         WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'
-        ORDER BY p.created_at`).all(BEVERAGE,shiftId) as any[]).map((row) => ({ id: row.id, order:{...orderStatus(this.db,row),bulk:Boolean(row.bulk),mains:json(row.offered_json,["house","special","tasting"]),main:row.menu_id??"house",quantity:row.quantity??1}, recovery: recoveryStatus(this.db,shiftId,row.id), drinks: row.drinks, drinksServed: !!row.drinks_served, platesOnTable: Number(row.unbussed_covers), guestCharacterId: row.guest_character_id, kind: row.party_kind, size: row.size, state: row.state, servicePhase: row.service_phase, tableLabel:row.tableObjectId?row.table_label:null, tableObjectId:row.tableObjectId, satisfaction: row.satisfaction, patience: row.patience, occasion: row.occasion, traits: json(row.traits_json, []) })),
+        ORDER BY p.created_at`).all(BEVERAGE,shiftId) as any[]).map((row) => ({ id: row.id, order:{...orderStatus(this.db,row),bulk:Boolean(row.bulk),mains:json(row.offered_json,["house","special","tasting"]),main:row.menu_id??"house",quantity:row.quantity??1}, recovery: recoveryStatus(this.db,shiftId,row.id), drinks: row.drinks, drinksServed: !!row.drinks_served, platesOnTable: Number(row.unbussed_covers), guestCharacterId: row.guest_character_id, kind: row.party_kind, specialGuest: row.special_guest, size: row.size, state: row.state, servicePhase: row.service_phase, tableLabel:row.tableObjectId?row.table_label:null, tableObjectId:row.tableObjectId, satisfaction: row.satisfaction, patience: row.patience, occasion: row.occasion, traits: json(row.traits_json, []) })),
       tasks: (this.db.prepare("SELECT * FROM service_tasks WHERE service_shift_id = ? AND state IN ('open','claimed') ORDER BY priority DESC, due_at").all(shiftId) as any[]).filter(row=>
         row.activity_id!=="dishwasher-clean-inspection" || !inUse(this.db,shiftId,JSON.parse(row.context_json).surface)
       ).map((row) => this.publicTask(row)),
@@ -1773,7 +1784,10 @@ export class LiveService extends EventEmitter {
     const rewards:Record<string,number>={};
     const dimension = DIMENSION_BY_ROLE[task.owner_role_id] ?? "service";
     const context = json<Record<string, unknown>>(task.context_json, {});
-    if(this.timedService && !this.rehearsal && task.service_shift_id && !context.practice){
+    // A friend's table still uses actual cuts, recipes, service and payment.
+    // The whole visit gets a break from soil and cleanup, including add-ons.
+    const friend=task.party_id && this.db.prepare("SELECT 1 FROM parties WHERE id=? AND special_guest='friend'").get(task.party_id);
+    if(!friend && this.timedService && !this.rehearsal && task.service_shift_id && !context.practice){
       const area=task.activity_id==="cook-knife-prep"?"prep":task.activity_id==="cook-heat-control"?"grill":
         task.activity_id==="chef-plate-inspection"?"pass":task.activity_id===BEVERAGE?"drinks":
         task.activity_id==="host-busser-arrival-dialogue"?"host":context.cleanup==="dishes"?"sink":null;
@@ -1805,7 +1819,7 @@ export class LiveService extends EventEmitter {
         busTable(this.db,task.service_shift_id,task.party_id)){
       this.refillCleanup(task.service_shift_id,task.party_id);
     }
-    if(task.service_shift_id && finishWork(this.db,task.service_shift_id,task.activity_id,context.cleanup,score,rewards))
+    if(!friend && task.service_shift_id && finishWork(this.db,task.service_shift_id,task.activity_id,context.cleanup,score,rewards))
       this.refillCleanup(task.service_shift_id);
     const rivalry = isRivalryMetadata(context.rivalry) ? context.rivalry : null;
     const rivalryResolution = rivalry?.resolution?.overcome ? rivalry.resolution : null;
@@ -1945,21 +1959,30 @@ export class LiveService extends EventEmitter {
       const delta=Number(row.delta)*(row.delta<0 && guests ? guests.sensitivity : 1);
       dimensions[row.dimension] = round(clamp(baseline + delta / 10, 1, 5), 2);
     }
-    const rating = Math.round((Object.values(dimensions).reduce((sum, value) => sum + value, 0) / 5) * 10) / 10;
+    const kind=guests?party.special_guest:"regular";
+    const rating=guestRating(kind,dimensions);
+    const house=this.db.prepare("SELECT rating,region_id FROM restaurants WHERE id=?").get(restaurantId)!;
+    const rush=!this.rehearsal && regionalTime(String(house.region_id),party.created_at).rush;
+    const after=reputationAfterVisit(kind,Number(house.rating),rating,rush);
+    const delta=after-Number(house.rating);
     const strongest = Object.entries(dimensions).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "hospitality";
     const weakest = Object.entries(dimensions).sort((a, b) => a[1] - b[1])[0]?.[0] ?? "service";
-    const summary = rating >= 4.2 ? `A confident service with standout ${strongest}.` : rating >= 3.2 ? `A solid visit. The team could improve ${weakest}.` : `The team struggled to recover ${weakest} during this visit.`;
+    const summary = kind==="friend"?"Friends left the table spotless.":
+      kind==="critic"?`Food ${dimensions.food!.toFixed(1)}/5   ·   Rating ${delta>=0?"+":""}${delta.toFixed(2)}`:
+      rating >= 4.2 ? `A confident service with standout ${strongest}.` : rating >= 3.2 ? `A solid visit. The team could improve ${weakest}.` : `The team struggled to recover ${weakest} during this visit.`;
     this.db.prepare("INSERT INTO restaurant_reviews (id, restaurant_id, party_id, rating, dimensions_json, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(newId("review"), restaurantId, partyId, rating, JSON.stringify(dimensions),
         guests?.dirtyChair ? chairComplaint+" "+summary : summary, Date.now());
     if(!this.rehearsal)payServerTip(this.db,partyId);
-    const house=this.db.prepare("SELECT rating,region_id FROM restaurants WHERE id=?").get(restaurantId)!;
-    const rush=!this.rehearsal && regionalTime(String(house.region_id),party.created_at).rush;
-    this.db.prepare("UPDATE restaurants SET rating=? WHERE id=?").run(nextReputation(Number(house.rating),rating,rush),restaurantId);
+    if(guests){
+      const gained=growFriendNetwork(this.db,restaurantId,partyId,rating);
+      if(gained)this.db.prepare("UPDATE restaurant_reviews SET friend_gain_bp=? WHERE party_id=?").run(gained,partyId);
+    }
+    this.db.prepare("UPDATE restaurants SET rating=? WHERE id=?").run(after,restaurantId);
   }
 
   private maybeCreateIncident(shiftId: string, partyId: string | null, taskId: string, cause: string, score: number): void {
-    if (score > 55) return;
+    if (score > 55 || (partyId && this.db.prepare("SELECT 1 FROM parties WHERE id=? AND special_guest='friend'").get(partyId))) return;
     const shift = activeShift(this.db, shiftId);
     const id = newId("incident");
     const worker=this.db.prepare(`SELECT p.position_x AS x,p.position_y AS y FROM service_tasks t
@@ -1978,6 +2001,10 @@ export class LiveService extends EventEmitter {
     return transaction(this.db,()=>{
       const market=regionalMarket(this.db,this.registry,region);
       if(!market.next)return null;
+      // In a contested district the draw already favors the other houses.
+      // Without an available alternative, some groups skip this outing.
+      if(market.next.attraction<1 && !market.places.some(p=>p.eligible && p.attraction===1)
+        && Math.random()>=market.next.attraction)return null;
       const size=Math.min(market.remaining,Math.max(1,Math.min(5,Math.floor(partySize))));
       // A room with no suitable table cannot consume the region's covers
       // or prevent a different restaurant from welcoming the same group.
@@ -2029,11 +2056,14 @@ export class LiveService extends EventEmitter {
     const meal=market?chooseMeal(menu,market,prospect):null;
     // A declined menu spends no seats or covers. The same group can visit a rival.
     if(auto && !meal)return null;
+    const special=auto && this.timedService
+      ? drawSpecialGuest(Number(this.db.prepare("SELECT friend_bonus_bp FROM restaurants WHERE id=?").get(house)!.friend_bonus_bp))
+      : "regular";
     const initialSatisfaction = clamp(initialFurnitureHappiness(furnitureEffects)+impact(property(this.db,shift.restaurant_id)).access,0,100);
     this.db.prepare(`INSERT INTO parties
-      (id, service_shift_id, guest_character_id, party_kind, size, state, service_phase, table_label, satisfaction, patience, occasion, traits_json, created_at)
-      VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?, ?, 100, ?, ?, ?)`)
-      .run(id, shiftId, guestCharacterId, partyKind, size, PARTY_CHAIN[0]!, table.label, initialSatisfaction, occasions[Math.floor(Math.random() * occasions.length)] ?? "regular visit", JSON.stringify([partyKind==="player"?"visitor":traits[Math.floor(Math.random() * traits.length)] ?? "quiet"]), now);
+      (id, service_shift_id, guest_character_id, party_kind, special_guest, size, state, service_phase, table_label, satisfaction, patience, occasion, traits_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, 100, ?, ?, ?)`)
+      .run(id, shiftId, guestCharacterId, partyKind, special, size, PARTY_CHAIN[0]!, table.label, initialSatisfaction, occasions[Math.floor(Math.random() * occasions.length)] ?? "regular visit", JSON.stringify([partyKind==="player"?"visitor":traits[Math.floor(Math.random() * traits.length)] ?? "quiet"]), now);
     this.db.prepare("INSERT INTO party_tables(party_id,object_id) VALUES(?,?)").run(id,table.tableObjectId);
     if(meal && market)arriveGuests(this.db,id,size,meal.budget-market.base);
     const order=meal??(this.rehearsal || menu.mains.includes("house")
@@ -2716,6 +2746,7 @@ export class LiveService extends EventEmitter {
     if (furnitureCleaning > 0) {
       this.db.prepare("INSERT INTO ledger_entries (id, restaurant_id, category, amount_cents, reference_type, reference_id, created_at) VALUES (?, ?, 'furniture-cleaning', ?, 'shift', ?, ?)")
         .run(newId("ledger"), shift.restaurant_id, -furnitureCleaning, shiftId, now);
+      applyPaidCleaning(this.db,shift.restaurant_id,furnitureCleaning);
     }
     if(instalment){
       this.db.prepare("UPDATE restaurant_plots SET debt_cents=debt_cents-? WHERE restaurant_id=?").run(instalment,shift.restaurant_id);

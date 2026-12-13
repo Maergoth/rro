@@ -42,6 +42,7 @@ signal open_staff_tools(training: bool)
 var kitchen_loss := 0
 var all_tasks: Array = []
 var support: Dictionary={}
+var special_tables: Dictionary={}
 var server_now:=0
 signal activity_started(task: Dictionary)
 const Round=preload("res://scripts/activity_round.gd")
@@ -183,7 +184,11 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 	current_role_id = role_id
 	tasks = snapshot.get("tasks", [])
 	table_names={}
-	for party in snapshot.get("parties",[]):table_names[party.id]=party.tableLabel
+	special_tables={}
+	for party in snapshot.get("parties",[]):
+		table_names[party.id]=party.tableLabel
+		if party.get("specialGuest","regular") in ["critic","friend"]:
+			special_tables[party.id]=party.specialGuest
 	if rehearsal or visual:
 		stage.clock_offset=float(snapshot.serverTime)-Time.get_unix_time_from_system()*1000.
 		tasks=tasks.duplicate()
@@ -449,6 +454,8 @@ func refresh_queue() -> void:
 			button.clip_text=true
 			button.add_theme_font_size_override("font_size",14)
 			if visual:
+				if special_tables.has(task.partyId):
+					prefix+="  Critic" if special_tables[task.partyId]=="critic" else "  Friend"
 				if task.context.get("cleanup"):prefix=task.context.get("reporter","Kitchen")
 				if task.context.get("orderCents"):prefix+="  $%d"%int(task.context.orderCents/100.)
 				if task.context.get("plate") and task.context.quantity>1:prefix+="  %d/%d"%[task.context.plate,task.context.quantity]
@@ -490,6 +497,8 @@ func refresh_queue() -> void:
 		button.tooltip_text = "This interaction belongs to %s." % task_role if off_role else "Owned responsibility."
 		if visual:button.tooltip_text=task.label+"   ·   Preview ticket"
 		if visual and task.context.has("assignedServerId"):button.tooltip_text=credit_hint(task.context)
+		if special_tables.has(task.partyId):
+			button.tooltip_text+="\n"+("Food critic · Food counts for 60% of this review. A strong meal boosts your rating." if special_tables[task.partyId]=="critic" else "Friend · A generous review, 30% tip and a spotless table.")
 		button.pressed.connect(select_task.bind(task.duplicate(true)))
 		queue_box.add_child(button)
 	if tasks.is_empty():

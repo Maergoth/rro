@@ -78,7 +78,7 @@ def page(section,title,code,level=1):
     rect(44,50,524,1,sand)
     txt(44,93,title,"Title",23,ink,524)
     rect(44,745,524,1,sand)
-    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  08","Bold",9,muted)
+    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  09","Bold",9,muted)
     txt(417,765,"CONTENTS","Bold",9,green)
     c.linkRect("", "p2", (410,18,480,42),relative=0,thickness=0)
     txt(528,766,"%03d"%c.getPageNumber(),"Bold",12,ink)
@@ -154,7 +154,7 @@ c.bookmarkPage("p1")
 c.addOutlineEntry("Rush & Revenue Online","p1",0)
 rect(0,0,W,H,ink)
 rect(43,46,62,5,gold)
-txt(43,79,"DESIGN     /     08                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
+txt(43,79,"DESIGN     /     09                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
 txt(40,156,"Rush & Revenue","Title",50,cream)
 txt(44,199,"ONLINE","Bold",21,gold)
 para(44,235,"A team war game disguised as a restaurant simulator. Hold a base, compete for a finite crowd and send players to rival restaurants. Every shift changes what the crew can do next.",516,17,"Text",paper,1.22)
@@ -162,7 +162,7 @@ photo("career-start",0,333,612,345)
 txt(44,711,"34 SYSTEM CONTRACTS     /     89 ACTIVITIES     /     47 TEST CASES","Bold",12,gold)
 txt(44,747,"Career identifies playable rules. Build identifies proposed mechanics.","Text",12,cream)
 c.showPage()
-page("Design 08","Implementation index","Start here",0)
+page("Design 09","Implementation index","Start here",0)
 y=para(44,117,"Start with the regional campaign. Career describes current play. Build identifies proposed mechanics. Each contract names a decision, the state it changes and a test.",524,12.7)+20
 txt(44,y,"SYSTEMS     /     TWO PER PAGE","Bold",10,green)
 txt(314,y,"MARKET AND DUTY TABLES","Bold",10,green)
@@ -180,11 +180,11 @@ appendix=["Career walkthrough","Active ability examples","Owner calendar","A day
     "Shared burners","Graphics and display","Who clicked first?","One wallet, separate workers",
     "Build from the lot","Learn the house menu","Shift and hourly offers","Limited editions",
     "Compete for tips","Shop off the clock","Choose the local service window","Prep and training shifts","Read a cut and wind the timer","Order and select protein","Portion a whole cut","Prep for the rush","Clock in and cover","Recognize a matching set","Examine a teammate","Stock the first service","From the host to the check",
-    "Set the last seating","Share the floor","Choose a dish load","Handle a surprise inspection","Seats and guest expectations"]
+    "Set the last seating","Share the floor","Choose a dish load","Handle a surprise inspection","Seats and guest expectations","Friends and food critics"]
 # Pages 55 and 56 continue the walkthrough.
 rect(44,534,524,1,sand)
 for i,title in enumerate(appendix):
-    link(44+(i%2)*270,544+(i//2)*10.5,54 if i==0 else i+56,title)
+    link(44+(i%2)*270,544+(i//2)*10.1,54 if i==0 else i+56,title)
 end(733)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
@@ -596,16 +596,21 @@ for title,shot,intro,parts,fixture in [
       ["Choose the method","Quick rack handles tableware in two rounds. Scrub starts with pans and can finish the rest of a mixed load. The team can split a large backlog. Empty jobs disappear."],
       ["Decide who stays","At last call compare the relief cost with paying everyone who stays. Scrubbing has no hard deadline. A backlog can slow the kitchen and keep the shift open."]],
       "Start with three pans and eight pieces of tableware. Rack the eight. Check that the three pans still need scrubbing. Repeat with a strong scrub first and verify one load can clear all eleven."],
-    ["Handle a surprise inspection","career-inspector","Use leaves marks. Wiping a surface restores the sanitation it cost. A cleaner restaurant competes better for customers.",[
-      ["Work on the cause","Prep, grill, pass, drinks, dishes, greetings, floor traffic and chairs accumulate dirt separately. One wipe clears a whole work area. Skipped dirt carries into the next service."],
-      ["Read the visit","An inspector can arrive during service. Heavy buildup counts. Spills, faults and overflowing trash get a 30-second grace period. The inspector records what was present on arrival."],
-      ["Read the bill","The house pays $0.30 per furniture workload point at close, up to $150 before inspection. A clear visit during active business cuts that charge by 25%. Findings add 50%. The latest visit counts."]],
+    ["Handle a surprise inspection","career-inspector","Failing an inspection halves appeal for 24 hours. Nearby restaurants can win those customers. Pass with diners present to recover early.",[
+      ["Work on the cause","Prep, grill, pass, drinks, dishes, greetings, floor traffic and chairs accumulate dirt separately. One wipe clears a whole work area. Paid cleaning removes 80% of remaining dirt per area. The rest carries over."],
+      ["Read the visit","Inspectors walk up to three stops. They record heavy buildup on arrival. Spills, faults and overflowing trash get a 30-second grace period."],
+      ["Read the bill","Pay $0.30 per furniture workload point at close, up to $150 before inspection. Findings add 50%. A clean visit saves 25% with diners present. An empty, clean room keeps the prior adjustment."]],
       "Leave the prep counter heavily soiled. Inspect, then wipe it. Verify the room improves and the finding stays on the bill. Complete another clean inspection and check the updated estimate."],
     ["Seats and guest expectations","career-chairs","Clearing the table handles the dishes. A chair can still have crumbs when the next guest sits down.",[
       ["Choose a gap","Use Sanitation to preview an area. A preview leaves seats available. Starting a chair wipe holds that table until release or completion. Nobody can scrub occupied seats."],
       ["Roll once per diner","NPC guests have private expectations. Random variation accounts for 80% of the range and spending power for up to 20%. More critical guests notice dirt more often and weigh unresolved faults more heavily."],
       ["Give the Manager a chance","If anyone notices, record one complaint for the party. Include it in Guest care and the review. Visiting players get performance-based results."]],
-      "Give two guests identical chairs and different attention rolls. Verify at most one complaint per party. Reconnect and check that the game keeps the result. Repeat after cleaning and expect no complaint."]]:
+      "Give two guests identical chairs and different attention rolls. Verify at most one complaint per party. Reconnect and check that the game keeps the result. Repeat after cleaning and expect no complaint."],
+    ["Friends and food critics","career-guest-report","Open Room check to see who loved the meal, which reviews moved your rating and how likely a friend is to visit.",[
+      ["Win over a critic","Critics take 2% of NPC bookings. Food counts for 60% of their review. At 4.2 stars or above, add 0.20 reputation above the better of the old and new ratings. Add 0.13 during dinner. Cap at five."],
+      ["Earn repeat visits","Friends start at 1%. Each extraordinarily happy regular or critic adds 0.1 percentage points, up to 10%. A 4.7-star review qualifies everyone. At 4.4, only diners with the lowest expectations qualify."],
+      ["Catch a break","A friend orders a real meal, tips 30%, leaves at least 4.5 stars and creates no mess. Friends cannot raise their own odds."]],
+      "Seat a pair with standards of 5 and 6. Finish at 4.4 stars. Verify friend chance rises from 1% to 1.1%. Reconnect and check the same result without a second gain."]]:
     page("Crew and kitchen",title,"Playable",0)
     y=para(44,111,intro,524,12.4,"Bold",green)+10
     y=photo(shot,44,y,524,295)+15

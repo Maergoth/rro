@@ -10,6 +10,11 @@ var guests:={}
 var training:={}
 var inspector:={}
 const VISIT_SECONDS:=30.
+const VISITORS:={
+	"inspector":["Inspector","manager",Color("99eaff"),109],
+	"critic":["Food critic","guest",Color("ffd589"),113],
+	"friend":["Friend","crew",Color("91f4c9"),89]
+}
 var tables:={}
 var previous:={}
 var door:=Vector2i.ZERO
@@ -37,26 +42,32 @@ func _routes(view,layout: Dictionary) -> void:
 		"west":street=Vector3(-1.3,0,start.z)
 		"east":street=Vector3(view.site_width+1.3,0,start.z)
 		_:street=Vector3(start.x,0,-1.3)
+	previous=_flood(layout,door)
+
+func _flood(layout: Dictionary,origin: Vector2i,goal:=Vector2i(-1,-1)) -> Dictionary:
 	var mover:=Motion.new()
 	mover.map=layout.get("collision",{})
-	if mover.map.is_empty():return
+	if mover.map.is_empty():return {}
 	var bounds:=Rect2i(0,0,mover.map.width,mover.map.height)
-	if not bounds.has_point(door):return
-	var queue: Array[Vector2i]=[door]
-	previous[door]=door
+	if not bounds.has_point(origin):return {}
+	var queue: Array[Vector2i]=[origin]
+	var back:={}
+	back[origin]=origin
 	var cursor:=0
 	while cursor<queue.size():
 		var cell:=queue[cursor]
+		if cell==goal:break
 		cursor+=1
 		mover.position=Vector2(cell)+Vector2(.5,.5)
 		for direction in [Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP]:
 			var adjacent: Vector2i=cell+direction
-			if previous.has(adjacent) or not bounds.has_point(adjacent):continue
+			if back.has(adjacent) or not bounds.has_point(adjacent):continue
 			if mover.allowed(Vector2(adjacent)+Vector2(.5,.5)):
-				previous[adjacent]=cell
+				back[adjacent]=cell
 				queue.append(adjacent)
+	return back
 
-func _path(endpoint: Vector3) -> Array[Vector3]:
+func _nearest(endpoint: Vector3) -> Vector2i:
 	var point:=door
 	var nearest:=INF
 	for candidate in previous:
@@ -64,6 +75,10 @@ func _path(endpoint: Vector3) -> Array[Vector3]:
 		if distance<nearest:
 			nearest=distance
 			point=candidate
+	return point
+
+func _path(endpoint: Vector3) -> Array[Vector3]:
+	var point:=_nearest(endpoint)
 	var path: Array[Vector3]=[endpoint]
 	while previous.has(point):
 		path.push_front(_center(point))
@@ -71,7 +86,7 @@ func _path(endpoint: Vector3) -> Array[Vector3]:
 		point=previous[point]
 	return path
 
-func _make(view,identity: String,number: int,queue: int,trainer:=false) -> Dictionary:
+func _make(view,identity: String,number: int,queue: int,trainer:=false,special:="") -> Dictionary:
 	var dice:=RandomNumberGenerator.new()
 	dice.seed=hash(identity)
 	var style: Dictionary=view.appearance.DEFAULT.duplicate()
@@ -84,9 +99,14 @@ func _make(view,identity: String,number: int,queue: int,trainer:=false) -> Dicti
 	style.hair_secondary=Color(style.hair_primary).lightened(.1).to_html(false)
 	if trainer:
 		style.merge({"casual":false,"top":0,"apron":0,"primary":"fff4dd","secondary":"007e80"},true)
-	elif identity.begins_with("inspection/"):
-		style.merge({"casual":true,"top":0,"legs":0,"shoes":0,"earrings":false,
-			"primary":"244575","secondary":"ffb656","hair_primary":"64758c","hair_secondary":"cbd2da"},true)
+	elif special=="inspector":
+		style.merge({"casual":false,"top":0,"legs":0,"shoes":0,"earrings":false,"hair":7,
+			"primary":"21446b","secondary":"95d7ef","hair_primary":"64758c","hair_secondary":"cbd2da"},true)
+	elif special=="critic":
+		style.merge({"top":1,"legs":0,"shoes":0,"earrings":true,"hair":15 if style.broad else 4,
+			"primary":"842148","secondary":"f5be66","hair_primary":"241c31","hair_secondary":"6e4559"},true)
+	elif special=="friend":
+		style.merge({"top":2,"legs":1,"shoes":1,"primary":"139578","secondary":"ffb973"},true)
 	var actor=view.wardrobe.new()
 	view.room.add_child(actor)
 	actor.setup(view.renderer.load_art)
@@ -98,9 +118,11 @@ func _make(view,identity: String,number: int,queue: int,trainer:=false) -> Dicti
 	var along:=(_center(door)-street).normalized().cross(Vector3.UP)
 	var origin:=street+along*(2.3+queue*.68)
 	actor.position=origin
-	return {"actor":actor,"path":[street],"history":[origin],"table":"","seat":number,
+	var g:={"actor":actor,"path":[street],"history":[origin],"table":"","seat":number,"special":special,
 		"stride":0.,"clock":dice.randf()*TAU,"sit":0.,"leaving":false,"meal":false,"drinks":false,
 		"plate":null,"cup":null,"wait":Vector3.ZERO,"pose_delay":0.,"trainer":trainer}
+	if special:_visitor_tag(view,g)
+	return g
 
 func _book(view,g: Dictionary,table: String) -> void:
 	var booking: Dictionary=tables[table]
@@ -120,7 +142,7 @@ func _book(view,g: Dictionary,table: String) -> void:
 	g.plate.scale=Vector3.ONE*.76
 	g.plate.hide()
 	# Dishes and the crumbs around them leave together when the table is bussed.
-	if not g.trainer:
+	if not g.trainer and not g.get("friend_table",false):
 		var fleck:=SphereMesh.new()
 		fleck.radius=.018
 		fleck.height=.018
@@ -140,8 +162,77 @@ func _book(view,g: Dictionary,table: String) -> void:
 	g.cup.hide()
 
 func _remove(g: Dictionary) -> void:
+	if g.get("special"):
+		g.sign.queue_free()
+		g.stem.queue_free()
 	for node in [g.actor,g.plate,g.cup]:
 		if is_instance_valid(node):node.queue_free()
+
+# These labels stay readable at street zoom and never absorb a table click.
+func _visitor_tag(view,g: Dictionary) -> void:
+	var spec: Array=VISITORS[g.special]
+	var stem:=Line2D.new()
+	stem.width=1.8
+	stem.default_color=spec[2]
+	stem.end_cap_mode=Line2D.LINE_CAP_ROUND
+	stem.antialiased=true
+	view.add_child(stem)
+	var placard:=Panel.new()
+	placard.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	placard.add_theme_stylebox_override("panel",UI.box(Color("102b38f5"),spec[2],13,1))
+	UI.place(view,placard,Rect2(0,0,spec[3],26))
+	UI.mark(placard,spec[1],7,4,18,spec[2])
+	UI.text(placard,Rect2(26,0,spec[3]-32,26),spec[0],15,spec[2],790,HORIZONTAL_ALIGNMENT_CENTER)
+	g.sign=placard
+	g.stem=stem
+	placard.hide()
+	stem.hide()
+
+func _place_visitors(view) -> void:
+	var tagged: Array[Dictionary]=[]
+	if inspector:tagged.append(inspector)
+	for g in guests.values():
+		if g.special:tagged.append(g)
+	if tagged.is_empty():return
+	var occupied: Array[Rect2]=[]
+	for g in training.values():
+		if g.sign.visible:occupied.append(g.sign.get_rect().grow(4))
+	# Floor checks draw their table buttons above this layer.
+	var parent=view.get_parent()
+	if "visits" in parent and is_instance_valid(parent.visits) and parent.visits.visible:
+		for button in parent.visits.badges.values():
+			if button.visible:occupied.append(button.get_rect().grow(4))
+	for worker in view.actors.values():
+		var name_at: Vector2=view.project_to_floor(worker.actor.to_global(Vector3.UP*2.04))
+		occupied.append(Rect2(name_at-Vector2(42,12),Vector2(84,24)))
+		var foot: Vector2=view.project_to_floor(worker.actor.position)
+		occupied.append(Rect2(name_at-Vector2(17,0),Vector2(34,maxf(0.,foot.y-name_at.y))))
+	for guest in guests.values():
+		var head: Vector2=view.project_to_floor(guest.actor.position+Vector3.UP*(1.57-.36*guest.sit))
+		occupied.append(Rect2(head-Vector2(12,12),Vector2(24,24)))
+	var usable:=Rect2(5,55,view.size.x-10,view.size.y-126)
+	for g in tagged:
+		var placard: Panel=g.sign
+		var anchor: Vector2=view.project_to_floor(g.actor.position+Vector3.UP*(1.78-.36*g.sit))
+		placard.visible=Rect2(Vector2.ZERO,view.size).has_point(anchor)
+		g.stem.visible=placard.visible
+		if not placard.visible:continue
+		var best:=INF
+		var position:=Vector2.ZERO
+		for offset in [Vector2(0,-21),Vector2(46,-25),Vector2(-46,-25),Vector2(0,-56),
+				Vector2(79,-22),Vector2(-79,-22),Vector2(76,-57),Vector2(-76,-57),Vector2(0,-91),
+				Vector2(86,14),Vector2(-86,14)]:
+			var corner: Vector2=(anchor+offset-placard.size*.5).clamp(usable.position,usable.end-placard.size).round()
+			var slot:=Rect2(corner,placard.size)
+			var score:=0.
+			for other in occupied:score+=other.intersection(slot).get_area()
+			if score<best:
+				position=corner
+				best=score
+			if best==0.:break
+		placard.position=position
+		occupied.append(placard.get_rect().grow(4))
+		g.stem.points=PackedVector2Array([placard.get_rect().get_center(),anchor])
 
 # Practice bookings are presentation only. They never enter the guest,
 # order, incident or check-on-table collections.
@@ -214,39 +305,86 @@ func _sync_training(view,rows: Array) -> void:
 		_stop_training(view,training[table])
 		training.erase(table)
 
-# The visit is already scored by the server. Show its route at the same
-# elapsed time on reconnect, without occupying a table or creating a task.
+# Start at reported problems, then vary the routine checks on each visit.
+# Target the nearest open aisle even if a booth or counter is occupied.
+func _inspection_sites(view,data: Dictionary,visit: Dictionary) -> Array:
+	var names:={"prep":"Prep counter","pass":"Kitchen pass","service-station":"Drink station",
+		"range":"Grill","dish-machine":"Dish station","host-stand":"Host stand"}
+	var sites:={}
+	for item in data.layout.objects:
+		if view.placed.has(item.id) and names.has(item.definitionId):
+			sites[names[item.definitionId]]=view.placed[item.id].position
+	for station in data.sanitation.get("stations",[]):
+		var key:=str(station.key)
+		if key.begins_with("chairs:"):
+			var id:=key.trim_prefix("chairs:")
+			if tables.has(id):sites[station.name]=tables[id].model.position
+	var findings: Array=visit.get("findings",[])
+	for party in data.get("parties",[]):
+		var name:=str(party.get("tableLabel",""))+" chairs"
+		var id:=str(party.get("tableObjectId",""))
+		if name in findings and tables.has(id):sites[name]=tables[id].model.position
+	var host: Vector3=sites.get("Host stand",_center(door))
+	sites["Dining floor"]=host+Vector3(0,0,1.3)
+	var spill: Vector3=sites.get("Kitchen pass",sites["Dining floor"])
+	for incident in data.get("incidents",[]):
+		if "spill" in str(incident.type):spill=Vector3(incident.x,0,incident.y)*.5
+	var extra:={"Unresolved spill":spill,"Unresolved repair":sites.get("Dish station",host),"Overflowing waste":sites.get("Dish station",host)}
+	var results: Array=[]
+	for finding in findings:
+		if extra.has(finding):sites[finding]=extra[finding]
+		if sites.has(finding):results.append({"name":finding,"aim":sites[finding]})
+	var routine: Array=sites.keys()
+	var dice:=RandomNumberGenerator.new()
+	dice.seed=int(visit.at)
+	while routine:
+		var key: String=routine.pop_at(dice.randi_range(0,routine.size()-1))
+		if key not in findings:results.append({"name":key,"aim":sites[key]})
+	return results
+
+func _tour(view,data: Dictionary,visit: Dictionary) -> void:
+	var route:=Curve3D.new()
+	route.add_point(inspector.actor.position)
+	route.add_point(street)
+	route.add_point(_center(door))
+	var last:=door
+	var stops: Array[Dictionary]=[]
+	for site in _inspection_sites(view,data,visit):
+		var goal:=_nearest(site.aim)
+		if goal==door or stops.any(func(s):return s.cell==goal):continue
+		# Walk directly between counters instead of returning to the door.
+		var back:=previous if last==door else _flood(data.layout,last,goal)
+		if not back.has(goal):continue
+		var path: Array[Vector3]=[]
+		var cell:=goal
+		while cell!=last:
+			path.push_front(_center(cell))
+			cell=back[cell]
+		if stops.size()>=2 and route.get_baked_length()+path.size()*.5+_center(goal).distance_to(street)>36.:continue
+		for point in path:route.add_point(point)
+		stops.append({"at":route.get_baked_length(),"cell":goal,"name":site.name,"aim":site.aim})
+		last=goal
+		if stops.size()==3:break
+	while last!=door:
+		last=previous[last]
+		route.add_point(_center(last))
+	route.add_point(street)
+	route.add_point(inspector.actor.position)
+	var distance:=route.get_baked_length()
+	var pause:=clampf((VISIT_SECONDS-distance/SPEED)/maxi(1,stops.size()),1.5,5.)
+	inspector.route=route
+	inspector.stops=stops
+	inspector.pause=pause
+	inspector.speed=distance/(VISIT_SECONDS-stops.size()*pause)
+
+# The server has already scored the visit. Its clock also restores progress
+# through the tour on reconnect. No table, shift task or player input is used.
 func _visit(view,data: Dictionary,visit: Dictionary,elapsed: float) -> void:
 	if inspector.get("at")!=visit.at:
 		if inspector:_remove(inspector)
-		inspector=_make(view,"inspection/"+str(visit.at),0,0)
+		inspector=_make(view,"inspection/"+str(visit.at),0,0,false,"inspector")
 		inspector.at=visit.at
-		var tag: Label3D=view.badge(inspector.actor,"Inspector",2.38,Color("95eaff"))
-		tag.pixel_size=.0059
-		tag.font_size=49
-		var stations:={}
-		for item in data.layout.objects:
-			if view.placed.has(item.id):stations[item.definitionId]=view.placed[item.id].position
-		var targets:=["prep","pass","service-station","dish-machine","host-stand"]
-		for finding in visit.get("findings",[]):
-			var id: String={"Prep counter":"prep","Kitchen pass":"pass","Drink station":"service-station",
-				"Grill":"range","Dish station":"dish-machine","Host stand":"host-stand","Overflowing waste":"dish-machine"}.get(finding,"")
-			if stations.has(id):
-				targets.push_front(id)
-				break
-		var aim:=_center(door)
-		for id in targets:
-			if stations.has(id):
-				aim=stations[id]
-				break
-		var route:=Curve3D.new()
-		route.add_point(inspector.actor.position)
-		route.add_point(street)
-		var path:=_path(aim)
-		path.pop_back() # Stop beside the station on the nearest walkable tile.
-		for point in path:route.add_point(point)
-		inspector.route=route
-		inspector.aim=aim
+		_tour(view,data,visit)
 	inspector.elapsed=elapsed
 	_inspect(view,0.)
 
@@ -258,17 +396,26 @@ func _inspect(view,delta: float) -> void:
 		inspector={}
 		return
 	var route: Curve3D=inspector.route
-	var length:=route.get_baked_length()
-	var traveled:=minf(elapsed,VISIT_SECONDS-elapsed)*maxf(SPEED,length/12.)
+	var traveled: float=elapsed*inspector.speed
+	var idle_distance: float=inspector.pause*inspector.speed
+	var inspecting: Dictionary={}
+	for stop in inspector.stops:
+		if traveled<stop.at:break
+		if traveled<stop.at+idle_distance:
+			inspecting=stop
+			traveled=stop.at
+			break
+		traveled-=idle_distance
 	var actor=inspector.actor
-	actor.position=route.sample_baked(minf(length,traveled))
-	var heading: Vector3=inspector.aim-actor.position
-	if traveled<length:
-		var leaving:=elapsed>VISIT_SECONDS*.5
-		heading=route.sample_baked(clampf(traveled+(-.14 if leaving else .14),0.,length))-actor.position
-		actor.pose(1,(length*2.-traveled if leaving else traveled)*TAU/(view.wardrobe.STRIDE*view.ACTOR_SCALE))
+	actor.position=route.sample_baked(traveled)
+	var heading: Vector3
+	if inspecting.is_empty():
+		heading=route.sample_baked(minf(traveled+.14,route.get_baked_length()))-actor.position
+		actor.pose(1,traveled*TAU/(view.wardrobe.STRIDE*view.ACTOR_SCALE))
 	else:
+		heading=inspecting.aim-actor.position
 		actor.pose(0,0.,1.,sin(elapsed*2.2))
+		actor.orient("Spine",Basis(Vector3.RIGHT,.16+.04*cos(elapsed*2.3)))
 		actor.orient("Head",Basis(Vector3.UP,.35*sin(elapsed*1.6))*Basis(Vector3.RIGHT,.2))
 	if heading.length_squared()>.0001:
 		actor.rotation.y=lerp_angle(actor.rotation.y,atan2(heading.x,heading.z),1.-exp(-delta*18.) if delta else 1.)
@@ -301,11 +448,14 @@ func sync(view,data: Dictionary) -> void:
 	for party in data.get("parties",[]):
 		if party.get("kind","npc")!="npc":continue
 		var table:=str(party.get("tableObjectId",""))
+		var visitor:=str(party.get("specialGuest",""))
 		for i in range(int(party.size)):
 			var id: String=str(party.id)+"/"+str(i)
 			seen[id]=true
 			if not guests.has(id):
-				guests[id]=_make(view,id,i,arrivals)
+				var special:=visitor if i==0 and visitor in ["friend","critic"] else ""
+				guests[id]=_make(view,id,i,arrivals,false,special)
+				guests[id].friend_table=visitor=="friend"
 				arrivals+=1
 			var g: Dictionary=guests[id]
 			if g.table.is_empty():
@@ -400,3 +550,4 @@ func animate(view,delta: float) -> void:
 			_remove(g)
 			guests.erase(id)
 		else:actor.pose(0,0.,1.,sin(g.clock*2.2))
+	_place_visitors(view)

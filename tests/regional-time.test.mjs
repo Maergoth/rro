@@ -61,6 +61,7 @@ test("the wave changes once per region, while each party keeps the clock from ar
   assert.equal(market().used,1);
   assert.equal(market().remaining,market().budget-1);
   for(const [party,rush] of [[seated,false],[arrival.party,true]]){
+    db.prepare("UPDATE parties SET special_guest='regular' WHERE id=?").run(party);
     const ticket=live.createTask(shift,"server-seat-order",party,null,{guestChallenge:true});
     const current=()=>row().tasks.find(a=>a.id===ticket);
     const entry=current();

@@ -34,6 +34,12 @@ try {
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
     .run(randomUUID(),worker,house.id,house.region_id,"server",Date.now());
   const shift=live.openShift(house.id,null).id;
+  for(let n=0;n<4 && live.snapshot(shift).parties.length<2;n++)live.createParty(shift,"npc",null,2);
+  const guests=live.snapshot(shift).parties;
+  assert.ok(guests.length>=2);
+  for(const [i,kind] of ["friend","critic"].entries())
+    db.prepare("UPDATE parties SET special_guest=?,unbussed_covers=size,service_phase='server-two-bite-check' WHERE id=?")
+      .run(kind,guests[i].id);
   const offer=live.offerWipe(shift);
   db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(shift);
   const restaurant=live.snapshot(shift);
@@ -46,8 +52,8 @@ try {
   useStation(db,house.id,"floor",offer,80);
   db.prepare("UPDATE service_shifts SET opened_at=opened_at-360000 WHERE id=?").run(shift);
   const row=db.prepare("SELECT * FROM service_shifts WHERE id=?").get(shift);
-  db.prepare("INSERT INTO sanitation_visits(shift_id,hour,due_at) VALUES(?,0,?)").run(shift,Date.now()-12000);
-  assert.ok(inspectionTick(db,row,Date.now()-12000));
+  db.prepare("INSERT INTO sanitation_visits(shift_id,hour,due_at) VALUES(?,0,?)").run(shift,Date.now()-5000);
+  assert.ok(inspectionTick(db,row,Date.now()-5000));
   live.simulateNpc=()=>{};
   live.start(false);
   http.listen(0,"127.0.0.1");
@@ -58,7 +64,7 @@ try {
     ...(render?["--resolution","1600x900","--position","4000,4000","--disable-vsync"]:["--headless"]),
     "--path","apps/client-godot","--log-file",join(scratch,"sanitation.log"),
     "--script","../../tools/three/check-sanitation.gd","--",shift
-  ],{windowsHide:true,timeout:40000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,
+  ],{windowsHide:true,timeout:50000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,
     HOME:scratch,XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch,
     RRO_CAREER_TOKEN:sessionToken,RRO_CAREER_URL:"http://127.0.0.1:"+http.address().port}});
   let output="";

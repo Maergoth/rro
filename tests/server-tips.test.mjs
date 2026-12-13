@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
+import {rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import test from "node:test";
 import {signup,addCharacter} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
@@ -34,7 +37,7 @@ function setup(t,hours=1) {
   const base=1700+11*house.demand;
   function table(size=2,guest=null) {
     const id=live.createParty(shift,guest?"player":"npc",guest?.characterId??null,size);
-    db.prepare(`UPDATE parties SET traits_json='["quiet"]' WHERE id=?`).run(id);
+    db.prepare(`UPDATE parties SET traits_json='["quiet"]',special_guest='regular' WHERE id=?`).run(id);
     db.prepare("UPDATE party_orders SET menu_id='house',quantity=1,order_cents=0 WHERE party_id=?").run(id);
     return id;
   }
@@ -316,6 +319,69 @@ test("poor service can erase a table's tip without reversing earlier earnings",t
   }
   assert.deepEqual(tips(a),{tables:2,tipCents:Math.round(base*.2)});
   assert.equal(cash(a),prior+Math.round(base*.2));
+});
+
+test("only NPC friends leave 30%, and a second settlement cannot duplicate their tip",t=>{
+  const {db,a,b,base,cash,table,ticket,review,shift}=setup(t);
+  const before=cash(a);
+  let total=0;
+  for(const [guest,special,percent] of [[null,"friend",30],[null,"critic",20],[b,"friend",20]]){
+    const id=table(2,guest);
+    db.prepare("UPDATE parties SET special_guest=? WHERE id=?").run(special,id);
+    ticket(id,[step(a)]);
+    review(id,5);
+    payServerTip(db,id);
+    payServerTip(db,id);
+    const row=db.prepare("SELECT percent,tip_cents FROM server_tips WHERE party_id=? AND shift_id=?").get(id,shift);
+    assert.equal(row.percent,percent);
+    assert.equal(row.tip_cents,Math.round(base*2*percent/100));
+    total+=row.tip_cents;
+  }
+  assert.equal(cash(a)-before,total);
+});
+
+test("an old 20% receipt table upgrades once, preserving tips, the worker index and account balances",t=>{
+  const {db,shift,a,sibling,base,table,ticket,review,cash}=setup(t);
+  const path=join(tmpdir(),"rro-server-tips-"+randomUUID()+".sqlite");
+  t.after(()=>{for(const suffix of ["","-wal","-shm"])rmSync(path+suffix,{force:true})});
+  const prior=table(),friend=table();
+  for(const id of [prior,friend]){
+    ticket(id,[step(a)]);
+    review(id,5);
+  }
+  payServerTip(db,prior);
+  const paid=cash(a);
+  const receipt=(conn,id)=>conn.prepare("SELECT * FROM server_tips WHERE party_id=?").get(id);
+  const original=receipt(db,prior);
+  assert.equal(original.percent,20);
+  // Recreate the former constraint, then open a disposable copy twice.
+  const schema=db.prepare("SELECT sql FROM sqlite_schema WHERE name='server_tips'").get().sql;
+  db.exec(`ALTER TABLE server_tips RENAME TO new_tips;
+    ${schema.replace("BETWEEN 0 AND 30","BETWEEN 0 AND 20")};
+    INSERT INTO server_tips SELECT * FROM new_tips;
+    DROP TABLE new_tips;
+    CREATE INDEX server_tips_by_worker ON server_tips(shift_id,character_id);`);
+  assert.throws(()=>db.prepare("UPDATE server_tips SET percent=30").run(),/CHECK/);
+  db.prepare("VACUUM INTO ?").run(path);
+  const bonus=Math.round(base*2*.30);
+  for(const reopen of [false,true]){
+    const current=createDatabase(path,registry);
+    try{
+      const wallet=account=>current.prepare("SELECT cash_cents FROM characters WHERE id=?").get(account.characterId).cash_cents;
+      assert.deepEqual(receipt(current,prior),original);
+      assert.equal(wallet(a),paid+(reopen?bonus:0));
+      assert.ok(current.prepare("SELECT 1 FROM pragma_index_list('server_tips') WHERE name='server_tips_by_worker'").get());
+      current.prepare("UPDATE parties SET special_guest='friend' WHERE id=?").run(friend);
+      payServerTip(current,prior);
+      payServerTip(current,friend);
+      assert.equal(receipt(current,friend).percent,30);
+      assert.equal(wallet(a),paid+bonus);
+      assert.equal(wallet(sibling),wallet(a));
+      assert.equal(serverTips(current,shift,a.characterId).tables,2);
+      assert.throws(()=>current.prepare("UPDATE server_tips SET percent=31").run(),/CHECK/);
+      assert.deepEqual(current.prepare("PRAGMA foreign_key_check").all(),[]);
+    }finally{current.close()}
+  }
 });
 
 test("recorded duty, then quality and earlier service decide ties independently of the current seat",t=>{

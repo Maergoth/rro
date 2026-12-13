@@ -1,8 +1,25 @@
 # From prep to close with five or six workers
 
-In the latest scripted dinner with owner cover, the team wiped 40 dirty areas. One table complained about a chair. A separate dinner using the same policy except for skipping wipes ended with 25 complaints. Both crews bussed tables and cleared the pit. No mandatory opening budget quiz remains.
+## Paid cleaning and special guests
 
-## Shared playtest results
+All four runs below used a fresh 1% friend chance. The server chose guests, seats and orders. The scripted crew shared a clock and resolved input once per second. Each hour included five minutes of prep, a forced inspection at minute 30 and a two-minute last call. In the first pass, using only a 4.7-star cutoff, none of the four crews earned a single increase. We repeated the runs with the [individual happiness rule](../CAREER.md#friends-and-food-critics).
+
+| Crew | Diners who finished | Friend parties | Critic parties | Delighted diners | Friend chance at close | Chair complaints | Wipes | Sanitation at inspection / after bill | Bill |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Lunch, five, limit three | 255 | 0 | 2 | 8 | 1.8% | 9 | 30 | 100 / 100 | $34.45 |
+| Dinner, five, owner covers | 257 | 2 | 1 | 10 | 2.0% | 1 | 38 | 98 / 100 | $34.45 |
+| Dinner, six, two servers | 285 | 2 | 0 | 7 | 1.7% | 2 | 40 | 98 / 100 | $34.45 |
+| Dinner, five, skip wipes | 257 | 1 | 4 | 9 | 1.9% | 28 | 0 | 68 / 96 | $68.90 |
+
+The five-person dinner with wipes also had one walkout of two diners. All five friend parties tipped 30%. In the neglected restaurant the inspector found dirty chairs at T7, the dish station, the drink station and the grill. Paid cleaning improved sanitation to 96, but the 24-hour warning stayed in force. Check the [example panel](../../artwork/review/career-guest-report.png) for the in-game presentation. The panel uses sample review data to exercise a full report.
+
+These are separate, randomized hours with scripted visual inputs. Matching dinner cover counts do not establish a demand effect at a busy, capacity-limited restaurant. The [controlled tests](../../tests/inspection-appeal.test.mjs) isolate demand, competing venues, expiry and recovery. The [meal tests](../../tests/special-visits.test.mjs) compare a good and a poor meal, stock use, dirty dishes and spills. A clean, vacant room cannot cancel a prior warning or change the bill.
+
+## Previous build before paid cleaning
+
+In an earlier scripted dinner with owner cover, the team wiped 40 dirty areas. One table complained about a chair. A separate dinner using the same policy except for skipping wipes ended with 25 complaints. Both crews bussed tables and cleared the pit. No mandatory opening budget quiz remains.
+
+### Earlier shared playtest results
 
 Each run booked an hour, included five minutes of prep and used the same opening basket. The two-minute cutoff fired on the server. An inspection was forced at minute 30 for comparison. Orders, guests, seat checks and skill rolls varied between runs. These are individual simulations, without human mouse input or network travel time.
 
@@ -13,9 +30,9 @@ Each run booked an hour, included five minutes of prep and used the same opening
 | Dinner, five, skip wipes | 267 | 94 | 0 | 25 | 68 / 32 | $68.90 | 4.36 | +$1,526.05 |
 | Dinner, six, two Servers | 287 | 95 | 42 | 1 | 100 / 100 | $34.45 | 4.38 | +$1,770.33 |
 
-**Which work mattered?** The lunch Dishwasher used quiet periods to wipe 24 areas. During the five-person dinner the working Owner handled 38 wipes and the Dishwasher did two. The crew that skipped them carried 14 dirty areas into its next booking. The inspector flagged the dish station, two tables' chairs, the grill and the prep counter. The room kept operating. A passed inspection cuts the house's existing $45.93 furniture cleaning charge by a quarter. Findings add half. The charge has no cleaning effect and covers neither relief nor overtime.
+**Which work mattered?** The lunch Dishwasher used quiet periods to wipe 24 areas. During the five-person dinner the working Owner handled 38 wipes and the Dishwasher did two. The crew that skipped them carried 14 dirty areas into its next booking. The inspector flagged the dish station, two tables' chairs, the grill and the prep counter. The room kept operating. A passed inspection cuts the house's existing $45.93 furniture cleaning charge by a quarter. Findings add half. Those earlier charges covered neither labor nor dirt removal. The current bill removes 80% of remaining dirt.
 
-**How was the floor shared?** The [two-Server test](SERVICE.md) measured 67 conflicting Server claims before Host suggestions and 11 after adding them and adjusting the test players' handoff policy. In the latest six-worker run the two Servers lost eight claims between them and earned $715.64 and $922.23 from 44 and 51 tables respectively. The Owner lost two claims. The winning command follows the normal first-click rule. There were no failed visual steps in these scripted runs.
+**How was the floor shared?** The [two-Server test](SERVICE.md) measured 67 conflicting Server claims before Host suggestions and 11 after adding them and adjusting the test players' handoff policy. In that six-worker run the two Servers lost eight claims between them and earned $715.64 and $922.23 from 44 and 51 tables respectively. The Owner lost two claims. The winning command follows the normal first-click rule. There were no failed visual steps in these scripted runs.
 
 **What still needs human testing?** In the six-worker dinner, the lead saw no free mains for 306 seconds. A larger order or extra whole cuts might be worthwhile. One Server can still reach maximum loot odds early in a busy house. Test whether a working Owner wants to spend so many gaps wiping. Measure how often a new player sees a stain, who actually handles a complaint and whether two Servers find the suggestions useful in voice chat.
 

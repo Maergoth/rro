@@ -29,10 +29,12 @@ export function addCovers(db:Database,id:string,n:number) {
 export function busTable(db:Database,shift:string,party?:string) {
   const ids=party?[shift,party]:[shift];
   const where="service_shift_id=? AND unbussed_covers>0"+(party?" AND id=?":"");
-  const due=Number(db.prepare("SELECT SUM(unbussed_covers) n FROM parties WHERE "+where).get(...ids)!.n);
+  // Friends still see and eat the meal. Their clean table never sends
+  // anything to the pit or advances spill, waste or fault counters.
+  const due=Number(db.prepare("SELECT SUM(unbussed_covers) n FROM parties WHERE special_guest<>'friend' AND "+where).get(...ids)!.n);
+  db.prepare("UPDATE parties SET unbussed_covers=0 WHERE "+where).run(...ids);
   if(!due)return false;
   addCovers(db,shift,due);
-  db.prepare("UPDATE parties SET unbussed_covers=0 WHERE "+where).run(...ids);
   return true;
 }
 
@@ -127,7 +129,7 @@ export function cleanupState(db:Database,shift:{id:string;state:string;closes_at
     FROM shift_presences WHERE service_shift_id=? AND kind='employee' AND left_at IS NULL`)
     .get(now,shift.closes_at,shift.id)!;
   const workers=Number(duty.n);
-  const incoming=2*Number(db.prepare("SELECT SUM(unbussed_covers) n FROM parties WHERE service_shift_id=? AND unbussed_covers>0").get(shift.id)!.n);
+  const incoming=2*Number(db.prepare("SELECT SUM(unbussed_covers) n FROM parties WHERE service_shift_id=? AND special_guest<>'friend' AND unbussed_covers>0").get(shift.id)!.n);
   const sizes=capacity(80);
   // Relief follows the same rules as players. Scrub pans first, fill the
   // rest of that load with tableware, then rack any light pieces left over.

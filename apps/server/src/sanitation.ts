@@ -14,7 +14,7 @@ const surfaces={
 } as const;
 type Station=keyof typeof surfaces | `chairs:${string}`;
 type Row={restaurant_id:string;station:Station;label:string;uses:number};
-type Inspection={at:number;findings:string[];change:number;score:number};
+type Inspection={at:number;findings:string[];change:number;invoiceChange?:number;score:number};
 type Shift={id:string;restaurant_id:string;opened_at:number;closes_at:number};
 type Offer=(station:Station,name:string)=>void;
 const HOUR=3600000;
@@ -44,16 +44,49 @@ function report(db:Database,id:string):Inspection|undefined {
   return row?JSON.parse(String(row.result_json)):undefined;
 }
 
-// A visit changes only the house's normal cleaning invoice. If inspectors
-// return on a long shift, the latest result replaces the previous one.
+// A failure halves the house's appeal until the next successful visit or
+// one real day. A clean but empty room cannot reverse a warning or change the bill.
+export const WARNING_MS=86400000;
+export function inspectionDraw(until:unknown,now:number){
+  return Number(until)>now ? 0.5 : 1;
+}
+function invoiceChange(db:Database,id:string){
+  const adjustment=db.prepare(`SELECT json_extract(result_json,'$.change') AS delta FROM sanitation_visits
+    WHERE shift_id=? AND visited_at IS NOT NULL AND json_extract(result_json,'$.change')<>0
+    ORDER BY hour DESC LIMIT 1`).get(id);
+  return Number(adjustment?.delta??0);
+}
+
 export function inspectionCleaning(db:Database,id:string,base:number){
-  const delta=report(db,id)?.change??0;
+  const delta=invoiceChange(db,id);
   return Math.round(base*(100+delta)/100);
 }
 
 function rows(db:Database,house:string){
   return db.prepare("SELECT * FROM station_soil WHERE restaurant_id=? ORDER BY station").all(house) as Row[];
 }
+
+// Call once inside the transaction that posts the shift or unattended day.
+// A projection, a closed date and an unpaid invoice leave every station alone.
+export function applyPaidCleaning(db:Database,house:string,chargedCents:number){
+  if(!(chargedCents>0))return;
+  const soil=rows(db,house);
+  if(!soil.length)return;
+  const update=db.prepare("UPDATE station_soil SET uses=? WHERE restaurant_id=? AND station=?");
+  let recovered=0;
+  for(const r of soil){
+    // SQLite keeps nonintegral values as REAL in this non-strict table.
+    // Retain a fifth even for tiny loads. At six decimal places repeated
+    // cleaning can still reach zero, without a permanent one-use floor.
+    const remaining=Math.round(r.uses/5*1_000_000)/1_000_000;
+    recovered+=loss(r.station,r.uses)-loss(r.station,remaining);
+    if(remaining)update.run(remaining,house,r.station);
+    else db.prepare("DELETE FROM station_soil WHERE restaurant_id=? AND station=?").run(house,r.station);
+  }
+  // Restore only cleared dirt thresholds. Incidents and unrelated costs stand.
+  if(recovered)db.prepare("UPDATE restaurants SET sanitation=MIN(100,sanitation+?) WHERE id=?").run(recovered,house);
+}
+
 export function sanitationState(db:Database,house:string,id:string){
   const stations=rows(db,house).map(r=>{
     const {name,mess}=area(r.station,r.label);
@@ -62,7 +95,7 @@ export function sanitationState(db:Database,house:string,id:string){
   return {stations,visit:report(db,id)??null};
 }
 
-// Open the same work on the next booking. A removed table takes its dirt with it.
+// Resume only work still over its threshold. A removed table takes its dirt with it.
 export function reopenSurfaces(db:Database,house:string,offer:Offer){
   for(const r of rows(db,house)){
     if(r.station.startsWith("chairs:") && !db.prepare("SELECT 1 FROM object_instances WHERE id=? AND restaurant_id=?")
@@ -126,10 +159,15 @@ export function inspectionTick(db:Database,shift:Shift,now:number){
         findings.push("Overflowing waste");
     }
     const score=Number(db.prepare("SELECT sanitation FROM restaurants WHERE id=?").get(shift.restaurant_id)!.sanitation);
-    const active=db.prepare("SELECT 1 FROM parties WHERE service_shift_id=? LIMIT 1").get(shift.id);
+    const active=db.prepare(`SELECT 1 FROM parties WHERE service_shift_id=?
+      AND departed_at IS NULL AND state NOT IN ('departed','walked-out') LIMIT 1`).get(shift.id);
     const change=findings.length?50:active?-25:0;
     const visit:Inspection={at:now,findings,change,score};
-    return !!db.prepare(`UPDATE sanitation_visits SET visited_at=?,result_json=?
+    if(!change)visit.invoiceChange=invoiceChange(db,shift.id);
+    const recorded=db.prepare(`UPDATE sanitation_visits SET visited_at=?,result_json=?
       WHERE shift_id=? AND hour=? AND visited_at IS NULL`).run(now,JSON.stringify(visit),shift.id,hour).changes;
+    if(recorded && change!==0)db.prepare("UPDATE restaurants SET inspection_warning_until=? WHERE id=?")
+      .run(change>0?now+WARNING_MS:0,shift.restaurant_id);
+    return !!recorded;
   });
 }

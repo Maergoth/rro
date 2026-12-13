@@ -48,7 +48,7 @@ func refresh(balance: Dictionary,minutes: int,paused: bool,busy: bool) -> void:
 		cleaning="\nCleaning charge for placed furniture   "+_money(balance.baseCleaningCents)
 		if balance.cleaningCents!=balance.baseCleaningCents:
 			cleaning+="   →   "+_money(balance.cleaningCents)+" after inspection"
-		cleaning+="\nThe restaurant pays this once per shift. Overtime and relief are separate."
+		cleaning+="\nPaid cleaning removes 80% of remaining dirt at close. Overtime and relief are separate."
 	_amount("Service costs",_money(balance.costCents+balance.prepaidCents),
 		"Includes the full shift’s operating costs and %s in ingredients already paid for."%_money(balance.prepaidCents)+cleaning)
 	_amount("Shift result",_money(result),

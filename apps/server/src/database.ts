@@ -58,6 +58,18 @@ CREATE TABLE IF NOT EXISTS rested_xp (
   remaining INTEGER NOT NULL CHECK(remaining BETWEEN 0 AND ${RESTED_XP_LIMIT})
 );`;
 
+const TIPS_SCHEMA=`
+CREATE TABLE IF NOT EXISTS server_tips (
+  party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  check_cents INTEGER NOT NULL CHECK(check_cents>=0),
+  percent INTEGER NOT NULL CHECK(percent BETWEEN 0 AND 30),
+  tip_cents INTEGER NOT NULL CHECK(tip_cents>=0),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS server_tips_by_worker ON server_tips(shift_id,character_id);`;
+
 const SCHEMA = `
 PRAGMA foreign_keys = ON;
 PRAGMA busy_timeout = 5000;
@@ -309,6 +321,8 @@ CREATE TABLE IF NOT EXISTS restaurants (
   status TEXT NOT NULL DEFAULT 'active',
   rating REAL NOT NULL DEFAULT 3.8,
   sanitation INTEGER NOT NULL DEFAULT 88,
+  friend_bonus_bp INTEGER NOT NULL DEFAULT 0,
+  inspection_warning_until INTEGER NOT NULL DEFAULT 0,
   treasury_cents INTEGER NOT NULL DEFAULT 1200000,
   build_width INTEGER NOT NULL DEFAULT 24,
   build_height INTEGER NOT NULL DEFAULT 16,
@@ -485,16 +499,7 @@ CREATE TABLE IF NOT EXISTS shift_work (
   PRIMARY KEY(shift_id,character_id)
 );
 
-CREATE TABLE IF NOT EXISTS server_tips (
-  party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
-  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
-  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-  check_cents INTEGER NOT NULL CHECK(check_cents>=0),
-  percent INTEGER NOT NULL CHECK(percent BETWEEN 0 AND 20),
-  tip_cents INTEGER NOT NULL CHECK(tip_cents>=0),
-  created_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS server_tips_by_worker ON server_tips(shift_id,character_id);
+${TIPS_SCHEMA}
 
 CREATE TABLE IF NOT EXISTS world_shop_days (
   day INTEGER PRIMARY KEY,
@@ -645,6 +650,7 @@ CREATE TABLE IF NOT EXISTS parties (
   service_shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
   guest_character_id TEXT REFERENCES characters(id),
   party_kind TEXT NOT NULL DEFAULT 'npc',
+  special_guest TEXT NOT NULL DEFAULT 'regular' CHECK(special_guest IN ('regular','critic','friend')),
   size INTEGER NOT NULL,
   state TEXT NOT NULL,
   service_phase TEXT NOT NULL,
@@ -853,6 +859,7 @@ CREATE TABLE IF NOT EXISTS restaurant_reviews (
   rating REAL NOT NULL,
   dimensions_json TEXT NOT NULL,
   summary TEXT NOT NULL,
+  friend_gain_bp INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 
@@ -1052,6 +1059,18 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  // Widen the former 20% ceiling for friends. Copy the paid receipts
+  // directly so reopening a career cannot credit a wallet a second time.
+  const tips=db.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='server_tips'").get()!;
+  if(/\bpercent\s+BETWEEN\s+0\s+AND\s+20\b/i.test(String(tips.sql))){
+    transaction(db,()=>db.exec(`
+      DROP INDEX IF EXISTS server_tips_by_worker;
+      ALTER TABLE server_tips RENAME TO previous_server_tips;
+      ${TIPS_SCHEMA}
+      INSERT INTO server_tips(party_id,shift_id,character_id,check_cents,percent,tip_cents,created_at)
+        SELECT party_id,shift_id,character_id,check_cents,percent,tip_cents,created_at FROM previous_server_tips;
+      DROP TABLE previous_server_tips;`));
+  }
   // SQLite cannot widen a CHECK constraint in place. Carry over the exact
   // unused amount and retain prior refill receipts when opening older saves.
   const rested=db.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='rested_xp'").get()!;
@@ -1080,6 +1099,14 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (!db.prepare("SELECT 1 FROM pragma_table_info('training_tables') WHERE name='next_step'").get())
     db.exec("ALTER TABLE training_tables ADD COLUMN next_step TEXT");
   // Existing saves already added their delivered plates at drop-off.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_reviews') WHERE name='friend_gain_bp'").get())
+    db.exec("ALTER TABLE restaurant_reviews ADD COLUMN friend_gain_bp INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurants') WHERE name='friend_bonus_bp'").get())
+    db.exec("ALTER TABLE restaurants ADD COLUMN friend_bonus_bp INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurants') WHERE name='inspection_warning_until'").get())
+    db.exec("ALTER TABLE restaurants ADD COLUMN inspection_warning_until INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('parties') WHERE name='special_guest'").get())
+    db.exec("ALTER TABLE parties ADD COLUMN special_guest TEXT NOT NULL DEFAULT 'regular' CHECK(special_guest IN ('regular','critic','friend'))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('parties') WHERE name='unbussed_covers'").get())
     db.exec("ALTER TABLE parties ADD COLUMN unbussed_covers INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_cleanup') WHERE name='pans'").get())

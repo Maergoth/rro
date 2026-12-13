@@ -178,9 +178,11 @@ new arrivals two or five minutes before closing. They can reopen manually.
 Bussing sends used tableware to the sink. Try Quick rack for light items.
 Scrub handles pans first. Look for marks around the room. Use Sanitation
 to preview a wipe. Wiping chairs briefly holds the table out of rotation.
-A guest can notice crumbs. A surprise inspection affects the house's
-furniture cleaning charge. Hover over Service costs to see the amount.
-Unfinished surface wipes carry over without keeping the crew on overtime.
+A failed inspection halves appeal for 24 hours. Pass another with guests
+present to recover early. Paid cleaning removes 80% of dirt at close.
+Friends tip 30% and leave no mess. Food critics can boost your rating.
+Open Room check for reviews and friend chance. Each extraordinarily happy
+diner adds 0.1 percentage points to that chance, from 1% up to 10%.
 Choose Cover to see other roles' open work. My role only hides it again.
 Only Start activity or Start cover takes it. Activate perks before step one.
 Act as soon as the next step appears. A short bar shows pending actions.

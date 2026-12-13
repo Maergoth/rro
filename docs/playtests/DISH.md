@@ -68,6 +68,14 @@ A previous dinner exposed a pricing mistake. The relief crew had 29 dishes inclu
 3. During a quiet period, use the count of tableware still with diners to decide whether to cover a table reset or prep. Check whether the first sign of a new load is clear while doing another job.
 4. Compare the [eight work areas](../../artwork/review/career-sanitation-areas.png). The fixture sends Godot's actual input receipts back to the server judge. The work area should be identifiable even without its label.
 
+## Paid cleaning at close
+
+The ordinary end-of-shift cleaning charge now removes 80% of the soil on each surface. An inspection changes the price. The amount cleaned stays the same. Doing the work during service still matters because a player can remove the whole buildup before guests or the inspector see it.
+
+In the [settlement tests](../../tests/sanitation.test.mjs), the first prep counter had 112 uses at close. Paid cleaning left 22.4, below the 28-use threshold. The next crew saw no wipe ticket until its sixth prep job. Completing that wipe cleared every trace. A much dirtier counter went from 287 uses to 57.4 and still needed attention. A dish station with 350 uses retained 70 and stayed at its full six-point deduction.
+
+The kitchen recovers only the sanitation points attached to thresholds that the cleaners cleared. Unrelated losses stand. The same test followed a 200-use counter through the calendar. Live settlement left 40. Posting the crew day and staying closed the next day kept it at 40. One open NPC day left eight. Reopening the ledger kept it at eight. Previews, reconnects and repeated settlement never grant an extra cleaning.
+
 ## Workflow references
 
 Real dish crews return clean ware, clear waste, mop and sometimes help with prep. The [National Restaurant Association's job descriptions](https://restaurant.org/education-and-resources/learning-center/workforce-engagement/restaurant-industry-job-descriptions) support that mix. [Hobart's workflow guide, page 4](https://warewash.hobartcorp.com/hubfs/24-IFEG-0049_Hobart-K-12-Guidebook_DIGITAL.pdf?hsLang=en#page=4) separates incoming soil from outgoing clean ware. Its [operations case study](https://blog.hobartcorp.com/blog/improving-the-productivity-efficiency-of-your-kitchen) illustrates the cost of running partial loads. The [machine manual, page 29](https://www.hobartcorp.com/sites/default/files/webdam-assets/CLeN%20Dishwasher%20Instruction%20Man%20Eng%20Frn%20Spn%20F47607%20%2811-21%29.pdf#page=29) identifies work left after the final wash.

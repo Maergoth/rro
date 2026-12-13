@@ -40,7 +40,7 @@ func capture(file: String) -> void:
 	if image.save_png(folder.path_join(file))!=OK:fail("Could not save "+file)
 
 func run() -> void:
-	create_timer(25.0).timeout.connect(fail.bind("timeout"))
+	create_timer(38.0).timeout.connect(fail.bind("timeout"))
 	root.add_child(screen)
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	screen.api.request_failed.connect(fail)
@@ -60,8 +60,36 @@ func run() -> void:
 	if not iso.diners.inspector.get("actor") or not iso.events.targets.has("prep"):
 		fail("Inspector or stain missing")
 		return
+	if iso.diners.inspector.stops.size()<2:
+		fail("Inspection needs a route")
+		return
+	for kind in ["friend","critic"]:
+		stage="seating "+kind
+		var visitors: Array=screen.latest_snapshot.parties.filter(func(p):return p.specialGuest==kind)
+		if visitors.size()!=1:
+			fail("Missing "+kind)
+			return
+		var guest: Dictionary=iso.diners.guests[str(visitors[0].id)+"/0"]
+		while guest.sit<.99:await process_frame
+		if guest.special!=kind or not guest.sign.visible or not guest.plate.visible:
+			fail("Guest, badge or meal missing")
+			return
+	await capture("career-visitors.png")
 	badge.pressed.emit()
 	await capture("career-inspector.png")
+	# Also exercise the maximum report layout without altering the server's bills or reviews.
+	var sample: Dictionary=screen.latest_snapshot.duplicate(true)
+	sample.friendGrowth={"label":"T8","gainBp":20,"at":sample.serverTime}
+	sample.restaurant.friendChanceBp=120
+	sample.specialReviews=[
+		{"label":"T6","kind":"critic","rating":4.6,"summary":"Food 4.9/5   ·   Rating +0.23","at":sample.serverTime},
+		{"label":"T7","kind":"friend","rating":5.,"summary":"Friends left the table spotless.","at":sample.serverTime}]
+	badge.refresh(sample)
+	if badge.card.get_global_rect().end.y>screen.size.y:
+		fail("Full room report exceeds the viewport")
+		return
+	await capture("career-guest-report.png")
+	badge.refresh(screen.latest_snapshot)
 	var chairs: Array=badge.buttons.keys().filter(func(k):return k.begins_with("chairs:"))
 	if chairs.size()!=1:
 		fail("Expected one table with dirty chairs")

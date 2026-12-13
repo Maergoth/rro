@@ -205,13 +205,26 @@ try{
   const sanitation=db.prepare("SELECT sanitation FROM restaurants WHERE id=?").get(house.id).sanitation;
   const guests=db.prepare(`SELECT count(*) diners,COUNT(DISTINCT CASE WHEN g.chair_noticed THEN g.party_id END) complaints
     FROM guest_standards g JOIN parties p ON p.id=g.party_id WHERE p.service_shift_id=?`).get(shiftId);
-  const summary={name,surfaces,inspection,sanitation,guests,close,ending,parties,reviews,peak,peakPenalty,pressureSeconds,runout,tips,outcomes,errors,
+  const special=db.prepare(`SELECT p.special_guest AS kind,COUNT(*) AS parties,SUM(p.size) AS covers,
+    ROUND(AVG(v.rating),2) AS stars,ROUND(AVG(t.percent),1) AS avgTip,MIN(t.percent) AS minTip,MAX(t.percent) AS maxTip
+    FROM parties p JOIN restaurant_reviews v ON v.party_id=p.id LEFT JOIN server_tips t ON t.party_id=p.id
+    WHERE p.service_shift_id=? GROUP BY p.special_guest`).all(shiftId);
+  const ratings=db.prepare(`SELECT v.rating AS rating,SUM(p.size) AS diners
+    FROM parties p JOIN restaurant_reviews v ON v.party_id=p.id
+    WHERE p.service_shift_id=? AND p.special_guest!='friend' GROUP BY v.rating ORDER BY v.rating DESC`).all(shiftId);
+  const venue=db.prepare(`SELECT 100+friend_bonus_bp AS chanceBp,inspection_warning_until AS warningUntil,
+    rating FROM restaurants WHERE id=?`).get(house.id);
+  const summary={name,special,ratings,venue,surfaces,inspection,sanitation,guests,close,ending,parties,reviews,peak,peakPenalty,pressureSeconds,runout,tips,outcomes,errors,
     expired:db.prepare("SELECT activity_id id,count(*) n FROM service_tasks WHERE service_shift_id=? AND state='expired' GROUP BY activity_id").all(shiftId),
     ledger:db.prepare("SELECT category,sum(amount_cents) cents FROM ledger_entries WHERE restaurant_id=? GROUP BY category").all(house.id)};
   writeFileSync("run/playtest/"+name+"-summary.json",JSON.stringify(summary,null,2));
   console.log(JSON.stringify(summary,null,2));
   assert.ok(tips.reduce((s,r)=>s+r.tables,0)<=reviews.n,"A table may only tip once");
   assert.ok(!Object.keys(errors).some(k=>/out of stock/i.test(k)),"Every accepted order must have stock");
+  for(const row of special)if(row.kind==="friend"){
+    assert.ok(row.stars>=4.5);
+    if(row.avgTip!==null)assert.equal(row.minTip,30);
+  }
   assert.ok(ending,"A shift must be able to settle");
   assert.ok(reviews.n>0,"At least one real table must finish");
 }finally{

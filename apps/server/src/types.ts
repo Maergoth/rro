@@ -243,6 +243,8 @@ export interface Snapshot {
   sanitation?:ReturnType<typeof import("./sanitation.js").sanitationState>;
   support?:{id:string;reason:string};
   cleanup: import("./cleanup.js").CleanupSnapshot;
+  friendGrowth?: Record<string,unknown>|null;
+  specialReviews?: Array<Record<string,unknown>>;
   visitorReviews: Array<Record<string,unknown>>;
   shift: Record<string, unknown>;
   restaurant: Record<string, unknown>;

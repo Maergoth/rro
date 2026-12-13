@@ -63,9 +63,27 @@ In two separate six-minute dinners with two Servers and NPC coworkers, Godot rep
 
 ## What guests notice
 
-At arrival, every NPC diner draws independent expectations. The party’s budget above the regional base meal contributes up to one fifth. The meal they ultimately choose cannot change the draw. A second private roll decides whether they notice crumbs when the Host seats them. Wiping the chairs before seating still works. Someone noticing after a previous party creates one cleanliness complaint for that table, even if three diners notice. The manager can respond under **Guest care**. Wiping afterward protects the next group. The complaint remains in this visit’s review.
+At arrival, ordinary diners and food critics draw independent expectations. The party’s budget above the regional base meal contributes up to one fifth. The meal they ultimately choose cannot change the draw. A second private roll decides whether they notice crumbs when the Host seats them. Wiping the chairs before seating still works. Someone noticing after a previous party creates one cleanliness complaint for that table, even if three diners notice. The manager can respond under **Guest care**. Wiping afterward protects the next group. The complaint remains in this visit’s review.
 
 For an average diner the three dirt levels give a 12%, 24% or 36% chance of noticing. One complaint costs 2, 4 or 6 cleanliness points respectively. After normal recovery, average expectations across the party scale unresolved losses by 0.70 to 1.30. Praise and clean service stay unchanged. Player visits retain performance-only reviews. Older parties without private draws receive neutral treatment.
+
+## Critics and friends
+
+Each arriving NPC party rolls once for the entire table. A new restaurant starts with a 2% chance of a food critic, 1% chance of friends and 97% chance of ordinary guests. These visits use the same seats and menu as other customers. Player visits and training are ineligible.
+
+* **Food critics** give food 60% of the review and each other dimension 10%. An excellent meal with five stars for food and three for everything else earns 4.2 overall, enough for a favorable review. The same performance earns 3.4 with ordinary guests. Two stars for food and five for everything else earns only 3.2 from the critic. A favorable critic adds 0.20 stars to the house’s reputation on top of any positive change, or 0.13 during dinner rush, up to five. An unhappy critic follows the usual reputation rules.
+* **Friends** leave a 30% tip for the Server who earned it, skip cleanliness complaints and make no mess. Their overall review gains 0.8 stars with a minimum of 4.5 and a maximum of five. The individual dimensions still show the actual performance. The normal tip cap remains 20% on other visits.
+* **Growing the friend chance** depends on each diner’s experience. Each extraordinarily happy ordinary diner or critic adds 0.1 percentage points to that location’s chance. If one of two diners qualifies, a new restaurant goes from 1% to 1.1%. If both qualify it goes to 1.2%. Friends cannot recruit more friends. The chance stops at 10%, leaving critic odds unchanged.
+
+A starter restaurant earned 4.4 stars even with perfect scores on every task in a test meal. Relaxed guests can be delighted by that visit. At departure, take the table rating in hundredths and add one for every point the diner’s private standards fall below 35. A result of 470 or better qualifies. The adjustment applies once to friend growth and leaves the public review and tip unchanged. Tune the threshold with `EXTRAORDINARY` in [guest-standards.ts](../../apps/server/src/guest-standards.ts).
+
+| Table review | Diners who qualify |
+| --- | --- |
+| 4.3 or lower | None |
+| 4.4 | Standards of 5 or lower |
+| 4.5 | Standards of 15 or lower |
+| 4.6 | Standards of 25 or lower |
+| 4.7 or higher | Everyone eligible |
 
 ## Reproduce
 

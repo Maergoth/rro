@@ -106,7 +106,7 @@ export function payServerTip(db:Database,partyId:string) {
   const worker=leadServers(db,[partyId]).get(partyId)?.workerId;
   if(!worker)return;
   const party=db.prepare(`
-    SELECT p.service_shift_id AS shiftId,
+    SELECT p.service_shift_id AS shiftId,(p.party_kind='npc' AND p.special_guest='friend') AS friendly,
       COALESCE(json_extract(v.dimensions_json,'$.service'),v.rating) AS service,
       json_extract(v.dimensions_json,'$.food') AS food
     FROM parties p JOIN service_shifts s ON s.id=p.service_shift_id
@@ -115,7 +115,7 @@ export function payServerTip(db:Database,partyId:string) {
   if(!party)return;
   const check=checkCents(db,partyId);
   const experience=.75*Number(party.service)+.25*Number(party.food??party.service);
-  const percent=Math.max(0,Math.min(20,Math.round((experience-1)*5)));
+  const percent=party.friendly?30:Math.max(0,Math.min(20,Math.round((experience-1)*5)));
   const amount=Math.round(check*percent/100);
   // The party is the idempotency key. Guest tips are separate from house
   // sales and from any amount the guest spent to increase the difficulty.

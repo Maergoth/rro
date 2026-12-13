@@ -141,10 +141,20 @@ func select_site(cell: int) -> void:
 		var stat: Panel=ui.panel(sidebar,Rect2(31+i*170,177,157,91),PALE,22)
 		ui.label(stat,Rect2(2,8,153,32),figures[i][0],16,MID,660,CENTER)
 		ui.label(stat,Rect2(2,36,153,45),figures[i][1],23,INK,830,CENTER)
-	ui.label(sidebar,Rect2(32,281,493,39),"%d guests here    ·    %d of %d left in the district"%[venue.market.covers,venue.market.remaining,venue.market.budget],17,MID,660)
-	ui.label(sidebar,Rect2(32,330,153,45),"Staff    ·    %d"%venue.staff.size(),22,INK,840)
-	ui.label(sidebar,Rect2(173,330,354,45),"Demand %d    ·    Pressure %.1f%%    ·    Cost %d"%[venue.location.demand,venue.location.competition,venue.location.costIndex],15,SEA,740,HORIZONTAL_ALIGNMENT_RIGHT)
-	show_staff()
+	# Use the server's current draw. A clean inspection can clear the
+	# warning before the 24 hours expire, even on a different shift.
+	var offset:=0
+	if int(venue.get("inspectionWarningUntil",0))>0 and float(venue.get("attraction",1.))<1.:
+		var warning: Panel=ui.panel(sidebar,Rect2(31,274,497,52),Color("ffebd5"),15)
+		warning.name="InspectionWarning"
+		ui.mark(warning,10,8,36,"manager",Color("ffd59e"),Color("7c3924"))
+		ui.label(warning,Rect2(56,2,437,24),"Failed inspection   ·   Appeal halved",17,Color("802e20"),840)
+		ui.label(warning,Rect2(56,25,437,23),"Up to 24 h. Pass with guests present to recover.",16,Color("733b27"),660)
+		offset=48
+	ui.label(sidebar,Rect2(32,281+offset,493,39),"%d guests here    ·    %d of %d left in the district"%[venue.market.covers,venue.market.remaining,venue.market.budget],17,MID,660)
+	ui.label(sidebar,Rect2(32,330+offset,153,45),"Staff    ·    %d"%venue.staff.size(),22,INK,840)
+	ui.label(sidebar,Rect2(173,330+offset,354,45),"Demand %d    ·    Pressure %.1f%%    ·    Cost %d"%[venue.location.demand,venue.location.competition,venue.location.costIndex],15,SEA,740,HORIZONTAL_ALIGNMENT_RIGHT)
+	show_staff(offset)
 	if ui.first_home:settle()
 	else:actions()
 
@@ -181,10 +191,10 @@ func explore_site() -> void:
 	game.navigate_to(game.show_found_restaurant)
 	if is_instance_valid(game.property_market):game.property_market.choose_location(region,current)
 
-func show_staff() -> void:
+func show_staff(offset: int) -> void:
 	var scroll:=ScrollContainer.new()
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	UI.place(sidebar,scroll,Rect2(28,387,512,285))
+	UI.place(sidebar,scroll,Rect2(28,387+offset,512,285-offset))
 	var members:=VBoxContainer.new()
 	scroll.add_child(members)
 	for worker in venue.staff:
@@ -198,7 +208,7 @@ func show_staff() -> void:
 		ui.label(row,Rect2(298,3,130,54),ROLES.get(worker.roleId,"Staff"),17,SEA,700)
 		ui.label(row,Rect2(428,3,56,54),"NPC" if worker.npc else "Player",15,MID,670,HORIZONTAL_ALIGNMENT_RIGHT)
 		UI.block(row,Rect2(70,62,414,1),Color("d6e7ed"))
-	if venue.staff.is_empty():ui.label(sidebar,Rect2(33,407,494,54),"No employees yet.",19,MID,640)
+	if venue.staff.is_empty():ui.label(sidebar,Rect2(33,407+offset,494,54),"No employees yet.",19,MID,640)
 
 func portrait(row: Control, worker: String) -> void:
 	# The face follows the generated employee when the list order changes.

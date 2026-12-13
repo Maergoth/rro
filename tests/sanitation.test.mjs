@@ -10,7 +10,9 @@ import {setMenu} from "../dist/server/menu.js";
 import {orderProteins} from "../dist/server/protein-stock.js";
 import {freeTables} from "../dist/server/floor-visits.js";
 import {suggestCover} from "../dist/server/support.js";
-import {useStation} from "../dist/server/sanitation.js";
+import {applyPaidCleaning,useStation} from "../dist/server/sanitation.js";
+import {schedule,setSchedule} from "../dist/server/operations.js";
+import {midnight,worldDate} from "../dist/server/calendar.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
 import {train} from "../dist/server/training.js";
 import {visualAnswer} from "./visual-inputs.mjs";
@@ -48,6 +50,8 @@ function houseShift(t,{hours=1,role="owner",stock=false}={}){
   };
   const send=(type,payload,id=randomUUID())=>live.handleCommand(account,{id,type,shiftId:shift.id,payload});
   const use=(station,n)=>useStation(db,house,station,live.offerWipe(shift.id),n);
+  const soil=station=>db.prepare("SELECT uses FROM station_soil WHERE restaurant_id=? AND station=?").get(house,station)?.uses;
+  const sanitation=()=>db.prepare("SELECT sanitation FROM restaurants WHERE id=?").get(house).sanitation;
   const close=()=>{
     live.leave(account,shift.id);
     t.mock.timers.tick(shift.closesAt-Date.now());
@@ -58,7 +62,7 @@ function houseShift(t,{hours=1,role="owner",stock=false}={}){
     shift=live.openShift(house,account,1,1);
     return join();
   };
-  return {db,house,account,get live(){return live},get id(){return shift.id},read,tick,schedule,appointments,restart,send,use,close,next};
+  return {db,house,account,get live(){return live},get id(){return shift.id},read,tick,schedule,appointments,restart,send,use,soil,sanitation,close,next};
 }
 
 test("only the server sees the inspection draw, which survives reconnect and restarts including an empty hour",t=>{
@@ -166,15 +170,18 @@ for(const dirty of [false,true])test(`${dirty?"failed":"clean"} inspection updat
   const projected=s.read().balance;
   assert.equal(projected.costCents-before.balance.costCents,billed-base);
   assert.deepEqual(s.restart().sanitation.visit,report);
+  assert.equal(s.soil("prep"),dirty?56:28,"projecting and reconnecting cannot clean the restaurant");
   const id=s.id;
   s.close();
   s.live.tick();
+  s.live.closeShift(id);
+  assert.equal(s.soil("prep"),dirty?11.2:5.6,"discounts and surcharges change price, not cleaning coverage");
   const entries=s.db.prepare("SELECT amount_cents FROM ledger_entries WHERE reference_id=? AND category='furniture-cleaning'").all(id);
   assert.deepEqual(entries.map(r=>r.amount_cents),[-billed]);
   assert.equal(s.db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(s.house).treasury_cents,projected.cashAfterCents);
 });
 
-test("real prep produces a single persistent wipe, and an owner must actually remove every spot to restore sanitation",t=>{
+test("paid cleaning removes 80% of real prep soil, then an in-shift wipe fully clears the remainder",t=>{
   const s=houseShift(t);
   s.schedule(null);
   s.tick(PREP_MS);
@@ -202,9 +209,18 @@ test("real prep produces a single persistent wipe, and an owner must actually re
   t.mock.timers.tick(s.read().shift.closesAt-Date.now()+180000);
   s.live.tick();
   assert.equal(s.read().shift.state,"closed");
+  assert.equal(s.soil("prep"),22.4);
+  assert.equal(score(),start);
   assert.equal(s.next().tasks.length,0);
   s.schedule(null);
   s.tick(PREP_MS);
+  assert.equal(jobs().length,0);
+  s.use("prep",5);
+  assert.equal(jobs().length,0);
+  s.use("prep",1);
+  assert.equal(jobs().length,1);
+  assert.equal(score(),start-2);
+  s.use("prep",56);
   assert.equal(jobs().length,1);
   const wipe=jobs()[0];
   assert.notEqual(wipe.id,first);
@@ -224,6 +240,7 @@ test("real prep produces a single persistent wipe, and an owner must actually re
   assert.equal(result.completed,true);
   assert.equal(result.restored,6);
   assert.deepEqual(s.send("task.action",payload,id),result);
+  assert.equal(s.soil("prep"),undefined);
   assert.equal(score(),start);
   assert.equal(jobs().length,0);
   assert.equal(s.read().sanitation.stations.length,0);
@@ -231,6 +248,69 @@ test("real prep produces a single persistent wipe, and an owner must actually re
   assert.equal(jobs().length,0);
   s.use("prep",1);
   assert.equal(jobs().length,1);
+});
+
+test("heavy grime can survive closing and only cleared thresholds restore sanitation",t=>{
+  const s=houseShift(t,{role:"dishwasher"});
+  s.db.prepare("UPDATE restaurants SET sanitation=77 WHERE id=?").run(s.house);
+  s.schedule(null);
+  s.tick(PREP_MS);
+  s.use("prep",287);
+  s.use("host",42);
+  s.use("grill",1);
+  s.use("sink",350);
+  assert.equal(s.sanitation(),63);
+  s.close();
+  assert.equal(s.soil("prep"),57.4);
+  assert.equal(s.soil("host"),8.4);
+  assert.equal(s.soil("grill"),.2);
+  assert.equal(s.soil("sink"),70);
+  assert.equal(s.sanitation(),67);
+  s.next();
+  s.schedule(null);
+  s.tick(PREP_MS);
+  assert.deepEqual(s.read().tasks.filter(r=>r.context.surface).map(r=>r.context.surface).sort(),["prep","sink"]);
+  assert.deepEqual(s.read().sanitation.stations.map(r=>[r.key,r.loss]),[["sink",6],["prep",4]]);
+});
+
+test("the normal NPC service charge cleans once per open date and closed dates do nothing",t=>{
+  const s=houseShift(t,{role:"dishwasher"});
+  s.schedule(null);
+  s.tick(PREP_MS);
+  const start=s.sanitation(),today=worldDate().ordinal;
+  s.use("prep",200);
+  s.close();
+  assert.equal(s.soil("prep"),40);
+  assert.equal(s.sanitation(),start-2);
+  setSchedule(s.db,s.account,s.house,{week:127,today,exceptions:{[today+1]:false}});
+  const advance=day=>{
+    t.mock.timers.setTime(midnight(day)+1000);
+    s.live.updateCalendar();
+    return schedule(s.db,s.house).recent[0];
+  };
+  assert.equal(advance(today+1).source,"crew");
+  assert.equal(s.soil("prep"),40);
+  assert.equal(advance(today+2).source,"closed");
+  assert.equal(s.soil("prep"),40);
+  const day=advance(today+3);
+  assert.equal(day.source,"npc");
+  assert.ok(day.expenses>0);
+  assert.equal(s.soil("prep"),8);
+  assert.equal(s.sanitation(),start);
+  new LiveService(s.db,reg,1,1,false,true).updateCalendar();
+  assert.equal(s.soil("prep"),8);
+  assert.equal(s.db.prepare("SELECT COUNT(*) n FROM ledger_entries WHERE restaurant_id=? AND category='npc-service'").get(s.house).n,1);
+});
+
+test("a zero quote does nothing and repeated paid cleans eventually clear fractional residue",t=>{
+  const s=houseShift(t);
+  s.use("grill",1);
+  applyPaidCleaning(s.db,s.house,0);
+  assert.equal(s.soil("grill"),1);
+  applyPaidCleaning(s.db,s.house,1);
+  assert.equal(s.soil("grill"),.2);
+  for(let i=0;i<10;i++)applyPaidCleaning(s.db,s.house,1);
+  assert.equal(s.soil("grill"),undefined);
 });
 
 test("a chair preview leaves seats open, wiping holds them and occupied tables cannot be cleaned",t=>{
