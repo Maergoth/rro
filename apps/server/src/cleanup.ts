@@ -49,6 +49,9 @@ export function kitchenPenalty(db:Database,id:string,role:string) {
 // or clocked out. A rejoin can never restart a previous interval.
 export function clockOut(db:Database,p:any,at:number) {
   if(p.kind!=="employee" || p.left_at!==null)return;
+  db.prepare(`INSERT INTO shift_work(shift_id,character_id,worked_ms) VALUES(?,?,?)
+    ON CONFLICT(shift_id,character_id) DO UPDATE SET worked_ms=worked_ms+excluded.worked_ms`)
+    .run(p.service_shift_id,p.character_id,Math.max(0,at-Number(p.joined_at)));
   db.prepare(`UPDATE shift_cleanup SET last_out=MAX(last_out,?),
     labor_ms=labor_ms+MAX(0,?-MAX(?,(SELECT closes_at FROM service_shifts WHERE id=shift_id)))
     WHERE shift_id=?`).run(at,at,p.joined_at,p.service_shift_id);

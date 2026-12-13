@@ -117,7 +117,8 @@ func toggle_ledger() -> void:
 		var line := Control.new()
 		line.custom_minimum_size = Vector2(636, 46)
 		lines.add_child(line)
-		text(line,Rect2(0,0,470,45),item.label,18)
+		var copies: String="   × %d"%item.quantity if item.get("quantity",1)>1 else ""
+		text(line,Rect2(0,0,470,45),item.label+copies,18)
 		text(line,Rect2(475,0,156,45),dollars(item.monthlyCents),18,SEA,730,HORIZONTAL_ALIGNMENT_RIGHT)
 	UI.block(panel,Rect2(42,518,662,1),Color("abc9d5"))
 	text(panel,Rect2(42,529,640,55),"Monthly total    "+dollars(profile.personalUpkeep.totalCents),24)
@@ -246,7 +247,8 @@ func bag() -> void:
 	text(layer,Rect2(400,632,451,38),item.effect,18,SEA,710)
 	var verb := "Store" if packed else "Pack" if own else "Add   ·   " + dollars(item.priceCents)
 	current_action = btn(layer,Rect2(400,673,450,55),verb,bonus_action,LIME,20)
-	current_action.disabled = not own and shop.wallet.cashCents < item.priceCents
+	current_action.disabled = not own and (shop.wallet.get("clockedIn",false) or shop.wallet.cashCents < item.priceCents)
+	if not own and shop.wallet.get("clockedIn",false):current_action.text="Clock out to buy"
 	inform(dollars(item.monthlyCents)+" / mo   ·   "+("In your bag" if packed else "Select an empty cell or use Pack" if own else "Purchase puts this item in storage"))
 	notice.position = Vector2(19,678)
 	notice.size = Vector2(367,54)
@@ -304,6 +306,9 @@ func reveal_item(role_id: String,item_id: String) -> void:
 			shop.roles.select(i)
 			shop.select_role(i)
 			break
+	if item_id.is_empty():
+		open_gear("")
+		return
 	var index: int=shop.goods.find_custom(func(item):return item.id==item_id)
 	if index<0:return
 	gear_slot=""
@@ -313,6 +318,8 @@ func reveal_item(role_id: String,item_id: String) -> void:
 
 func equipment() -> void:
 	header("", "Work gear")
+	if not pending and guide.inventory_entry:
+		controls.save_gear=btn(layer,Rect2(303,54,225,49),"Save gear",finish,LIME,18)
 	var x:=38
 	for key in Gear.GRADES:
 		var grade: Array=Gear.GRADES[key]
@@ -343,6 +350,7 @@ func equipment() -> void:
 		icon(b,item,Rect2(10,8,58,58))
 		text(b,Rect2(77,3,293,37),item.name,17,Gear.tint(item),760)
 		var mark: String = "Equipped" if item.id in shop.equipment() else "Owned" if shop.owned(item.id) else dollars(item.priceCents)
+		if shop.owned(item.id)>1:mark+=" ×%d"%shop.owned(item.id)
 		text(b,Rect2(77,36,295,28),Gear.grade(item) + "   ·   " + mark + "   ·   Lv %d" % item.requiredRoleLevel,15,MUTED)
 	if gear_index < 0:
 		inform("No items fit this slot. Select a role to see its full catalog.")
@@ -353,20 +361,28 @@ func equipment() -> void:
 	var gear: Dictionary = shop.goods[gear_index]
 	icon(layer,gear,Rect2(582,189,142,142))
 	text(layer,Rect2(449,336,397,45),gear.name,20,Gear.tint(gear),780,CENTER)
-	var grade: String=Gear.grade(gear)+("   ·   Shift exclusive" if gear.lootOnly else "   ·   "+gear.kind.capitalize())
+	var grade: String=Gear.grade(gear)+("   ·   Limited edition" if gear.lootOnly else "   ·   "+gear.kind.capitalize())
 	text(layer,Rect2(451,378,395,32),grade,17,Gear.tint(gear),760,CENTER)
 	var details := text(layer,Rect2(452,411,392,100),gear.description,17,MUTED,590,CENTER)
 	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var mods := text(layer,Rect2(451,515,395,95),bonus(gear) + "\nRoles   ·   " + roles_for(gear) + "\n" + gear_usage(gear),16,SEA,680,CENTER)
 	mods.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	text(layer,Rect2(449,616,397,43),dollars(gear.monthlyCents) + " per month",18,INK,710,CENTER)
+	var copies: int=shop.owned(gear.id)
+	var cost: String=dollars(gear.monthlyCents) + " per month"
+	if copies>1:cost="%d × %s   ·   %s per month"%[copies,dollars(gear.monthlyCents),dollars(copies*gear.monthlyCents)]
+	text(layer,Rect2(449,616,397,43),cost,18,INK,710,CENTER)
 	if shop.wear.visible:
 		controls.equip = btn(layer,Rect2(285,743,235,58),shop.wear.text,transact_gear.bind("unequip" if shop.worn else "equip"),GOLD,18)
 		controls.equip.disabled = shop.wear.disabled
 	controls.buy = btn(layer,Rect2(534,743,317,58),shop.buy.text,transact_gear.bind("purchase"),LIME,19)
 	controls.buy.disabled = shop.buy.disabled
 	controls.buy.visible = not gear.lootOnly
-	inform("Earned from a shift. Save your gear to apply changes." if gear.lootOnly else "Epic and Legendary items come from shift loot. Purchases use shared cash when you save.")
+	inform("Limited edition. Save your gear to apply changes." if gear.lootOnly else "Epic and Legendary gear comes from shift loot and the World shop. Save to pay for purchases.")
+	if copies>1 and gear.kind=="equipment":inform("Spare copies add monthly upkeep. Only one equipped copy grants a bonus.")
+	if shop.wallet.get("clockedIn",false):
+		controls.buy.disabled=true
+		controls.buy.text="Clock out to buy"
+		inform("You can use your own gear now. The shop opens when you clock out.")
 	for use in shop.wallet.get("queuedBoosts",[]):
 		if use.roleId==shop.role:
 			for item in shop.goods:
@@ -424,7 +440,8 @@ func try_style(id: String) -> void:
 	var own: bool = id in state.owned
 	var worn: bool = base[active_item.field]==active_item.value
 	current_action.text = ("Remove style" if worn else "Wear now") if own else "Add   ·   " + dollars(active_item.priceCents)
-	current_action.disabled = not own and active_item.priceCents > shop.wallet.cashCents
+	current_action.disabled = not own and (shop.wallet.get("clockedIn",false) or active_item.priceCents > shop.wallet.cashCents)
+	if not own and shop.wallet.get("clockedIn",false):current_action.text="Clock out to buy"
 	inform("Currently worn" if worn else "In your wardrobe" if own else "Add to your draft, then choose Wear now.")
 
 func style_action() -> void:
@@ -518,5 +535,5 @@ func show_box(source: Control, item: Dictionary) -> void:
 	if item.has("requiredRoleLevel"):
 		text(hover_card,Rect2(350,192,162,35),"Level %d"%item.requiredRoleLevel,18,GOLD,710,HORIZONTAL_ALIGNMENT_RIGHT)
 	UI.block(hover_card,Rect2(26,278,488,1),Color("786a53"))
-	var price: String="Shift exclusive" if item.get("lootOnly",false) else dollars(item.priceCents)
+	var price: String="Limited edition" if item.get("lootOnly",false) else dollars(item.priceCents)
 	text(hover_card,Rect2(26,284,490,42),price+"    ·    "+dollars(item.monthlyCents)+" / month",19,GOLD,780)

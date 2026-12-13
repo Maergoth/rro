@@ -8,6 +8,7 @@ import {createDatabase,transaction} from "../dist/server/database.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {accessoryScore,migrateStyles} from "../dist/server/style-shop.js";
+import {purchaseInventoryItem} from "../dist/server/inventory-service.js";
 
 const registry=loadContent();
 const look={head:13,hair:23,tone:6,broad:true,beard:2,primary:"985512",secondary:"ffffff",
@@ -187,6 +188,38 @@ test("the 4 by 3 carry grid rejects overlaps, bad cells and duplicates, and stor
   assert.equal(accessoryScore(db,id,false,true),3);
   assert.equal(accessoryScore(db,id,false,false),1);
   assert.equal((await read()).cashCents,full.cashCents);
+});
+
+test("an active employee cannot shop from a stale draft, a second window or the direct purchase service",async t=>{
+  const {db,id,live,account,shop,request}=await fixture(t);
+  await request("character/train",starter);
+  await request("character/starting-car",car);
+  await shop("continue");
+  const pen={itemId:"server-click-pen",roleId:"server"};
+  const initial=await request("bootstrap");
+  assert.equal(initial.inventory.clockedIn,false);
+  const draft={revision:initial.character.draftRevision,changes:[{kind:"purchase",...pen}]};
+  live.ensureNpcShifts();
+  const shift=live.listShifts()[0];
+  const house=db.prepare("SELECT r.id,r.region_id FROM restaurants r JOIN service_shifts s ON r.id=s.restaurant_id WHERE s.id=?").get(shift.id);
+  db.prepare("INSERT INTO employments (id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
+    .run(randomUUID(),id,house.id,house.region_id,"server",Date.now());
+  live.join(account,shift.id,{kind:"employee",roleId:"server"});
+  assert.equal((await request("bootstrap")).inventory.clockedIn,true);
+  await request("character/inventory/purchase",pen,409);
+  await request("character/checkout",draft,409);
+  await request("character/checkout",{...draft,changes:[{kind:"style",action:"buy",itemId:"towel"}]},409);
+  await shop("buy","towel",{},409);
+  assert.throws(()=>purchaseInventoryItem(db,registry,account,pen),{status:409});
+  const whileWorking=await request("character/inventory");
+  assert.equal(whileWorking.cashCents,initial.inventory.cashCents);
+  assert.deepEqual(whileWorking.ownedItems,[]);
+  live.leave(account,shift.id);
+  assert.equal((await request("character/inventory")).clockedIn,false);
+  await request("character/checkout",draft);
+  await request("character/inventory/purchase",{...pen,itemId:"server-palate-mints"},201);
+  await shop("buy","towel");
+  assert.equal((await request("character/inventory")).ownedItems.length,2);
 });
 
 test("a shift shows clothing and accessories and scores both only while active",async t=>{

@@ -47,6 +47,18 @@ const server=createHttpServer(db,reg,live);
 const ws=attachRealtime(server,db,live);
 server.listen(0,"127.0.0.1");
 await once(server,"listening");
+if(test && flags.includes("--loot")){
+  // Only the disposable fixture simulates an elapsed hour. Keep the actual
+  // closing deadline untouched so the normal input and clock-out path runs.
+  live.on("snapshot",function workedHour(id,snapshot){
+    const worker=snapshot.presences.find(p=>p.kind==="employee" && p.roleId==="owner");
+    if(!worker)return;
+    live.off("snapshot",workedHour);
+    db.prepare("UPDATE service_shifts SET opened_at=opened_at-3600000 WHERE id=?").run(id);
+    db.prepare("UPDATE shift_presences SET joined_at=joined_at-3600000 WHERE service_shift_id=? AND character_id=?")
+      .run(id,worker.characterId);
+  });
+}
 live.start();
 const clients=new Set(),nonce=randomUUID();
 const control=createServer(s=>{

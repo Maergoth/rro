@@ -150,22 +150,35 @@ The gear step allows three independent choices.
 
 ### Shift loot
 
-A working player earns one [private offer](../artwork/review/career-recap.png) per shift by performing at least one scored step. Helping another station counts. The first step sets the duty used to pick the item. A miss still counts if the player performed the action. An automatic burn or an abandoned pan alone does not qualify. Guests, idle workers, practice and rehearsals earn no offers.
+**Guaranteed discount.** Perform one scored step as an employee, including cover. A player’s missed attempt counts. An abandoned pan or automatic burn alone does not qualify. Practice, rehearsals, guests and idle clock-ins do not qualify. Each qualifying shift gives one [random shop discount](../artwork/review/career-recap.png) on an eligible item for the first duty worked. Green costs 35% less and blue costs 25% less. This offer is independent of the hourly rolls.
 
-| Grade | Base chance | Purchase |
-| --- | ---: | --- |
-| Green · Uncommon | 55% | 35% off normal gear |
-| Blue · Rare | 30% | 25% off normal gear |
-| Purple · Epic | 12% | Exclusive item with +22 to a duty stat |
-| Orange · Legendary | 3% | Exclusive item with +30 to a duty stat |
+**Hourly opportunities.** Count the worker’s actual time on duty across visits to the same shift. Ignore breaks. Grant one additional [purchase option](../artwork/review/career-loot.png) per full hour. Allow one minute of leeway only at scheduled close so the crew can connect as the owner opens. A worker who leaves after 30 minutes and returns for 90 minutes gets three offers in all. A player who works only half an hour gets the guaranteed discount.
 
-Clock out to see the offer next to pay and XP. **Buy** charges the shared wallet and adds one item to this character. **Pass** declines it permanently. Close the panel to decide later through **Shift loot** at home. The next earned offer replaces it. The item costs no money until purchase. Upkeep uses the list price.
+**Performance.** Average the worker’s individual step scores, including mistakes and automatic penalties. Round down. If at least half the steps were worked on Server duty, use total tips instead. Each full dollar gives one reward point up to 100. Money above $100 still reaches the account. Display the worker’s own current score and tips during service. Snapshot the score at clock-out or settlement. Later tips credit cash without rerolling an existing offer.
 
-The [server](../apps/server/src/shift-loot.ts) draws a grade, then an eligible item within it. Exclude items at their ownership limit and unmet duty levels. If that grade is exhausted, try green, blue, purple, then orange. If the duty is exhausted, use another duty’s level-one gear. A completely full inventory closes without a charge. Use the unique shift and character pair to prevent rerolls on reconnect. Clock-out or logout reveals the roll. If the connection drops, reveal at settlement unless the worker returns and clocks out first. Starting over clears outstanding offers.
+One whole point over 85 gives one percentage point of Epic probability. Each whole point over 95 also gives one percentage point of Legendary probability. A single 0–99 roll allocates orange, then purple, then blue. These outcomes are mutually exclusive. Each hourly blue is 25% off. Green never appears in an hourly slot.
 
-Read `loot` on the selected character's bootstrap. Send `POST /v1/character/loot` with `{id, action}` using `buy` or `pass`. The client supplies no price, item or quantity. A retry of the same decision returns current inventory without a second debit. A conflicting choice, stale offer or another character’s offer fails. Insufficient cash leaves the offer open. Run `node --test tests/loot-table.test.mjs tests/shift-loot.test.mjs` and `node tools/three/career.mjs --test --loot --render`.
+| Score or whole dollars in tips | Blue · Rare | Purple · Epic | Orange · Legendary |
+| ---: | ---: | ---: | ---: |
+| 85 or less | 100% | 0% | 0% |
+| 90 | 95% | 5% | 0% |
+| 95 | 90% | 10% | 0% |
+| 98 | 84% | 13% | 3% |
+| 100 | 80% | 15% | 5% |
 
-**Limited editions.** Only end-of-shift offers unlock purple and orange gear. Each role has one of each at level 1. Buying adds a single item to that worker's inventory. Equip it through the usual slot. Unequipping removes the stat bonus but keeps ownership and monthly costs. Prices below are list prices.
+**Who gets the tip.** At departure, count employee steps on completed Server tickets for this party, including earlier steps on a handoff. Count only staff working as Servers. Most steps wins. Break ties by total score on those steps, then earliest service, then worker ID. No tips for walkouts, NPCs or the guest’s own account. Compute the check in cents as party size × (1,700 + 11 × regional demand) plus successfully sold extras, excluding challenge fees. Multiply it by the rounded gratuity percentage, bounded to 0–20, of five times (service stars − 1). Round to cents. One party has one receipt and one recipient. For two guests at demand 86, an $8 extra and four service stars, the $60.92 check pays a $9.14 tip. The payment goes to the account and leaves the house ledger unchanged.
+
+**Buy, pass or wait.** Decide independently on each offer. Buying debits the shared account and grants one item to this character. Passing costs nothing. Close the window to return via [Shift loot at home](../artwork/review/career-loot-home.png) until the next qualifying shift replaces the set. [Duplicates](../artwork/review/career-loot-spare.png) cost monthly upkeep per copy, even in storage. Equipping a spare cannot stack bonuses. The regular shop still enforces its ordinary stock limits. The underlying inventory supports 999 copies per item.
+
+**Persistence.** Key each quote by shift, character and hour, with zero for the guaranteed discount. A logout or clock-out reveals the offers. A dropped connection defers delivery until a later clock-out or settlement. Resetting a career clears open offers. Read `lootOffers` in bootstrap. Send `POST /v1/character/loot` with `{id,action}` of `buy` or `pass`. A repeated decision returns the latest inventory and pending offers without a second debit. A conflicting decision or another character’s offer fails. Insufficient cash leaves the offer open.
+
+### Regular and world shops
+
+Open **Shop** at home or the gear shop before taking a duty. After onboarding, the regular shop is available off the clock. It stocks green and blue gear. On duty, use owned equipment. [World shop](../artwork/review/career-world-shop.png) rotates one limited edition at New York midnight. All accounts in this world share 10 purple copies or 3 orange copies. Alternate grades and cycle through all fourteen items in fourteen dates. An account can buy once daily regardless of character count. The client refreshes while open. The server rechecks stock, date, duty status, account and balance before granting the item. This does not consume an earned shift offer.
+
+Use `GET /v1/character/world-shop` for the live quote and `POST /v1/character/world-shop` with `{id}` for a purchase. Replaying a receipt cannot consume a second unit. Verify with `node --test tests/loot-table.test.mjs tests/shift-loot.test.mjs tests/server-tips.test.mjs tests/world-shop.test.mjs`. In a disposable world, `node tools/three/career.mjs --test --loot --render` advances attendance by an hour and verifies the two cards. Use `node tools/three/menu-fixture.mjs --gear --render` to check the shops.
+
+**Limited editions.** Earn a purple or orange purchase opportunity through shift performance or buy a remaining copy in the timed world shop. Each role has one of each at level 1. Buying adds a single item to that worker's inventory. Equip it through the usual slot. Unequipping removes the stat bonus but keeps ownership and monthly costs. Prices below are list prices.
 
 | Duty | Purple (+22) | Orange (+30) |
 | --- | --- | --- |

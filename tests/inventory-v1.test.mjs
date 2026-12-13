@@ -16,6 +16,7 @@ import {
   equipInventoryItem,
   unequipInventoryItem,
   grantShiftLoot,
+  MAX_LOOT_QUANTITY,
   getInventoryCatalog,
   getInventoryState,
   purchaseInventoryItem,
@@ -61,7 +62,7 @@ test("the role-equipment catalog has durable icon identities and broad role cove
   }
 });
 
-test("all limited editions equip at level one, grant their printed stat and bill one copy at list upkeep",t=>{
+test("limited edition spares cost the offer price and monthly upkeep for each copy but grant a single equipped bonus",t=>{
   const registry=loadContent(),db=createDatabase(":memory:",registry);
   t.after(()=>db.close());
   const {account}=signup(db,registry,{username:"test_gear",email:"gear@test.invalid",displayName:"Gear",password:"Restaurant2026!"});
@@ -83,20 +84,44 @@ test("all limited editions equip at level one, grant their printed stat and bill
     assert.equal(cash(),before-paid);
     assert.equal(costs(),monthly+item.monthlyCents);
     assert.equal(catalog().find(i=>i.id===itemId).ownedQuantity,1);
-    expectApiError(409,()=>grantShiftLoot(db,registry,account,item.id,roleId,paid));
-    assert.equal(cash(),before-paid);
     equipInventoryItem(db,registry,account,body);
+    const spare=grantShiftLoot(db,registry,account,item.id,roleId,paid-1);
+    assert.equal(spare.purchasedQuantity,1);
+    assert.equal(spare.quantity,2);
+    assert.equal(cash(),before-paid*2+1);
+    assert.equal(catalog().find(i=>i.id===itemId).ownedQuantity,2);
+    expectApiError(409,()=>equipInventoryItem(db,registry,account,body));
     assert.deepEqual(gearForAction(db,registry,id,roleId).stats,item.roleStats[roleId]);
     unequipInventoryItem(db,registry,account,body);
     assert.deepEqual(gearForAction(db,registry,id,roleId).stats,{});
-    assert.equal(costs(),monthly+item.monthlyCents);
+    assert.equal(costs(),monthly+2*item.monthlyCents);
   }
   assert.equal(catalog().length,59);
   const events=db.prepare("SELECT * FROM character_inventory_events WHERE action='purchase'").all();
-  assert.equal(events.length,rewards.length);
+  assert.equal(events.length,rewards.length*2);
   for(const event of events) {
     assert.equal(event.quantity_delta,1);
     assert.deepEqual(JSON.parse(event.metadata_json),{unitPriceCents:-event.cash_delta_cents,source:"shift"});
+  }
+});
+
+test("only a shift offer can add to a full shop stack and the inventory maximum still applies",t=>{
+  const reg=loadContent(),db=createDatabase(":memory:",reg);
+  t.after(()=>db.close());
+  const {account}=signup(db,reg,{username:"test_spare",email:"spare@test.invalid",displayName:"Spares",password:"Restaurant2026!"});
+  const roleId="server";
+  for(const itemId of ["server-click-pen","server-palate-mints"]){
+    const item=reg.roleEquipmentById.get(itemId);
+    const buy=()=>purchaseInventoryItem(db,reg,account,{roleId,itemId,source:"shift",priceCents:1});
+    const grant=()=>grantShiftLoot(db,reg,account,itemId,roleId,11);
+    purchaseInventoryItem(db,reg,account,{roleId,itemId,quantity:item.stackLimit});
+    expectApiError(409,buy);
+    const before=getInventoryState(db,account).cashCents;
+    assert.equal(grant().quantity,item.stackLimit+1);
+    expectApiError(409,buy);
+    db.prepare("UPDATE character_inventory SET quantity=? WHERE item_id=? AND character_id=?").run(MAX_LOOT_QUANTITY,itemId,account.characterId);
+    expectApiError(409,grant);
+    assert.equal(getInventoryState(db,account).cashCents,before-11);
   }
 });
 

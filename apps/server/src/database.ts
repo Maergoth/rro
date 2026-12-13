@@ -29,6 +29,22 @@ const CHARACTER_COLUMNS = `
   created_at INTEGER NOT NULL,
   creator_json TEXT`;
 
+const LOOT_SCHEMA=`
+CREATE TABLE IF NOT EXISTS shift_loot (
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL,
+  hour INTEGER NOT NULL DEFAULT 0 CHECK(hour>=0),
+  offer_id TEXT UNIQUE,
+  item_id TEXT,
+  price_cents INTEGER,
+  discount_percent INTEGER,
+  details_json TEXT NOT NULL DEFAULT '{}',
+  state TEXT NOT NULL DEFAULT 'earned' CHECK(state IN ('earned','open','bought','passed','expired')),
+  PRIMARY KEY(shift_id,character_id,hour)
+);
+CREATE INDEX IF NOT EXISTS open_loot_by_worker ON shift_loot(character_id) WHERE state='open';`;
+
 const SCHEMA = `
 PRAGMA foreign_keys = ON;
 PRAGMA busy_timeout = 5000;
@@ -415,18 +431,41 @@ CREATE TABLE IF NOT EXISTS shift_commutes (
   PRIMARY KEY(shift_id,character_id)
 );
 
-CREATE TABLE IF NOT EXISTS shift_loot (
+${LOOT_SCHEMA}
+CREATE TABLE IF NOT EXISTS shift_work (
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-  role_id TEXT NOT NULL,
-  offer_id TEXT UNIQUE,
-  item_id TEXT,
-  price_cents INTEGER,
-  discount_percent INTEGER,
-  state TEXT NOT NULL DEFAULT 'earned' CHECK(state IN ('earned','open','bought','passed','expired')),
+  worked_ms INTEGER NOT NULL DEFAULT 0,
+  step_count INTEGER NOT NULL DEFAULT 0,
+  points INTEGER NOT NULL DEFAULT 0,
+  server_steps INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(shift_id,character_id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS one_open_loot_offer ON shift_loot(character_id) WHERE state='open';
+
+CREATE TABLE IF NOT EXISTS server_tips (
+  party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  check_cents INTEGER NOT NULL CHECK(check_cents>=0),
+  percent INTEGER NOT NULL CHECK(percent BETWEEN 0 AND 20),
+  tip_cents INTEGER NOT NULL CHECK(tip_cents>=0),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS server_tips_by_worker ON server_tips(shift_id,character_id);
+
+CREATE TABLE IF NOT EXISTS world_shop_days (
+  day INTEGER PRIMARY KEY,
+  item_id TEXT NOT NULL,
+  price_cents INTEGER NOT NULL CHECK(price_cents>0),
+  stock_limit INTEGER NOT NULL CHECK(stock_limit>0)
+);
+CREATE TABLE IF NOT EXISTS world_shop_purchases (
+  day INTEGER NOT NULL REFERENCES world_shop_days(day),
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  purchased_at INTEGER NOT NULL,
+  PRIMARY KEY(day,account_id)
+);
 
 CREATE TABLE IF NOT EXISTS shift_cleanup (
   shift_id TEXT PRIMARY KEY REFERENCES service_shifts(id) ON DELETE CASCADE,
@@ -650,6 +689,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_live_shift_per_restaurant ON service_shift
 CREATE INDEX IF NOT EXISTS duty_slots_shift_idx ON duty_slots(service_shift_id, role_id);
 CREATE INDEX IF NOT EXISTS presences_shift_idx ON shift_presences(service_shift_id, left_at);
 CREATE INDEX IF NOT EXISTS tasks_shift_idx ON service_tasks(service_shift_id, state, owner_role_id, priority);
+CREATE INDEX IF NOT EXISTS tasks_party_idx ON service_tasks(party_id,state,owner_role_id);
 CREATE INDEX IF NOT EXISTS evidence_party_idx ON review_evidence(party_id, dimension);
 `;
 
@@ -709,6 +749,18 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  // Preserve earlier quotes and receipts in slot zero when upgrading a
+  // single-offer career. New slots have independent buy/pass receipts.
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('shift_loot') WHERE name='hour'").get()){
+    transaction(db,()=>db.exec(`
+      DROP INDEX IF EXISTS one_open_loot_offer;
+      DROP INDEX IF EXISTS open_loot_by_worker;
+      ALTER TABLE shift_loot RENAME TO previous_loot;
+      ${LOOT_SCHEMA}
+      INSERT INTO shift_loot(shift_id,character_id,role_id,offer_id,item_id,price_cents,discount_percent,state)
+        SELECT shift_id,character_id,role_id,offer_id,item_id,price_cents,discount_percent,state FROM previous_loot;
+      DROP TABLE previous_loot;`));
+  }
   if (!db.prepare("SELECT 1 FROM pragma_table_info('characters') WHERE name='creator_json'").get()) {
     db.exec("ALTER TABLE characters ADD COLUMN creator_json TEXT");
   }

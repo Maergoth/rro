@@ -177,11 +177,12 @@ appendix=["Career walkthrough","Active ability examples","Owner calendar","A day
     "Last call and the relief crew","Restaurant flow experiments","Set the menu","Service recovery",
     "Compete as a guest","Repeat orders and table calls","Read the kitchen","Check in person or step away",
     "Shared burners","Graphics and display","Who clicked first?","One wallet, separate workers",
-    "Build from the lot","Learn the house menu","The end-of-shift offer","Shift exclusives"]
+    "Build from the lot","Learn the house menu","Shift and hourly offers","Limited editions",
+    "Compete for tips","Shop off the clock"]
 # Pages 55 and 56 continue the walkthrough.
 rect(44,534,524,1,sand)
 for i,title in enumerate(appendix):
-    link(44+(i%2)*270,552+(i//2)*19,54 if i==0 else i+56,title)
+    link(44+(i%2)*270,551+(i//2)*18,54 if i==0 else i+56,title)
 end(733)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
@@ -420,11 +421,11 @@ for title,shot,intro,parts,fixture in [
     ("Prepare the plate","Match the grill reference for that dish. At inspection compare all three plates against the recipe and find the substitution. The tasting menu uses olive salad with olives, basil and cheese."),
     ("Pour and deliver","Orange fizz starts at 320 ml, berry cooler at 240 ml and lime soda at 390 ml. Short and tall glasses adjust the pour by 30 ml. Load the main, the side and then the drink.")],
     "Complete all six drills. The worker earns no money or XP, holds no ticket and consumes no supplies. A later menu change affects new parties only."),
-    ("The end-of-shift offer","career-recap","One scored step as a working employee earns one private offer. Covering another duty counts. The first step determines the reward pool.",[
-    ("Draw a grade, then an item","Use 55% green, 30% blue, 12% purple and 3% orange. Give 35% off green and 25% off blue. Purple and orange have exclusive prices and are never sold through regular checkout."),
-    ("Buy, pass or wait","Show the stat, eligible role, upkeep, price and cash. A purchase adds one item to the worker’s inventory. Passing costs nothing. Close to return from home until the next qualifying roll replaces the offer."),
-    ("Keep one result","Save the offer on clock-out or settlement, including for a disconnected worker. Exclude owned single-copy items. Neither reconnecting nor changing roles rerolls it. Recheck funds and ownership on purchase.")],
-    "Submit the same Buy twice. Confirm one inventory event and one debit. Attempt the same offer on a second character and reject it. Practice and guest visits earn no offer.")]:
+    ("Shift and hourly offers","career-recap","One scored step earns a shop discount. Each full hour worked adds a separate opportunity. A two-hour shift can yield three purchases.",[
+    ("Guarantee a discount","Draw a random eligible item for the first duty worked. Take 35% off green or 25% off blue. Count actual time across visits. Exclude breaks. At scheduled close allow up to one minute to connect."),
+    ("Roll once per hour","Average scored actions and round down. Servers use tips instead. Each point above 85 adds 1% Epic. Each point above 95 also adds 1% Legendary. The remaining chance always gives a blue item at 25% off."),
+    ("Decide separately","Buy or pass on each card. Close the panel to return later from home. Rejoining the same service preserves its offers. The next qualifying shift replaces pending offers. A spare costs upkeep without stacking bonuses.")],
+    "At quality 94, give each hour a 9% purple and 91% blue chance. Buy one blue item and pass on the discount. Verify exactly one debit.")]:
     page("Career systems",title,"Playable",0)
     y=para(44,111,intro,524,12.4,"Bold",green)+10
     y=photo(shot,44,y,524,295)+15
@@ -433,7 +434,7 @@ for title,shot,intro,parts,fixture in [
         y=para(44,y+6,detail,524,11.2)+15
     end(check(y,fixture))
 
-page("Career systems","Shift exclusives","Playable",0)
+page("Career systems","Limited editions","Playable",0)
 y=para(44,112,"All fourteen pieces can appear at level one. Purple grants 22 points and orange grants 30. Match the duty and equip the item to activate its bonus.",524,12.4,"Bold",green)+17
 bounds=[52,138,220,381,479,518]
 widths=[80,74,154,93,34,47]
@@ -447,8 +448,26 @@ for i,item in enumerate(exclusive):
     grade=item["rarity"]
     y=row(y,[label,grade.capitalize(),item["name"],("Mech. sense" if stat=="mechanical" else stat.title())+" +"+str(value),"$%d"%(item["priceCents"]/100),"$%.2f"%(item["monthlyCents"]/100)],bounds,widths,2 if (i//2)%2 else 0)
     rect(128,y-19,4,12,"#80489E" if grade=="purple" else "#CB5D10",1)
-y=para(44,y+17,"If a pool is empty, try green, blue, purple and orange in that order. Prefer the duty worked. When every eligible item for that duty is at its ownership limit, try another duty’s level-one gear. If the whole inventory is full, close without a charge.",524,11.7)+14
+y=para(44,y+17,"Keep purple and orange gear out of regular sales. A worker can roll an item they already own. Display the copy count. Check the inventory ceiling and apply upkeep per unit at the full listed price.",524,11.7)+14
 end(check(y,"Offer a Cook the $27 Pulse Timer. Check for +30 Composure while equipped and $0.54 monthly upkeep even when stored. The shop must reject a direct purchase."))
+for title,shot,intro,parts,fixture in [
+    ("Compete for tips","career-loot-spare","Servers compete for the highest tip total. Claiming a ticket alone earns nothing. The worker who performed the most service steps wins the table.",[
+    ("Settle the table","Count human steps on completed Server tickets. Break ties by total step score, then earliest service. Pay one tip on departure. Walkouts, NPCs and the visitor’s own account receive nothing."),
+    ("Price the tip","Each diner adds 1,700 cents plus 11 times regional demand. Include sold extras and exclude challenge fees. The tip percent is five times the service stars above one, rounded to the nearest whole percent and capped at 20."),
+    ("Read the example","At least half the steps on Server duty selects tip scoring. Each whole dollar gives one point up to 100. The example shows $98.50 in tips, a 3% Legendary roll and a second Orbit Tray. Extra tips still pay cash.")],
+    "For two guests at demand 86, $8 in extras and four service stars, charge a $60.92 check. Credit the winning server $9.14 once."),
+    ("Shop off the clock","career-world-shop","Open Shop to buy ordinary work gear. Open World shop to compete for a limited daily item. Both use shared account cash.",[
+    ("One world, one supply","At New York midnight rotate to a new item. Alternate 10 Epic or 3 Legendary copies for the entire world. Cycle through every role and grade over 14 dates. Show time and remaining units."),
+    ("One per account","Verify offer ID, stock, shift status, wallet and account limit in the purchase transaction. Credit the selected character. A character switch cannot bypass the limit. Leave a worker’s hourly offers intact."),
+    ("Confirm the purchase","Refresh the quote when availability changes. A successful receipt opens Work gear. A duplicate adds one spare. The regular shop cannot grant the daily item. The next date uses a fresh supply.")],
+    "Five accounts try to buy the last three Legendary copies. Exactly three succeed. Retry a winning receipt after sellout. Verify one debit and one item for that account.")]:
+    page("Career systems",title,"Playable",0)
+    y=para(44,111,intro,524,12.4,"Bold",green)+10
+    y=photo(shot,44,y,524,295)+15
+    for name,detail in parts:
+        txt(44,y,name,"Bold",12,green)
+        y=para(44,y+6,detail,524,11.2)+15
+    end(check(y,fixture))
 assert not overflow,overflow
 count=c.getPageNumber()-1
 c.save()

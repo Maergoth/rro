@@ -81,12 +81,15 @@ func run() -> void:
 		push_error("Title must wait for Play and leave Discord disabled")
 		quit(1)
 		return
+	title.play.release_focus()
+	title.play.disabled=true
 	await shot("career-title")
 	title.options.pressed.emit()
 	if not title.settings.visible or title.menu.visible:quit(1);return
 	await shot("career-options")
 	title.back.pressed.emit()
 	if not title.menu.visible or title.settings.visible:quit(1);return
+	title.play.disabled=false
 	title.play.pressed.emit()
 	if not await check(func():return is_instance_valid(game.current_editor),"appearance"):return
 	await shot("career-creator")
@@ -462,39 +465,58 @@ func run() -> void:
 
 func check_loot(worked: String) -> bool:
 	var screen=game.career_view
-	var offer: Dictionary=game.bootstrap.loot
-	if not is_instance_valid(screen.loot_card) or offer.shiftId!=worked or not screen.loot_card.photo.texture:
-		push_error("The shift offer or its artwork is missing")
+	var offers: Array=game.bootstrap.lootOffers
+	var extended: bool="--loot" in OS.get_cmdline_user_args()
+	if offers.size()!=(2 if extended else 1) or not is_instance_valid(screen.loot_card):
+		push_error("Expected one discount plus one item per hour. Got "+str(offers.size()))
+		return false
+	var base: Dictionary=offers.front()
+	if base.shiftId!=worked or base.kind!="discount" or base.item.lootOnly or base.discountPercent<=0 or not screen.loot_card.photo.texture:
+		push_error("Missing guaranteed discounted shop item or artwork")
 		return false
 	var before: int=game.bootstrap.character.cashCents
 	screen.controls.done.pressed.emit()
 	if is_instance_valid(screen.sheet) or not screen.controls.loot.visible or game.bootstrap.character.cashCents!=before:
-		push_error("Closing the recap must keep the offer and cash")
+		push_error("Closing the recap must keep the offers and cash")
 		return false
-	if not "--loot" in OS.get_cmdline_user_args():return true
+	if not extended:return true
+	var hourly: Dictionary=offers.back()
+	if hourly.id==base.id or hourly.kind!="hourly" or hourly.hour!=1 or hourly.score<=0:return false
+	if hourly.item.rarity=="green" or (hourly.item.rarity=="blue" and hourly.discountPercent!=25):
+		push_error("Hourly offers must be Rare at 25% off, Epic or Legendary")
+		return false
 	if "--render" in OS.get_cmdline_user_args():
-		# Preview an exclusive using the same catalog. No decision is sent for the preview.
-		var pool: Array=game.bootstrap.content.roleEquipment.items.filter(func(row):return row.rarity=="orange" and "owner" in row.allowedRoleIds)
-		if pool.size()!=1:return false
-		var example: Dictionary=pool.front()
-		screen.data.loot={"roleId":"owner","item":example,"priceCents":example.priceCents,"listPriceCents":example.priceCents,
-			"monthlyCents":example.monthlyCents,"discountPercent":0}
-		screen.show_loot()
-		await shot("career-loot-exclusive")
-		screen.dismiss()
-		screen.data.loot=offer
+		await preview_specials(screen,hourly)
 	screen.controls.loot.pressed.emit()
-	await shot("career-loot")
 	var card=screen.loot_card
-	if card.offer.id!=offer.id:return false
-	if "--pass" in OS.get_cmdline_user_args() or card.buy.disabled:
+	if card.offer.id!=base.id:return false
+	card.next.pressed.emit()
+	if card.offer.id!=hourly.id or not card.source.text.contains("Hour 1"):return false
+	await shot("career-loot")
+	card.previous.pressed.emit()
+	if card.offer.id!=base.id or game.bootstrap.character.cashCents!=before:return false
+	if "--pass" in OS.get_cmdline_user_args():
 		card.decline.pressed.emit()
-		if not await check(func():return card.result=="pass","decline offer"):return false
+		if not await check(func():return card.result=="pass","decline discount"):return false
+		if game.bootstrap.lootOffers.size()!=1 or game.bootstrap.loot.id!=hourly.id:return false
+		card.decline.pressed.emit()
+		if card.offer.id!=hourly.id or card.result!="":return false
+		card.decline.pressed.emit()
+		if not await check(func():return card.result=="pass","decline hourly offer"):return false
 		return not game.bootstrap.loot and game.bootstrap.character.cashCents==before
+	if hourly.item.kind=="equipment" or base.item.kind=="consumable":card.next.pressed.emit()
+	var offer: Dictionary=card.offer
+	var other: Dictionary=base if offer.id==hourly.id else hourly
+	if card.buy.disabled:return false
 	card.buy.pressed.emit()
 	if not await check(func():return card.result=="buy","purchase loot"):return false
 	await shot("career-loot-receipt")
-	if game.bootstrap.loot or game.bootstrap.character.cashCents!=before-int(offer.priceCents):return false
+	if game.bootstrap.lootOffers.size()!=1 or game.bootstrap.loot.id!=other.id or game.bootstrap.character.cashCents!=before-int(offer.priceCents):return false
+	card.decline.pressed.emit()
+	if card.offer.id!=other.id or card.result!="":return false
+	if other.item.id==offer.item.id and card.offer.ownedQuantity!=1:return false
+	card.previous.pressed.emit()
+	if card.result!="buy":return false
 	card.buy.pressed.emit()
 	if not await check(func():return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout),"open won gear"):return false
 	var store=game.current_editor.guide.loadout
@@ -506,9 +528,44 @@ func check_loot(worked: String) -> bool:
 		if store.controls.equip.disabled:return false
 		store.controls.equip.pressed.emit()
 		if item.id not in store.shop.equipment() or item.artId not in store.shop.equipped_art():return false
-		store.back()
-		store.controls.continue_button.pressed.emit()
-		if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Gear"),"save won gear"):return false
-		if game.bootstrap.loot or not game.bootstrap.inventory.loadouts.any(func(row):return row.itemId==item.id):return false
-	print("Shift loot verified ",item.rarity," ",item.id)
+	store.controls.save_gear.pressed.emit()
+	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Gear"),"save won gear"):return false
+	if item.kind=="equipment" and not game.bootstrap.inventory.loadouts.any(func(row):return row.itemId==item.id):return false
+	if game.bootstrap.loot.id!=other.id or not game.career_view.controls.loot.visible:return false
+	await shot("career-loot-home")
+	game.career_view.controls.loot.pressed.emit()
+	var final_card=game.career_view.loot_card
+	if final_card.offers.size()!=1 or final_card.offer.id!=other.id:return false
+	final_card.decline.pressed.emit()
+	if not await check(func():return final_card.result=="pass","decline remaining offer"):return false
+	if game.bootstrap.lootOffers or game.career_view.controls.loot.visible:return false
+	var old: int=game.career_view.get_instance_id()
+	final_card.later.pressed.emit()
+	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.get_instance_id()!=old,"return after receipt"):return false
+	if game.bootstrap.loot or game.bootstrap.character.cashCents!=before-int(offer.priceCents):return false
+	game.career_view.controls.Shop.pressed.emit()
+	if not await check(func():return is_instance_valid(game.current_editor) and game.current_editor.guide.loadout.section=="gear","shop from home"):return false
+	print("Shift offers verified ",item.rarity," ",item.id,", equip, one remaining offer, decline and off-clock shop")
 	return true
+
+func preview_specials(screen,hourly: Dictionary) -> void:
+	# Exercise a tips-based Legendary and duplicate without purchasing either.
+	var real: Array=screen.data.lootOffers
+	var pool: Array=game.bootstrap.content.roleEquipment.items.filter(func(row):return row.rarity=="orange" and "server" in row.allowedRoleIds)
+	var example: Dictionary=pool.front()
+	var preview:=hourly.duplicate(true)
+	preview.merge({"roleId":"server","item":example,"priceCents":example.priceCents,"listPriceCents":example.priceCents,
+		"monthlyCents":example.monthlyCents,"discountPercent":0,"tipCents":9850,"tables":6,"score":98,"basis":"tips",
+		"orangeChance":3,"purpleChance":13,"blueChance":84,"ownedQuantity":0},true)
+	screen.data.lootOffers=[real.front(),preview]
+	screen.show_loot()
+	screen.loot_card.next.pressed.emit()
+	await shot("career-loot-exclusive")
+	preview.ownedQuantity=1
+	screen.loot_card.open(1)
+	if screen.loot_card.buy.disabled or not screen.loot_card.note.text.contains("stack"):
+		push_error("Duplicate gear needs a spare warning and an enabled buy button")
+		quit(1)
+	await shot("career-loot-spare")
+	screen.dismiss()
+	screen.data.lootOffers=real

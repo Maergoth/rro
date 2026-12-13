@@ -120,6 +120,8 @@ func gear(shop,action: String) -> String:
 	var change:={"kind":action,"itemId":item.id,"roleId":shop.role,"slotId":shop.slot}
 	if order.changes.size()>510:return "Finish this set of purchases first."
 	if action=="purchase":
+		if wallet.get("clockedIn",false):return "Clock out before shopping."
+		if item.get("lootOnly",false):return "Available from shift offers and the World shop."
 		if shop.buy.disabled:return "Check your balance and item limit."
 		charge(item.priceCents)
 		add_upkeep(item.id,item.name,item.monthlyCents)
@@ -152,6 +154,7 @@ func style(store,request: Dictionary) -> String:
 	var id: String=request.itemId
 	var item: Dictionary=store.catalog[id]
 	if request.action=="buy":
+		if wallet.get("clockedIn",false):return "Clock out before shopping."
 		if id in state.owned or item.priceCents>wallet.cashCents:return "Check your balance and wardrobe."
 		charge(item.priceCents)
 		add_upkeep(id,item.label,item.monthlyCents)

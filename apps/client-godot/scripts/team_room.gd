@@ -28,6 +28,8 @@ var leaving:=false
 var duty_buttons: Dictionary={}
 var plain_house: String=""
 var titleholder:=false
+var returning_from_shop:=false
+var shop_button: Button
 var roles: Array
 
 func setup(parent,house:="",initial:="server",owner:=false,duration:=1) -> void:
@@ -85,7 +87,8 @@ func response(ok: bool,data: Dictionary,_status: int) -> void:
 		intro()
 		return
 	if crew==data:return
-	if not crew.get("joined",false) or data.ready:role=data.seat
+	if data.ready or (not crew.get("joined",false) and not returning_from_shop):role=data.seat
+	returning_from_shop=false
 	crew=data
 	draw_team()
 
@@ -136,7 +139,12 @@ func draw_solo() -> void:
 	paragraph(left,37,292,541,"Start with friends from Group up on your home screen. The business desk can be covered by an invited teammate.")
 	hours.visible=titleholder
 	if titleholder:menu_button=ui.button(left,Rect2(37,410,228,55),"Edit menu",ui.game.open_menu.bind(plain_house),TEAL,BLUE,18)
+	if ui.game.can_open_work_shop():shop_button=ui.button(left,Rect2(286 if titleholder else 37,410,228,55),"Gear shop",open_shop,ORANGE,BLUE,18)
 	open_button=ui.button(roster,Rect2(921,30,320,58),"Clock in",clock_in,LIME,BLUE,19)
+
+func open_shop() -> void:
+	if pending or leaving:return
+	ui.game.open_work_shop({"house":plain_house,"role":role,"owner":titleholder,"hours":int(hours.value)})
 
 func draw_team() -> void:
 	clear()
@@ -176,6 +184,9 @@ func draw_team() -> void:
 		feedback.text="Ready reserves your seat and accepts a job here. Only the owner pays the loan. Missing crew never block opening."
 	ui.button(roster,Rect2(1059,667,262,48),("Confirm" if leaving else ("Disband crew" if crew.leader else "Leave crew")),leave,PALE,RED,17)
 	feedback.size.x=965
+	if not leaving and ui.game.can_open_work_shop():
+		shop_button=ui.button(roster,Rect2(860,667,180,48),"Gear shop",open_shop,ORANGE,BLUE,17)
+		feedback.size.x=791
 
 func leave() -> void:
 	if not leaving:

@@ -107,6 +107,7 @@ func show_title() -> void:
 	sound.music("awning")
 	clear_screen()
 	character_draft=null
+	shop_return={}
 	other_names=[]
 	nav_stack.clear()
 	bootstrap = {}
@@ -308,6 +309,7 @@ var first_character:=false
 var current_editor
 var car_picker
 var open_team_after_home:=false
+var shop_return: Dictionary={}
 const SUPPLY_PATH="res://runtime3d/supplier.gd"
 const CREATOR_PATH="res://runtime3d/fitting.gd"
 
@@ -463,7 +465,12 @@ func show_home() -> void:
 	career_view=preload("res://scripts/career_view.gd").new()
 	add_child(career_view)
 	career_view.setup(self,"home")
-	if open_team_after_home:
+	if shop_return:
+		var room:=shop_return
+		shop_return={}
+		career_view.open_team(room.house,room.role,room.owner,room.hours)
+		career_view.team_room.returning_from_shop=true
+	elif open_team_after_home:
 		open_team_after_home=false
 		career_view.open_team()
 	if not recap.is_empty():
@@ -493,6 +500,12 @@ func make_shell(section_title: String) -> VBoxContainer:
 	var character: Dictionary = bootstrap.get("character", {})
 	var identity := Label.new(); identity.text = "%s  ·  LV %d  ·  $%.2f" % [character.get("name", "Operator"), int(character.get("level", 1)), float(character.get("cashCents", 0))/100.0]; identity.add_theme_color_override("font_color", Color("83cdb2")); top.add_child(identity)
 	wallet_label=identity
+	if section_title in ["Restaurant studio","Become an owner"] and can_open_work_shop():
+		var store_button:=Button.new()
+		store_button.text="Gear shop"
+		store_button.tooltip_text="Shop for personal work gear with your own cash"
+		store_button.pressed.connect(open_work_shop)
+		top.add_child(store_button)
 	status_label = Label.new(); status_label.custom_minimum_size.y = 22; status_label.add_theme_color_override("font_color", Color("e78874")); root.add_child(status_label)
 	root.add_child(HSeparator.new())
 	return root
@@ -617,6 +630,10 @@ func duty_clock() -> String:
 	if car_xp and presence_kind=="employee":
 		var left:=int(car_xp.until)-int(latest_snapshot.get("serverTime",0))
 		if left>0:clock+="    ·    Car +%d%% character XP   %dm"%[car_xp.percent,ceili(left/60000.)]
+	var progress=latest_snapshot.get("rewardProgress")
+	if presence_kind=="employee" and progress:
+		if progress.basis=="tips":clock+="    ·    Tips $%.2f"%(progress.tipCents/100.)
+		if latest_snapshot.shift.state!="closing":clock+="    ·    Loot score %d/100    ·    %dh earned"%[progress.score,progress.hours]
 	return clock
 
 func shift_clock() -> String:
@@ -645,6 +662,10 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	sound.warnings(snapshot,bootstrap.character.id)
 	if is_instance_valid(shift_label):
 		shift_label.text=duty_clock()
+		var progress=snapshot.get("rewardProgress")
+		if presence_kind=="employee" and progress:
+			var source: String="%d tables   ·   Each dollar in tips adds 1 point, up to 100."%progress.tables if progress.basis=="tips" else "Your loot score comes from the quality of your work."
+			shift_label.tooltip_text=source+"\nEach full hour adds an offer. Epic %d%%   ·   Legendary %d%%"%[progress.purpleChance,progress.orangeChance]
 		if snapshot.shift.state=="closing":
 			var people: Array=[]
 			for p in snapshot.presences:
@@ -883,6 +904,20 @@ func open_studio(path: String, garage:=false, loadout:=false) -> void:
 	editor.session=bootstrap
 	editor.finished.connect(load_bootstrap)
 	view.add_child(editor)
+
+func can_open_work_shop() -> bool:
+	var person: Dictionary=bootstrap.get("character",{})
+	return current_shift_id.is_empty() and not bootstrap.get("inventory",{}).get("clockedIn",false) \
+		and not person.get("training",{}).get("starter",true) and not person.get("styleShop",{}).get("pending",false)
+
+func open_work_shop(room: Dictionary={}) -> void:
+	if not can_open_work_shop():return
+	shop_return=room
+	navigate_to(show_inventory)
+	if is_instance_valid(current_editor) and is_instance_valid(current_editor.guide.loadout):
+		var gear=current_editor.guide.loadout
+		if room:gear.reveal_item(room.role,"")
+		else:gear.open_gear("")
 
 func show_inventory() -> void:
 	if bootstrap.character.has("styleShop") and ResourceLoader.exists(CREATOR_PATH):

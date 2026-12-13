@@ -78,6 +78,17 @@ export function assertCanShop(db:Database,id:string):void {
   requireStartingCar(db,id);
 }
 
+// Another client can clock the worker in while this window has a draft open.
+// Kept separate from the creation gate so owned items still work on shift.
+export function clockedIn(db:Database,id:string):boolean {
+  return !!db.prepare(`SELECT 1 FROM shift_presences WHERE character_id=?
+    AND kind='employee' AND left_at IS NULL LIMIT 1`).get(id);
+}
+
+export function assertOffClock(db:Database,id:string):void {
+  if (clockedIn(db,id)) throw new ApiError(409,"Clock out before shopping. You can still use the gear you already own.");
+}
+
 export function assertStyleOwnership(db:Database,id:string,look:Record<string,unknown>):void {
   for (const item of clothes) {
     if (look[item.field]===item.value && !db.prepare("SELECT 1 FROM style_items WHERE character_id=? AND item_id=?").get(id,item.id))
@@ -126,6 +137,7 @@ export function changeStyle(db:Database,id:string,body:Record<string,unknown>):v
   if (!item) throw new ApiError(404,"That style is unavailable.");
   const owned=db.prepare("SELECT slot FROM style_items WHERE character_id=? AND item_id=?").get(id,item.id);
   if (action==="buy") {
+    assertOffClock(db,id);
     if (owned) throw new ApiError(409,"You already own this item.");
     const debit=db.prepare("UPDATE characters SET cash_cents=cash_cents-? WHERE id=? AND cash_cents>=?")
       .run(item.priceCents,id,item.priceCents);

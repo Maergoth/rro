@@ -1,72 +1,116 @@
 import {randomInt} from "node:crypto";
 import type {ContentRegistry} from "./content.js";
 import {newId,transaction} from "./database.js";
-import {getInventoryState,grantShiftLoot} from "./inventory-service.js";
+import {getInventoryState,grantShiftLoot,MAX_LOOT_QUANTITY} from "./inventory-service.js";
+import {serverTips} from "./server-tips.js";
 import {ApiError,type AuthenticatedAccount,type Database,type RoleEquipmentDefinition} from "./types.js";
 
-const grades=[
-  {rarity:"green",weight:55,discount:35},
-  {rarity:"blue",weight:30,discount:25},
-  {rarity:"purple",weight:12,discount:0},
-  {rarity:"orange",weight:3,discount:0},
-] as const;
+const HOUR=3600000;
+const discounts={green:35,blue:25,purple:0,orange:0};
 
-// The first real step earns a roll for the duty performed, including cover.
-// A drop, role swap or another clock-in cannot change that duty or roll twice.
-export function earnShiftLoot(db:Database,shift:string,worker:string,role:string) {
-  db.prepare(`INSERT INTO shift_loot(shift_id,character_id,role_id) VALUES(?,?,?)
-    ON CONFLICT(shift_id,character_id) DO NOTHING`).run(shift,worker,role);
+// Hour zero is the guaranteed shop discount. Preserve the first duty worked
+// for the item pool even when a player later switches seats or covers a table.
+export function earnShiftLoot(db:Database,shift:string,worker:string,role:string,duty=role,score=0,automatic=false) {
+  if(!automatic)db.prepare(`INSERT INTO shift_loot(shift_id,character_id,role_id) VALUES(?,?,?)
+    ON CONFLICT(shift_id,character_id,hour) DO NOTHING`).run(shift,worker,role);
+  db.prepare(`INSERT INTO shift_work(shift_id,character_id,step_count,points,server_steps) VALUES(?,?,1,?,?)
+    ON CONFLICT(shift_id,character_id) DO UPDATE SET step_count=step_count+1,points=points+excluded.points,
+      server_steps=server_steps+excluded.server_steps`).run(shift,worker,score,Number(duty==="server"));
 }
 
-// Grades are drawn before individual items. A larger catalog must not make
-// exclusives more common. Preserve the exclusive odds if a shop pool runs dry.
-export function drawLoot(items:RoleEquipmentDefinition[],draw:(limit:number)=>number=randomInt) {
-  const roll=draw(100);
-  let cumulative=0;
-  const preferred=grades.find(g=>roll<(cumulative+=g.weight))!;
-  for(const grade of new Set([preferred,...grades])) {
-    const pool=items.filter(item=>item.rarity===grade.rarity);
-    if(!pool.length)continue;
-    const item=pool[draw(pool.length)]!;
-    return {item,priceCents:Math.max(1,Math.round(item.priceCents*(100-grade.discount)/100)),discountPercent:grade.discount};
+export function gradeChances(value:number) {
+  const score=Math.max(0,Math.min(100,Math.floor(value)));
+  const purpleChance=Math.max(0,score-85),orangeChance=Math.max(0,score-95);
+  return {score,purpleChance,orangeChance,blueChance:100-purpleChance-orangeChance,greenChance:0};
+}
+
+// Only employee intervals count. Completed intervals accrue in clockOut.
+// Credit the final minute for joining a crew as the owner opens the doors.
+export function rewardProgress(db:Database,shift:string,worker:string,at=Date.now()) {
+  const row=db.prepare(`SELECT w.*,s.closes_at,p.role_id,
+    CASE WHEN p.kind='employee' AND p.left_at IS NULL THEN MAX(0,?-p.joined_at) ELSE 0 END active_ms
+    FROM service_shifts s LEFT JOIN shift_work w ON w.shift_id=s.id AND w.character_id=?
+    LEFT JOIN shift_presences p ON p.service_shift_id=s.id AND p.character_id=? WHERE s.id=?`)
+    .get(at,worker,worker,shift);
+  const elapsed=Number(row?.worked_ms??0)+Number(row?.active_ms??0);
+  const grace=at>=Number(row?.closes_at)?60000:0;
+  const hours=Math.floor((elapsed+grace)/HOUR);
+  const {tables,tipCents}=serverTips(db,shift,worker);
+  const steps=Number(row?.step_count??0);
+  const serving=steps ? Number(row?.server_steps)*2>=steps : row?.role_id==="server";
+  const quality=steps ? Math.floor(Number(row?.points)/steps) : 0;
+  return {hours,tables,tipCents,quality,basis:serving?"tips":"quality",...gradeChances(serving?tipCents/100:quality)};
+}
+
+// One disjoint 0..99 roll preserves the exact advertised chance of each
+// grade. The separate discount always comes from the regular shop catalog.
+export function drawLoot(items:RoleEquipmentDefinition[],score:number|null,draw:(limit:number)=>number=randomInt) {
+  let pool=items.filter(item=>!item.lootOnly);
+  if(score!==null){
+    const {orangeChance,purpleChance}=gradeChances(score);
+    const roll=draw(100);
+    const grade=roll<orangeChance?"orange":roll<orangeChance+purpleChance?"purple":"blue";
+    pool=items.filter(item=>item.rarity===grade);
+    if(!pool.length)pool=items.filter(item=>item.rarity==="blue");
   }
-  return null;
+  if(!pool.length)return null;
+  const item=pool[draw(pool.length)]!,discountPercent=discounts[item.rarity];
+  return {item,priceCents:Math.max(1,Math.round(item.priceCents*(100-discountPercent)/100)),discountPercent};
 }
 
-// Runs in the same transaction as clock-out, closure or house retirement.
-// Offline workers keep the same right to an offer as those viewing the recap.
-export function rollShiftLoot(db:Database,reg:ContentRegistry,shift:string,onlyWorker?:string) {
-  const earned=db.prepare(`SELECT character_id,role_id FROM shift_loot
-    WHERE shift_id=? AND state='earned' AND (? IS NULL OR character_id=?)`).all(shift,onlyWorker??null,onlyWorker??null);
+// Called within clock-out, closure or house retirement. Rejoins can unlock
+// further hours but cannot replace an earlier roll, even after Buy or Pass.
+export function rollShiftLoot(db:Database,reg:ContentRegistry,shift:string,onlyWorker?:string,at=Date.now()) {
+  const earned=db.prepare(`SELECT character_id,role_id,state FROM shift_loot
+    WHERE shift_id=? AND hour=0 AND state<>'expired' AND (? IS NULL OR character_id=?)`).all(shift,onlyWorker??null,onlyWorker??null);
   for(const worker of earned){
     const id=String(worker.character_id),role=String(worker.role_id);
+    const progress=rewardProgress(db,shift,id,at);
+    const next=worker.state==="earned"?0:1+Number(db.prepare(
+      "SELECT MAX(hour) n FROM shift_loot WHERE shift_id=? AND character_id=?").get(shift,id)!.n);
+    if(next>progress.hours)continue;
     const level=Number(db.prepare("SELECT level FROM role_progress WHERE character_id=? AND role_id=?").get(id,role)?.level??1);
-    const owned=new Map(db.prepare("SELECT item_id,quantity FROM character_inventory WHERE character_id=?")
-      .all(id).map(row=>[String(row.item_id),Number(row.quantity)]));
-    const eligible=reg.content.roleEquipment.items.filter(item=>item.requiredRoleLevel<=level &&
-      (owned.get(item.id)??0)<item.stackLimit);
-    const matching=eligible.filter(item=>item.allowedRoleIds.includes(role));
-    const offer=drawLoot(matching.length ? matching : eligible.filter(item=>item.requiredRoleLevel===1));
-    if(!offer){
-      db.prepare("UPDATE shift_loot SET state='expired' WHERE shift_id=? AND character_id=?").run(shift,id);
-      continue;
+    const full=new Set(db.prepare("SELECT item_id FROM character_inventory WHERE character_id=? AND quantity>=?")
+      .all(id,MAX_LOOT_QUANTITY).map(row=>row.item_id));
+    const available=reg.content.roleEquipment.items.filter(item=>!full.has(item.id));
+    const pool=available.filter(item=>item.requiredRoleLevel<=level && item.allowedRoleIds.includes(role));
+    // A completely full stack of every blue item in this duty should
+    // still leave the worker a usable blue option in another duty.
+    if(!pool.some(item=>item.rarity==="blue"))
+      pool.push(...available.filter(item=>item.rarity==="blue" && item.requiredRoleLevel===1));
+    for(let hour=next;hour<=progress.hours;hour++){
+      const offer=drawLoot(pool,hour?progress.score:null);
+      if(!offer)continue;
+      const selectedRole=offer.item.allowedRoleIds.includes(role)?role:offer.item.allowedRoleIds[0]!;
+      db.prepare("UPDATE shift_loot SET state='expired' WHERE character_id=? AND shift_id<>? AND state='open'").run(id,shift);
+      db.prepare(`INSERT INTO shift_loot(shift_id,character_id,hour,role_id,offer_id,item_id,price_cents,discount_percent,details_json,state)
+        VALUES(?,?,?,?,?,?,?,?,?,'open') ON CONFLICT(shift_id,character_id,hour) DO UPDATE SET
+        state='open',offer_id=excluded.offer_id,item_id=excluded.item_id,price_cents=excluded.price_cents,
+        discount_percent=excluded.discount_percent,details_json=excluded.details_json WHERE shift_loot.state='earned'`)
+        .run(shift,id,hour,selectedRole,newId("loot"),offer.item.id,offer.priceCents,offer.discountPercent,JSON.stringify(progress));
     }
-    const roleId=offer.item.allowedRoleIds.includes(role)?role:offer.item.allowedRoleIds[0]!;
-    db.prepare("UPDATE shift_loot SET state='expired' WHERE character_id=? AND state='open'").run(id);
-    db.prepare(`UPDATE shift_loot SET state='open',offer_id=?,item_id=?,role_id=?,price_cents=?,discount_percent=?
-      WHERE shift_id=? AND character_id=? AND state='earned'`).run(newId("loot"),offer.item.id,roleId,
-        offer.priceCents,offer.discountPercent,shift,id);
   }
+}
+
+export function lootOffers(db:Database,reg:ContentRegistry,worker:string) {
+  const rows=db.prepare(`SELECT l.*,COALESCE(i.quantity,0) owned FROM shift_loot l LEFT JOIN character_inventory i
+    ON i.character_id=l.character_id AND l.item_id=i.item_id WHERE l.character_id=? AND l.state='open' ORDER BY l.hour`).all(worker);
+  return rows.flatMap(row=>{
+    const item=reg.roleEquipmentById.get(String(row.item_id));
+    if(!item)return [];
+    const hour=Number(row.hour);
+    // A pre-hourly save can have a valid quoted item without score metadata.
+    const details=row.details_json==="{}" ?
+      {hours:0,quality:0,tables:0,tipCents:0,basis:"quality",...gradeChances(0)} :
+      JSON.parse(String(row.details_json));
+    return [{id:row.offer_id,shiftId:row.shift_id,roleId:row.role_id,item,hour,kind:hour?"hourly":"discount",
+      ownedQuantity:row.owned,priceCents:row.price_cents,listPriceCents:item.priceCents,discountPercent:row.discount_percent,
+      monthlyCents:item.monthlyCents??0,...details}];
+  });
 }
 
 export function pendingLoot(db:Database,reg:ContentRegistry,worker:string) {
-  const offer=db.prepare("SELECT * FROM shift_loot WHERE character_id=? AND state='open'").get(worker);
-  if(!offer)return null;
-  const item=reg.roleEquipmentById.get(String(offer.item_id));
-  if(!item)return null;
-  return {id:offer.offer_id,shiftId:offer.shift_id,roleId:offer.role_id,item,
-    priceCents:offer.price_cents,listPriceCents:item.priceCents,discountPercent:offer.discount_percent,
-    monthlyCents:item.monthlyCents??0};
+  return lootOffers(db,reg,worker)[0]??null;
 }
 
 export function decideLoot(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,body:Record<string,unknown>) {
@@ -83,6 +127,7 @@ export function decideLoot(db:Database,reg:ContentRegistry,account:Authenticated
       db.prepare("UPDATE shift_loot SET state=? WHERE offer_id=?").run(state,id);
     }
     const inventory=getInventoryState(db,account);
-    return {id,action,inventory,cashCents:inventory.cashCents};
+    const offers=lootOffers(db,reg,account.characterId);
+    return {id,action,inventory,cashCents:inventory.cashCents,lootOffers:offers,loot:offers[0]??null};
   });
 }

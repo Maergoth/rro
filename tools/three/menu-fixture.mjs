@@ -14,6 +14,7 @@ import {LiveService} from "../../dist/server/live-service.js";
 import {train} from "../../dist/server/training.js";
 import {buyStartingCar} from "../../dist/server/starting-car.js";
 import {restaurantMenu} from "../../dist/server/menu.js";
+import {grantShiftLoot} from "../../dist/server/inventory-service.js";
 const reg=loadContent();
 const db=createDatabase(":memory:",reg);
 const live=new LiveService(db,reg,10,5,false,true);
@@ -34,6 +35,8 @@ try {
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
     .run(randomUUID(),id,house.id,house.region_id,"server",Date.now());
   const balance=()=>db.prepare("SELECT xp,cash_cents FROM characters WHERE id=?").get(id);
+  const gear=process.argv.includes("--gear");
+  if(gear)for(let i=0;i<2;i++)grantShiftLoot(db,reg,account,"server-orbit-tray","server",4900);
   const initial=balance();
   http.listen(0,"127.0.0.1");
   await once(http,"listening");
@@ -44,18 +47,30 @@ try {
     "--path","apps/client-godot","--log-file",join(scratch,"menu.log"),"--script","../../tools/three/check-menu.gd"
   ],{windowsHide:true,timeout:45000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,HOME:scratch,
     XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch,
-    RRO_CAREER_TOKEN:sessionToken,RRO_CAREER_URL:"http://127.0.0.1:"+http.address().port}});
+    RRO_CHECK_GEAR:gear?"1":"0",RRO_CAREER_TOKEN:sessionToken,RRO_CAREER_URL:"http://127.0.0.1:"+http.address().port}});
   let output="";
   for(const stream of [game.stdout,game.stderr])stream.on("data",chunk=>{output+=chunk;process.stdout.write(chunk)});
   const [code]=await once(game,"close");
   assert.equal(code,0);
   assert.doesNotMatch(output,/ERROR|WARNING/);
   assert.match(output,/Six stations verified/);
+  if(gear){
+    assert.match(output,/Off-clock shop verified/);
+    assert.match(output,/World shop purchase verified/);
+    const receipts=db.prepare("SELECT * FROM character_inventory_events WHERE character_id=? AND json_extract(metadata_json,'$.source')='world'").all(id);
+    assert.equal(receipts.length,1);
+    assert.equal(receipts[0].quantity_delta,1);
+    assert.equal(receipts[0].cash_delta_cents,-reg.roleEquipmentById.get(receipts[0].item_id).priceCents);
+    initial.cash_cents+=receipts[0].cash_delta_cents;
+    initial.cash_cents-=reg.roleEquipmentById.get("server-click-pen").priceCents;
+    const worn=db.prepare("SELECT item_id FROM character_role_loadouts WHERE character_id=? ORDER BY item_id").all(id);
+    assert.deepEqual(worn.map(i=>i.item_id),["server-click-pen","server-orbit-tray"]);
+  }
   assert.deepEqual(balance(),initial);
   assert.deepEqual(restaurantMenu(db,house.id).drinks,["berry"]);
   assert.deepEqual(restaurantMenu(db,house.id).mains,["special"]);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM service_tasks").get().n,0);
-  console.log("No shift claims, cash or XP changes during menu training.");
+  console.log("Training stayed off shift. Only confirmed shop orders changed the balance.");
 } finally {
   live.stop();
   http.close();

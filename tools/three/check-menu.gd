@@ -100,4 +100,51 @@ func run() -> void:
 			return
 	print("Seven training sound triggers verified.")
 	print("Six stations verified with a working server, edited menu and new hire.")
+	if OS.get_environment("RRO_CHECK_GEAR")=="1":
+		home.training_view.back.pressed.emit()
+		if home.controls.Shop.disabled:quit(1);return
+		home.controls.Shop.pressed.emit()
+		var store=game.current_editor.guide.loadout
+		if store.section!="gear":quit(1);return
+		store.controls.save_gear.pressed.emit()
+		if not await ready_for(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("work"),"shop exit"):return
+		game.career_view.controls.work.pressed.emit()
+		await shot("shop-duty")
+		game.career_view.team_room.shop_button.pressed.emit()
+		store=game.current_editor.guide.loadout
+		if store.section!="gear" or store.shop.role!="server":quit(1);return
+		store.buttons["server-orbit-tray"].pressed.emit()
+		if store.shop.owned("server-orbit-tray")!=2 or store.controls.buy.visible:quit(1);return
+		store.controls.equip.pressed.emit()
+		await shot("shop-spare")
+		store.buttons["server-click-pen"].pressed.emit()
+		store.controls.buy.pressed.emit()
+		if not store.controls.buy.disabled:quit(1);return
+		store.controls.equip.pressed.emit()
+		store.controls.save_gear.pressed.emit()
+		if not await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room),"resume duty"):return
+		if game.career_view.team_room.role!="server":quit(1);return
+		print("Off-clock shop verified from Home and Choose your duty.")
+		game.career_view.team_room.close()
+		game.career_view.controls["World shop"].pressed.emit()
+		var feature=game.career_view.world_shop
+		if not await ready_for(func():return not feature.fetching,"world shop"):return
+		var daily: Dictionary=feature.offer
+		if feature.buy.disabled or not feature.timer.text.begins_with("Resets in"):quit(1);return
+		await shot("world-shop")
+		var empty: Dictionary=daily.duplicate()
+		empty.remaining=0
+		feature.show_offer(empty)
+		if not feature.buy.disabled or feature.buy.text!="Sold out":quit(1);return
+		feature.show_offer(daily)
+		feature.buy.pressed.emit()
+		feature.buy.pressed.emit()
+		if not await ready_for(func():return feature.offer.purchased and not feature.busy,"world purchase"):return
+		if feature.offer.remaining!=daily.remaining-1 or feature.offer.ownedQuantity!=daily.ownedQuantity+1:quit(1);return
+		await shot("world-receipt")
+		feature.buy.pressed.emit()
+		if not await ready_for(func():return is_instance_valid(game.current_editor),"world gear"):return
+		store=game.current_editor.guide.loadout
+		if store.shop.goods[store.gear_index].id!=daily.item.id or store.controls.buy.visible:quit(1);return
+		print("World shop purchase verified, sold-out handling and one-click equipment access.")
 	quit(0)

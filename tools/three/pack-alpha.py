@@ -134,10 +134,14 @@ Esc or Return ticket hands off unfinished work. Show cleanup filters the queue.
 Dishes, waste, spills and repairs can slow the kitchen. After closing, the
 restaurant pays $2/min plus $1/min for each employee until they clock out.
 Help finish cleanup or clock out. Any remaining work adds relief time.
-Perform a scored step to earn one offer on clock-out. Green gives 35% off
-and blue gives 25% off. Purple and orange gear is exclusive to shift loot.
-Buy for the displayed price or pass. Close the card to keep it available
-at home until the next offer. Gear belongs to the worker who bought it.
+Perform a scored step for a guaranteed shop discount. Each full hour adds a
+chance to buy purple or orange gear. Every other hourly roll offers a blue
+item at 25% off. Servers earn one point per whole dollar in tips. Other
+duties use average quality. Each point above 85 adds 1% Epic chance. Each
+point above 95 also adds 1% Legendary chance. Scores cap at 100.
+Buy or pass on each item. Pending offers remain at home until a new shift
+replaces them. Spares add upkeep without stacking benefits. Off the clock,
+use Shop for green and blue gear or World shop for today's limited item.
 The owner can Edit menu in Group up. Either owner or Chef can change it
 during service. Only new tables use changes. A double needs both Cook
 tickets before inspection. Priced extras require 70+, no misses and on-time
@@ -179,7 +183,7 @@ https://github.com/nodejs/node/blob/{version}/LICENSE
 with zipfile.ZipFile(dest) as archive:
     assert archive.testzip() is None
     assert sum(s.endswith(".ogg") for s in archive.namelist())==25
-    for feature in ["shift-loot","character-checkout","movement","commute-xp"]:
+    for feature in ["shift-loot","character-checkout","movement","commute-xp","world-shop","server-tips"]:
         assert base+"dist/server/"+feature+".js" in archive.namelist()
     assert sum(s.endswith(".bin") for s in archive.namelist())>930
 digest=hashlib.sha256(dest.read_bytes()).hexdigest()

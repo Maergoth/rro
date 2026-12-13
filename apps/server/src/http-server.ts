@@ -15,7 +15,8 @@ import {personalUpkeep} from "./personal-upkeep.js";
 import {schedule,setSchedule} from "./operations.js";
 import { transaction } from "./database.js";
 import { editLot, editObjectFitting, editParking, expandRestaurant, foundRestaurant, getLayout, moveObject, paintFloor, placeObject, repairObject, sellObject, upsertWall } from "./layout-service.js";
-import { pendingLoot, decideLoot } from "./shift-loot.js";
+import { worldShop, buyWorldItem } from "./world-shop.js";
+import { lootOffers, decideLoot } from "./shift-loot.js";
 import { equipInventoryItem, getInventoryCatalog, getInventoryState, purchaseInventoryItem, unequipInventoryItem, useInventoryItem } from "./inventory-service.js";
 import type { LiveService } from "./live-service.js";
 import { ApiError, type AuthenticatedAccount, type Database } from "./types.js";
@@ -241,12 +242,20 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         db.prepare("UPDATE careers SET notice='' WHERE character_id=?").run(account.characterId);
         return send(res,200,{ok:true});
       }
+      if (url.pathname === "/v1/character/world-shop") {
+        if (method === "GET") return send(res,200,worldShop(db,registry,account));
+        if (method === "POST") {
+          assertCanShop(db,account.characterId);
+          return send(res,200,buyWorldItem(db,registry,account,await readBody(req)));
+        }
+      }
       if (method === "POST" && url.pathname === "/v1/character/loot")
         return send(res,200,decideLoot(db,registry,account,await readBody(req)));
       if (method === "GET" && url.pathname === "/v1/bootstrap") {
         const ownedRestaurants = db.prepare("SELECT id, name, region_id AS regionId, rating, sanitation, treasury_cents AS treasuryCents FROM restaurants WHERE owner_character_id = ? AND status = 'active'").all(account.characterId);
         const employment = db.prepare("SELECT e.id, e.restaurant_id AS restaurantId, e.region_id AS regionId, e.role_id AS roleId, e.status, e.hired_at AS hiredAt, r.name AS restaurantName, r.rating, r.sanitation FROM employments e JOIN restaurants r ON r.id = e.restaurant_id WHERE e.character_id = ? AND e.status = 'active'").get(account.characterId) as any ?? null;
-        return send(res, 200, { protocol: "rro.v1", account, loot:pendingLoot(db,registry,account.characterId), career:careerStatus(db,account.characterId),opening:ownedRestaurants.length?schedule(db,String(ownedRestaurants[0]!.id)):null,character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, plots:generatePlots(account.characterId), contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment, realtimePath: "/v1/realtime" });
+        const offers=lootOffers(db,registry,account.characterId);
+        return send(res, 200, { protocol: "rro.v1", account, worldShop:worldShop(db,registry,account), lootOffers:offers, loot:offers[0]??null, career:careerStatus(db,account.characterId),opening:ownedRestaurants.length?schedule(db,String(ownedRestaurants[0]!.id)):null,character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, plots:generatePlots(account.characterId), contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment, realtimePath: "/v1/realtime" });
       }
       if (method === "POST" && url.pathname === "/v1/character/garage") {
         const input=await readBody(req);

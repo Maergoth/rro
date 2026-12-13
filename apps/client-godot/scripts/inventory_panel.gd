@@ -234,6 +234,9 @@ func add_item_card(item: Dictionary) -> void:
 	buy.text = "Buy  $%.2f" % (float(item.get("priceCents", 0)) / 100.0)
 	buy.visible = not item.get("lootOnly",false)
 	buy.disabled = not buy.visible or role_level(selected_role_id) < int(item.get("requiredRoleLevel", 1)) or int(item.get("ownedQuantity", 0)) >= int(item.get("stackLimit", 1))
+	if inventory_state.get("clockedIn",false):
+		buy.disabled=true
+		buy.text="Clock out to buy"
 	buy.set_meta("item_id", str(item.get("id", "")))
 	buy.set_meta("role_id", selected_role_id)
 	buy.pressed.connect(on_purchase_pressed.bind(buy))

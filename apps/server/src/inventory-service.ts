@@ -1,9 +1,13 @@
 import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
+import { assertOffClock, clockedIn } from "./style-shop.js";
 import { ApiError, type AuthenticatedAccount, type Database, type RoleEquipmentDefinition } from "./types.js";
 
 const MAX_PURCHASE_QUANTITY = 99;
 const MAX_USE_QUANTITY = 20;
+// Matches the hard limit on character_inventory.quantity. Shift offers can add
+// spares beyond shop stock limits, never more than one copy per redemption.
+export const MAX_LOOT_QUANTITY = 999;
 
 function requiredString(body: Record<string, unknown>, key: string): string {
   const value = typeof body[key] === "string" ? body[key].trim() : "";
@@ -76,6 +80,7 @@ export function getInventoryState(db: Database, account: AuthenticatedAccount): 
   `).all(account.characterId);
   return {
     cashCents: character.cashCents,
+    clockedIn: clockedIn(db,account.characterId),
     activeRoleId: character.activeRoleId,
     ownedItems,
     loadouts: equipped,
@@ -112,11 +117,12 @@ export function purchaseInventoryItem(
   account: AuthenticatedAccount,
   body: Record<string, unknown>,
 ): Record<string, unknown> {
+  assertOffClock(db,account.characterId);
   const itemId = requiredString(body, "itemId");
   const roleId = requiredString(body, "roleId");
   const quantity = positiveInteger(body, "quantity", 1, MAX_PURCHASE_QUANTITY);
   const item = itemDefinition(registry, itemId);
-  if (item.lootOnly) throw new ApiError(403, "This item is only available through an end-of-shift offer.");
+  if (item.lootOnly) throw new ApiError(403, "Only shift offers and the World shop can sell this item.");
   assertRoleEligibility(db, registry, account, item, roleId);
   return acquireItem(db,account,item,roleId,quantity,item.priceCents,"shop");
 }
@@ -126,17 +132,18 @@ export function purchaseInventoryItem(
 export function grantShiftLoot(
   db: Database, registry: ContentRegistry, account: AuthenticatedAccount,
   itemId: string, roleId: string, priceCents: number,
+  source: "world" | "shift" = "shift",
 ) {
   const item=itemDefinition(registry,itemId);
   if (!item.allowedRoleIds.includes(roleId)) throw new ApiError(403, "That role cannot receive this item.");
   if (!Number.isSafeInteger(priceCents) || priceCents<0 || priceCents>item.priceCents)
-    throw new ApiError(400, "Invalid end-of-shift offer price.");
-  return acquireItem(db,account,item,roleId,1,priceCents,"shift");
+    throw new ApiError(400, "Invalid item offer price.");
+  return acquireItem(db,account,item,roleId,1,priceCents,source);
 }
 
 function acquireItem(
   db: Database, account: AuthenticatedAccount, item: RoleEquipmentDefinition,
-  roleId: string, quantity: number, unitPriceCents: number, source: "shop" | "shift",
+  roleId: string, quantity: number, unitPriceCents: number, source: "shop" | "shift" | "world",
 ) {
   const itemId=item.id;
   const totalCostCents = unitPriceCents * quantity;
@@ -145,7 +152,8 @@ function acquireItem(
   return transaction(db, () => {
     const current = db.prepare("SELECT quantity FROM character_inventory WHERE character_id = ? AND item_id = ?").get(account.characterId, itemId) as { quantity: number } | undefined;
     const nextQuantity = (current?.quantity ?? 0) + quantity;
-    if (nextQuantity > item.stackLimit) throw new ApiError(409, `${item.name} has an ownership limit of ${item.stackLimit}.`);
+    const limit=source==="shop" ? item.stackLimit : MAX_LOOT_QUANTITY;
+    if (nextQuantity > limit) throw new ApiError(409, `${item.name} has an ownership limit of ${limit}.`);
     const debit = db.prepare("UPDATE characters SET cash_cents = cash_cents - ? WHERE id = ? AND cash_cents >= ?")
       .run(totalCostCents, account.characterId, totalCostCents);
     if (Number(debit.changes) !== 1) throw new ApiError(409, "You do not have enough personal cash for that purchase.");

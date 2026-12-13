@@ -193,6 +193,7 @@ export interface CommandEnvelope {
 }
 
 export interface Snapshot {
+  rewardProgress?:ReturnType<typeof import("./shift-loot.js").rewardProgress>;
   kitchen: import("./burners.js").KitchenStatus;
   checkSpots?: import("./floor-visits.js").CheckSpot[];
   walkingTo?: string;

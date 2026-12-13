@@ -13,7 +13,8 @@ import { ranks } from "./mastery.js";
 import {operatingResult,supplyPressureFor} from "./settlement.js";
 import {serviceWindow,ticketReaction,nextReputation,lateness,orderTotals} from "./guest-experience.js";
 import {startCommute,commuteBonus} from "./commute-xp.js";
-import {earnShiftLoot,rollShiftLoot} from "./shift-loot.js";
+import {earnShiftLoot,rollShiftLoot,rewardProgress} from "./shift-loot.js";
+import {payServerTip} from "./server-tips.js";
 import { recoverService, recoveryStatus } from "./service-recovery.js";
 import { challengeKind, judgeStep, visualChallenge } from "./visual-tasks.js";
 import { accessoryScore } from "./style-shop.js";
@@ -806,6 +807,7 @@ export class LiveService extends EventEmitter {
     // Prepare only visible ticket steps, after sensing and privacy filters.
     // Burners and timing checks remain exclusive to the actual cook.
     if(!state.presences.some(p=>p.characterId===characterId && p.kind==="employee"))return state;
+    state.rewardProgress=rewardProgress(this.db,String(state.shift.id),characterId);
     const roles=training(this.db,this.registry,characterId).roles;
     const visualResist=roles.filter(r=>r.spent>0).length;
     for(const t of state.tasks) {
@@ -1156,6 +1158,7 @@ export class LiveService extends EventEmitter {
       score,
       at: now,
       characterId: account.characterId,
+      dutyRoleId:current.role_id,
       offRole,
       ...(step ? { visual: step } : {}),
       attributeBonus, gearStats: gear.stats,
@@ -1186,7 +1189,7 @@ export class LiveService extends EventEmitter {
       } satisfies RivalryMetadata;
     }
     const saveStep=() => {
-      if(!failure && !this.rehearsal)earnShiftLoot(this.db,shiftId,account.characterId,task.owner_role_id);
+      if(!this.rehearsal)earnShiftLoot(this.db,shiftId,account.characterId,task.owner_role_id,current.role_id,score,!!failure);
       if (!failure && gear.boost) spendBoost(this.db, gear.boost);
       this.db.prepare(`UPDATE service_tasks SET state = ?, phase_index = ?, claimed_by_character_id = ?, score_total = score_total + ?,
         action_count = action_count + 1, context_json = ?, history_json = ?, updated_at = ?, completed_at = ? WHERE id = ?`)
@@ -1598,6 +1601,7 @@ export class LiveService extends EventEmitter {
     const summary = rating >= 4.2 ? `A confident service with standout ${strongest}.` : rating >= 3.2 ? `A solid visit. The team could improve ${weakest}.` : `The team struggled to recover ${weakest} during this visit.`;
     this.db.prepare("INSERT INTO restaurant_reviews (id, restaurant_id, party_id, rating, dimensions_json, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .run(newId("review"), restaurantId, partyId, rating, JSON.stringify(dimensions), summary, Date.now());
+    if(!this.rehearsal)payServerTip(this.db,partyId);
     const house=this.db.prepare("SELECT rating FROM restaurants WHERE id=?").get(restaurantId)!;
     this.db.prepare("UPDATE restaurants SET rating=? WHERE id=?").run(nextReputation(Number(house.rating),rating),restaurantId);
   }
@@ -2043,7 +2047,7 @@ export class LiveService extends EventEmitter {
       if (!shift || shift.state === "closed") return false;
       this.settleShift(shiftId,now);
       settleOpponent(this.db,shiftId);
-      rollShiftLoot(this.db,this.registry,shiftId);
+      rollShiftLoot(this.db,this.registry,shiftId,undefined,now);
       this.db.prepare("UPDATE shift_cleanup SET dishes=0,trash=0,spills=0,maintenance=0 WHERE shift_id=?").run(shiftId);
       this.db.prepare(`UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL,updated_at=?,
         context_json=json_remove(context_json,'$.panAt','$.panAttended','$.burner','$.burnerObjectId','$.burnerPosition','$.panLabel')

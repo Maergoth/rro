@@ -146,7 +146,7 @@ The database is a single-player/local-world storage choice. It is not the V2 hos
 
 ## Content architecture
 
-`packages/game-data/manifest.json` selects enabled content packs. The server compiles a single deterministic runtime registry and content hash. Today, enabled packs can contribute furniture, role equipment, and seasonal events; the role resolver supports inheritance for subclasses. Generated core data supplies 196 skill nodes, 89 activities, construction surfaces, avatar palettes, a 229-item furniture registry, 45 shop items and 14 shift-exclusive variants. See [the shift offer contract](CAREER.md#shift-loot) for eligibility, persistence, grade weights and the single-purchase transaction.
+`packages/game-data/manifest.json` selects enabled content packs. The server compiles a single deterministic runtime registry and content hash. Today, enabled packs can contribute furniture, role equipment, and seasonal events; the role resolver supports inheritance for subclasses. Generated core data supplies 196 skill nodes, 89 activities, construction surfaces, avatar palettes, a 229-item furniture registry, 45 shop items and 14 limited editions. See [the shift offer contract](CAREER.md#shift-loot) for eligibility, persistence, hourly odds, tip attribution and the shared daily stock transaction.
 
 Stable IDs are persistent references. Pack order must never be used as identity. A content removal that would orphan a saved reference is a schema/content migration and cannot be shipped as a silent deletion.
 
