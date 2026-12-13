@@ -41,7 +41,7 @@ func install(data: Dictionary) -> void:
 	view.setup(data.challenge,int(host.selection.get("phase",0)))
 	host.caption.text=view.instruction
 	host.note.size.x=952
-	host.note.text=data.challenge.assist
+	host.note.text=data.challenge.assist+host.practice_target(data.challenge)
 	host.status.text=host.ui.training_status()
 	redraw_rack()
 	if adding:
@@ -118,7 +118,7 @@ func started(ok: bool,data: Dictionary,_code: int) -> void:
 		return
 	var delay:=floori((Time.get_ticks_msec()-pending_since)*.5)
 	host.workspace.show_pan(float(data.panScale),int(data.heatedMs)+delay)
-	host.note.text=host.sample.challenge.assist
+	host.note.text=host.sample.challenge.assist+host.practice_target(host.sample.challenge)
 	redraw_rack()
 
 func graded(ok: bool,data: Dictionary,code: int) -> void:

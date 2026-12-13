@@ -206,7 +206,7 @@ export interface ServerConfig {
   database: string;
   tickRate: number;
   snapshotRate: number;
-  autoOpenNpcShifts: boolean;
+  estimateNpcRivals: boolean;
   logLevel: string;
 }
 
@@ -218,7 +218,7 @@ export interface CommandEnvelope {
 }
 
 export interface Snapshot {
-  balance?:{covers:number;salesCents:number;costCents:number;loanCents:number;cashCents:number;cashAfterCents:number;prepaidCents:number;serviceCents:number;baseCleaningCents:number;cleaningCents:number};
+  balance?:{covers:number;salesCents:number;costCents:number;loanCents:number;cashCents:number;cashAfterCents:number;prepaidCents:number;recoveryCents:number;serviceCents:number;baseCleaningCents:number;cleaningCents:number};
   social?:ReturnType<typeof import("./social.js").privateInbox>;
   pass?:ReturnType<typeof import("./service-pass.js").servicePass>;
   scorecard?:ReturnType<typeof import("./work-assessment.js").scorecard>;
@@ -242,6 +242,7 @@ export interface Snapshot {
   protocol: "rro.v1";
   sanitation?:ReturnType<typeof import("./sanitation.js").sanitationState>;
   support?:{id:string;reason:string};
+  managerCallId?:string;
   cleanup: import("./cleanup.js").CleanupSnapshot;
   friendGrowth?: Record<string,unknown>|null;
   specialReviews?: Array<Record<string,unknown>>;

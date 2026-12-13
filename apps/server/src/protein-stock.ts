@@ -180,8 +180,12 @@ export function availableMains(db:Database,house:string,shift:string,liveService
   // Untimed rehearsals can use a practice order. A live table always needs
   // an available cut, including during the first instant delivery window.
   if(!liveService && firstOrder(db,house))return null;
+  return unreservedMains(db,shift,drawerStock(db,house));
+}
+
+function unreservedMains(db:Database,shift:string,drawer:StockRow[]){
   const counts=new Map<string,number>();
-  for(const {protein,portions} of drawerStock(db,house)){
+  for(const {protein,portions} of drawer){
     const id=cuts.find(c=>c.protein===protein)!.menuId;
     counts.set(id,(counts.get(id)??0)+portions);
   }
@@ -198,17 +202,20 @@ function promises(db:Database,shift:string){
       AND t.activity_id='cook-heat-control'
       AND json_extract(t.context_json,'$.proteinUsed') IS NOT NULL
       AND json_extract(t.context_json,'$.guestChallenge') IS NULL
+      AND json_extract(t.context_json,'$.recook') IS NULL
       AND json_extract(t.context_json,'$.reorderStage') IS NULL) AS started
     FROM parties p JOIN party_orders o ON o.party_id=p.id
     WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'`).all(shift))
     reserve(String(order.menu_id),Math.max(0,Number(order.quantity)-Number(order.started)));
   // Reorders have a single call or prep ticket followed by a ticket per plate.
-  for(const task of db.prepare(`SELECT context_json FROM service_tasks WHERE service_shift_id=?
+  for(const task of db.prepare(`SELECT context_json,activity_id FROM service_tasks WHERE service_shift_id=?
     AND state IN ('open','claimed') AND json_extract(context_json,'$.proteinUsed') IS NULL
     AND (json_extract(context_json,'$.reorderStage') IN ('call','prep','cook')
+      OR (json_extract(context_json,'$.recook')=1 AND activity_id IN ('cook-knife-prep','cook-heat-control')
+          AND COALESCE(json_extract(context_json,'$.course'),1)=1)
       OR (activity_id='cook-heat-control' AND json_extract(context_json,'$.guestChallenge') IS NOT NULL))`).all(shift)){
     const c=JSON.parse(String(task.context_json));
-    reserve(c.menuId,c.reorderStage==="prep" || c.reorderStage==="call"?Number(c.quantity??1):1);
+    reserve(c.menuId,task.activity_id==="cook-knife-prep" || c.reorderStage==="call"?Number(c.quantity??1):1);
   }
   return counts;
 }
@@ -249,16 +256,14 @@ function firstOrder(db:Database,house:string){
 export function stockAlert(db:Database,house:string,shift:string,character:string,drawer:StockRow[],whole:WholeRow[]){
   const active=restaurantMenu(db,house).mains;
   const canUse=catalog.filter(row=>active.includes(row.menuId));
-  const held=promises(db,shift);
-  const free=canUse.reduce((n,cut)=>{
-    const onHand=drawer.reduce((s,row)=>s+(cut.protein===row.protein?row.portions:0),0);
-    return n+Math.max(0,onHand-(held.get(cut.menuId)??0));
-  },0);
+  const available=unreservedMains(db,shift,drawer);
+  const free=canUse.reduce((n,cut)=>n+(available.get(cut.menuId)??0),0);
   const canOrder=access(db,house,character).eligible;
+  const lead=canOrder || !!db.prepare(`SELECT 1 FROM shift_presences WHERE service_shift_id=? AND character_id=?
+    AND role_id='manager' AND kind='employee' AND left_at IS NULL`).get(shift,character);
   let minutesLeft:number|undefined;
   if(free>5){
-    if(!canOrder && !db.prepare(`SELECT 1 FROM shift_presences WHERE service_shift_id=? AND character_id=?
-      AND role_id='manager' AND kind='employee' AND left_at IS NULL`).get(shift,character))return undefined;
+    if(!lead)return undefined;
     const session=db.prepare(`SELECT opened_at,closes_at,seating_limit,last_seating_minutes FROM service_shifts WHERE id=? AND service_mode='open'
       AND seating_limit>0`).get(shift);
     if(!session || !seatingNow(session).seatingLimit)return undefined;
@@ -273,7 +278,14 @@ export function stockAlert(db:Database,house:string,shift:string,character:strin
     minutesLeft=Math.ceil(free*lookback/demand/60000);
     if(now+(minutesLeft+3+Number(session.last_seating_minutes))*60000>=Number(session.closes_at))return undefined;
   }
-  return {free,canOrder,minutesLeft,instant:firstOrder(db,house),
+  // Suggest one disabled main a new table could actually order. Outstanding
+  // deliveries and whole cuts have no portions in the drawer yet.
+  let alternative:{menuId:string;label:string;portions:number}|undefined;
+  if(lead)for(const {menuId,label} of catalog){
+    const portions=available.get(menuId)??0;
+    if(!active.includes(menuId) && portions>(alternative?.portions??0))alternative={menuId,label,portions};
+  }
+  return {free,canOrder,minutesLeft,instant:firstOrder(db,house),...(alternative?{alternative}:{}),
     canPrep:whole.some(row=>row.units>0 && canUse.some(c=>c.protein===row.protein))};
 }
 

@@ -52,6 +52,7 @@ export function phaseCount(task:Ticket,context:Record<string,unknown>){
   const kind=challengeKind(task);
   if(context.surface)return Math.max(1,task.phase_index+1);
   if(kind==="seat" && context.seating)return Math.max(1,task.phase_index+1);
+  if(kind==="reset" && turnoverTicket(task,context))return 1;
   if(kind==="rack" && context.quickRack)return Math.max(2,task.phase_index+1);
   const meal=courseDish(context.menuId,context.course);
   if(!meal)return 3;
@@ -86,6 +87,52 @@ export interface Challenge {
   recipe?: NonNullable<ReturnType<typeof ticketRecipe>>;
   service?: ReturnType<typeof serviceBoard>["service"];
   seating?: {guests:number,capacity:number,table:string};
+  turnover?: {guests:number,covers:number,table:string,spotless:boolean};
+}
+
+// Only new dining-room tickets carry the table's actual remaining load.
+// Leave old saves, practice, and unrelated Host activities on their boards.
+function turnoverTicket(task:Ticket,context:Record<string,unknown>){
+  return task.activity_id==="host-busser-reset-sequence" && task.phase_index===0 &&
+    !!context.turnover && !context.practice && !context.guestChallenge;
+}
+
+// One stroke per occupied place can clear all its crumbs. A spotless table
+// only needs a fresh runner. A late delivery leaves one stack for the tub.
+function turnoverBoard(context:Record<string,unknown>) {
+  const {table,guests,covers,spotless=false}=context.turnover as NonNullable<Challenge["turnover"]>;
+  const turnover={table,guests,covers:spotless?0:covers,spotless};
+  const sequence:number[]=[];
+  if(turnover.covers>0)sequence.push(180*BOARD_STRIDE+832);
+  if(spotless){
+    for(let x=108;x<=608;x+=50)sequence.push(228*BOARD_STRIDE+x);
+  }else{
+    const top=Math.ceil(guests/2);
+    for(let seat=0;seat<guests;seat++){
+      const row=seat<top?top:guests-top;
+      const x=358+((seat%top)-(row-1)/2)*Math.min(282,Math.floor(624/row));
+      const y=guests===1?228:seat<top?135:321;
+      for(const dx of [-72,-36,0,36,72])
+        sequence.push((y+(dx%72===0?0:seat%2===0?-12:12))*BOARD_STRIDE+Math.round(x+dx));
+    }
+  }
+  return {turnover,sequence};
+}
+
+function judgeTurnover(challenge:Challenge,inputs:unknown) {
+  const {table,covers,spotless}=challenge.turnover!;
+  const {sequence,tolerance}=challenge;
+  if(!Array.isArray(inputs) || !inputs.length || inputs.length>sequence.length ||
+    [...inputs].some(p=>!Number.isInteger(p) || p<0 || p>=460*BOARD_STRIDE || p%BOARD_STRIDE>=960))
+    throw new ApiError(400,"Finish preparing the table.");
+  const start=covers>0?1:0;
+  const x=(p:number)=>p%BOARD_STRIDE,y=(p:number)=>Math.floor(p/BOARD_STRIDE);
+  if(start && (Math.abs(x(inputs[0])-832)>90 || Math.abs(y(inputs[0])-180)>60))
+    throw new ApiError(400,"Put the remaining dishes in the bus tub.");
+  const path=inputs.slice(start);
+  if(!sequence.slice(start).every(dot=>path.some(p=>(x(dot)-x(p))**2+(y(dot)-y(p))**2<=tolerance**2)))
+    throw new ApiError(400,spotless?"Finish laying the runner.":"Wipe the remaining crumbs.");
+  return {success:true,accuracy:100,coverage:100,modifier:8,softened:false,outcome:table+" ready for the next party"};
 }
 
 // A seated table has one request after each handoff. Existing saves without
@@ -294,7 +341,7 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
     ? portionFor(dish.protein,key,dish.sear,dish.grillRate,!!context.practice,Number(context.thicknessPct??0)) : undefined;
   return {
     id:dish.id, name:dish.label, side:dish.side, cut:dish.cut, crust:dish.crust, method:dish.method,
-    steps:dish.steps,phaseCounts:dish.phaseCounts,heat:dish.heat,action,...(portion?{portion}:{}),
+    targetSeconds:dish.targetSeconds,steps:dish.steps,phaseCounts:dish.phaseCounts,heat:dish.heat,action,...(portion?{portion}:{}),
     ...(task && challengeKind(task)==="order"?{orderPart,optionIds:options.map(item=>item.id),
       options:options.map(item=>orderPart==="side" && "side" in item?item.side:item.label)}:{}),
     garnish:dish.garnish.slice(), mainIndex:mains.findIndex(d=>d.id===dish.id), drink:drink.label,
@@ -360,6 +407,11 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   const hash = createHash("sha256").update("activity-v1/" + task.id).digest();
   const seed = (hash.readUInt32LE(0) + phase * 7919) % 1_000_000;
   let variant = (hash[4]! + phase) % 3;
+  if(kind==="reset" && turnoverTicket(task,context)){
+    const {turnover,sequence}=turnoverBoard(context);
+    return {kind,seed,variant,turnover,sequence,target:sequence[0]!,tolerance:39,timeLimitMs:0,
+      assist:turnover.spotless?"Lay a fresh runner.":turnover.covers?"Bus the stack, then wipe the crumbs.":"Wipe the crumbs."};
+  }
   if (isCleaning(kind)) {
     const sequence = dirtSpots(hash, phase);
     const scrubRadius = 32 + 8*Math.min(3, Math.max(0, Number(context.visualScrubRank ?? 0)));
@@ -471,6 +523,7 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
 
 export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number, resist: number, livePan=false) {
   const { kind, target, tolerance, sequence } = challenge;
+  if(challenge.turnover)return judgeTurnover(challenge,inputs);
   if(challenge.seating){
     const {guests,capacity,table}=challenge.seating;
     if(!Array.isArray(inputs) || inputs.length!==guests || new Set(inputs).size!==guests ||

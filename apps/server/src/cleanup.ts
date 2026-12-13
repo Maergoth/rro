@@ -114,9 +114,13 @@ export function clockOut(db:Database,p:any,at:number) {
   db.prepare(`INSERT INTO shift_work(shift_id,character_id,worked_ms) VALUES(?,?,?)
     ON CONFLICT(shift_id,character_id) DO UPDATE SET worked_ms=worked_ms+excluded.worked_ms`)
     .run(p.service_shift_id,p.character_id,Math.max(0,at-Number(p.joined_at)));
-  if(p.role_id==="owner")db.prepare(`UPDATE shift_work SET owner_ms=owner_ms+
+  // The titleholder can run any floor station. Exclude overtime and guests.
+  db.prepare(`UPDATE shift_work SET owner_ms=owner_ms+
     MAX(0,MIN(?,(SELECT closes_at FROM service_shifts WHERE id=shift_id))-?)
-    WHERE shift_id=? AND character_id=?`).run(at,p.joined_at,p.service_shift_id,p.character_id);
+    WHERE shift_id=? AND character_id=? AND EXISTS(
+      SELECT 1 FROM service_shifts s JOIN restaurants r ON r.id=s.restaurant_id
+      WHERE s.id=shift_work.shift_id AND r.owner_character_id=shift_work.character_id
+    )`).run(at,p.joined_at,p.service_shift_id,p.character_id);
   db.prepare(`UPDATE shift_cleanup SET last_out=MAX(last_out,?),
     labor_ms=labor_ms+MAX(0,?-MAX(?,(SELECT closes_at FROM service_shifts WHERE id=shift_id)))
     WHERE shift_id=?`).run(at,at,p.joined_at,p.service_shift_id);

@@ -1,3 +1,4 @@
+import {carryMeal} from "./meal-delivery.js";
 import { randomInt } from "node:crypto";
 import { ApiError, type Database } from "./types.js";
 import { mains } from "./menu.js";
@@ -41,7 +42,7 @@ export function callDetails(db:Database, party:any, main:unknown, quantity:unkno
 // current minigame, plate price or response roll.
 export function nextOrderStep(context:Record<string,unknown>, reorderStage:string) {
   const {menuId, quantity, unitCents, calledAt, respondBy, answeredAt} = context;
-  return {menuId, quantity, unitCents, calledAt, respondBy, answeredAt, reorderStage};
+  return {menuId, quantity, unitCents, calledAt, respondBy, answeredAt, reorderStage,...carryMeal(context)};
 }
 
 export function answerCall(context:Record<string,unknown>, now:number, due:number) {

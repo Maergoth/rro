@@ -6,6 +6,7 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase,transaction} from "../dist/server/database.js";
 import {dutyBonus} from "../dist/server/duty-xp.js";
 import {LiveService} from "../dist/server/live-service.js";
+import {jobReview} from "../dist/server/npc-jobs.js";
 import {orderProteins} from "../dist/server/protein-stock.js";
 import {batchChallenge} from "../dist/server/visual-tasks.js";
 import {visualAnswer} from "./visual-inputs.mjs";
@@ -27,6 +28,10 @@ function crew(t,owned=false){
     .run(server.characterId,venue.id);
   const open=()=>live.openShift(venue.id,owned?server:null).id;
   const shiftId=open();
+  if(!owned){
+    live.join(cook,shiftId,{kind:"employee",roleId:"server"});
+    assert.equal(jobReview(db,shiftId,cook.characterId,randomUUID(),"server",200,90,Date.now()),true);
+  }
   live.join(cook,shiftId,{kind:"employee",roleId:"cook"});
   live.join(server,shiftId,{kind:"employee",roleId:"server"});
   const carry=who=>db.prepare("SELECT tenths FROM duty_xp WHERE character_id=?").get(who.characterId)?.tenths??0;

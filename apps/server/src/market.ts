@@ -7,7 +7,7 @@ import {district} from "./opponents.js";
 import {regionalTime,waveBudget} from "./regional-time.js";
 import {inspectionDraw} from "./sanitation.js";
 import {seatingNow} from "./shift-prep.js";
-import {addressPoint,heightKm,localDraw,marketHub,neighborhood,pressure,radiusKm,weeklyListings,widthKm} from "./market-sites.js";
+import {addressPoint,distanceSquared,heightKm,localDraw,marketHub,neighborhood,pressure,radiusKm,weeklyListings,widthKm} from "./market-sites.js";
 
 export function marketTerms(row:Record<string,unknown>,events:SeasonalEventDefinition[]) {
   const resources:Record<string,number>=JSON.parse(String(row.resources_json));
@@ -31,10 +31,40 @@ export function districtOverview(db:Database,row:Record<string,unknown>,events:S
     sites:roster.map(r=>({...r,location:cells[Number(r.cell)]!}))};
 }
 
-// One regional wave per five real minutes. The parties table is the durable receipt.
-// Counting historical arrivals prevents a departure, shift close or restart refilling the pool.
+// One regional wave per five real minutes. Each quiet NPC restaurant needs
+// only one counter. The next wave overwrites it on that restaurant's first draw.
 export const WAVE_MS=300_000;
-export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now=Date.now()){
+const idleNpc=`r.is_npc=1 AND r.status='active' AND NOT EXISTS (
+  SELECT 1 FROM service_shifts s WHERE s.restaurant_id=r.id AND s.state IN ('crew-call','open','closing'))`;
+
+// Called inside the allocator's transaction, with size capped to the wave remainder.
+export function recordEstimate(db:Database,region:string,houseId:string,size:number,now=Date.now()){
+  if(!Number.isSafeInteger(size) || size<=0)return false;
+  const start=Math.floor(now/WAVE_MS)*WAVE_MS;
+  return !!db.prepare(`INSERT INTO market_estimates(restaurant_id,region_id,wave_start,covers)
+    SELECT r.id,r.region_id,?,? FROM restaurants r WHERE r.id=? AND r.region_id=? AND ${idleNpc}
+    ON CONFLICT(restaurant_id) DO UPDATE SET wave_start=excluded.wave_start,
+      covers=excluded.covers+CASE WHEN wave_start=excluded.wave_start THEN covers ELSE 0 END
+    WHERE excluded.wave_start>=wave_start`).run(start,size,houseId,region).changes;
+}
+
+function nearbyIdle(db:Database,region:string,live:Record<string,unknown>[]){
+  const rows=db.prepare(`SELECT r.id,r.rating,r.sanitation,r.inspection_warning_until,d.cell
+    FROM restaurants r JOIN district_sites d ON d.restaurant_id=r.id
+    WHERE r.region_id=? AND ${idleNpc} ORDER BY d.cell`).all(region);
+  const sites=rows.map(row=>({row,point:addressPoint(region,Number(row.cell))}));
+  const selected=new Set<string>();
+  for(const venue of live){
+    const origin=addressPoint(region,Number(venue.cell));
+    const nearest=sites.map(({row,point})=>({id:String(row.id),distance:distanceSquared(origin,point)}))
+      .sort((a,b)=>a.distance-b.distance).slice(0,3);
+    for(const rival of nearest)selected.add(rival.id);
+  }
+  // Shared neighbors compete only once, even if two venues are on the same street.
+  return rows.filter(row=>selected.has(String(row.id)));
+}
+
+export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now=Date.now(),estimate=false){
   const start=Math.floor(now/WAVE_MS)*WAVE_MS;
   const row=db.prepare("SELECT * FROM regions WHERE id=?").get(region);
   const terms=marketTerms(row??{id:region,demand:0,cost_index:0,resources_json:"{}"},activeEvents(reg,now));
@@ -45,24 +75,36 @@ export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now
       WHERE r.region_id=? AND p.party_kind='npc' AND p.created_at>=? AND p.created_at<? GROUP BY s.restaurant_id`)
       .all(region,start,start+WAVE_MS);
   const served=new Map(arrivals.map(row=>[String(row.restaurant),Number(row.covers)]));
+  // Keep both sources even if a rival has since opened, closed or left the shortlist.
+  const estimated=new Map<string,number>();
+  for(const row of db.prepare("SELECT restaurant_id,covers FROM market_estimates WHERE region_id=? AND wave_start=?").all(region,start)){
+    const id=String(row.restaurant_id),covers=Number(row.covers);
+    estimated.set(id,covers);
+    served.set(id,(served.get(id)??0)+covers);
+  }
   const used=Array.from(served.values()).reduce((a,b)=>a+b,0);
   const live=db.prepare(`SELECT r.id,r.rating,r.sanitation,r.inspection_warning_until,d.cell,s.id AS shift,s.seating_limit,s.last_seating_minutes,s.closes_at,m.pricing,
       (SELECT COUNT(*) FROM parties p WHERE p.service_shift_id=s.id AND p.departed_at IS NULL) AS active
       FROM restaurants r JOIN service_shifts s ON r.id=s.restaurant_id JOIN district_sites d ON d.restaurant_id=r.id
       LEFT JOIN restaurant_menus m ON m.restaurant_id=r.id WHERE r.region_id=? AND r.status='active' AND s.state='open' AND s.service_mode='open' AND s.closes_at>? ORDER BY r.id`).all(region,now);
-  const rivals=live.map(r=>({...addressPoint(region,Number(r.cell)),rating:Number(r.rating)}));
-  const candidates=live.map(row=>{
+  const venues=estimate && live.length ? live.concat(nearbyIdle(db,region,live)) : live;
+  const rivals=venues.map(r=>({...addressPoint(region,Number(r.cell)),rating:Number(r.rating)}));
+  const candidates=venues.map(row=>{
     const id=String(row.id);
-    const venue=getFurnitureEffects(db,reg,id);
-    const rating=Number(row.rating)*.72+venue.restaurantRating*.28;
-    const site=impact(property(db,id));
+    const idle=row.shift===undefined;
+    // Idle rivals use the public rating, location and inspection history only.
+    let rating=Number(row.rating),draw=1;
+    if(!idle){
+      rating=rating*.72+getFurnitureEffects(db,reg,id).restaurantRating*.28;
+      const site=impact(property(db,id));
+      draw=(row.pricing==="value"?1.15:1)*site.arrivalRate*(1+.025*site.access);
+    }
     const area=neighborhood(terms,Number(row.cell));
     const location={...area,competition:pressure(area,rivals)};
-    // Value draws a bigger share of the finite regional crowd.
-    const appeal=row.pricing==="value"?1.15:1;
     const attraction=inspectionDraw(row.inspection_warning_until,now);
-    const weight=attraction*Math.max(.01,appeal*rating*rating*(.5+Number(row.sanitation)/200)*site.arrivalRate*(1+.025*site.access)*localDraw(location));
-    return {id,shift:String(row.shift),location,attraction,covers:served.get(id)??0,eligible:Number(row.active)<seatingNow(row,now).seatingLimit,weight};
+    const weight=attraction*Math.max(.01,draw*rating*rating*(.5+Number(row.sanitation)/200)*localDraw(location));
+    const eligible=idle || Number(row.active)<seatingNow(row,now).seatingLimit;
+    return {id,shift:idle?"":String(row.shift),estimated:idle,location,attraction,covers:served.get(id)??0,eligible,weight};
   });
   // A sole flagged venue cannot normalize its way back up to 100% draw.
   // When every house is flagged the other half prefer to stay home.
@@ -72,5 +114,5 @@ export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now
     // Largest deficit first gives small houses a turn without rerolling the market.
     deficit:(used+3)*c.weight/total-c.covers}));
   const next=places.filter(c=>c.eligible).sort((a,b)=>b.deficit-a.deficit)[0];
-  return {service,budget,used,served,remaining:Math.max(0,budget-used),resetsAt:start+WAVE_MS,places,next:used<budget?next:undefined};
+  return {service,budget,used,served,estimated,remaining:Math.max(0,budget-used),resetsAt:start+WAVE_MS,places,next:used<budget?next:undefined};
 }

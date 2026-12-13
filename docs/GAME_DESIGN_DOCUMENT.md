@@ -1,8 +1,10 @@
 # Rush & Revenue Online · Gameplay implementation guide
 
-**Document version 5.1** · [The regional campaign](design/CAMPAIGN.md) · [Rules S01–S34](design/SERVICE.md) · [47 acceptance cases for 89 activities](design/DRILLS.md) · [Printable, linked edition](../output/pdf/RRO-Game-Design.pdf) · [Run the builds](OPERATIONS.md) · [Repeat orders and perception](ACTIVITIES.md#notice-a-table-and-take-a-repeat-order)
+**Document version 5.2** · [The regional campaign](design/CAMPAIGN.md) · [Rules S01–S34](design/SERVICE.md) · [47 acceptance cases for 89 activities](design/DRILLS.md) · [Printable, linked edition](../output/pdf/RRO-Game-Design.pdf) · [Run the builds](OPERATIONS.md) · [Repeat orders and perception](ACTIVITIES.md#notice-a-table-and-take-a-repeat-order)
 
 **Rush & Revenue is a team war game disguised as a restaurant simulator.** The restaurant is your camp. The district is contested ground. The crew fights over addresses, skilled labor and a finite crowd of customers. A competitor can hurt your prospects simply by serving that crowd better. A player who takes a guest seat at a rival can also force a specific decision under pressure.
+
+The [seven-role audit](playtests/ROLE-AUDIT.md) links each station to its inputs, handoffs and unfinished decisions. Check [observed activity coverage](playtests/ACTIVITY-COVERAGE.md) before treating a catalog entry as a live event. The [delivery rules](ACTIVITIES.md#the-table-and-the-plate) govern plate quality, hidden guest tolerance, recipe targets and replacement stock.
 
 Read [the four campaign briefs](design/CAMPAIGN.md) before implementing a new mechanic. The strategic loop is **choose ground → assemble a crew → run the camp → contest another crew → settle the result → adapt**. The MMO layer carries the contest between small, independently running encounters. House survival and profitable share of local demand are ongoing goals. No region-wide victory screen or automatic transfer of territory exists.
 

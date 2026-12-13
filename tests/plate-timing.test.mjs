@@ -1,0 +1,84 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {visualChallenge} from "../dist/server/visual-tasks.js";
+import {panScale} from "../dist/server/pans.js";
+import {standardsFor} from "../dist/server/guest-standards.js";
+import {spendingRoom} from "../dist/server/menu-demand.js";
+import {lampPenalty,mealTargetMs,needsRefire,originalCookMs,recipeTime,refireThresholdMs} from "../dist/server/plate-timing.js";
+
+const heat={id:"grill",party_id:"T2",owner_role_id:"cook",activity_id:"cook-heat-control",phase_index:0};
+
+test("delivery promises and standard heat times cover each course independently",()=>{
+  for(const [menu,course,targetSeconds,cookMs] of [
+    ["house",1,45,11800],["special",1,65,15000],["tasting",1,85,20400],["tasting",2,35,5800],
+  ]){
+    assert.deepEqual(recipeTime(menu,course),{targetSeconds,cookMs});
+    assert.equal(mealTargetMs(menu,course),1000*targetSeconds);
+    assert.equal(visualChallenge(heat,{menuId:menu,course}).recipe.targetSeconds,targetSeconds);
+  }
+  assert.deepEqual(recipeTime(null),recipeTime("house"));
+});
+
+test("lamp uses the intended full cook, including thickness and later stages but excluding idle time",()=>{
+  const ctx={menuId:"tasting",course:1,orderCents:2500,thicknessPct:-12};
+  const stages=[0,1,2].map(phase_index=>visualChallenge({...heat,phase_index},ctx));
+  const intended=stages.reduce((sum,c)=>sum+Math.round(c.target*panScale(c)),0);
+  const resumed=originalCookMs({...heat,phase_index:2},{...ctx,panAt:158,visualStartedAt:100000});
+  assert.equal(resumed,intended);
+  assert.ok(resumed>14800);
+  assert.ok(resumed<originalCookMs(heat,{...ctx,thicknessPct:12}));
+  assert.equal(originalCookMs(heat,{...ctx,course:2}),5800);
+  assert.equal(originalCookMs(heat,{}),11800);
+});
+
+test("lamp gives transfer grace, a gradual per-plate loss and a single cap",()=>{
+  assert.deepEqual([-100,0,12000,12999,13000,27000,42000,120000].map(age=>lampPenalty(age,15000)),
+    [0,0,0,0,1,15,30,30]);
+  assert.ok(lampPenalty(16500,11800)>lampPenalty(16500,20400));
+});
+
+test("strict diners return food sooner at an inclusive deterministic threshold, even on a short course",()=>{
+  assert.deepEqual([0,50,100].map(s=>refireThresholdMs(15000,s)),[120000,90000,15000]);
+  assert.deepEqual([0,50,100].map(s=>refireThresholdMs(5800,s)),[52600,41000,12000]);
+  for(const cook of [5800,11800,15000,20400]){
+    let previous=Infinity;
+    for(let standards=0;standards<=100;standards++){
+      const limit=refireThresholdMs(cook,standards);
+      assert.ok(limit<previous && limit>=12000);
+      assert.equal(needsRefire(limit-1,cook,standards),false);
+      assert.equal(needsRefire(limit,cook,standards),true);
+      previous=limit;
+    }
+  }
+});
+
+test("ordinary demanding guests accept a well-made burger at 17s and a steak at 20s",()=>{
+  const burger=recipeTime("house").cookMs,steak=recipeTime("special").cookMs;
+  assert.ok(lampPenalty(17000,burger)>0);
+  for(const standards of [0,50,80,92,96,97,98,99,100]){
+    assert.equal(needsRefire(17000,burger,standards,85),standards>=99);
+    assert.equal(needsRefire(20000,steak,standards,100),standards>=99);
+    assert.equal(refireThresholdMs(burger,standards),refireThresholdMs(burger,standards,90));
+  }
+  assert.equal(needsRefire(17000,burger,92,45),true);
+  assert.equal(needsRefire(17000,burger,50,45),false);
+  assert.equal(needsRefire(72000,burger,50,90),true);
+  for(const ms of [7900,9000,11800,14700,16464])assert.equal(needsRefire(17000,ms,98,85),false);
+});
+
+test("17s returns on good burgers remain rare across the actual open-menu budget and standards draws",()=>{
+  // Exhaust all 100 percentile buckets and 101 diner rolls. Using the full
+  // menu with a basic burger and soda means every budget is eligible.
+  for(const [rating,localDemand,expected] of [[2.5,65,4],[3.5,75,8],[5,100,15]]){
+    let returned=0;
+    for(let i=0;i<100;i++){
+      const room=spendingRoom({rating,localDemand},(i+.5)/100);
+      for(let roll=0;roll<=100;roll++){
+        const standards=standardsFor(room,roll);
+        if(needsRefire(17000,11800,standards,90))returned++;
+      }
+    }
+    assert.equal(returned,expected);
+    assert.ok(returned/10100<.002);
+  }
+});

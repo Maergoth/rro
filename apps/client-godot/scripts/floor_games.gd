@@ -124,13 +124,13 @@ func seat() -> void:
 			chairs.draw_circle(center-Vector2(1,3),6,Color("94be4a")))
 
 func staff() -> void:
-	instruction="Read the call for help and send the right coworker."
+	instruction="Choose the role best suited to each job. This is a drill."
 	var events:=["Four drinks are ready for table 6.","Two grill orders need cooking.","The clean plate rack is empty.","A party of five is waiting at the door.","A refund needs a manager’s approval.","The pass needs a final tasting."]
 	var need:=spin%STAFF.size()
-	banner("chat","RADIO   /   "+["DINING ROOM","KITCHEN","SERVICE"][round_id],events[need])
+	banner("chat","LINEUP DRILL   /   "+["DINING ROOM","KITCHEN","SERVICE"][round_id],events[need])
 	for i in 3:
 		var j: int=(need+[0,1+spin%2,3+spin%3][offset(i)])%STAFF.size()
-		var b:=station(i,NAMES[j],"Send to help",[MINT,PEACH,PALE][i])
+		var b:=station(i,NAMES[j],"Choose role",[MINT,PEACH,PALE][i])
 		box(b,Rect2(82,29,138,138),WHITE,70)
 		UI.mark(b,STAFF[j],103,50,96,INK)
 		box(b,Rect2(104,155,94,13),GREEN,7)

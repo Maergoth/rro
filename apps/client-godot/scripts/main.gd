@@ -75,7 +75,7 @@ func _ready() -> void:
 	realtime.snapshot_received.connect(on_realtime_snapshot)
 	realtime.command_acknowledged.connect(on_command_ack)
 	realtime.command_rejected.connect(func(id: String,msg: String):
-		if is_instance_valid(care_window) and care_window.command==id:care_window.close()
+		if is_instance_valid(care_window) and care_window.command==id:care_window.reject_offer(msg)
 		if is_instance_valid(guest_orders) and guest_orders.pending==id:guest_orders.failed()
 		if is_instance_valid(activity_window):activity_window.reject_input(id)
 		if not RroRealtimeClient.claim_race(id,msg):show_status(msg)
@@ -709,7 +709,7 @@ func show_shift() -> void:
 			strip.add_child(staff_button)
 		strip.add_child(crew_button(current_restaurant_id))
 	var leave := Button.new(); leave.text = "Clock out" if presence_kind=="employee" else "Leave"; leave.pressed.connect(request_leave_shift); strip.add_child(leave)
-	if presence_kind=="employee" and not latest_snapshot.restaurant.get("isNpc",false):
+	if presence_kind=="employee":
 		prep_strip=preload("res://scripts/prep_strip.gd").new()
 		root.add_child(prep_strip)
 		prep_strip.setup(self,latest_snapshot)
@@ -742,6 +742,8 @@ func show_shift() -> void:
 					current_task_panel.preview_from_floor(task)
 					return)
 		current_task_panel.care_requested.connect(show_guest_care)
+		current_task_panel.cover_requested.connect(func(ticket: String,cancel: bool):
+			realtime.send_command("manager.call",current_shift_id,{"taskId":ticket,"cancel":cancel}))
 		for ability in bootstrap.character.training.roles:current_task_panel.cover_costs[ability.id]=ability.cover
 		current_task_panel.uses=shift_uses
 		for node in bootstrap.character.web:
@@ -769,7 +771,13 @@ func show_shift() -> void:
 
 
 func duty_clock() -> String:
-	var clock:=("Guest" if presence_kind=="guest" else "Employee   ·   "+current_role_id.capitalize())+"    ·    "+shift_clock()
+	var duty:="Guest"
+	if presence_kind=="employee":
+		var business: Dictionary=latest_snapshot.get("restaurant",{})
+		var proprietor: bool=business.get("ownerCharacterId")==bootstrap.character.id
+		var job: String="Business desk" if current_role_id=="owner" else current_role_id.capitalize()
+		duty=("Owner" if proprietor else "Employee")+"   ·   "+job
+	var clock:=duty+"    ·    "+shift_clock()
 	if car_xp and presence_kind=="employee":
 		var left:=int(car_xp.until)-int(latest_snapshot.get("serverTime",0))
 		if left>0:clock+="    ·    Car +%d%% character XP   %dm"%[car_xp.percent,ceili(left/60000.)]
@@ -838,6 +846,7 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 
 func on_command_ack(command_id: String, result: Dictionary) -> void:
 	if result.get("released") or result.has("walkingTo"):show_status("")
+	if result.has("calling"):show_status("Cover requested for 20 seconds." if result.calling else "Cover request cleared.")
 	if is_instance_valid(care_window) and care_window.command==command_id:care_window.close()
 	if is_instance_valid(guest_orders):
 		if command_id==guest_orders.pending and result.has("costCents"):
@@ -941,7 +950,7 @@ func show_my_restaurant() -> void:
 			add_child(career_view)
 			career_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			career_view.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		career_view.open_team(current_restaurant_id,"owner",true,int(hours.value))
+		career_view.open_team(current_restaurant_id,"",true,int(hours.value))
 	)
 	service_actions.add_child(owner_shift)
 	service_actions.add_child(crew_button(current_restaurant_id))

@@ -35,9 +35,13 @@ export function prepState(db:Database,shift:Shift){
   const prep=shift.state==="open" && shift.service_mode==="prep";
   const closedTraining=shift.service_mode==="training";
   const trainingAvailable=prep && shift.closes_at-shift.opened_at===3_600_000 &&
+    !db.prepare("SELECT 1 FROM restaurants WHERE id=? AND is_npc=1").get(shift.restaurant_id) &&
     !db.prepare("SELECT 1 FROM training_months WHERE restaurant_id=? AND period=?")
       .get(shift.restaurant_id,worldDate(shift.opened_at).period);
-  return {prepUntil:prep?shift.opened_at+PREP_MS:null,closedTraining,trainingAvailable};
+  const openingQueue=shift.state==="open" && !closedTraining ? db.prepare(`SELECT id,size,arrived_at arrivedAt FROM opening_line
+    WHERE shift_id=? AND admitted_at IS NULL AND arrived_at<=? AND admit_at+60000>?
+    ORDER BY arrived_at`).all(shift.id,Date.now(),Date.now()):[];
+  return {prepUntil:prep?shift.opened_at+PREP_MS:null,closedTraining,trainingAvailable,openingQueue};
 }
 
 export function trainingLead(db:Database,shift:string,id:string){

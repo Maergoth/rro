@@ -8,6 +8,7 @@ import {signup,addCharacter} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase,transaction} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
+import {jobReview} from "../dist/server/npc-jobs.js";
 import {payServerTip,serverTips} from "../dist/server/server-tips.js";
 import {earnShiftLoot,lootOffers,rewardProgress} from "../dist/server/shift-loot.js";
 
@@ -391,6 +392,7 @@ test("recorded duty, then quality and earlier service decide ties independently 
   ticket(first,[step(b,85,1),legacy,{...step(b,100),dutyRoleId:"cook"},{...legacy,characterId:b.characterId,offRole:true}]);
   ticket(first,[step(b,100),step(b,100)],{},"chef-plate-inspection");
   ticket(second,[step(b,90,6),step(a,90,2),{npc:true}]);
+  assert.equal(jobReview(db,shift,a.characterId,randomUUID(),"server",200,90,Date.now()),true);
   live.join(a,shift,{kind:"employee",roleId:"chef"});
   for(const id of [first,second]){
     review(id,3);

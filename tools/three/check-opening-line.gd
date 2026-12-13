@@ -1,0 +1,130 @@
+extends SceneTree
+## Local snapshot replay with production guest rigs, entrance and seats.
+const Room=preload("res://scripts/iso_room.gd")
+const Strip=preload("res://scripts/prep_strip.gd")
+const UI=preload("res://scripts/atlas_ui.gd")
+var current_role_id:="manager"
+var bootstrap:={"character":{"id":"lead"}}
+var current_shift_id:="shift"
+var room:=Room.new()
+var strip:=Strip.new()
+var data: Dictionary
+var first:={"id":"a","size":2,"arrivedAt":1000}
+var second:={"id":"b","size":3,"arrivedAt":181000}
+var path: String
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func layout() -> Dictionary:
+	var cells:=[]
+	var walls:=[]
+	var flags:=[]
+	var objects:=[]
+	for y in 16:
+		for x in 24:
+			cells.append({"x":x,"y":y,"surfaceId":"sealed-concrete" if x<15 else "rubber-kitchen"})
+			flags.append(0)
+			for side in ["north","south","west","east"]:
+				if (y==0 and side=="north") or (y==15 and side=="south") or (x==0 and side=="west") or (x==23 and side=="east"):
+					walls.append({"x":x,"y":y,"wallStyleId":"painted-plaster","edge":side,"openingType":"door" if y==0 and side=="north" and x==2 else "solid"})
+	for place in [["host-stand",0,2],["table-two",4,1],["table-four",9,1],["booth",1,9],["plants",1,13],
+		["range",16,3],["prep",20,5],["pass",15,6],["dish-machine",20,11],["service-station",15,10]]:
+		objects.append({"id":place[0],"definitionId":place[0],"x":place[1],"y":place[2],"rotation":0})
+	return {"width":24,"height":16,"cells":cells,"walls":walls,"objects":objects,
+		"collision":{"width":24,"height":16,"cells":flags,"boxes":[[-.1,1.8,1.7,3.8],[3.9,.9,6.1,3.1],[8.9,.9,12.1,3.1]]},
+		"entrance":{"x":2.5,"y":.5,"edge":"north"},"lot":{"area":"City","width":24,"height":16}}
+
+func apply(at: int,line: Array) -> void:
+	data.serverTime=at
+	data.shift.openingQueue=line
+	room.update_snapshot(data)
+	strip.refresh(data)
+
+func advance(seconds: float) -> void:
+	for i in roundi(seconds*20):room.diners.animate(room,.05)
+
+func save(name:String) -> void:
+	if DisplayServer.get_name()=="headless":return
+	strip.size.y=strip.get_combined_minimum_size().y
+	await process_frame
+	await RenderingServer.frame_post_draw
+	if root.get_texture().get_image().save_png(path.path_join(name+".png"))!=OK:quit(1)
+
+func run() -> void:
+	path=OS.get_cmdline_user_args()[0]
+	root.content_scale_size=Vector2i(1600,900)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+	var page:=Control.new()
+	root.add_child(page)
+	page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	UI.block(page,Rect2(0,0,1600,900),Color("0a2941"))
+	room.playable=true
+	UI.place(page,room,Rect2(0,56,1600,844))
+	room.set_process(false)
+	UI.place(page,strip,Rect2(10,6,1580,43))
+	strip.game=self
+	strip.shift_id=current_shift_id
+	data={"layout":layout(),"parties":[],"restaurant":{"ownerCharacterId":"lead","isNpc":true},
+		"shift":{"id":"shift","prepUntil":301000,"state":"open","openedAt":1000,"closesAt":3601000}}
+	apply(1000,[first])
+	assert(strip.visible and strip.clock.text.contains("5:00"))
+	assert(not strip.seating.visible and not strip.declare.visible and not strip.can_edit_menu)
+	var diners=room.diners
+	var lead=diners.guests["a/0"].actor
+	var start: Vector3=lead.position
+	advance(3.)
+	assert(lead.position!=start and lead.position.z<0)
+	apply(181000,[first,second])
+	advance(3.)
+	assert(diners.guests.size()==5 and strip.notice.text.begins_with("5 guests"))
+	assert(diners.guests["a/0"].tag.text=="5 waiting")
+	for g in diners.guests.values():
+		assert(g.actor.position.z<0 and not g.table and not g.plate and not g.cup)
+		assert(Rect2(0,0,room.size.x,room.size.y).has_point(room.project_to_floor(g.actor.position)))
+	for i in 4:await process_frame
+	await save("outside")
+	var before:Vector3=lead.position
+	var next=diners.guests["b/0"].actor
+	var old_spot:Vector3=next.position
+	data.shift.prepUntil=null
+	data.parties=[{"id":"a","kind":"npc","tableObjectId":"table-two","size":2,"specialGuest":"friend"}]
+	apply(301000,[second])
+	assert(diners.guests["a/0"].actor==lead and lead.position==before)
+	assert(diners.guests["a/0"].special=="friend")
+	advance(1.15)
+	assert(lead.position.z>0 and next.position.z<0 and next.position!=old_spot)
+	assert(diners.guests["b/0"].tag.text=="3 waiting")
+	await save("admitted")
+	advance(9.)
+	assert(diners.guests["a/0"].sit==1. and next.position.z<0)
+	data.parties.append({"id":"b","kind":"npc","tableObjectId":"table-four","size":3})
+	apply(311000,[])
+	assert(not strip.visible)
+	advance(12.)
+	assert(diners.guests["b/0"].actor==next and diners.guests["b/0"].sit==1.)
+	assert(diners.guests["b/0"].special=="")
+	data.parties=[]
+	apply(340000,[])
+	advance(20.)
+	assert(diners.guests.is_empty())
+	data.restaurant.isNpc=false
+	data.canDeclareTraining=true
+	data.shift.prepUntil=301000
+	apply(183000,[first,second])
+	assert(strip.seating.visible and strip.declare.visible and strip.can_edit_menu)
+	assert(diners.guests.size()==5 and diners.guests["a/0"].path.is_empty())
+	var late=diners.guests["a/0"].actor
+	assert(late.position.z<0)
+	var angle:=room.angle
+	room.key_input(KEY_E)
+	apply(200000,[first,second])
+	assert(room.angle!=angle and late==diners.guests["a/0"].actor)
+	data.shift.closedTraining=true
+	apply(201000,[])
+	advance(1.)
+	assert(late.position.z<0)
+	advance(9.)
+	assert(diners.guests.is_empty() and not strip.seating.visible)
+	print("Verified opening line, NPC and owner clocks, two admissions, persistent actors, late join and closed training")
+	quit()

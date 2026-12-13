@@ -316,7 +316,13 @@ func dashboard() -> void:
 	var work:=panel(right,Rect2(34,135,631,168),Color("e0f8f3"),32)
 	mark(work,26,26,66,"chef" if job==null else str(job.roleId),Color("a3ebdd"),BLUE)
 	label(work,Rect2(108,15,493,43),"Work with friends" if not job else job.restaurantName,27,BLUE,850)
-	label(work,Rect2(109,55,500,30),"Start a crew, join one or find a job" if not job else str(job.roleId).capitalize()+"   ·   %.1f rating"%job.rating,17,MID,590)
+	var job_info: String="Start a crew, join one or find a job" if not job else str(job.roleId).capitalize()+"   ·   %.1f rating"%job.rating
+	if job and job.get("promotion"):
+		var progress: Dictionary=job.promotion
+		var quality: String="—" if progress.quality==null else "%d%%"%progress.quality
+		var position_name: String="Host / Busser" if job.roleId=="host-busser" else str(job.roleId).capitalize()
+		job_info=position_name+"   ·   Promoted  ·  All duties open" if progress.unlocked else "%s   ·   %d/%d job XP   ·   Quality %s / %d%%"%[position_name,progress.xp,progress.requiredXp,quality,progress.requiredQuality]
+	label(work,Rect2(109,55,500,30),job_info,17,MID,590)
 	if job:
 		var can_order: bool = job.roleId=="chef" and (not has_business or job.restaurantId!=business.id)
 		controls.work=button(work,Rect2(22,97,135 if can_order else 215,52),"Clock in",game.clock_in_to_job.bind(job),LIME,BLUE,19)
@@ -662,7 +668,7 @@ func start_steps(parent) -> void:
 	label(box,Rect2(52,79,1209,72),"Who are you opening with?",43,DEEP,880)
 	label(box,Rect2(56,154,1193,46),data.character.training.classLabel+"    ·    "+money(data.character.cashCents)+" in your wallet    ·    You can change crews later.",20,MID)
 	var entries: Array=[
-		["create","owner","Start a crew","Share an invite code and choose a property. You sign the loan once you buy.","Create crew",LIME],
+		["create","owner","Start a crew","Invite friends and buy a property. You take the loan and keep owner controls on any job.","Create crew",LIME],
 		["join","player","Join friends","Join a crew in this world. You keep your own wallet and skills.","Join crew",TEAL_START],
 		["solo","chef","Play solo","Find work or buy a restaurant. NPCs cover duties you leave open.","Continue solo",AMBER]]
 	for i in entries.size():

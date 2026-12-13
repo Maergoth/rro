@@ -15,6 +15,8 @@ export class ServiceAfterPrep extends LiveService {
     for(const protein of ["patty","steak","medallion"])
       provision.run(args[0],protein,args[0],protein);
     this.advancePrep(shift.prepUntil);
+    // Both original parties must be in the room for multi-table handoffs.
+    this.advancePrep(shift.prepUntil+10_000);
     return this.shiftSummary(shift.id);
   }
 }

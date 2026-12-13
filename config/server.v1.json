@@ -4,6 +4,6 @@
   "database": "data/rro-v1.sqlite",
   "tickRate": 1,
   "snapshotRate": 1,
-  "autoOpenNpcShifts": true,
+  "estimateNpcRivals": true,
   "logLevel": "info"
 }

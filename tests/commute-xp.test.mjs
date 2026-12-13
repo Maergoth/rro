@@ -5,6 +5,7 @@ import { signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase, transaction } from "../dist/server/database.js";
 import { LiveService } from "../dist/server/live-service.js";
+import { jobReview } from "../dist/server/npc-jobs.js";
 import { commuteBonus } from "../dist/server/commute-xp.js";
 
 const HOUR=3600000;
@@ -58,6 +59,8 @@ test("car XP starts on the worker's first clock-in, carries fractions and expire
   assert.equal(pay().level,2);
   t.mock.timers.tick(HOUR-1);
   select("vesper-wedge-supercar-00");
+  // Qualify for a different job without restarting the worker's commute clock.
+  assert.equal(jobReview(db,shift,id,randomUUID(),"server",200,90,Date.now()),true);
   assert.deepEqual(join("manager").carXp,receipt);
   const second=complete();
   assert.equal(second.duty,0,"a Manager covering a Server ticket keeps commute XP only");

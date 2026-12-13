@@ -29,6 +29,9 @@ function restaurant(t,performance=.96){
   setMenu(db,house,me,{mains:["house"],drinks:["soda"],bulk:false,pricing:"standard"});
   const shiftId=live.openShift(house,account,1).id;
   live.join(account,shiftId,{kind:"employee",roleId:"owner"});
+  // Control skill as well as timing luck. The restaurant ID otherwise draws
+  // a different crew each run and a novice team may disappoint the critic.
+  for(const worker of live.coworkers.crews.get(shiftId).values())worker.level=performance>.5?5:1;
   orderProteins(db,house,me,{requestId:randomUUID(),firstOrder:true,items:[{protein:"patty",portions:25}]});
   db.prepare("INSERT INTO sanitation_visits(shift_id,hour,due_at) VALUES(?,0,NULL)").run(shiftId);
   const send=(type,payload)=>live.handleCommand(account,{id:randomUUID(),shiftId,type,payload});
@@ -51,23 +54,6 @@ function restaurant(t,performance=.96){
     arriveGuests(db,id,2,1500);
     db.prepare("UPDATE guest_standards SET standards=50,attention_roll=99 WHERE party_id=?").run(id);
     return id;
-  }
-
-  // Cover the host for a rushed, incorrect reset. The score must be low
-  // enough to exercise the actual spill path before the table departs.
-  function missReset(task){
-    const taskId=task.id;
-    send("task.claim",{taskId,visual:true});
-    for(let phase=0;phase<task.phaseCount;phase++){
-      const step=read().tasks.find(row=>row.id===taskId);
-      const answer=visualAnswer(step.challenge);
-      const inputs=phase===0?answer.map(value=>(value+1)%5):answer;
-      const result=send("task.action",{taskId,phase,action:step.phase.actions[phase===0?1:0],inputs});
-      if(phase===0){
-        assert.equal(result.success,false);
-        assert.ok(result.score<=55 && !result.completed);
-      }
-    }
   }
 
   function meal(kind,mistake=false){
@@ -116,8 +102,17 @@ function restaurant(t,performance=.96){
       low=Math.min(low,state.restaurant.sanitation);
       const reset=state.tasks.find(t=>t.partyId===id && t.activityId==="host-busser-reset-sequence");
       if(reset && mistake){
-        missReset(reset);
+        send("task.claim",{taskId:reset.id,visual:true});
+        // A one-stroke reset has no mid-phase failure. Exercise the same
+        // spill guard for both kinds of table while the worker is present.
+        live.maybeCreateIncident(shiftId,id,reset.id,"process",42);
         missed=true;
+        const step=read().tasks.find(t=>t.id===reset.id);
+        assert.equal(step.phaseCount,1);
+        assert.equal(step.challenge.turnover.spotless,kind==="friend");
+        if(kind==="friend")assert.equal(step.challenge.turnover.covers,0);
+        const result=send("task.action",{taskId:reset.id,phase:0,inputs:visualAnswer(step.challenge)});
+        assert.ok(result.completed && result.success);
         break;
       }
       tick();
@@ -154,7 +149,7 @@ function restaurant(t,performance=.96){
   return {db,live,house,shiftId,meal,read};
 }
 
-test("a friend's whole meal and extra plate leave no dirt, despite the same risky reset that spills at a regular table",t=>{
+test("a friend's meal and extra plate leave no dirt and suppress a simulated turnover spill",t=>{
   const {db,live,house,shiftId,meal}=restaurant(t);
   // Leave the host stand exactly one arrival away from a visible mess.
   useStation(db,house,"host",live.offerWipe(shiftId),41);

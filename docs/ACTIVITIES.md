@@ -2,11 +2,24 @@
 
 ## Play a table
 
+The [turnover board](../artwork/review/career-host-turnover.png) reflects what the Server left on the table. Clear remaining plates to the tub, then wipe each place. Lay a runner for a spotless party. An unfinished reset at closing cannot erase the tip and review from a paid check with no requests outstanding. Unfinished work earns no automatic credit.
+
 Follow the table number through arrival, greeting, drinks, meal order, prep, cooking, plating, delivery, check-in, dessert, payment and reset. Both the main and repeat order chains carry `handoff` in the snapshot and final acknowledgment. A server finishing an order sees **Cook next**. A chef finishing plating sees **Server next**. A standalone PvP challenge, cleanup ticket or practice round has no handoff.
 
 Use `party.order.mains` for the menu offered on arrival, `main` for the selected meal and `quantity` for how many plates to cook. A double order creates two heat-control tickets. The first completed plate shows **Other plate pending** until the second is ready. Both cooks feed one plating ticket. Reset posts the review only after all extra requests finish. If one is outstanding, the reset shows **Guest request pending** and the party stays in `servicePhase = "last-request"`. Finishing the last request then releases the table and posts exactly one review.
 
 Live work comes from arrivals, orders, repeat requests, incidents, actual cleanup and equipment faults. An empty queue can stay empty. The rehearsal fixture alone rotates filler work. Select a ticket to preview its game. Press **Start activity** for your station, **Start cover** to help another station or **Resume** for a ticket you already hold. Finish the ticket’s one to three steps or use **Return ticket** or Esc to hand off the remaining work. Your score uses your training for the task’s role and includes a coverage penalty when your assigned role differs. A server can stay at dish to clear a rush, but a trained dishwasher can usually clear a larger batch.
+
+## The table and the plate
+
+Read the [recipe card](../artwork/review/career-recipe-target-menu.png) for the time from accepting an order to serving it. Allow 45 seconds for a burger, 65 for butter-basted steak and 85 for onion steak. Its tomato course gets 35 seconds from the first delivery. Each extra order starts a new clock on acceptance. Measuring the wait for someone to take that extra order is a separate check.
+
+The [pass](../artwork/review/career-pass-progress.png) shows ready count, oldest age and average quality lost on ready plates. Hover for individual losses. The clock starts as each plate comes off heat. Plating and carrying the tray count. A guest can be unhappy about a fresh meal that took too long or a stale plate served well before the target.
+
+- **Quality.** Twelve seconds are free. Over twice the plate’s intended cooking duration it loses up to 30 points. Use the actual cut, requested finish and heat stages. Average the losses at delivery, halve that average and round up for the food penalty. Keep the employee’s execution score intact.
+- **Return.** Use each plate’s Cook and Chef scores, intended heat time and the receiving diner’s private standards. A standard burger scoring at least 85 has a 71-second return threshold at typical standards. At 17 seconds only the two highest standards values can reject it. Friends skip returns. The [kitchen audit](playtests/KITCHEN-AUDIT.md) gives the curve and test distribution.
+- **Replacement.** Keep the diner, bill and promised delivery time. Re-prep only affected portions. A replacement consumes its own available stock and starts a new lamp clock. Protect promised portions. If stock is gone or the replacement is refused, end the loop with at least 16 points of food loss for that delivery.
+- **Delivery.** Compare lateness against the recipe with any ticket delay and use the worse delay for the [service reaction](design/SERVICE_RECOVERY.md). A remake counts only newly elapsed seconds over the recipe target. The [receipt](../artwork/review/career-recipe-target-receipt.png) separates quality lost from time past target.
 
 ## Follow an order to the pass
 
@@ -18,7 +31,7 @@ Live work comes from arrivals, orders, repeat requests, incidents, actual cleanu
 
 ## Prep and training-only shifts
 
-Read the shift snapshot before offering guest entry or station work. At player restaurants, the first five minutes belong to the crew and count toward the booking. Employees can clock in, change equipment and start drills. NPC venues already serving guests have no prep countdown.
+Read the shift snapshot before offering guest entry or station work. At every fresh work shift, the first five minutes belong to the crew and count toward the booking. Employees can clock in, change equipment and start drills. When an NPC coworker replaces an absent player, the original clock continues. On a fresh opening the first two guests queue outside. Three more join at minute three. Check `shift.openingQueue` before admission. Its IDs become the real party IDs on entry. A queued group cannot start a ticket, take a table, accrue lateness or consume regional demand before admission.
 
 | Snapshot field | Client behavior |
 | --- | --- |

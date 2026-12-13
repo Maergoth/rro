@@ -372,6 +372,76 @@ test("a dessert-time reorder blocks payment until the extra delivery and allows 
   assert.deepEqual(orderTotals(db, shiftId), { sales: 1600, supplies: 1280 });
 });
 
+function lastTable(t) {
+  const fixture=table(t,fullMenu,16);
+  const {greet,mainStep,live}=fixture;
+  greet();
+  for(const stage of ["server-beverage-discovery","server-seat-order","cook-knife-prep",
+    "cook-heat-control","chef-plate-inspection","server-delivery-seat-match"])mainStep(stage);
+  t.mock.timers.tick(8000);
+  live.tick();
+  mainStep("server-two-bite-check");
+  t.mock.timers.tick(12000);
+  live.tick();
+  return fixture;
+}
+
+test("a double reorder after clearing leaves precisely two plates for the Host and a single pit transfer",t=>{
+  const {db,shiftId,partyId,server,call,senseRoll,mainStep,finish,tasks,serve,claim,send}=lastTable(t);
+  const dishes=()=>db.prepare("SELECT dishes FROM shift_cleanup WHERE shift_id=?").get(shiftId).dishes;
+  const remaining=()=>db.prepare("SELECT unbussed_covers n FROM parties WHERE id=?").get(partyId).n;
+  const extra=call("special",2);
+  senseRoll(extra.taskId,0);
+  mainStep("server-dessert-check-read");
+  assert.equal(remaining(),0,"initial plates already bussed");
+  finish(tasks("call")[0]);
+  serve(2);
+  mainStep("server-split-payment");
+  const [{id:taskId}]=tasks();
+  claim(server,taskId);
+  const [reset]=tasks();
+  assert.equal(reset.phaseCount,1);
+  assert.equal(reset.challenge.turnover.covers,2);
+  assert.equal(remaining(),2);
+  const prior=dishes(),inputs=visualAnswer(reset.challenge);
+  const play=values=>send(server,"task.action",{taskId,phase:0,inputs:values});
+  assert.throws(()=>play(inputs.slice(1)),{status:400});
+  assert.throws(()=>play(inputs.slice(0,2)),{status:400});
+  assert.equal(remaining(),2);
+  assert.equal(dishes(),prior);
+  assert.ok(play(inputs).completed);
+  assert.equal(remaining(),0);
+  assert.throws(()=>play(inputs));
+  assert.equal(dishes(),prior+4);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM restaurant_reviews WHERE party_id=?").get(partyId).n,1);
+});
+
+for(const paid of [true,false]){
+  test(paid?"closing after payment keeps the tip and review despite pending turnover":
+    "closing before payment records a walkout even when the Server already cleared the table",t=>{
+    const {db,live,shiftId,partyId,tasks,claim,server,mainStep}=lastTable(t);
+    mainStep("server-dessert-check-read");
+    if(paid)mainStep("server-split-payment");
+    const [task]=tasks();
+    assert.equal(task.activityId,paid?"host-busser-reset-sequence":"server-split-payment");
+    claim(server,task.id);
+    if(paid)assert.equal(tasks()[0].challenge.turnover.covers,0);
+    const close=Date.now()+1200;
+    db.prepare("UPDATE service_shifts SET closes_at=? WHERE id=?").run(close,shiftId);
+    for(const delta of [1300,1000]){
+      t.mock.timers.tick(delta);
+      live.tick();
+      const party=db.prepare("SELECT state,departed_at FROM parties WHERE id=?").get(partyId);
+      assert.equal(party.state,paid?"departed":"walked-out");
+      if(paid)assert.ok(party.departed_at>=close && party.departed_at<=close+100);
+      else assert.equal(party.departed_at,null);
+      assert.equal(db.prepare("SELECT state FROM service_tasks WHERE id=?").get(task.id).state,"expired");
+      assert.equal(db.prepare("SELECT COUNT(*) n FROM restaurant_reviews WHERE party_id=?").get(partyId).n,Number(paid));
+      assert.equal(db.prepare("SELECT COUNT(*) n FROM server_tips WHERE party_id=? AND tip_cents>0").get(partyId).n,Number(paid));
+    }
+  });
+}
+
 function floorVisit(fixture,worker,spotId) {
   const {live,shiftId,send}=fixture;
   send(worker,"floor.check",{spotId});

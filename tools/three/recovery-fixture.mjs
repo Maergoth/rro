@@ -82,8 +82,9 @@ try {
   const costs = db.prepare("SELECT amount_cents FROM ledger_entries WHERE reference_id=? AND category='service-recovery'").all(shift);
   assert.deepEqual(costs.map(entry=>entry.amount_cents),[-1200]);
   assert.equal(db.prepare("SELECT SUM(delta) n FROM review_evidence WHERE party_id=? AND dimension='service'").get(party).n,-11);
-  const commands = db.prepare("SELECT command_type FROM command_log WHERE character_id=?").all(worker);
-  assert.deepEqual(commands.map(row=>row.command_type),["manager.recover"],"Guest care must never auto-start another activity");
+  const commands = db.prepare("SELECT command_type FROM command_log WHERE character_id=? ORDER BY rowid").all(worker);
+  assert.match(output,/Verified voluntary cover request and cancel/);
+  assert.deepEqual(commands.map(row=>row.command_type),["manager.call","manager.call","manager.recover"],"Guest care must never auto-start another activity");
   console.log("Verified one $12 restaurant expense, unchanged manager cash and three points of service recovery.");
 } finally {
   await realtime.close();

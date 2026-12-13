@@ -120,6 +120,69 @@ test("unaffordable offers do not consume the recovery. An apology still works wi
   assert.equal(status().loss,7);
 });
 
+function previewComp({live,owner,shiftId,id}) {
+  const table = live.view(live.snapshot(shiftId),owner.characterId).parties.find(p=>p.id===id);
+  const {dimension,options} = table.recovery;
+  const {offset,costCents} = options.find(o=>o.id==="comp");
+  return {id:randomUUID(),type:"manager.recover",shiftId,ageMs:750,
+    payload:{partyId:id,choice:"comp",preview:{dimension,offset,costCents}}};
+}
+
+test("manager batch keeps the confirmed benefit and complaint, then accepts one fresh offer", t => {
+  const fixture = service(t);
+  const {live,owner,shiftId,evidence,balance,ledger,status} = fixture;
+  const send = action=>live.handleBatch(owner,shiftId,[action])[0];
+  const start = balance();
+  evidence("food",-12);
+  const first = previewComp(fixture);
+  assert.deepEqual(first.payload.preview,{dimension:"food",offset:6,costCents:3000});
+  evidence("food",4);
+  const reduced = send(first);
+  assert.equal(reduced.error?.status,409,JSON.stringify(reduced));
+  const next = previewComp(fixture);
+  assert.equal(next.payload.preview.offset,4);
+  evidence("service",-14);
+  evidence("service",6);
+  assert.equal(status().dimension,"service");
+  assert.equal(status().options.find(o=>o.id==="comp").offset,4);
+  const changed = send(next);
+  assert.equal(changed.error?.status,409,JSON.stringify(changed));
+  const mispriced = previewComp(fixture);
+  mispriced.payload.preview.costCents = 1200;
+  assert.equal(send(mispriced).error?.status,409);
+  assert.equal(balance(),start);
+  assert.deepEqual(ledger(),[]);
+  assert.equal(status().eligible,true);
+  const fresh = previewComp(fixture);
+  const response = send(fresh);
+  assert.equal(response.result.offset,4);
+  assert.equal(response.result.dimension,"service");
+  assert.deepEqual(send(fresh),response);
+  assert.equal(balance(),start-3000);
+  assert.equal(ledger().length,1);
+});
+
+test("the house cannot pay for an offer tied with a cheaper response, even on an older client", t => {
+  const fixture = service(t);
+  const {live,owner,shiftId,evidence,balance,ledger,recover,status} = fixture;
+  const start = balance();
+  evidence("food",-12);
+  const first = previewComp(fixture);
+  evidence("food",10);
+  const [reply] = live.handleBatch(owner,shiftId,[first]);
+  assert.equal(reply.error?.status,409,JSON.stringify(reply));
+  assert.equal(status().loss,2);
+  reject(409,()=>recover("comp"));
+  reject(409,()=>recover("dish"));
+  evidence("food",-4);
+  reject(409,()=>recover("comp"));
+  assert.equal(balance(),start);
+  assert.deepEqual(ledger(),[]);
+  assert.equal(recover("dish").offset,3);
+  assert.equal(balance(),start-1200);
+  assert.equal(ledger().length,1);
+});
+
 test("a complaint already resolved by the crew does not hide a smaller outstanding issue", t => {
   const { evidence,status,recover } = service(t);
   evidence("service",-8);
@@ -158,6 +221,8 @@ test("live manager commands expose recovery on the party and post one expense ac
   const { db,live,owner,house,shiftId,id,evidence,balance,ledger } = service(t);
   const before = balance();
   evidence("food",-7);
+  const projection = () => live.view(live.snapshot(shiftId),owner.characterId).balance;
+  const opening = projection();
   const party = () => live.snapshot(shiftId).parties.find(p=>p.id===id);
   assert.equal(party().recovery.eligible,true);
   const action = { id:randomUUID(), type:"manager.recover", shiftId,
@@ -167,6 +232,13 @@ test("live manager commands expose recovery on the party and post one expense ac
   assert.equal(result.offset,3);
   assert.equal(result.dimension,"food");
   assert.deepEqual(live.handleCommand(owner,action),result);
+  const adjusted = projection();
+  assert.equal(adjusted.serviceCents,opening.serviceCents-1200);
+  assert.equal(opening.recoveryCents,0);
+  assert.equal(adjusted.recoveryCents,1200);
+  assert.equal(adjusted.cashCents,opening.cashCents-1200);
+  assert.equal(adjusted.cashAfterCents,opening.cashAfterCents-1200);
+  assert.equal(adjusted.prepaidCents,opening.prepaidCents);
   assert.equal(party().recovery.eligible,false);
   assert.equal(party().recovery.recovered,3);
   live.leave(owner,shiftId);

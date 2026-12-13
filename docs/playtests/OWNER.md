@@ -4,6 +4,8 @@ During a funded dinner, leaving the doors open earned the most cash but sent 21 
 
 ## Decisions on the floor
 
+Choose a floor job in Group up or from My restaurant. A new crew sees suggestions for uncovered stations. The proprietor keeps the owner controls while earning the chosen job’s duty bonus. See the [working-owner playtest](LEADERSHIP-AUDIT.md#working-owner).
+
 The [Bureau of Labor Statistics](https://www.bls.gov/ooh/management/food-service-managers.htm) describes managers coordinating the kitchen and dining room, managing cash and pitching in during a rush. [O*NET](https://www.onetonline.org/link/summary/11-9051.00) also links staffing decisions to financial oversight, deliveries and inventory. The game puts those decisions in the existing shift. The optional two- and five-minute windows are game tuning.
 
 1. **During prep**, compare the saved menu with ready portions. Use stock carried over from an earlier shift, ask the Chef for help or order what the team needs. The old budget exercise paid for three answers and changed no purchases. Live service has retired it.
@@ -12,7 +14,7 @@ The [Bureau of Labor Statistics](https://www.bls.gov/ooh/management/food-service
 4. **Choose a cutoff if useful.** Off is the default. Two or five minutes before closing, the host stops admitting new NPCs and visiting players. Current guests keep their seats. Clearing a stop after it fires leaves seating paused. Choose Open or Limit to 3 to resume. Operating costs still run for the booked time.
 5. **Cover a real job** when a colleague falls behind. The task uses its own skill, gear and XP. A proprietor on Owner duty who takes a scored action earns access to the Owner offer pool if that was their first manual score of the shift. Existing performance and worked-hour rules apply. Changing settings, watching the plan or purchasing supplies earns no offer.
 
-At settlement the actual proprietor earns 10 Owner Fundamentals XP, 10 Owner role XP and 11 character XP once if they worked at least half the booked time on Owner duty, served paying guests and finished with a positive service result before loan repayment. Multiple clock-ins add together. Training, a loss, an empty room and time spent in overtime cannot qualify on their own. A Chef buying the ingredients leaves the Owner eligible.
+At settlement the actual proprietor earns 10 Owner Fundamentals XP, 10 Owner role XP and 11 character XP once if they worked at least half the booked time in any staff job, served paying guests and finished with a positive service result before loan repayment. Multiple clock-ins add together across jobs. Training, a loss, an empty room and time spent in overtime cannot qualify on their own. A Chef buying the ingredients leaves the Owner eligible.
 
 ## Replay evidence
 

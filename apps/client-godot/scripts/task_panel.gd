@@ -15,6 +15,7 @@ var uses: Dictionary={}
 var tasks: Array = []
 var selected_task: Dictionary = {}
 var queue_box: VBoxContainer
+var queue_scroll: ScrollContainer
 var detail_box: VBoxContainer
 var title_label: Label
 var workload_label: Label
@@ -24,6 +25,7 @@ var rested_flash: Timer
 var rested_xp:=-1
 var role_label: Label
 var prompt_label: Label
+var table_target: Label
 var consequence_label: Label
 var stage: MinigameStage
 var action_box: HBoxContainer
@@ -32,6 +34,8 @@ var visual:=false
 var begin: Button
 var care_button: Button
 signal care_requested
+signal cover_requested(ticket: String,cancel: bool)
+var called_ticket:=""
 var cleanup_button: Button
 var cleanup_only := false
 var cleanup: Dictionary={}
@@ -53,6 +57,8 @@ var last_queue:=""
 var last_detail:=""
 const BurnerBoard=preload("res://scripts/burner_board.gd")
 var burners: BurnerBoard
+const PassStatus=preload("res://scripts/pass_status.gd")
+var pass_status: PassStatus
 var owns_pan:=false
 const Scores=preload("res://scripts/work_scores.gd")
 var scores: Scores
@@ -98,6 +104,8 @@ func _ready() -> void:
 	if visual:
 		burners=BurnerBoard.new()
 		add_child(burners)
+		pass_status=PassStatus.new()
+		add_child(pass_status)
 		care_button=Button.new()
 		care_button.custom_minimum_size=Vector2(315,46)
 		UI.primary(care_button)
@@ -110,7 +118,7 @@ func _ready() -> void:
 		cleanup_button.pressed.connect(toggle_cleanup)
 		cleanup_button.hide()
 		add_child(cleanup_button)
-	var queue_scroll := ScrollContainer.new()
+	queue_scroll = ScrollContainer.new()
 	queue_scroll.custom_minimum_size = Vector2(330, 215)
 	queue_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	queue_box = VBoxContainer.new()
@@ -150,6 +158,13 @@ func _ready() -> void:
 	prompt_label.custom_minimum_size = Vector2(300, 48)
 	prompt_label.add_theme_font_size_override("font_size", 16)
 	detail_box.add_child(prompt_label)
+	if visual:
+		table_target=Label.new()
+		table_target.add_theme_font_size_override("font_size",14)
+		table_target.mouse_filter=Control.MOUSE_FILTER_PASS
+		table_target.clip_text=true
+		detail_box.add_child(table_target)
+		table_target.hide()
 	stage = MinigameStage.new()
 	stage.custom_minimum_size = Vector2(330, 142)
 	detail_box.add_child(stage)
@@ -182,6 +197,7 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 			_show_rested(spent)
 	character_id = own_character_id
 	current_role_id = role_id
+	called_ticket=str(snapshot.get("managerCallId",""))
 	tasks = snapshot.get("tasks", [])
 	table_names={}
 	friend_tables={}
@@ -199,6 +215,11 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 		support=snapshot.get("support",{})
 		server_now=int(snapshot.serverTime)
 		var before_service: bool=snapshot.shift.get("closedTraining",false) or snapshot.shift.get("prepUntil")!=null
+		var show_pass: bool=not before_service and snapshot.shift.state=="open" and current_role_id in ["cook","chef","server"]
+		pass_status.refresh(snapshot.get("pass",[]) if show_pass else [],server_now)
+		# Let the queue give up a row for Guest care and Call for help,
+		# just as it does for the kitchen pass. It fills any unused space.
+		queue_scroll.custom_minimum_size.y=159 if pass_status.visible or current_role_id=="manager" else 215
 		if before_service:
 			staff_only=true
 			show_prep_crew(snapshot)
@@ -268,6 +289,7 @@ func show_prep_crew(snapshot: Dictionary) -> void:
 		duty.add_theme_color_override("font_color",UI.GOLD if member[2] else Color("a0f1d4"))
 		row.add_child(duty)
 	role_label.text="RESTED XP" if claimed else "GET READY"
+	table_target.hide()
 	prompt_label.text="Pass a drill to double your next 1,000 character XP."
 	if claimed:prompt_label.text="Earn double character XP on live tickets."
 	consequence_label.text="Unused XP carries over. You can refill once per shift." if claimed else "Training reserves one table until you return to the shift."
@@ -376,6 +398,10 @@ func ticket_before(a: Dictionary,b: Dictionary) -> bool:
 func drink_name(context: Dictionary) -> String:
 	return Menu.DRINKS.get(context.get("drinkId"),"Drink")
 
+func ticket_drink(context: Dictionary) -> String:
+	if context.get("course",1)!=1 or not context.get("includeDrink",true):return ""
+	return Menu.DRINKS.get(context.get("drinkId"),"")
+
 func order_label(context: Dictionary) -> String:
 	if context.get("course",1)==2:return "Grilled tomato"
 	var label: String=Menu.MAINS.get(context.get("menuId"),"House burger")
@@ -417,7 +443,7 @@ func preview_support(id: String) -> void:
 			return
 
 func refresh_queue() -> void:
-	var key:=str(closing,cleanup_only,kitchen_loss,show_cover.button_pressed if visual else false)
+	var key:=str(closing,cleanup_only,kitchen_loss,called_ticket,show_cover.button_pressed if visual else false)
 	if current_role_id=="dishwasher" and tasks.is_empty():key+=str("incoming",cleanup.get("incoming",0))
 	var suggestion:=cover_suggestion()
 	if tasks.is_empty() and visual:key+=str(support,show_cover.text)
@@ -425,7 +451,7 @@ func refresh_queue() -> void:
 	for t in tasks:
 		var ctx: Dictionary=t.get("context",{})
 		key+=str(t.id,t.get("claimedByCharacterId"),t.get("phaseIndex"),t.get("dueAt"),ctx.get("orderCents"),
-			ctx.get("checkedTime"),ctx.get("panLabel"),ctx.get("panCue"),ctx.get("reorderStage"),ctx.get("answeredAt"),ctx.get("assignedServerId"),ctx.get("suggestedServerId"),ctx.get("sense"),ctx.get("kitchenSense"))
+			ctx.get("checkedTime"),ctx.get("panLabel"),ctx.get("panCue"),ctx.get("reorderStage"),ctx.get("answeredAt"),ctx.get("assignedServerId"),ctx.get("suggestedServerId"),ctx.get("sense"),ctx.get("kitchenSense"),ctx.get("recook"),ctx.get("targetSeconds"))
 	if key==last_queue:
 		# Keep focus and mouse capture while a countdown ticks down.
 		for b in queue_box.get_children():
@@ -483,11 +509,14 @@ func refresh_queue() -> void:
 					if unavailable:marker=pan.get("workerName","Crew")
 					title="Cooking"
 					button.set_meta("sense",task.context.get("panCue",""))
+				if task.id==called_ticket:marker="Help requested   ·   "+marker
+				if task.context.get("recook"):prefix="Remake · "+prefix
 				button.set_meta("caption","%s   /   %s\n%s"%[prefix,title,"YOURS" if claimed_by==character_id else marker])
 				if task.get("challengeKind") in ["scrub","spill"]:button.set_meta("sense","")
 				elif not button.has_meta("sense"):button.set_meta("due",task.dueAt)
 				set_time_left(button)
-			if visual and task.context.get("panCue"):button.add_theme_color_override("font_color",UI.MINT)
+			if visual and task.context.get("recook"):button.add_theme_color_override("font_color",UI.GOLD)
+			elif visual and task.context.get("panCue"):button.add_theme_color_override("font_color",UI.MINT)
 			elif visual and unanswered(task):button.add_theme_color_override("font_color",UI.GOLD)
 			elif task.rivalry:button.add_theme_color_override("font_color",Color("ffaf77"))
 			elif visual and not off_role and character_id in [task.context.get("assignedServerId"),task.context.get("suggestedServerId")]:button.add_theme_color_override("font_color",UI.MINT)
@@ -497,6 +526,10 @@ func refresh_queue() -> void:
 		button.tooltip_text = "This interaction belongs to %s." % task_role if off_role else "Owned responsibility."
 		if visual:button.tooltip_text=task.label+"   ·   Preview ticket"
 		if visual and task.context.has("assignedServerId"):button.tooltip_text=credit_hint(task.context)
+		if visual and task.context.get("targetSeconds"):
+			var meal:=order_label(task.context)
+			if task.context.get("recook"):meal="Remake · "+meal
+			button.tooltip_text=meal+"\n"+Round.Target.hint(task.context)+"\n"+button.tooltip_text
 		if friend_tables.has(task.partyId):
 			button.tooltip_text+="\nFriend · A generous review, 30% tip and a spotless table."
 		button.pressed.connect(select_task.bind(task.duplicate(true)))
@@ -550,10 +583,24 @@ func highlight_ticket() -> void:
 		ticket.add_theme_stylebox_override("normal",style)
 		ticket.add_theme_stylebox_override("hover",style)
 
+func _clear_call_button() -> void:
+	var previous:=detail_box.get_node_or_null("CallForCover")
+	if previous:
+		detail_box.remove_child(previous)
+		previous.queue_free()
+
 func select_task(task: Dictionary) -> void:
 	selected_task = task
+	if visual:
+		table_target.text=Round.Target.live(task.context,server_now)
+		table_target.visible=not table_target.text.is_empty()
+		if table_target.visible:
+			var remake: bool=task.context.get("recook",false)
+			if remake:table_target.text="Remake   ·   "+table_target.text
+			table_target.add_theme_color_override("font_color",UI.GOLD if remake else UI.MINT)
+			table_target.tooltip_text=order_label(task.context)+"\n"+Round.Target.hint(task.context)
 	show_burners()
-	var key:=str(task.id,task.context.get("panActive"),task.context.get("panCue"),task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("context",{}).get("ability"),task.get("rivalry"),kitchen_loss if task.ownerRoleId in ["cook","chef"] else 0)
+	var key:=str(task.id,called_ticket,task.context.get("panActive"),task.context.get("panCue"),task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("context",{}).get("ability"),task.get("rivalry"),kitchen_loss if task.ownerRoleId in ["cook","chef"] else 0)
 	if visual and task.get("challengeKind")=="sear":key+=str(burners.kitchen.get("available"),burners.kitchen.get("capacity"),task.context.get("panAttended"))
 	if visual:key+=str(task.context.get("assignedServerId"),task.context.get("serverName"),task.context.get("suggestedServerId"))
 	if visual and task.context.get("cleanup"):key+=str(cleanup.get(task.context.cleanup,0))
@@ -561,6 +608,7 @@ func select_task(task: Dictionary) -> void:
 	if visual and task.context.get("reorderStage"):
 		key+=str(task.context.get("reorderStage"),task.context.get("answeredAt"),task.context.get("sense"))
 	if last_detail==key:return
+	_clear_call_button()
 	last_detail=key
 	if rehearsal:highlight_ticket()
 	stage.band=task.get("timing",{})
@@ -590,8 +638,10 @@ func select_task(task: Dictionary) -> void:
 	if visual:
 		prompt_label.text=Round.station_title(task)+"\n"+task.label
 		if task.context.get("menuId"):
-			var drink: String=Menu.DRINKS.get(task.context.get("drinkId"),"") if task.context.get("course",1)==1 else ""
-			prompt_label.text=Round.station_title(task)+"\n"+order_label(task.context)+(" + "+drink if drink else "")
+			var drink_only: bool=task.get("challengeKind")=="pour"
+			var dish:=drink_name(task.context) if drink_only else order_label(task.context)
+			var drink:="" if drink_only else ticket_drink(task.context)
+			prompt_label.text=Round.station_title(task)+"\n"+dish+(" + "+drink if drink else "")
 		if task.context.get("cleanup"):
 			prompt_label.text=Round.TITLES[task.challengeKind]+"\n"+Round.cleanup_summary(task,cleanup)
 		elif kitchen_loss and owner_role in ["cook","chef"]:
@@ -694,6 +744,16 @@ func select_task(task: Dictionary) -> void:
 		begin.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		begin.pressed.connect(activity_started.emit.bind(task))
 		action_box.add_child(begin)
+		if current_role_id=="manager" and claimed_by.is_empty() and not closing:
+			var requested: bool=called_ticket==task.id
+			var ask:=Button.new()
+			ask.name="CallForCover"
+			ask.text="Cancel request" if requested else "Call for help"
+			ask.tooltip_text="Clear this request." if requested else "Suggest this ticket to free teammates for 20 seconds. Replaces your previous request. They choose whether to help."
+			ask.custom_minimum_size=Vector2(125,36)
+			ask.add_theme_font_size_override("font_size",15)
+			ask.pressed.connect(cover_requested.emit.bind(task.id,requested))
+			detail_box.add_child(ask)
 		return
 	if claimed_by.is_empty():
 		var claim := Button.new()
@@ -744,6 +804,7 @@ func request_action(task_id: String, action: String) -> void:
 	task_action_requested.emit(task_id, action)
 
 func show_empty_detail() -> void:
+	_clear_call_button()
 	last_detail=""
 	role_label.tooltip_text=""
 	stage.band={}
@@ -753,6 +814,7 @@ func show_empty_detail() -> void:
 	stage.configure("process", 0)
 	if visual:
 		stage.hide()
+		table_target.hide()
 		show_burners()
 		role_label.text="READY WHEN YOU ARE"
 		prompt_label.text="Select a ticket to preview it."

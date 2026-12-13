@@ -15,7 +15,7 @@ const HINTS={
 	"scrub":"Scrub the plate clean.","rack":"Drag dishes into racks.","maintenance":"Fit and turn the part.",
 	"trash":"Drag waste into bins.","spill":"Clear the wet floor.","seat":"Fit a party at one table.",
 	"reset":"Bus a used table.","sear":"Manage several dishes.","prep":"Slice along each guide.",
-	"inspect":"Plate the order.","staff":"Send the right coworker.","dispatch":"Prioritize urgent calls.",
+	"inspect":"Plate the order.","staff":"Choose a role for each job.","dispatch":"Prioritize urgent calls.",
 	"invoice":"Check a supplier receipt.","budget":"Save enough for payroll."
 }
 var ui
@@ -55,7 +55,7 @@ func setup(host,id: String) -> void:
 	ui.mark(panel,43,32,65,role,LIME,INK)
 	heading=ui.label(panel,Rect2(126,21,646,60),title+" practice",36,INK,860)
 	show_status()
-	back=ui.button(panel,Rect2(811,36,221,57),"Training",leave,PALE,INK,18)
+	back=ui.button(panel,Rect2(811,20,221,57),"Training",leave,PALE,INK,18)
 	caption=ui.label(panel,Rect2(61,125,961,65),"Loading stations…",20,MID,660,CENTER)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note=ui.label(panel,Rect2(61,665,952,85),"",18,GREEN,730,CENTER)
@@ -161,6 +161,13 @@ func begin(ok: bool,data: Dictionary,_code: int,view) -> void:
 	caption.text=workspace.instruction
 	note.size.x=952
 	note.text=data.challenge.assist
+	if kind in ["prep","inspect","tray","order"]:note.text+=practice_target(data.challenge)
+
+func practice_target(challenge: Dictionary) -> String:
+	var recipe: Dictionary=challenge.get("recipe",{})
+	if not recipe.get("targetSeconds"):return ""
+	var start:="after course one" if recipe.get("course",1)==2 else "from order to table"
+	return "\nIn service, your crew has %ds %s."%[recipe.targetSeconds,start]
 
 func check_inputs(inputs: Array) -> void:
 	if busy:return

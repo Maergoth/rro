@@ -24,7 +24,7 @@ These are examples of full-service workflows. The sources describe operations. T
 
 - **Host / Busser** plays **Find a table**. Show the actual party size. Finish with “T4 seated · Server next.”
 - **Server** uses **Take the order** and **Pour drinks**. Use the request already on the docket for later prompts. A checkback can ask which pictured dish belongs to this guest. At payment, present three checks and reuse the single-choice input. Keep the same activity ID and XP branch.
-- **Cook** plays **Work the grill** for the requested dish. **Chef** plays **Check the plates** against that order. **Server** sees the approved dish in **Load the tray**. Show “T4 ready · Server pickup” while a separate rival request competes for attention.
+- **Cook** plays **Work the grill** for the requested dish. **Chef** plays **Check the plates** against that order. **Server** sees the approved dish in **Load the tray**. Compare [each plate’s time under the lamp](../ACTIVITIES.md#the-table-and-the-plate) with the recipe’s delivery target. Show “T4 ready · Server pickup” while a separate rival request competes for attention.
 - **Host / Busser** finishes **Clear the table**. Display “T4 reset · Review posted.” At the eight-party limit this also makes room to compete for the next arrival. The region can still send that party elsewhere.
 
 **Test.** Run two parties with the same visible table label. Return the first tray after one step and finish a rival request for the other party. Neither action may advance the wrong meal. Resume the tray with the first score intact. Confirm one review per completed reset. Compare covering the tray against defending the rival request first using the same deadlines.
@@ -39,15 +39,15 @@ These are examples of full-service workflows. The sources describe operations. T
 
 ### 3. Let a Manager point out the best use of a spare worker
 
-**Career.** The Manager ranks three urgent jobs in **Direct the rush** and matches a coworker to a request in **Call for help**. Both award a phase score. Players retain control of their tickets.
+**Career.** On Manager duty, choose an unclaimed ticket and select [Call for help](../../artwork/review/career-manager-call.png). A free worker who can see the ticket gets a 20-second suggestion. Selecting it previews the job. The worker decides whether to cover. Cancel, redirect or let the request expire. Claiming the job clears the request. The separate **Lineup drill** teaches who works where.
 
-**Build.** Use snapshots of actual station deadlines when enough offers exist. Follow a correct call with one optional crew message naming the job. For example, “Server needed · T4 pickup · 12 s.” Selecting it previews that ticket. **Start cover** still shows the cost and requires the helper's decision. Drop the suggestion when claimed or completed. Keep NPC coverage and the normal queue available.
+**Build.** Compare one visible call with relying on the crew to spot the queue alone. Measure how often an at-risk plate reaches the table before losing quality. Award no XP for sending calls.
 
 **Test.** Two helpers select the same suggestion. One claims it, the other stays free. A suggestion cannot take a player off their station, extend a due time or consume a perk.
 
 ### 4. Play exceptions at opening and make the closing bill legible
 
-**Career.** The worker on **Owner** duty plays **Check the delivery** and **Plan an upgrade** for a score. Only the titleholder authorizes real purchases. At last call, the crew sees outstanding cleanup and the cost per minute. Workers can finish a batch or clock out. The exit summary shows the cost. Relief handles leftover work after everyone leaves.
+**Career.** A titleholder can choose a floor job and keep the business controls. The desk is optional. The Chef can order ingredients and the Manager can stock the closet. Delivery and upgrade drills stay in practice. At last call, the crew sees outstanding cleanup and the cost per minute. Workers can finish a batch or clock out. The exit summary shows the cost. Relief handles leftover work after everyone leaves.
 
 **Build.** Surface a delivery mismatch only when a supplier order needs attention. Point **Cook** or **Chef** to **Prep the order** when a prep job is waiting. Routine checks resolve in the background. Put the largest avoidable delay on the receipt as a hint for the next opening.
 

@@ -309,7 +309,8 @@ func _pedestrians(host) -> void:
 		walker.style(outfit)
 		var direction:=1 if i%2==1 else -1
 		walker.rotation.y=direction*PI*.5
-		walker.position=Vector3(_width*.5+(i-2)*10.,-.027,_depth+1.3+direction*.47 if i<3 else -1.3+direction*.47)
+		# Reserve the inner pavement for arrivals waiting along the storefront.
+		walker.position=Vector3(_width*.5+(i-2)*10.,-.027,_depth+1.82+direction*.36 if i<3 else -1.82+direction*.36)
 		_walkers.append([walker,direction*(.94 if direction<0 else 1.14),_rng.randf(),host.wardrobe.STRIDE])
 
 func _process(delta: float) -> void:

@@ -22,7 +22,10 @@ var seating: HBoxContainer
 var limits:={}
 var limit:=8
 var can_seat:=false
+var can_edit_menu:=false
 var circulation:=0
+var lobby_size:=0
+var npc_house:=false
 var seating_request:=""
 var plan_button: Button
 var plan
@@ -116,7 +119,11 @@ func _seat_reply(id: String,_result) -> void:
 
 func refresh(snapshot: Dictionary) -> void:
 	var shift: Dictionary=snapshot.get("shift",{})
-	if shift.get("id")!=shift_id or shift.get("state")!="open" or snapshot.get("restaurant",{}).get("isNpc",false):
+	npc_house=snapshot.get("restaurant",{}).get("isNpc",false)
+	lobby_size=0
+	for group in shift.get("openingQueue",[]):
+		if int(group.get("arrivedAt",0))<=int(snapshot.get("serverTime",0)):lobby_size+=int(group.size)
+	if shift.get("id")!=shift_id or shift.get("state")!="open" or (npc_house and not shift.get("prepUntil") and not lobby_size):
 		_reset()
 		return
 	closed=closed or shift.get("closedTraining",false)
@@ -124,14 +131,17 @@ func refresh(snapshot: Dictionary) -> void:
 	offset=int(snapshot.serverTime)-Time.get_ticks_msec()
 	single_hour=int(shift.get("closesAt",0))-int(shift.get("openedAt",0))==3600000
 	monthly=shift.get("trainingAvailable",false)
-	eligible=snapshot.get("canDeclareTraining",false)
+	eligible=not npc_house and snapshot.get("canDeclareTraining",false)
 	limit=int(shift.get("seatingLimit",8))
 	last_minutes=int(shift.get("lastSeatingMinutes",0))
 	reached=shift.get("lastSeatingReached",false)
 	balance=snapshot.get("balance",{})
-	can_seat=game.current_role_id=="manager" or snapshot.restaurant.get("ownerCharacterId")==game.bootstrap.character.id
+	var proprietor: bool=snapshot.restaurant.get("ownerCharacterId")==game.bootstrap.character.id
+	can_seat=not npc_house and (game.current_role_id=="manager" or proprietor)
+	can_edit_menu=not npc_house and (game.current_role_id=="chef" or proprietor)
+	plan.staffing(game,snapshot.restaurant,proprietor,until>0 and not closed)
 	circulation=snapshot.get("parties",[]).size()
-	alert=snapshot.get("stockAlert",{})
+	alert={} if npc_house else snapshot.get("stockAlert",{})
 	no_stock=snapshot.has("proteinDrawer") and not snapshot.proteinDrawer.any(func(p):return p.portions>0)
 	has_whole=snapshot.get("wholeStock",[]).any(func(p):return p.units>0)
 	if not eligible:asking=false
@@ -152,7 +162,7 @@ func _process(_delta: float) -> void:
 
 func _render() -> void:
 	seconds=_left()
-	if not closed and not seconds and not alert and not can_seat and limit==8:
+	if not closed and not seconds and not alert and not can_seat and not lobby_size and limit==8:
 		_reset()
 		return
 	show()
@@ -172,7 +182,7 @@ func _render() -> void:
 			b.add_theme_color_override("font_disabled_color",Color("123652") if active else GOLD)
 	stock_button.visible=not closed and alert.get("canOrder",false) and not asking and not pending
 	stock_button.text="Stock the kitchen" if alert.get("instant") else "Kitchen stock"
-	clock.text="Training only" if closed else "Prep   %d:%02d"%[floori(seconds/60.),seconds%60]
+	clock.text="Training only" if closed else "Doors in %d:%02d"%[floori(seconds/60.),seconds%60]
 	if not closed and not seconds:
 		clock.text="Stock forecast" if alert.get("minutesLeft") else "Low stock" if alert.get("free",0)>0 else "Seating paused" if alert or limit==0 else "Seating"
 	clock.add_theme_color_override("font_color",MINT if closed else GOLD)
@@ -187,8 +197,15 @@ func _render() -> void:
 		notice.text="Use this month’s training hour? No sales. The restaurant still pays operating costs."
 	elif error:
 		notice.text=error
+	elif npc_house:
+		notice.text="Equip your gear or practice before the doors open." if seconds else "The first parties are coming in."
 	elif reached:
 		notice.text="Last seating reached. Finish current tables." + (" Open cancels the stop." if can_seat else "")
+	elif alert.has("alternative"):
+		var dish: Dictionary=alert.alternative
+		var remaining: String="%d main%s left"%[alert.free,"s" if alert.free!=1 else ""] if alert.free else "Sold out"
+		if alert.get("minutesLeft"):remaining+=" (~%d min)"%alert.minutesLeft
+		notice.text="%s  ·  %s × %d in stock  ·  %s"%[remaining,dish.label,dish.portions,"Edit menu" if can_edit_menu else "Ask the chef"]
 	elif alert.get("minutesLeft"):
 		notice.text="%d mains left. About %d min at this pace. "%[alert.free,alert.minutesLeft]
 		if alert.canPrep:notice.text+="Use Prep ahead to portion whole cuts."
@@ -222,6 +239,9 @@ func _render() -> void:
 		notice.text="Doors open when prep ends. This restaurant already used its training hour this month."
 	else:
 		notice.text="Doors open when prep ends unless your owner or manager reserves the hour for training."
+	if lobby_size and not closed and not asking and not pending and not error:
+		var waiting:="%d guest%s outside"%[lobby_size,"" if lobby_size==1 else "s"]
+		notice.text=waiting+"   ·   "+notice.text
 	notice.tooltip_text=notice.text
 	notice.add_theme_color_override("font_color",Color("ffb8a5") if error and not closed else Color("e5f5fc"))
 

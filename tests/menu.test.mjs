@@ -200,6 +200,81 @@ function kitchen(t) {
   return { db, live, id, owner, sessionToken, second, regionId };
 }
 
+test("the pass reports holding time separately from plating accuracy before delivery",t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,14,18)});
+  const {db,live,id,owner}=kitchen(t);
+  setMenu(db,id,owner.characterId,{mains:["house"],drinks:["soda"],bulk:true});
+  const shiftId=live.openShift(id,owner).id;
+  live.join(owner,shiftId,{kind:"employee",roleId:"chef"});
+  const send=(type,payload)=>live.handleCommand(owner,{id:randomUUID(),type,shiftId,payload});
+  const view=()=>live.view(live.snapshot(shiftId),owner.characterId);
+  t.mock.timers.tick(45000);
+  const tables=view().parties.slice(0,2);
+  assert.equal(tables.length,2);
+  const results=tables.map(({id:party},i)=>{
+    // Two equally good doubles. Only the age of the first cooked plate differs.
+    const age=i?45000:2000;
+    const ctx={menuId:"house",quantity:2,course:1,unitCents:0};
+    db.prepare("UPDATE party_orders SET quantity=2,order_cents=0 WHERE party_id=?").run(party);
+    for(const plate of [1,2]){
+      const heat=live.createTask(shiftId,"cook-heat-control",party,null,{...ctx,plate});
+      db.prepare("UPDATE service_tasks SET state='completed',score_total=95,action_count=1,completed_at=? WHERE id=?")
+        .run(Date.now()-(plate===1?age:1000),heat);
+    }
+    const taskId=live.createTask(shiftId,"chef-plate-inspection",party,null,{...ctx,chainIndex:6});
+    const {challenge}=send("task.claim",{taskId,visual:true});
+    const entry=view().pass.find(r=>r.taskId===taskId);
+    assert.equal(Date.now()-entry.oldestReadyAt,age);
+    assert.deepEqual(entry.plates[0].lamp,{graceMs:12000,fadeMs:23600,maxLoss:30});
+    const result=send("task.action",{taskId,phase:0,inputs:visualAnswer(challenge)});
+    assert.equal(result.assessment.match,100);
+    assert.equal(result.assessment.plates.length,2);
+    const pickup=view().pass.find(r=>r.partyId===party);
+    assert.equal(pickup.stage,"ready");
+    assert.equal(pickup.oldestReadyAt,entry.oldestReadyAt);
+    return result.assessment.plates;
+  });
+  assert.deepEqual(results[0],results[1]);
+});
+
+test("one plate returned from a double starts its own lamp clock and retains no superseded pan",t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,14,18)});
+  const {db,live,id,owner}=kitchen(t);
+  const shift=live.openShift(id,owner).id;
+  live.join(owner,shift,{kind:"employee",roleId:"chef"});
+  const view=()=>live.view(live.snapshot(shift),owner.characterId);
+  const party=view().parties[0].id;
+  const ctx={menuId:"house",course:1,quantity:2,orderedAt:Date.now()};
+  const task=(activity,extra={})=>live.createTask(shift,activity,party,null,{...ctx,...extra});
+  const finish=id=>db.prepare("UPDATE service_tasks SET state='completed',completed_at=? WHERE id=?").run(Date.now(),id);
+  const rows=()=>view().pass.filter(row=>row.partyId===party);
+  for(const plate of [1,2])finish(task("cook-heat-control",{plate}));
+  assert.equal(rows()[0].readyCount,2);
+  const remake={quantity:1,plate:1,recook:true,originalCookMs:14000};
+  const returned=task("cook-heat-control",remake);
+  // The old delivery may sort after the replacement cook in the same tick.
+  finish(task("server-delivery-seat-match",{sentBack:true}));
+  assert.deepEqual(rows(),[]);
+  t.mock.timers.tick(18000);
+  finish(returned);
+  assert.equal(rows()[0].oldestReadyAt,Date.now());
+  const retry=task("cook-heat-control",remake);
+  assert.deepEqual(rows(),[]);
+  t.mock.timers.tick(12000);
+  finish(retry);
+  const next=task("server-delivery-seat-match",remake);
+  const [order,...others]=rows();
+  assert.equal(order.taskId,next);
+  assert.deepEqual(others,[]);
+  assert.equal(order.recook,true);
+  assert.equal(order.quantity,1);
+  assert.equal(order.oldestReadyAt,Date.now());
+  assert.deepEqual(order.plates,[{number:1,ready:true,readyAt:Date.now(),lamp:{graceMs:12000,fadeMs:28000,maxLoss:30}}]);
+  assert.doesNotMatch(JSON.stringify(order),/standards|threshold|refire/i);
+  finish(next);
+  assert.deepEqual(rows(),[]);
+});
+
 test("the authenticated restaurant menu endpoint saves edits and rejects an unauthorised writer", async t => {
   const { db, live, id, sessionToken, second } = kitchen(t);
   const server = createHttpServer(db, registry, live);
@@ -305,6 +380,7 @@ test("a seated party keeps its menu and two simultaneous cooks must both finish 
   plates().forEach((plate, i) => start(cooks[i], plate.id));
   const inspections = () => db.prepare(`SELECT id FROM service_tasks WHERE party_id = ?
     AND activity_id = 'chef-plate-inspection'`).all(partyId);
+  let firstReadyAt;
   for (let step = 0; step < 3; ++step) {
     const [first, secondPlate] = plates();
     assert.equal(first.claimedByCharacterId, owner.characterId);
@@ -326,9 +402,13 @@ test("a seated party keeps its menu and two simultaneous cooks must both finish 
       if (index===0) {
         assert.equal(inspections().length,0);
         if(step===2){
+          firstReadyAt=Date.now();
           assert.equal(pass()[0].stage,"waiting");
           assert.equal(pass()[0].taskId,"");
           assert.equal(pass()[0].plates.filter(p=>p.ready).length,1);
+          assert.equal(pass()[0].readyCount,1);
+          assert.deepEqual(pass()[0].missing,[pan.cook===owner?2:1]);
+          assert.equal(pass()[0].oldestReadyAt,firstReadyAt);
         }
       }
     }
@@ -343,7 +423,17 @@ test("a seated party keeps its menu and two simultaneous cooks must both finish 
       assert.equal(entry.stage,stage);
       assert.equal(entry.taskId,task.id);
       assert.ok(entry.plates.every(p=>p.ready && p.readyAt!==null));
+      assert.equal(entry.readyCount,2);
+      assert.deepEqual(entry.missing,[]);
+      assert.equal(entry.oldestReadyAt,firstReadyAt);
       assert.equal(entry.drink,null);
+      if(stage==="plating"){
+        start(second.account,task.id);
+        t.mock.timers.tick(1500);
+        send(second.account,"task.release",{taskId:task.id});
+        assert.equal(pass()[0].oldestReadyAt,firstReadyAt);
+        assert.ok(Date.now()-pass()[0].oldestReadyAt>=1500);
+      }
       start(owner,task.id);
       for(let phase=0;phase<task.phaseCount;phase++){
         const [current]=tasks();
@@ -382,6 +472,10 @@ test("a seated party keeps its menu and two simultaneous cooks must both finish 
       const {panScale}=send(owner,"kitchen.start",payload);
       t.mock.timers.tick(Math.ceil(current.challenge.target*panScale));
       assert.equal(send(owner,"kitchen.turn",payload).success,true);
+    }
+    if(pass()[0].readyCount===1){
+      assert.ok(pass()[0].oldestReadyAt>firstReadyAt,"a new course starts its own pass age");
+      firstReadyAt=pass()[0].oldestReadyAt;
     }
   }
   assert.equal(pass()[0].course,2);

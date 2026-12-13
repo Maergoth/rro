@@ -122,7 +122,7 @@ test("map population does not increase worker or visitor capacity on a career sh
   const guests=["faye","fred","elio"].map(name=>{
     const p=create(db,name);
     db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
-      .run(randomUUID(),p.characterId,employer,regionId,"cook",Date.now());
+      .run(randomUUID(),p.characterId,employer,regionId,"dishwasher",Date.now());
     return p;
   });
   const enter=g=>live.join(g,shift.id,{kind:"guest"});
@@ -138,7 +138,8 @@ test("map population does not increase worker or visitor capacity on a career sh
   assert.ok(enter(guests[2]).partyId);
   // A former worker can return as a visitor without evicting a replacement.
   const jobs=live.openShift(employer,null);
-  const work=user=>live.join(user,jobs.id,{kind:"employee",roleId:"chef"});
+  // Dishwasher is a single-seat job available without a promotion.
+  const work=user=>live.join(user,jobs.id,{kind:"employee",roleId:"dishwasher"});
   work(guests[0]);
   live.leave(guests[0],jobs.id);
   const occupied=work(guests[1]);

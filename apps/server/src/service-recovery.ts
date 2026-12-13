@@ -4,7 +4,7 @@ import { chairComplaint } from "./guest-standards.js";
 
 export const recoveryOptions = [
   { id: "apology", label: "Apologize", costCents: 0, offset: 1 },
-  { id: "dish", label: "Complimentary dish", costCents: 1200, offset: 3 },
+  { id: "dish", label: "House credit", costCents: 1200, offset: 3 },
   { id: "comp", label: "Partial comp", costCents: 3000, offset: 6 },
 ] as const;
 type Option = typeof recoveryOptions[number];
@@ -88,6 +88,16 @@ export function recoverService(db: Database, shiftId: string, characterId: strin
     if (status.choice) throw new ApiError(409, "This table already received service recovery.");
     if (!status.eligible) throw new ApiError(409, "Choose an active table with an unresolved complaint.");
     const { costCents, offset } = status.options.find(entry => entry.id === option.id)!;
+    // A teammate can change the complaint within the same input batch. The
+    // preview is only a condition on the purchase, never a source of amounts.
+    const preview = payload.preview as Record<string, unknown> | null | undefined;
+    if (preview !== undefined && (preview?.dimension !== status.dimension ||
+        preview?.offset !== offset || preview?.costCents !== costCents))
+      throw new ApiError(409, "The complaint or offer changed. No funds spent. Review the new options.");
+    // Older clients send no preview. Never let them waste the one recovery
+    // on an offer matched by a cheaper option, including a free apology.
+    if (status.options.some(other => other.costCents < costCents && other.offset >= offset))
+      throw new ApiError(409, "A cheaper option restores just as much. No funds spent. Choose again.");
     const now = Date.now();
     if (costCents) {
       const debit = db.prepare(`UPDATE restaurants SET treasury_cents=treasury_cents-?

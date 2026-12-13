@@ -79,7 +79,10 @@ test("the regional endpoint lists active hires and owners, protects private data
       assert.equal(typeof venue.sanitation, "number");
       assert.equal(typeof venue.concept, "string");
       assert.equal(venue.serving, !!district(db,regionId).find(site => site.id === venue.id).serving);
-      for (const person of venue.staff) assert.deepEqual(Object.keys(person).sort(), ["name", "npc", "roleId"]);
+      for (const person of venue.staff) {
+        assert.deepEqual(Object.keys(person).sort(),person.npc?["level","name","npc","roleId"]:["name","npc","roleId"]);
+        if(person.npc)assert.ok(Number.isInteger(person.level) && person.level>=1 && person.level<=5);
+      }
     }
     return restaurants;
   };
@@ -94,6 +97,7 @@ test("the regional endpoint lists active hires and owners, protects private data
   const house = async () => (await list()).find(row => row.id === restaurant.id);
   await work(restaurant.id, "cook");
   const playerVenue = await house();
+  assert.equal(playerVenue.jobOpenings,null);
   assert.equal(playerVenue.cell,db.prepare("SELECT cell FROM district_sites WHERE restaurant_id=?").get(restaurant.id).cell);
   assert.equal(playerVenue.serving, true);
   assert.equal(playerVenue.liveShift.id, shift.id);
@@ -105,12 +109,17 @@ test("the regional endpoint lists active hires and owners, protects private data
   live.closeShift(shift.id);
   assert.deepEqual((await house()).staff, playerVenue.staff.slice(0,1));
   assert.equal((await house()).serving, false);
-  const rival = (await list()).find(row => row.isNpc);
-  await work(rival.id, "server");
-  const crew = (await list()).find(row => row.id === rival.id).staff;
+  const rival = (await list()).find(row => row.isNpc && row.jobOpenings.length);
+  const [roleId]=rival.jobOpenings;
+  await work(rival.id, roleId);
+  const hired = (await list()).find(row => row.id === rival.id);
+  assert.deepEqual(hired.jobOpenings,rival.jobOpenings.slice(1));
   const expected = structuredClone(rival.staff);
-  expected[expected.findIndex(member => member.roleId === "server")] = { name: "Sasha", roleId: "server", npc: false };
-  assert.deepEqual(crew, expected);
+  const replace=expected.findIndex(member=>member.roleId===roleId);
+  expected[replace<0?expected.length:replace]={name:"Sasha",roleId,npc:false};
+  assert.deepEqual(hired.staff, expected);
   quit();
-  assert.deepEqual((await list()).find(row => row.id === rival.id).staff, rival.staff);
+  const restored=(await list()).find(row => row.id === rival.id);
+  assert.deepEqual(restored.staff,rival.staff);
+  assert.deepEqual(restored.jobOpenings,rival.jobOpenings);
 });

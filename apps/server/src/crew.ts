@@ -2,12 +2,42 @@ import {randomBytes} from "node:crypto";
 import {newId,transaction} from "./database.js";
 import {ApiError,type Database} from "./types.js";
 import {training} from "./training.js";
+import {npcStaffSettings} from "./npc-staff.js";
 import type {ContentRegistry} from "./content.js";
 
 export const ROLE_SLOT_COUNTS:Record<string,number>={
   manager:1, owner:1, server:2, dishwasher:1, chef:1, cook:2, "host-busser":2
 };
 const TTL=10*60*1000;
+// Until Ready, an automatic choice is a suggestion, never a reservation.
+const AUTO="auto";
+const floor=["server","cook","host-busser","chef","dishwasher","manager"];
+
+function occupiedRoles(db:Database,shift:unknown){
+  const counts=new Map<string,number>();
+  if(shift)for(const row of db.prepare(`SELECT role_id,COUNT(*) n FROM duty_slots
+    WHERE service_shift_id=? AND occupant_character_id IS NOT NULL GROUP BY role_id`).all(String(shift)))
+    counts.set(String(row.role_id),Number(row.n));
+  return counts;
+}
+
+function recommend(roles:ReturnType<typeof training>["roles"],counts:Map<string,number>){
+  // Prefer the player's trained job among uncovered stations. Double up on
+  // busy stations only after every job has a coworker. The desk is optional.
+  const points=new Map(roles.map(role=>[role.id,role.spent]));
+  const choices=floor.filter(role=>(counts.get(role)??0)<ROLE_SLOT_COUNTS[role]!)
+    .sort((a,b)=>(counts.get(a)??0)-(counts.get(b)??0) || (points.get(b)??0)-(points.get(a)??0));
+  return choices[0]??"owner";
+}
+
+function soloDuty(db:Database,reg:ContentRegistry,id:string){
+  const house=business(db,id);
+  if(!house)return {};
+  const current=house.shiftId && db.prepare(`SELECT role_id FROM shift_presences
+    WHERE service_shift_id=? AND character_id=? AND kind='employee' AND left_at IS NULL`).get(house.shiftId,id);
+  const role=current?String(current.role_id):recommend(training(db,reg,id).roles,occupiedRoles(db,house.shiftId));
+  return {ownerDuty:{house:house.id,role},ownerStaff:npcStaffSettings(db,String(house.id))};
+}
 function member(db:Database,id:string){
   return db.prepare("SELECT * FROM crew_members WHERE character_id=?").get(id);
 }
@@ -28,21 +58,34 @@ export function reserved(db:Database,leader:string,id:string,role:string,shift:s
 }
 export function getCrew(db:Database,reg:ContentRegistry,id:string){
   const mine=member(db,id);
-  if(!mine)return {joined:false};
+  if(!mine)return {joined:false,...soloDuty(db,reg,id)};
   const leader=String(mine.leader_id),captain=leader===id;
   const house=business(db,leader);
   const list=db.prepare(`SELECT m.*,c.name FROM crew_members m JOIN characters c ON c.id=m.character_id
     WHERE m.leader_id=? ORDER BY m.character_id=m.leader_id DESC,c.name,c.id`).all(leader);
-  const people=list.map(m=>{
+  const counts=occupiedRoles(db,house?.shiftId);
+  const profiles=list.map(m=>{
     const profile=training(db,reg,String(m.character_id));
     const working=house?.shiftId?db.prepare("SELECT role_id FROM shift_presences WHERE service_shift_id=? AND character_id=? AND left_at IS NULL")
       .get(house.shiftId,m.character_id!):null;
-    return {name:m.name,me:id===m.character_id,leader:m.character_id===leader,role:working?.role_id??m.duty,
+    const role=String(working?.role_id??m.duty);
+    if(!working && role!==AUTO)counts.set(role,(counts.get(role)??0)+1);
+    return {roles:profile.roles,name:m.name,me:id===m.character_id,leader:m.character_id===leader,role,
       ready:Number(m.ready_until)>Date.now()||!!working,working:!!working,classLabel:profile.classLabel};
   });
-  return {joined:true,leader:captain,house:house??null,people,
+  const people=profiles.map(({roles,...person})=>{
+    if(person.role===AUTO){
+      person.role=recommend(roles,counts);
+      counts.set(person.role,(counts.get(person.role)??0)+1);
+    }
+    return person;
+  });
+  const seat=people.find(person=>person.me)!.role;
+  const staffing=house?npcStaffSettings(db,String(house.id)):null;
+  return {joined:true,leader:captain,house:house?{...house,staffing}:null,people,
     invite:captain?db.prepare("SELECT invite FROM crews WHERE leader_id=?").get(leader)!.invite:"",
-    seat:mine.duty,ready:Number(mine.ready_until)>Date.now()};
+    ...(captain && house?{ownerDuty:{house:house.id,role:seat},ownerStaff:staffing}:soloDuty(db,reg,id)),
+    seat,ready:Number(mine.ready_until)>Date.now()};
 }
 
 export function manageCrew(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>){
@@ -65,7 +108,7 @@ export function manageCrew(db:Database,reg:ContentRegistry,id:string,body:Record
         if(Number(db.prepare("SELECT COUNT(*) n FROM crew_members WHERE leader_id=?").get(leader)!.n)>=10)
           throw new ApiError(409,"This crew already has ten members.");
       }
-      db.prepare("INSERT INTO crew_members VALUES(?,?,?,0)").run(id,leader,leader===id?"owner":"server");
+      db.prepare("INSERT INTO crew_members VALUES(?,?,?,0)").run(id,leader,AUTO);
       db.prepare("INSERT OR IGNORE INTO career_paths VALUES(?,?)").run(id,command);
     }else{
       if(!mine)throw new ApiError(409,"Join a crew first.");

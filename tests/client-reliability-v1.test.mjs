@@ -26,7 +26,8 @@ test("client bindings preserve each rendered item and movement sends an explicit
   assert.match(district, /town\.picked\.connect\(select_site\)/);
   assert.match(district, /venue=places\.get\(current,/);
   assert.match(district, /for worker in venue\.staff/);
-  assert.match(district, /if venue\.serving and venue\.liveShift:/);
+  assert.match(district, /elif venue\.serving and venue\.get\("liveShift"\):/);
+  assert.match(district, /"\/v1\/restaurants\/%s\/visit"%venue\.id/);
   assert.match(district, /game\.join_shift\.bind\(venue\.liveShift\.id,"guest",""\)/);
   assert.match(district, /choose_role\.bind\(id\)/);
   assert.match(district, /"\/v1\/restaurants\/%s\/apply"%venue\.id,\{"roleId":role\}/);
@@ -54,7 +55,7 @@ test("a live queue update cannot start an activity or replace the player's selec
   assert.match(main, /activity_started\.connect\(begin_activity\)/);
   assert.match(main, /if is_instance_valid\(activity_window\):activity_window\.snapshot/);
   assert.match(round, /if task\.id!=task_id:continue/);
-  assert.match(round, /"task\.claim".*"taskId":task_id,"visual":true/);
+  assert.match(round, /var request:=\{"taskId":task_id,"visual":true\}[\s\S]*"task\.claim",game\.current_shift_id,request/);
   assert.match(round, /"task\.action"[\s\S]*"taskId":task_id,"phase":phase,"inputs":inputs/);
   assert.match(round, /"task\.release".*"taskId":task_id/);
 });

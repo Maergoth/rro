@@ -37,13 +37,13 @@ func table() -> Dictionary:
 		if party.id==OS.get_cmdline_user_args()[1]:return party
 	return {}
 
-func capture() -> void:
+func capture(file: String="career-recovery.png") -> void:
 	if DisplayServer.get_name()=="headless":return
 	for i in 4:await process_frame
 	await RenderingServer.frame_post_draw
 	var folder:=ProjectSettings.globalize_path("res://").path_join("../../run/models").simplify_path()
 	var image:=root.get_texture().get_image()
-	if image.save_png(folder.path_join("career-recovery.png"))!=OK:fail("Could not save recovery preview")
+	if image.save_png(folder.path_join(file))!=OK:fail("Could not save recovery preview")
 
 func run() -> void:
 	create_timer(25.0).timeout.connect(fail.bind("timeout"))
@@ -61,6 +61,29 @@ func run() -> void:
 	if is_instance_valid(screen.activity_window) or is_instance_valid(screen.care_window):
 		fail("A new shift should wait for a deliberate choice")
 		return
+	stage="requesting cover"
+	var invitations: Array=panel.all_tasks.filter(func(t):return t.partyId==table().id and t.state=="open")
+	if invitations.is_empty():
+		fail("Expected an open host ticket")
+		return
+	var request: Dictionary=invitations[0]
+	panel.preview_from_floor(request)
+	await process_frame
+	var ask: Button=panel.detail_box.get_node_or_null("CallForCover")
+	if not is_instance_valid(ask) or not ask.is_visible_in_tree():
+		fail("Missing request button")
+		return
+	ask.pressed.emit()
+	while screen.latest_snapshot.get("managerCallId","")!=request.id:await process_frame
+	await process_frame
+	var cancel: Button=panel.detail_box.get_node_or_null("CallForCover")
+	if not is_instance_valid(cancel) or cancel.text!="Cancel request" or is_instance_valid(screen.activity_window):
+		fail("Requested ticket must stay voluntary")
+		return
+	await capture("career-manager-call.png")
+	cancel.pressed.emit()
+	while screen.latest_snapshot.has("managerCallId"):await process_frame
+	print("Verified voluntary cover request and cancel")
 	stage="opening guest care"
 	if not panel.care_button.is_visible_in_tree() or panel.care_button.disabled:
 		fail("Missing manager option")

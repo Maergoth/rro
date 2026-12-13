@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Database } from "./types.js";
 
-type Staff = { name: string; roleId: string; npc: boolean };
+type Staff = { name: string; roleId: string; npc: boolean; level?:number };
 type Venue = { id: string; is_npc: number; concept: string; build_width: number; build_height: number };
 const first = "Amara Ana Arturo Bea Camille Dani Eli Emi Farah Fiona Gabriel Haru Hana Hugo Inés Jia Jiro Kai Karim Lea Luca Mateo Maya Mina Noor Paolo Priya Ren Sam Sofia Theo Zuri".split(" ");
 const last = "Aoki Banerjee Brooks Chen Clarke Costa Davis Dubois Evans Flores García Hill Ito Jones Khan Kim Lane Lee Martin Miller Moore Nakamura Nguyen Ortiz Patel Reed Rossi Silva Singh Taylor Wang Young".split(" ");
@@ -50,7 +50,8 @@ export function staffDirectory(venue: Venue, hires: Staff[] = []): Staff[] {
     let code = seed.readUInt16LE(2 + 2*i) % (first.length * last.length);
     while (used.has(code)) code = (code + 1) % (first.length * last.length);
     used.add(code);
-    return { name: first[code % first.length] + " " + last[Math.floor(code / first.length)], roleId, npc: true };
+    const name=first[code % first.length] + " " + last[Math.floor(code / first.length)];
+    return {name,roleId,npc:true,level:staffLevel(venue.id,name)};
   });
   for (const hire of hires) {
     const index = crew.findIndex(member => member.npc && member.roleId === hire.roleId);
@@ -58,4 +59,34 @@ export function staffDirectory(venue: Venue, hires: Staff[] = []): Staff[] {
     else crew[index] = hire;
   }
   return crew;
+}
+
+function staffLevel(house:string,name:string){
+  const bytes=createHash("sha256").update("level/"+house+"/"+name).digest();
+  return 1+bytes[0]!%3+bytes[1]!%3;
+}
+export type Assistant={name:string;level:number};
+export function substitutes(venue:Venue,slots:{roleId:string,slotIndex:number}[]){
+  const directory=staffDirectory(venue);
+  const used=new Set(directory.map(worker=>worker.name));
+  const result=new Map<string,Assistant>();
+  for(const {roleId,slotIndex} of slots){
+    const key=roleId+"/"+slotIndex;
+    const regular=directory.filter(worker=>worker.roleId===roleId)[slotIndex];
+    if(regular){
+      result.set(key,{name:regular.name,level:regular.level!});
+      continue;
+    }
+    // Small venues post a short list of permanent staff. Relief workers
+    // cover the rest of the available station slots when help is enabled.
+    let code=createHash("sha256").update("relief/"+venue.id+"/"+key).digest().readUInt16LE();
+    let name:string;
+    do{
+      name=first[code%first.length]+" "+last[Math.floor(code/first.length)%last.length];
+      code++;
+    }while(used.has(name));
+    used.add(name);
+    result.set(key,{name,level:staffLevel(venue.id,name)});
+  }
+  return result;
 }

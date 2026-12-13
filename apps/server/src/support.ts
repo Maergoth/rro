@@ -8,6 +8,11 @@ export function suggestCover(s:Snapshot,id:string){
   const owned=s.tasks.some(t=>t.claimedByCharacterId===id ||
     (t.state==="open" && t.ownerRoleId===me.roleId && !(t.context as any).surface));
   if(owned)return;
+  // The request never bypasses the caller's or recipient's perception.
+  // Workers with their own tickets still get the normal queue, not a pop-up.
+  if(s.managerCallId && me.roleId!=="manager" && s.tasks.some(t=>
+      t.id===s.managerCallId && t.state==="open" && !t.claimedByCharacterId))
+    return {id:s.managerCallId,reason:"Manager requested cover"};
   const free=(role:unknown)=>s.presences.some(p=>p.roleId===role && p.kind==="employee"
     && !s.tasks.some(t=>t.claimedByCharacterId===p.characterId));
   const options=[];

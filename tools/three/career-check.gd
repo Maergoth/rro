@@ -574,14 +574,17 @@ func run() -> void:
 	var district=game.career_view.board
 	if not await check(func():return district.ready_for_input,"restaurants"):return
 	for cell in district.places:
-		if cell!=district.current:
+		if cell!=district.current and district.places[cell].isNpc and district.places[cell].jobOpenings:
 			district.town.tiles[cell].pressed.emit()
 			if district.current!=cell or district.venue.staff.is_empty():quit(1);return
 			break
 	await shot("career-jobs")
+	if not district.venue.isNpc or not district.venue.jobOpenings:quit(1);return
 	district.controls.work.pressed.emit()
-	district.roles.server.pressed.emit()
-	if district.role!="server":quit(1);return
+	if district.roles.keys()!=district.venue.jobOpenings:quit(1);return
+	var posted_role: String=district.venue.jobOpenings.back()
+	district.roles[posted_role].pressed.emit()
+	if district.role!=posted_role:quit(1);return
 	await shot("career-hiring")
 	district.controls.cancel.pressed.emit()
 	district.back.pressed.emit()

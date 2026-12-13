@@ -12,13 +12,13 @@ function cooking(...heat:("grill"|"baste"|"onion")[]){
     phaseCounts:{prep:1,sear:steps,inspect:steps,order:2,tray:3}};
 }
 export const mains = [
-  { id:"house",label:"House burger",cents:0,kind:"main",weight:70,...cooking("grill"),
+  { id:"house",label:"House burger",targetSeconds:45,cents:0,kind:"main",weight:70,...cooking("grill"),
     protein:"beef" as const,grillRate:8,cut:"Burger",side:"Tomato",garnish:[0],sear:1480,crust:"Golden crust",
     method:"Slice the tomato. Turn the patty a quarter turn and match the requested finish." },
-  { id:"special",label:"Butter-basted steak",cents:800,kind:"main",weight:22,...cooking("grill","baste"),
+  { id:"special",label:"Butter-basted steak",targetSeconds:65,cents:800,kind:"main",weight:22,...cooking("grill","baste"),
     protein:"beef" as const,grillRate:4.2,cut:"Steak",side:"Herb butter",garnish:[0,1],sear:1900,crust:"Deep sear",
     method:"Prep tomato and basil. Crosshatch the steak, then spoon butter over it three times." },
-  { id:"tasting",label:"Onion steak duo",cents:2500,kind:"main",weight:8,...cooking("grill","baste","onion"),
+  { id:"tasting",label:"Onion steak duo",targetSeconds:85,cents:2500,kind:"main",weight:8,...cooking("grill","baste","onion"),
     protein:"beef" as const,grillRate:5,cut:"Steak",side:"Caramelized onion",garnish:[2,3,1],sear:1120,crust:"Light sear",
     method:"Prep onion, cheese and basil. Sear, baste three times and stir the onion half a turn." },
 ];
@@ -70,7 +70,7 @@ export function drawDrink(active:readonly string[]){
 // A tasting order includes this second course. It is never sold as an
 // unrelated extra, and a later à la carte request is a single plate.
 const tastingFinish={
-  protein:null,grillRate:4,label:"Grilled tomato",cut:"Grilled tomato",side:"Roasted tomato",...cooking("grill"),
+  protein:null,grillRate:4,label:"Grilled tomato",targetSeconds:35,cut:"Grilled tomato",side:"Roasted tomato",...cooking("grill"),
   garnish:[0],sear:1450,crust:"Golden crust",
   method:"Slice the tomato, turn it a quarter turn, then flip when golden.",
 };

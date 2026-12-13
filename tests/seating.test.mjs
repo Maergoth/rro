@@ -129,9 +129,10 @@ test("A repeat diner cannot take the cut held for another table",t=>{
 });
 
 test("The lead gets an early stock forecast based on demand. Pausing stops the extrapolation.",t=>{
-  const {owner,server,manager,live,shiftId,pace,open,buy,seat}=setup(t);
+  const {db,house,owner,server,manager,live,shiftId,pace,open,seat}=setup(t);
   open();
-  buy(16);
+  orderProteins(db,house,owner.characterId,{requestId:randomUUID(),firstOrder:true,
+    items:[{protein:"patty",portions:16},{protein:"steak",portions:80},{protein:"medallion",portions:20}]});
   const guests=[seat(),seat(),seat()];
   const alert=who=>live.view(live.snapshot(shiftId),who.characterId).stockAlert;
   for(const id of guests)
@@ -140,8 +141,37 @@ test("The lead gets an early stock forecast based on demand. Pausing stops the e
   t.mock.timers.tick(180000);
   const info=alert(owner);
   assert.ok(info.minutesLeft>0 && info.minutesLeft===info.free);
+  assert.deepEqual(info.alternative,{menuId:"special",label:"Butter-basted steak",portions:80});
+  assert.deepEqual(alert(manager).alternative,info.alternative);
   assert.equal(alert(manager).minutesLeft,info.minutesLeft);
   assert.equal(alert(server),undefined);
   pace(manager,0);
   assert.equal(alert(owner),undefined);
+});
+
+test("menu hints respect promised plates, skip whole and inbound cuts, and never change the menu",t=>{
+  const {db,house,owner,server,manager,live,shiftId,open,seat}=setup(t);
+  const menu=mains=>setMenu(db,house,owner.characterId,{mains,drinks:["soda"],bulk:false,pricing:"standard"});
+  const hint=who=>live.view(live.snapshot(shiftId),who.characterId).stockAlert?.alternative;
+  open();
+  menu(["special"]);
+  orderProteins(db,house,owner.characterId,{requestId:randomUUID(),firstOrder:true,
+    items:[{protein:"steak",portions:3},{protein:"medallion",whole:10}]});
+  orderProteins(db,house,owner.characterId,{requestId:randomUUID(),shipping:"rush",
+    items:[{protein:"medallion",portions:20}]});
+  assert.ok(seat());
+  assert.ok(seat());
+  menu(["house"]);
+  const one={menuId:"special",label:"Butter-basted steak",portions:1};
+  assert.deepEqual(hint(owner),one);
+  assert.deepEqual(hint(manager),one);
+  assert.equal(hint(server),undefined);
+  live.join(server,shiftId,{kind:"employee",roleId:"chef"});
+  assert.deepEqual(hint(server),one);
+  assert.equal(seat(),null,"a hint leaves the disabled steak off the menu");
+  menu(["house","special"]);
+  assert.equal(hint(owner),undefined,"an active main is already included in the normal stock count");
+  assert.ok(seat());
+  menu(["house"]);
+  assert.equal(hint(owner),undefined,"all three steaks are promised to seated parties");
 });

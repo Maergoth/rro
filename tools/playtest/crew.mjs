@@ -1,4 +1,4 @@
-// npm run build:server && node tools/playtest/crew.mjs [--rush] [--full] [--paced | --adaptive] [--cover] [--two-servers] [--visit] [--neglect]
+// npm run build:server && node tools/playtest/crew.mjs [--rush] [--full] [--paced | --adaptive] [--cover] [--two-servers] [--all-roles] [--coordinated] [--visit] [--neglect]
 // Run in its own process. No sockets, save directory or live clock changes.
 // Each policy receives its own filtered player view before anyone acts.
 // All players submit, then the real shared frame resolver and simulation run.
@@ -18,6 +18,10 @@ import {choose as kitchen} from "./kitchen-plan.mjs";
 import {choose as service} from "./service-plan.mjs";
 import * as pit from "./dish-plan.mjs";
 
+import {challengeKind} from "../../dist/server/visual-tasks.js";
+
+const coordinated=process.argv.includes("--coordinated");
+const allRoles=process.argv.includes("--all-roles");
 const rush=process.argv.includes("--rush"),full=process.argv.includes("--full");
 const paced=process.argv.includes("--paced");
 const adaptive=process.argv.includes("--adaptive");
@@ -25,11 +29,13 @@ assert.ok(!(adaptive && paced),"Choose one owner policy.");
 const cover=process.argv.includes("--cover");
 const visit=process.argv.includes("--visit"),neglect=process.argv.includes("--neglect");
 const two=process.argv.includes("--two-servers");
-const name=(rush?"rush":"lunch")+(full?"-full":"")+(paced?"-paced":adaptive?"-adaptive":"")+(cover?"-cover":"")+(two?"-two-servers":"")+(visit?"-visit":"")+(neglect?"-neglect":"");
+const name=(coordinated?"coordinated-":"")+(allRoles?"seven-":"")+(rush?"rush":"lunch")+(full?"-full":"")+(paced?"-paced":adaptive?"-adaptive":"")+(cover?"-cover":"")+(two?"-two-servers":"")+(visit?"-visit":"")+(neglect?"-neglect":"");
 const regionId="us-mid-atlantic";
 mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,rush?22:16)});
 const reg=loadContent(),db=createDatabase(":memory:",reg);
 const live=new LiveService(db,reg,1,1,false,true);
+// Use the same pricing and competing venues as Career, without its real clock.
+if(allRoles)live.estimateRivals=true;
 mkdirSync("run/playtest",{recursive:true});
 const trace=[],workers=[],outcomes={},errors={};
 const log=(second,role,...args)=>trace.push([second,role,...args]);
@@ -41,7 +47,7 @@ function player(role,choose,key=role){
   const me=account.characterId;
   train(db,reg,me,{starter:true,points:1,skills:[reg.roleById.get(role).skills[4].id],
     strengths:["dexterity","charisma","stamina","intellect","luck"]});
-  const stats=outcomes[key]={lostClaims:0,claims:0,steps:0,misses:0,finished:0,idle:0,activities:{}};
+  const stats=outcomes[key]={onTicket:0,ownTicket:0,longestGap:0,lostClaims:0,claims:0,steps:0,misses:0,finished:0,idle:0,activities:{}};
   const worker={account,role,key,index:workers.length,choose,stats,me,waitUntil:0};
   workers.push(worker);
   return worker;
@@ -50,8 +56,19 @@ function player(role,choose,key=role){
 const owner=player("owner",rolePlan("owner"));
 player("host-busser",rolePlan("host-busser"));
 player("server",service);
-player("cook",kitchen);
+player("cook",args=>{
+  // In coordinated runs give a staffed Chef first look at plating. This is
+  // the test Cook's voluntary policy, never a reservation on a real ticket.
+  const {view}=args;
+  if(!coordinated || !view.presences.some(p=>p.roleId==="chef" && p.kind==="employee"))return kitchen(args);
+  const tasks=view.tasks.filter(t=>t.ownerRoleId!=="chef" || view.serverTime-t.createdAt>=4000);
+  return kitchen({...args,view:{...view,tasks}});
+});
 player("dishwasher",pit.choose);
+if(allRoles){
+  player("chef",rolePlan("chef"));
+  player("manager",rolePlan("manager"));
+}
 if(two)player("server",service,"server2");
 const house=foundRestaurant(db,reg,owner.account,{name:"The Five Covers",regionId,finance:true});
 for(const w of workers.slice(1))db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES (?,?,?,?,?,?)")
@@ -73,6 +90,19 @@ function packet(w,view,second){
   const mine=view.tasks.find(t=>t.claimedByCharacterId===w.me);
   if(!mine){
     w.pan=null;
+    if(coordinated && w.role==="manager"){
+      const care=view.parties.find(p=>p.recovery?.eligible);
+      if(care && care.id===w.considering && second>=w.respondAt){
+        const offer=care.recovery.options.find(o=>o.id==="apology");
+        w.considering=null;
+        return [send("manager.recover",{partyId:care.id,choice:offer.id,
+          preview:{dimension:care.recovery.dimension,offset:offer.offset,costCents:offer.costCents}})];
+      }
+      if(care && care.id!==w.considering){
+        w.considering=care.id;
+        w.respondAt=second+2;
+      }
+    }
     const suggestion=view.tasks.find(t=>t.id===view.support?.id);
     const t=w.choose({view,me:w.me,second,last:w.last}) ??
       (w===owner && cover && (!neglect || !suggestion?.context.surface) ||
@@ -96,7 +126,7 @@ function packet(w,view,second){
   }
   // Complete a real stroke/placement sequence at a human-scale cadence.
   // This models a practiced player. It doesn't measure mouse difficulty.
-  const delay=c.kind==="pour"?c.target+300:["scrub","spill","prep"].includes(c.kind)?3900:1950;
+  const delay=c.turnover?(c.turnover.spotless?1700:1100+c.turnover.guests*620+(c.turnover.covers?1150:0)):c.kind==="pour"?c.target+300:["scrub","spill","prep"].includes(c.kind)?3900:1950;
   const at=Math.max(time()+50,w.since+delay);
   if(at>=time()+1000)return [];
   return [send("task.action",{...payload,inputs:visualAnswer(c)},at)];
@@ -115,7 +145,10 @@ function receipt(w,cmd,response,activity,second){
   w.last=r;
   w.since=cmd.issuedAt-shift.openedAt;
   w.waitUntil=0;
-  if(cmd.type==="shift.seating"){
+  if(cmd.type==="manager.recover"){
+    w.stats.apologies=(w.stats.apologies??0)+1;
+    log(second,w.key,"apology",r.dimension);
+  }else if(cmd.type==="shift.seating"){
     log(second,w.key,"seating",r.seatingLimit);
   }else if(cmd.type==="task.claim"){
     w.stats.claims++;
@@ -174,6 +207,19 @@ try{
         continue;
       }
       if(second%30===0)live.heartbeat(w.account,shiftId);
+      // Count one occupied second for a claimed ticket, including passive heat.
+      // Time spent managing the room without a ticket is deliberately separate.
+      if(!closing){
+        const held=state.tasks.find(t=>t.claimedByCharacterId===w.me);
+        if(held){
+          w.stats.onTicket++;
+          if(held.ownerRoleId===w.role)w.stats.ownTicket++;
+          w.gap=0;
+        }else{
+          w.gap=(w.gap??0)+1;
+          w.stats.longestGap=Math.max(w.stats.longestGap,w.gap);
+        }
+      }
       if(w.waitUntil>time()+999)continue;
       const view=live.view(state,w.me);
       if(w===owner && !closing && view.stockAlert?.free===0)runout++;
@@ -214,7 +260,20 @@ try{
     WHERE p.service_shift_id=? AND p.special_guest!='friend' GROUP BY v.rating ORDER BY v.rating DESC`).all(shiftId);
   const venue=db.prepare(`SELECT 100+friend_bonus_bp AS chanceBp,inspection_warning_until AS warningUntil,
     rating FROM restaurants WHERE id=?`).get(house.id);
-  const summary={name,special,ratings,venue,surfaces,inspection,sanitation,guests,close,ending,parties,reviews,peak,peakPenalty,pressureSeconds,runout,tips,outcomes,errors,
+  // Include NPC work and expired tickets, even when a human worker never saw them.
+  const issued=db.prepare(`SELECT owner_role_id role,activity_id id,count(*) n,
+    sum(state='completed') completed,sum(state='expired') expired
+    FROM service_tasks WHERE service_shift_id=? GROUP BY owner_role_id,activity_id ORDER BY owner_role_id,activity_id`).all(shiftId)
+    .map(r=>({...r,game:challengeKind({owner_role_id:r.role,activity_id:r.id})}));
+  const meals=db.prepare(`SELECT count(*) deliveries,
+    count(*) FILTER(WHERE json_extract(context_json,'$.recook')=1) remakes,
+    count(*) FILTER(WHERE json_extract(context_json,'$.mealLateSeconds')>0) late,
+    count(*) FILTER(WHERE json_extract(context_json,'$.lampLoss')>0) faded,
+    SUM(COALESCE(json_extract(context_json,'$.returnedPlates'),0)) returned,
+    SUM(COALESCE(json_extract(context_json,'$.unavailablePlates'),0)) unavailable
+    FROM service_tasks WHERE service_shift_id=? AND activity_id='server-delivery-seat-match'
+    AND state='completed' AND json_extract(context_json,'$.orderedAt') IS NOT NULL`).get(shiftId);
+  const summary={name,issued,meals,special,ratings,venue,surfaces,inspection,sanitation,guests,close,ending,parties,reviews,peak,peakPenalty,pressureSeconds,runout,tips,outcomes,errors,
     expired:db.prepare("SELECT activity_id id,count(*) n FROM service_tasks WHERE service_shift_id=? AND state='expired' GROUP BY activity_id").all(shiftId),
     ledger:db.prepare("SELECT category,sum(amount_cents) cents FROM ledger_entries WHERE restaurant_id=? GROUP BY category").all(house.id)};
   writeFileSync("run/playtest/"+name+"-summary.json",JSON.stringify(summary,null,2));

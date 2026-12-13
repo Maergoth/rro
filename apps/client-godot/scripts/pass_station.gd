@@ -11,6 +11,9 @@ var ticket: Dictionary
 var rail:=0
 var food: Array=[]
 var tray:=false
+const PassStatus=preload("res://scripts/pass_status.gd")
+var clock_offset:=0
+var draw_at:=0
 
 func setup(challenge: Dictionary,phase: int) -> void:
 	_game=challenge
@@ -27,13 +30,26 @@ func setup(challenge: Dictionary,phase: int) -> void:
 	mouse_default_cursor_shape=CURSOR_POINTING_HAND
 	queue_redraw()
 
-func set_orders(rows: Array,id: String) -> void:
+func set_orders(rows: Array,id: String,server_time: int) -> void:
+	var focus:=current_id!=id or orders.is_empty()
 	orders=rows
 	current_id=id
+	clock_offset=server_time-Time.get_ticks_msec()
+	set_process(not orders.is_empty())
 	var index:=orders.find_custom(func(row):return row.taskId==id)
-	if index>=0 and (index<slide or index>=slide+4):slide=maxi(0,index-2)
+	if focus and index>=0 and (index<slide or index>=slide+4):slide=maxi(0,index-2)
 	slide=clampi(slide,0,maxi(0,orders.size()-4))
 	queue_redraw()
+
+func _process(_delta: float) -> void:
+	if Time.get_ticks_msec()<draw_at:return
+	draw_at=Time.get_ticks_msec()+250
+	queue_redraw()
+
+func _get_tooltip(at_position: Vector2) -> String:
+	if at_position.y>=55 or at_position.x<9 or at_position.x>=896:return ""
+	var i:=slide+floori((at_position.x-9)/222.)
+	return PassStatus.detail(orders[i],clock_offset+Time.get_ticks_msec()) if i<orders.size() else ""
 
 func source_at(i: int) -> Vector2:
 	return Vector2(155,237 if food.size()==1 else 151+184*i)
@@ -117,11 +133,13 @@ func _draw() -> void:
 		for i in mini(4,orders.size()-slide):
 			var order: Dictionary=orders[slide+i]
 			var active: bool=order.taskId==current_id
-			var done: int=order.plates.filter(func(piece):return piece.ready).size()
 			var x:=9+222*i
-			_box(Rect2(x,7,216,41),Color("bff078") if active else Color("24607a"),14)
-			var tag: String={"ready":"Pick up","plating":"Plate","waiting":"Cooking"}[order.stage]
-			_text(Rect2(x,7,216,41),"%s   %s   %d/%d"%[order.table,tag,done,order.quantity],16,INK if active else PAPER)
+			_box(Rect2(x,4,216,47),Color("bff078") if active else Color("24607a"),14)
+			var now:=clock_offset+Time.get_ticks_msec()
+			var condition:=PassStatus.condition(order,now)
+			var status_color:=Color("c3f6f5") if condition=="Hot" else Color("ffda96")
+			_text(Rect2(x,5,216,23),"%s · %s"%[PassStatus.table_name(order),PassStatus.action(order)],15 if order.get("recook",false) else 16,INK if active else PAPER)
+			_text(Rect2(x,26,216,22),"%d/%d · %s · %s"%[order.readyCount,order.quantity,PassStatus.age(order,now),condition],15,INK if active else status_color,false)
 		_text(Rect2(896,5,59,45),str(orders.size())+" ↕" if orders.size()>4 else "",15,PAPER)
 	_box(Rect2(318,64,632,382),Color("deb386") if tray and _phase==2 else Color("acc8cc"),26)
 	if tray and _phase!=2:

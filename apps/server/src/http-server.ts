@@ -1,3 +1,4 @@
+import {checkOpening,employmentDetails} from "./npc-jobs.js";
 import { generatePlots } from "./plots.js";
 import { characterAttributes, roleFit } from "./attributes.js";
 import { depart } from "./parking.js";
@@ -65,6 +66,7 @@ function bearer(req: IncomingMessage): string {
 import {training,train} from "./training.js";
 import {skillWeb,specialize} from "./mastery.js";
 import {getCrew,manageCrew} from "./crew.js";
+import {npcStaffSettings,setNpcStaff} from "./npc-staff.js";
 
 function characterLook(character:any,accessories:string[]) {
   return {accessories,creator:character.creator_json ? JSON.parse(character.creator_json) : null,
@@ -226,7 +228,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res,200,decideLoot(db,registry,account,await readBody(req)));
       if (method === "GET" && url.pathname === "/v1/bootstrap") {
         const ownedRestaurants = db.prepare("SELECT id, name, region_id AS regionId, rating, sanitation, treasury_cents AS treasuryCents FROM restaurants WHERE owner_character_id = ? AND status = 'active'").all(account.characterId);
-        const employment = db.prepare("SELECT e.id, e.restaurant_id AS restaurantId, e.region_id AS regionId, e.role_id AS roleId, e.status, e.hired_at AS hiredAt, r.name AS restaurantName, r.rating, r.sanitation FROM employments e JOIN restaurants r ON r.id = e.restaurant_id WHERE e.character_id = ? AND e.status = 'active'").get(account.characterId) as any ?? null;
+        const employment = employmentDetails(db,account.characterId);
         const offers=lootOffers(db,registry,account.characterId);
         return send(res, 200, { protocol: "rro.v1", account, worldShop:worldShop(db,registry,account), lootOffers:offers, loot:offers[0]??null, career:careerStatus(db,account.characterId),opening:ownedRestaurants.length?schedule(db,String(ownedRestaurants[0]!.id)):null,character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, plots:generatePlots(account.characterId), contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment, realtimePath: "/v1/realtime" });
       }
@@ -265,7 +267,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res, 200, { ok: true, regionId });
       }
       if (method === "GET" && url.pathname === "/v1/character/employment") {
-        const employment = db.prepare("SELECT e.id, e.restaurant_id AS restaurantId, e.region_id AS regionId, e.role_id AS roleId, e.status, e.hired_at AS hiredAt, r.name AS restaurantName, r.rating, r.sanitation FROM employments e JOIN restaurants r ON r.id = e.restaurant_id WHERE e.character_id = ? AND e.status = 'active'").get(account.characterId) ?? null;
+        const employment = employmentDetails(db,account.characterId);
         return send(res, 200, { employment });
       }
       if (method === "POST" && url.pathname === "/v1/character/quit-job") {
@@ -299,6 +301,9 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "GET" && match) return send(res, 200, live.getRestaurant(decodeURIComponent(match[1]!)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/crew$/);
       if (method === "GET" && match) return send(res, 200, live.crewBoard(account,decodeURIComponent(match[1]!)));
+      match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/npc-staff$/);
+      if (method==="GET" && match) return send(res,200,npcStaffSettings(db,decodeURIComponent(match[1]!)));
+      if (method==="PUT" && match) return send(res,200,setNpcStaff(db,decodeURIComponent(match[1]!),account.characterId,await readBody(req)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/apply$/);
       if (method === "POST" && match) {
         const restaurantId = decodeURIComponent(match[1]!);
@@ -314,6 +319,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const id = prior?.id ?? randomUUID();
         const now = Date.now();
         transaction(db, () => {
+          if(restaurant.is_npc)checkOpening(db,restaurantId,roleId,account.characterId);
           if (prior) {
             db.prepare("UPDATE employments SET region_id = ?, role_id = ?, status = 'active', hired_at = ?, quit_at = NULL WHERE id = ?")
               .run(restaurant.region_id, roleId, now, id);
@@ -322,7 +328,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
               .run(id, account.characterId, restaurantId, restaurant.region_id, roleId, now);
           }
         });
-        const employment = db.prepare("SELECT e.id, e.restaurant_id AS restaurantId, e.region_id AS regionId, e.role_id AS roleId, e.status, e.hired_at AS hiredAt, r.name AS restaurantName, r.rating, r.sanitation FROM employments e JOIN restaurants r ON r.id = e.restaurant_id WHERE e.id = ?").get(id);
+        const employment = employmentDetails(db,account.characterId);
         return send(res, 201, { employment });
       }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout$/);
@@ -346,6 +352,10 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "POST" && match) return send(res, 200, repairObject(db, registry, account, decodeURIComponent(match[1]!), decodeURIComponent(match[2]!)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout\/expand$/);
       if (method === "POST" && match) return send(res, 200, expandRestaurant(db, registry, account, decodeURIComponent(match[1]!), await readBody(req)));
+      match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/visit$/);
+      if (method === "POST" && match) {
+        return send(res,201,live.visitNpc(decodeURIComponent(match[1]!),account));
+      }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/shifts$/);
       if (method === "POST" && match) {
         const body=await readBody(req);

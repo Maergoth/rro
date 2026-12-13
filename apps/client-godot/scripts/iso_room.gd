@@ -32,6 +32,7 @@ var frontage_hash:=-1
 var placed: Dictionary = {}
 var actors: Dictionary = {}
 var diners:=preload("res://scripts/live_diners.gd").new()
+var coworkers:=preload("res://scripts/live_coworkers.gd").new()
 var alerts: Dictionary = {}
 var events:=preload("res://scripts/floor_events.gd").new()
 var map_hash: int = -1
@@ -398,6 +399,12 @@ func lot_depth() -> float:
 
 func update_snapshot(data: Dictionary) -> void:
 	if data.get("layout",{}).is_empty():return
+	# Only orient a new shift once. A queue at the usual north door would
+	# otherwise be hidden behind a full-height wall throughout prep.
+	var shift: Dictionary=data.get("shift",{})
+	if playable and map_hash==-1 and (shift.get("prepUntil") or shift.get("openingQueue")):
+		var edge: String=data.layout.get("entrance",{}).get("edge","north")
+		if edge=="north" or edge=="west":angle=-PI*.75
 	load_supplies()
 	stage(data.layout)
 	set_frontage(data.get("restaurant",{}).get("frontage",{}),data.layout.get("parking",[]),data.layout.get("outside",[]),data.layout.get("lot",{}))
@@ -422,6 +429,7 @@ func update_snapshot(data: Dictionary) -> void:
 		if not seen.has(id):
 			actors[id].actor.free()
 			actors.erase(id)
+	coworkers.sync(self,data)
 	seen.clear()
 	for incident in data.get("incidents",[]):
 		var id: String=incident.id
@@ -446,6 +454,7 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():return
 	elapsed+=delta
 	diners.animate(self,delta)
+	coworkers.animate(self,delta)
 	for entry in actors.values():
 		var actor=entry.actor
 		var dist: float=actor.position.distance_to(entry.goal)

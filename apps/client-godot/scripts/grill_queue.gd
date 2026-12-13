@@ -3,6 +3,7 @@ extends Panel
 ## Staff can browse the list without claiming work or starting any heat.
 signal selected(ticket: Dictionary)
 const UI:=preload("res://scripts/atlas_ui.gd")
+const Target:=preload("res://scripts/recipe_target.gd")
 const INK:=Color("103e5d")
 const MINT:=Color("a0f1d4")
 const GOLD:=Color("ffd484")
@@ -76,6 +77,7 @@ func refresh(game,current: String,blocked: bool) -> void:
 			portion=t.steps[int(t.phaseIndex)].challenge.get("recipe",{}).get("portion",{})
 		if portion:method=portion.doneness
 		var assignment: String=t.context.get("panLabel",table) if hot else table
+		if t.context.get("recook"):assignment="Remake · "+assignment
 		var meal: String=board.order_label(t.context)
 		var text: String=method+"   ·   "+("Selected" if focus else "Switch" if hot else "Claim" if available else "No free burner")
 		if portion and not available and not hot:text=method+"   ·   Full"
@@ -83,8 +85,9 @@ func refresh(game,current: String,blocked: bool) -> void:
 		if cue and not focus:text=cue+"   ›"
 		button.disabled=blocked or focus or (not hot and not available)
 		button.tooltip_text=assignment+"   /   "+meal+"\n"+text
+		if t.context.get("targetSeconds"):button.tooltip_text+="\n"+Target.hint(t.context)
 		button.get_node("Table").text=assignment
-		button.get_node("Table").add_theme_color_override("font_color",GOLD if focus or cue else MINT)
+		button.get_node("Table").add_theme_color_override("font_color",GOLD if focus or cue or t.context.get("recook") else MINT)
 		button.get_node("Meal").text=meal
 		button.get_node("Action").text=text
 		var style:=str(focus,hot,blocked,button.disabled)

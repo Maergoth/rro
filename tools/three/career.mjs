@@ -60,6 +60,9 @@ if(test){
     live.off("snapshot",workedHour);
     const elapsed=flags.includes("--loot")?3600000:300000;
     db.prepare("UPDATE service_shifts SET opened_at=opened_at-? WHERE id=?").run(elapsed,id);
+    // Admissions have their own timestamps. Replay the doors opening even
+    // if the worker's clock is advanced farther to test a full hour of loot.
+    db.prepare("UPDATE opening_line SET arrived_at=arrived_at-300000,admit_at=admit_at-300000 WHERE shift_id=?").run(id);
     if(!flags.includes("--loot"))return;
     db.prepare("UPDATE shift_presences SET joined_at=joined_at-3600000 WHERE service_shift_id=? AND character_id=?")
       .run(id,worker.characterId);

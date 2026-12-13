@@ -96,6 +96,9 @@ export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
     if (t.ownerRoleId === "cook" || t.ownerRoleId === "chef") {
       const rank = kitchenRank(learned,t.ownerRoleId);
       context.kitchenSense = kitchenCue(t,id,rank,now);
+      // Share the recipe’s service goal, but keep the order timestamp
+      // private for the same reason we hide the ticket's creation time.
+      delete context.orderedAt;
       delete result.dueAt;
       delete result.createdAt;
     }

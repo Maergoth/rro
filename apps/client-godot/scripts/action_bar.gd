@@ -8,7 +8,7 @@ const LABELS={
 	"kitchen.portion":"Stocking the drawer",
 	"kitchen.prep":"Stocking the prep counter",
 	"kitchen.start":"Starting grill","kitchen.leave":"Stepping away","kitchen.turn":"Turning food","kitchen.focus":"Switching cuts",
-	"task.perk":"Using skill","floor.check":"Checking station","manager.recover":"Sending offer",
+	"task.perk":"Using skill","floor.check":"Checking station","manager.recover":"Sending offer","manager.call":"Updating cover",
 	"guest.challenge":"Placing order","guest.reorder":"Adding to order"
 }
 const MINT=Color("8ff1d3")

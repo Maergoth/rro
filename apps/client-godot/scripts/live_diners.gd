@@ -12,12 +12,17 @@ var inspector:={}
 const VISIT_SECONDS:=30.
 const VISITORS:={
 	"inspector":["Inspector","manager",Color("99eaff"),109],
+	"line":["Waiting","crew",TRAINING_GOLD,122],
 	"friend":["Friend","crew",Color("91f4c9"),89]
 }
 var tables:={}
 var previous:={}
 var door:=Vector2i.ZERO
 var street:=Vector3.ZERO
+var line_head:=Vector3.ZERO
+var mat: Node3D
+var along:=Vector3.ZERO
+var inside:=Vector3.ZERO
 var signature:=-1
 
 func _center(cell: Vector2i) -> Vector3:
@@ -26,6 +31,8 @@ func _center(cell: Vector2i) -> Vector3:
 # One flood from the entrance per layout. Use the same furniture exclusion
 # rectangles, cell walkability and wall openings as local staff movement.
 func _routes(view,layout: Dictionary) -> void:
+	if is_instance_valid(mat):mat.queue_free()
+	mat=null
 	previous.clear()
 	tables.clear()
 	for obj in layout.objects:
@@ -41,6 +48,11 @@ func _routes(view,layout: Dictionary) -> void:
 		"west":street=Vector3(-1.3,0,start.z)
 		"east":street=Vector3(view.site_width+1.3,0,start.z)
 		_:street=Vector3(start.x,0,-1.3)
+	inside=(start-street).normalized()
+	along=inside.cross(Vector3.UP)
+	# Queue toward the longer stretch of pavement, leaving the door clear.
+	if along.dot(Vector3(view.site_width*.5,0,view.site_depth*.5)-start)<0:along=-along
+	line_head=street+inside*.62+Vector3.DOWN*.026
 	previous=_flood(layout,door)
 
 func _flood(layout: Dictionary,origin: Vector2i,goal:=Vector2i(-1,-1)) -> Dictionary:
@@ -111,8 +123,7 @@ func _make(view,identity: String,number: int,queue: int,trainer:=false,special:=
 	actor.scale=Vector3.ONE*view.ACTOR_SCALE
 	actor.pose(0,0.)
 	view.renderer.contours.clear()
-	var along:=(_center(door)-street).normalized().cross(Vector3.UP)
-	var origin:=street+along*(2.3+queue*.68)
+	var origin:=street+inside.cross(Vector3.UP)*(2.3+queue*.68)
 	actor.position=origin
 	var g:={"actor":actor,"path":[street],"history":[origin],"table":"","seat":number,"special":special,
 		"stride":0.,"clock":dice.randf()*TAU,"sit":0.,"leaving":false,"meal":false,"drinks":false,
@@ -144,9 +155,9 @@ func _book(view,g: Dictionary,table: String) -> void:
 		fleck.height=.018
 		fleck.radial_segments=7
 		fleck.rings=3
-		var mat:=StandardMaterial3D.new()
-		mat.albedo_color=Color("bd6029")
-		fleck.material=mat
+		var sauce:=StandardMaterial3D.new()
+		sauce.albedo_color=Color("bd6029")
+		fleck.material=sauce
 		for i in 6:
 			var spot:=MeshInstance3D.new()
 			spot.mesh=fleck
@@ -178,7 +189,7 @@ func _visitor_tag(view,g: Dictionary) -> void:
 	placard.add_theme_stylebox_override("panel",UI.box(Color("102b38f5"),spec[2],13,1))
 	UI.place(view,placard,Rect2(0,0,spec[3],26))
 	UI.mark(placard,spec[1],7,4,18,spec[2])
-	UI.text(placard,Rect2(26,0,spec[3]-32,26),spec[0],15,spec[2],790,HORIZONTAL_ALIGNMENT_CENTER)
+	g.tag=UI.text(placard,Rect2(26,0,spec[3]-32,26),spec[0],15,spec[2],790,HORIZONTAL_ALIGNMENT_CENTER)
 	g.sign=placard
 	g.stem=stem
 	placard.hide()
@@ -416,15 +427,81 @@ func _inspect(view,delta: float) -> void:
 	if heading.length_squared()>.0001:
 		actor.rotation.y=lerp_angle(actor.rotation.y,atan2(heading.x,heading.z),1.-exp(-delta*18.) if delta else 1.)
 
+# A cutaway hides the outside wall. The welcome mat keeps the real doorway
+# visible while the first groups wait and walk in.
+func _mat(view) -> void:
+	mat=Node3D.new()
+	view.room.add_child(mat)
+	mat.position=line_head+inside*.14
+	mat.rotation.y=atan2(inside.x,inside.z)
+	for i in 4:
+		var piece:=MeshInstance3D.new()
+		var slab:=BoxMesh.new()
+		slab.size=Vector3(1.16,.016,.80) if not i else Vector3(1.04,.004,.03)
+		var cloth:=StandardMaterial3D.new()
+		cloth.albedo_color=Color("195950") if not i else Color("f4c975")
+		slab.material=cloth
+		piece.mesh=slab
+		if i:piece.position=Vector3(0,.009,[0.,-.314,-.234,.315][i])
+		mat.add_child(piece)
+
+# A party keeps its rig, clothes and current position when the server admits
+# it. Until then there is no seat reservation, tableware or clickable ticket.
+func _queue(view,rows: Array,now: int,seen: Dictionary) -> void:
+	var count:=0
+	for row in rows:
+		if int(row.arrivedAt)<=now:count+=int(row.size)
+	if count and not is_instance_valid(mat):_mat(view)
+	var slot:=0
+	var gap:=0.
+	for row in rows:
+		if int(row.arrivedAt)>now:continue
+		var age: float=maxf(0.,(now-int(row.arrivedAt))*.001)
+		for i in int(row.size):
+			var id:=str(row.id)+"/"+str(i)
+			seen[id]=true
+			var at:=line_head+along*(.39+.79*slot+gap)-inside*(.15 if slot%2 else 0.)
+			if not guests.has(id):
+				var fresh:=_make(view,id,i,slot)
+				fresh.actor.position=at+along*maxf(0.,2.7-SPEED*age)
+				fresh.actor.rotation.y=atan2(-along.x,-along.z)
+				fresh.queued=true
+				guests[id]=fresh
+			var g: Dictionary=guests[id]
+			if g.wait!=at:
+				g.wait=at
+				g.path=[at] if not g.actor.position.is_equal_approx(at) else []
+				# When a training-only hour is declared, leave along the
+				# sidewalk. Never retrace the line through the doorway.
+				g.history=[at+along*8.]
+			if slot==0:
+				if g.special!="line":
+					g.special="line"
+					_visitor_tag(view,g)
+				g.tag.text="%d waiting"%count
+			slot+=1
+		gap+=.32
+
+func _leave_line(g: Dictionary) -> void:
+	if g.special=="line":
+		g.sign.hide()
+		g.stem.hide()
+		g.sign.queue_free()
+		g.stem.queue_free()
+		g.special=""
+	g.queued=false
+
 func sync(view,data: Dictionary) -> void:
 	var drills: Array=data.get("trainingTables",[])
+	var shift: Dictionary=data.get("shift",{})
+	var line: Array=[] if shift.get("closedTraining") else shift.get("openingQueue",[])
 	var visit=data.get("sanitation",{}).get("visit")
 	var elapsed:=float(int(data.serverTime)-int(visit.at))*.001 if visit else VISIT_SECONDS
 	var visiting:=elapsed>=0. and elapsed<VISIT_SECONDS
 	if not visiting and inspector:
 		_remove(inspector)
 		inspector={}
-	if not visiting and guests.is_empty() and data.get("parties",[]).is_empty() and training.is_empty() and drills.is_empty():return
+	if not visiting and guests.is_empty() and line.is_empty() and data.get("parties",[]).is_empty() and training.is_empty() and drills.is_empty():return
 	var next_signature:=hash([view.map_hash,data.layout.get("entrance")])
 	if next_signature!=signature:
 		signature=next_signature
@@ -439,6 +516,7 @@ func sync(view,data: Dictionary) -> void:
 	if visiting:_visit(view,data,visit,elapsed)
 	_sync_training(view,drills)
 	var seen:={}
+	_queue(view,line,int(data.get("serverTime",0)),seen)
 	var waiting:=0
 	var arrivals:=0
 	for party in data.get("parties",[]):
@@ -454,6 +532,15 @@ func sync(view,data: Dictionary) -> void:
 				guests[id].friend_table=visitor=="friend"
 				arrivals+=1
 			var g: Dictionary=guests[id]
+			if g.get("queued"):
+				_leave_line(g)
+				g.path=[line_head]
+				g.history=[street-along*6.,street]
+				g.wait=Vector3.ZERO
+				g.friend_table=visitor=="friend"
+				if visitor=="friend" and i==0:
+					g.special="friend"
+					_visitor_tag(view,g)
 			if g.table.is_empty():
 				if tables.has(table) and i<tables[table].entry.seats.size():
 					_book(view,g,table)
@@ -467,6 +554,7 @@ func sync(view,data: Dictionary) -> void:
 	for id in guests:
 		var g: Dictionary=guests[id]
 		if seen.has(id) or g.leaving:continue
+		if g.get("queued"):_leave_line(g)
 		g.leaving=true
 		g.path=g.history.duplicate()
 		g.path.reverse()
@@ -545,5 +633,10 @@ func animate(view,delta: float) -> void:
 		elif g.leaving:
 			_remove(g)
 			guests.erase(id)
-		else:actor.pose(0,0.,1.,sin(g.clock*2.2))
+		else:
+			actor.pose(0,0.,1.,sin(g.clock*2.2))
+			if g.get("queued"):
+				var looking:=inside*.52-along
+				actor.rotation.y=lerp_angle(actor.rotation.y,atan2(looking.x,looking.z),1.-exp(-delta*6.))
+				actor.orient("Head",Basis(Vector3.UP,.32*sin(g.clock*.8)))
 	_place_visitors(view)

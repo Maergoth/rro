@@ -68,7 +68,8 @@ export function assessAction(db:Database,task:Ticket,worker:string,context:Recor
       AND json_extract(context_json,'$.plate') IS NOT NULL
       AND json_extract(context_json,'$.calledAt') IS ?
       AND COALESCE(json_extract(context_json,'$.course'),1)=?
-      ORDER BY json_extract(context_json,'$.plate')`).all(task.party_id,Number(context.calledAt)||null,Number(context.course)||1);
+      AND COALESCE(json_extract(context_json,'$.recook'),0)=?
+      ORDER BY json_extract(context_json,'$.plate')`).all(task.party_id,Number(context.calledAt)||null,Number(context.course)||1,Number(!!context.recook));
     for(const p of cooked)plates.push(Math.round((inspection+Number(p.score_total)/Number(p.action_count))/2));
   }
   const step=kind==="sear"?meal?.heat[history.length-1]:null;

@@ -2,7 +2,7 @@ extends "res://scripts/practice.gd"
 ## Choose a pairing from this restaurant. Reuse live stations in a table drill.
 const Art=preload("res://scripts/menu_editor.gd")
 const STAGES={"order":"Server","prep":"Cook","sear":"Cook","inspect":"Chef","pour":"Server","tray":"Server"}
-const SHORT={"order":"Order","prep":"Prep","sear":"Grill","inspect":"Plate","pour":"Mix drink","tray":"Tray"}
+const SHORT={"order":"Order","prep":"Prep","sear":"Grill","inspect":"Plate","pour":"Make a drink","tray":"Tray"}
 var restaurant: String
 var catalog: Dictionary={}
 var cards: Dictionary={}
@@ -19,7 +19,7 @@ func setup_menu(host,house: String,venue: String) -> void:
 	ui.mark(panel,43,32,65,"chef",LIME,INK)
 	heading=ui.label(panel,Rect2(126,21,646,60),"Menu training",36,INK,860)
 	show_status()
-	back=ui.button(panel,Rect2(811,36,221,57),"Training",leave,PALE,INK,18)
+	back=ui.button(panel,Rect2(811,20,221,57),"Training",leave,PALE,INK,18)
 	caption=ui.label(panel,Rect2(61,125,961,65),"Reading today's menu…",20,MID,660,CENTER)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note=ui.label(panel,Rect2(61,665,952,85),"",18,GREEN,730,CENTER)
@@ -94,8 +94,10 @@ func menu() -> void:
 				art.scale=Vector2(.60,.60)
 			art.mouse_filter=Control.MOUSE_FILTER_IGNORE
 			if is_main:
-				ui.label(tile,Rect2(94,15,span-110,39),entry.label,19,INK,830)
-				ui.label(tile,Rect2(94,53,span-110,35),entry.difficulty+"   ·   "+("2 courses" if entry.courses>1 else entry.side),16,GREEN,680)
+				ui.label(tile,Rect2(94,8,span-110,32),entry.label,19,INK,830)
+				ui.label(tile,Rect2(94,39,span-110,28),entry.difficulty+"   ·   "+("2 courses" if entry.courses>1 else entry.side),16,MID,680)
+				ui.label(tile,Rect2(94,67,span-110,30),Art.Target.card(entry),16,GREEN,820)
+				tile.tooltip_text=Art.Target.hint(entry)
 			else:
 				ui.label(tile,Rect2(2,51,span-16,26),entry.label,18,INK,820,CENTER)
 				ui.label(tile,Rect2(2,77,span-16,23),"%s  ·  %d pour%s"%[entry.difficulty,entry.steps,"" if entry.steps==1 else "s"],14,GREEN,680,CENTER)
@@ -136,6 +138,9 @@ func select(field: String,id: String) -> void:
 	if not course_switch.visible:selection.course=1
 	course_switch.text="View course %d"%(3-int(selection.course))
 	if selection.course==2:dish=dish.secondCourse
+	if dish.get("targetSeconds"):
+		var start:="the first course arrives" if selection.course==2 else "the order reaches the kitchen"
+		caption.text="Serve within %ds after %s. Late meals hurt reviews.\nPick a station to practice. Food loses quality while it sits under the lamp."%[dish.targetSeconds,start]
 	var layers:=PackedStringArray()
 	for ingredient in dish.garnish:layers.append(catalog.ingredients[int(ingredient)])
 	pairing.text=("Course %d   "%selection.course if course_switch.visible else "")+dish.cut+"   ·   "+dish.crust+"   ·   "+dish.side+("" if course_switch.visible else "     "+" › ".join(layers))

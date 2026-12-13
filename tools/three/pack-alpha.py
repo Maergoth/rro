@@ -78,8 +78,15 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
                  "tools/three/check-render-scale.gd","tools/three/check-lighting.gd","tools/three/expand-region.mjs"):
         z.write(item,base+item)
     z.write("output/pdf/RRO-Game-Design.pdf",base+"Game design.pdf")
-    for doc in ["CAREER","ACTIVITIES","ARCHITECTURE","design/RESTAURANT_FLOW","design/SERVICE_RECOVERY","design/SERVICE","design/CAMPAIGN"]:
+    for doc in ["CAREER","ACTIVITIES","ARCHITECTURE","design/RESTAURANT_FLOW","design/SERVICE_RECOVERY","design/SERVICE","design/CAMPAIGN",
+                "playtests/ROLE-AUDIT","playtests/ACTIVITY-COVERAGE","playtests/LEADERSHIP-AUDIT",
+                "playtests/KITCHEN-AUDIT","playtests/FRONT-OF-HOUSE-AUDIT"]:
         z.write("docs/"+doc+".md",base+"docs/"+doc+".md")
+    for shot in ["host-turnover","manager-call","recovery","pass-progress","pass-queue",
+                 "recipe-target-menu","recipe-target-training","recipe-target-receipt",
+                 "npc-prep","npc-service","opening-line","opening-admission","district-details","district-jobs"]:
+        path="artwork/review/career-"+shot+".png"
+        z.write(path,base+path)
     z.write("THIRD_PARTY_NOTICES.md",base+"THIRD_PARTY_NOTICES.md")
     z.write(node,base+"bin/node.exe")
     z.write(godot,base+"bin/godot.exe")
@@ -132,7 +139,17 @@ Search Build & furnish, then click or drag a card onto the 3D floor. R turns
 the preview. Esc cancels. Click furniture to move, sell or repair it.
 Choose Floors to drag a rectangle or Walls to draw along the grid.
 Focus restaurant zooms in. Middle-drag pans. Q and E rotate. Home resets.
+Find work shows one or two vacancies per NPC house before hires. Earn 200
+job XP and 80% average quality on up to ten recent matching tickets here
+to unlock other duties. Player-owned restaurants allow flexible duties.
+Clocking in at an inactive restaurant starts a full shift with five minutes
+of prep. Watch the line outside. The first two can enter at 5:00, the next
+three at 5:10. Joining a crew already in service keeps its clock.
+NPC coworkers always cover at NPC restaurants. In player restaurants the
+owner can switch cover on or off at clock-in or during prep.
 Group up holds a ready seat for ten minutes. Only the owner signs for the loan.
+Owners can pick a floor job and still manage the business. Managers can select
+a waiting ticket and choose Call for help. Teammates have 20 seconds to respond.
 You can cover any duty. Five table drink tickets earn 100 Drinks XP.
 Steady Pour lets you release a little early or late. Deep Scrub makes each
 sponge pass wider. Drag over all the spots on plates or spills in any order.
@@ -210,6 +227,9 @@ Higher ratings attract bigger spenders. Groups that can't afford a main
 and a drink can try another restaurant. Ingredient costs come out automatically.
 Soda takes one pour. The Sunset cocktail needs three precise measures.
 Flip a burger, baste a steak or stir onions for the two-course steak duo.
+Check recipe cards for the delivery target. On the pass, watch the oldest plate.
+After twelve seconds the food starts losing quality. Each diner can send a plate
+back once. A remake needs fresh ingredients and keeps the original deadline.
 Order more calls a server. A visitor may order again after each
 delivery until the check. Anyone who notices the call can cover it.
 Click a table or Kitchen to walk over, or use WASD and press F nearby.
@@ -246,7 +266,7 @@ judge the crust. Ticket Watch warns a Chef when kitchen tickets are nearly due.
 Visitors can also buy challenges. If doubles are allowed they can use both
 slots for two specials or two tastings. Reviews are automatic.
 Managers can choose Guest care and preview an offer before authorizing it.
-See docs/design/RESTAURANT_FLOW.md and SERVICE_RECOVERY.md for the research.
+See docs/playtests/ROLE-AUDIT.md for tested decisions and suggested challenges.
 Run Play.cmd again on this PC for the next local profile in the same world.
 The default world is local. For a separately hosted Career server, put its
 origin in world.cfg beside Play.cmd and use a server account. All friends need

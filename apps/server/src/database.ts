@@ -328,6 +328,7 @@ CREATE TABLE IF NOT EXISTS restaurants (
   build_height INTEGER NOT NULL DEFAULT 16,
   generation INTEGER NOT NULL DEFAULT 1,
   is_npc INTEGER NOT NULL DEFAULT 1,
+  npc_staff INTEGER NOT NULL DEFAULT 1 CHECK(npc_staff IN (0,1)),
   opened_at INTEGER NOT NULL,
   closed_at INTEGER
 );
@@ -585,6 +586,26 @@ CREATE TABLE IF NOT EXISTS employments (
   UNIQUE(character_id, restaurant_id)
 );
 
+CREATE TABLE IF NOT EXISTS npc_job_reviews (
+  employment_id TEXT NOT NULL REFERENCES employments(id) ON DELETE CASCADE,
+  task_id TEXT NOT NULL PRIMARY KEY,
+  xp INTEGER NOT NULL,
+  quality INTEGER NOT NULL,
+  finished_at INTEGER NOT NULL,
+  promoted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS npc_job_recent ON npc_job_reviews(employment_id,finished_at DESC);
+
+CREATE TABLE IF NOT EXISTS opening_line (
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  id TEXT PRIMARY KEY,
+  size INTEGER NOT NULL,
+  arrived_at INTEGER NOT NULL,
+  admit_at INTEGER NOT NULL,
+  admitted_at INTEGER,
+  UNIQUE (shift_id,arrived_at)
+);
+
 CREATE TABLE IF NOT EXISTS duty_slots (
   id TEXT PRIMARY KEY,
   service_shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
@@ -665,6 +686,14 @@ CREATE TABLE IF NOT EXISTS parties (
 );
 
 CREATE INDEX IF NOT EXISTS market_visits ON parties(party_kind,created_at,service_shift_id);
+
+CREATE TABLE IF NOT EXISTS market_estimates (
+  restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
+  region_id TEXT NOT NULL REFERENCES regions(id),
+  wave_start INTEGER NOT NULL,
+  covers INTEGER NOT NULL CHECK(covers>0)
+);
+CREATE INDEX IF NOT EXISTS market_estimates_wave ON market_estimates(region_id,wave_start);
 
 CREATE TABLE IF NOT EXISTS party_tables (
   party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
@@ -1105,6 +1134,8 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
     db.exec("ALTER TABLE restaurants ADD COLUMN friend_bonus_bp INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurants') WHERE name='inspection_warning_until'").get())
     db.exec("ALTER TABLE restaurants ADD COLUMN inspection_warning_until INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurants') WHERE name='npc_staff'").get())
+    db.exec("ALTER TABLE restaurants ADD COLUMN npc_staff INTEGER NOT NULL DEFAULT 1 CHECK(npc_staff IN (0,1))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('parties') WHERE name='special_guest'").get())
     db.exec("ALTER TABLE parties ADD COLUMN special_guest TEXT NOT NULL DEFAULT 'regular' CHECK(special_guest IN ('regular','critic','friend'))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('parties') WHERE name='unbussed_covers'").get())

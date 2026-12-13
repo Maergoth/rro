@@ -78,7 +78,7 @@ def page(section,title,code,level=1):
     rect(44,50,524,1,sand)
     txt(44,93,title,"Title",23,ink,524)
     rect(44,745,524,1,sand)
-    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  09","Bold",9,muted)
+    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  10","Bold",9,muted)
     txt(417,765,"CONTENTS","Bold",9,green)
     c.linkRect("", "p2", (410,18,480,42),relative=0,thickness=0)
     txt(528,766,"%03d"%c.getPageNumber(),"Bold",12,ink)
@@ -154,7 +154,7 @@ c.bookmarkPage("p1")
 c.addOutlineEntry("Rush & Revenue Online","p1",0)
 rect(0,0,W,H,ink)
 rect(43,46,62,5,gold)
-txt(43,79,"DESIGN     /     09                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
+txt(43,79,"DESIGN     /     10                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
 txt(40,156,"Rush & Revenue","Title",50,cream)
 txt(44,199,"ONLINE","Bold",21,gold)
 para(44,235,"A team war game disguised as a restaurant simulator. Hold a base, compete for a finite crowd and send players to rival restaurants. Every shift changes what the crew can do next.",516,17,"Text",paper,1.22)
@@ -162,30 +162,29 @@ photo("career-start",0,333,612,345)
 txt(44,711,"34 SYSTEM CONTRACTS     /     89 ACTIVITIES     /     47 TEST CASES","Bold",12,gold)
 txt(44,747,"Career identifies playable rules. Build identifies proposed mechanics.","Text",12,cream)
 c.showPage()
-page("Design 09","Implementation index","Start here",0)
+page("Design 10","Implementation index","Start here",0)
 y=para(44,117,"Start with the regional campaign. Career describes current play. Build identifies proposed mechanics. Each contract names a decision, the state it changes and a test.",524,12.7)+20
 txt(44,y,"SYSTEMS     /     TWO PER PAGE","Bold",10,green)
 txt(314,y,"MARKET AND DUTY TABLES","Bold",10,green)
-for i,title in enumerate(chapters):link(44,y+25+i*20,i+3+len(briefs),title)
+for i,title in enumerate(chapters):link(44,y+23+i*16.1,i+3+len(briefs),title)
 link(314,y+25,20+len(briefs),"Region and license matrix")
-for i,(num,role,_) in enumerate(plan):link(314,y+48+i*20,num,role["label"])
-y+=202
+for i,(num,role,_) in enumerate(plan):link(314,y+43+i*17,num,role["label"])
+y+=176
 txt(314,y,"THE REGIONAL CAMPAIGN","Bold",10,green)
 for i,brief in enumerate(briefs):
-    link(314,y+26+i*21,i+3,brief[0].split(" | ")[1])
-para(315,y+111,"C01 defines the strategic loop. C02 and C03 trace a contested arrival and a paid visit. C04 turns the next design questions into two-crew tests.",237,11.6,"Text",muted)
+    link(314,y+23+i*17,i+3,brief[0].split(" | ")[1])
 appendix=["Career walkthrough","Active ability examples","Owner calendar","A day on the floor",
     "Last call and the relief crew","Restaurant flow experiments","Set the menu","Service recovery",
     "Compete as a guest","Repeat orders and table calls","Read the kitchen","Check in person or step away",
     "Shared burners","Graphics and display","Who clicked first?","One wallet, separate workers",
     "Build from the lot","Learn the house menu","Shift and hourly offers","Limited editions",
     "Compete for tips","Shop off the clock","Choose the local service window","Prep and training shifts","Read a cut and wind the timer","Order and select protein","Portion a whole cut","Prep for the rush","Clock in and cover","Recognize a matching set","Examine a teammate","Stock the first service","From the host to the check",
-    "Set the last seating","Share the floor","Choose a dish load","Handle a surprise inspection","Seats and guest expectations","Friends and food critics"]
+    "Set the last seating","Share the floor","Choose a dish load","Handle a surprise inspection","Seats and guest expectations","Friends and food critics","Pass time and remakes","Working owners and managers","First day at an NPC shop","A crew that can cover"]
 # Pages 55 and 56 continue the walkthrough.
-rect(44,534,524,1,sand)
+rect(44,462,524,1,sand)
 for i,title in enumerate(appendix):
-    link(44+(i%2)*270,544+(i//2)*10.1,54 if i==0 else i+56,title)
-end(733)
+    link(44+(i%2)*270,480+(i//2)*12.1,54 if i==0 else i+56,title)
+end(735)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
     [("Pool","75 diners"),("Equal draw","25.0% each"),("Improved house","37.2% target"),("Other houses","20.9% each")],
@@ -341,7 +340,7 @@ for title,owner,detail,test in [
     "Carry a dish icon, seat reference and requested change from the order through cooking, inspection, tray and payment. Bind each to the party ID. A rival request competes for attention without advancing dinner.",
     "Give two parties the same table label. Hand off one tray after step one. Finish the rival task. Verify both orders retain their own dish, step and review."),
     ("Call for help at the deadline","Manager",
-    "Rank live deadlines in Direct the rush. A good Call for help highlights one ticket for the crew. Clicking it previews the job. A helper must choose Start cover. Clear the suggestion if the task changes hands.",
+    "On Manager duty, select an open ticket and use Call for help. For 20 seconds a free teammate can preview it and choose Start cover. A claim clears the request. The lineup drill teaches station roles separately.",
     "Two helpers respond together. One claim wins. The other helper stays free. Neither the deadline nor the other station’s current step changes.")]:
     y=heading(44,y,title,owner)
     y=para(44,y,detail,524,11.8)+10
@@ -355,7 +354,7 @@ for title,shot,intro,parts,fixture in [
     "Two onion steak duos cost $40 in supplies. Two clean plates earn $50. Losing one sale changes the net from +$10 to −$15. Changing tomorrow’s menu cannot change today’s seated orders."),
     ("When a table goes wrong","career-recovery","A table gives up to two points of praise per ticket. Every full second past due costs two. A manager can protect the review before the guests leave.",[
     ("One consequence per mistake","Use the largest loss from poor quality, misses or delay. Multiply it by 1.5 for orders from $8 or 2 from $18. Round up and cap at 18. Praise caps at four per dimension. Use the examples in docs/design/SERVICE_RECOVERY.md."),
-    ("One offer per party","Preview an apology, a complimentary dish or a partial comp. Restore up to half of one net loss, rounded down. Confirm before debiting the treasury. The offer never restores a lost sale.")],
+    ("One offer per party","Preview an apology, a house credit or a partial comp. Restore up to half of one net loss, rounded down. Confirm before debiting the treasury. The offer never restores a lost sale.")],
     "Outside rush hours 3.0 drops 4.00 to 3.85 and 5.0 raises it to 4.05. One $30 comp can erase the $26.31 operating surplus in the worked 36-cover example."),
     ("Compete as a guest","career-pair","Pick a request, intensity and target. If doubles are enabled, spend both slots on two new specials or tastings. Staff earn each sale separately.",[
     ("Test of execution","Base windows are 9, 7 and 5 seconds for Light, Focused and Expert. Subtract 0.75 seconds at $8 or 1.5 at $18. Price uses the base order, excluding the visitor’s markup. The minimum is 3.5 seconds."),
@@ -518,10 +517,10 @@ for i,fields in enumerate([["Guests needed","Focused service","Dinner rush"],["Q
     y=row(y,fields,col,widths,1 if i==0 else 2 if i==2 else 0)
 end(check(y+14,"At quality 90 both can cover principal by 60 guests. For a mixed service with two of eight guests arriving during dinner, add $1.25 to $100 in base sales."))
 page("Career systems","Prep and training shifts","Playable",0)
-y=para(44,111,"The first five minutes of a player-run shift belong to the crew. Borrow tools, check the roster and try a station before guests arrive.",524,12.4,"Bold",green)+10
+y=para(44,111,"The first five minutes of a new work shift belong to the crew. Borrow tools, check the roster and try a station before guests arrive.",524,12.4,"Bold",green)+10
 y=photo("career-training-service",44,y,524,295)+15
 for name,detail in [
-    ("Before the doors open","The server admits guests at minute five. During prep the owner or an on-duty manager can confirm Training only on a one-hour booking. NPC restaurants already serve guests."),
+    ("Before the doors open","The server admits guests at minute five. During prep the owner or an on-duty manager can confirm Training only on a one-hour booking. NPC employers give the first worker the same prep period."),
     ("Give up an hour of sales","Once per restaurant per New York calendar month, keep the doors shut for that hour. Use the start date. Charge normal overhead. No guests, tips, tickets, sales or loot."),
     ("Double one level of character XP","Each worker’s first passing drill per shift refills rested XP to 1,000. Match base ticket XP until empty. Carry the balance forward. Skill XP, role XP, commute and defense bonuses stay unchanged.")]:
     txt(44,y,name,"Bold",12,green)
@@ -610,7 +609,27 @@ for title,shot,intro,parts,fixture in [
       ["Win over a critic","Critics take 2% of NPC bookings. Food counts for 60% of their review. At 4.2 stars or above, add 0.20 reputation above the better of the old and new ratings. Add 0.13 during dinner. Cap at five."],
       ["Earn repeat visits","Friends start at 1%. Each extraordinarily happy regular or critic adds 0.1 percentage points, up to 10%. A 4.7-star review qualifies everyone. At 4.4, only diners with the lowest expectations qualify."],
       ["Catch a break","A friend orders a real meal, tips 30%, leaves at least 4.5 stars and creates no mess. Friends cannot raise their own odds."]],
-      "Reconnect during payment. Verify the critic has ordinary clothes and tickets. Finish the visit and check the review names the original table. Reconnect again and check the rating only moved once."]]:
+      "Reconnect during payment. Verify the critic has ordinary clothes and tickets. Finish the visit and check the review names the original table. Reconnect again and check the rating only moved once."],
+    ["Pass time and remakes","career-pass-progress","The table cares how long it waited. Each plate also loses quality while it waits for the rest of the order. The pass shows both risks.",[
+      ["Read the recipe card","Serve a burger in 45 seconds, a butter-basted steak in 65 or the onion steak in 85. The tomato course gets 35 seconds from the first delivery. An extra order gets its own target."],
+      ["Coordinate the pans","The first twelve seconds off heat are free. A plate then loses up to 30 quality points over twice its cooking time. Hover to see each plate. Use the oldest time to decide what to carry first."],
+      ["Handle a return","Guest standards, cooking time and execution set the threshold. Only exceptionally demanding guests return good food quickly. Replace only the returned plate once, using unreserved stock. Keep the original order time."]],
+      "Hold two burgers for 17 seconds. Give one diner high standards. Verify that only one patty is replaced, the extra wait counts once and the party gets one check and one review."],
+    ["Working owners and managers","career-manager-call","An owner can take a floor job while running the business. A Manager can call for help with a live ticket without moving anybody off their station.",[
+      ["Pick a duty","Choose an open job or stay at the desk. Working the floor keeps control of the menu, purchases and seating. Matching tasks earn 10% extra character XP. The owner milestone counts time across jobs."],
+      ["Ask for cover","Highlight a waiting ticket and choose Call for help. A teammate can preview and accept for 20 seconds. Cancel or redirect the call when another table needs help. The first valid claim wins."],
+      ["Protect the till","Guest care offers a free apology, a $12 house credit and a $30 partial comp. Each table gets one recovery. Reject the purchase if its effect changed or a cheaper choice would help just as much."]],
+      "Have the owner work Cook. Request help at the door. Change the complaint while the Manager previews a credit. Verify the old offer spends nothing and a fresh confirmation charges the house once."],
+    ["First day at an NPC shop","career-district-jobs","Choose a building on the district map. An NPC employer posts one or two jobs. After each hire, that opening disappears.",[
+      ["Take the posted job","Look for Server, Cook, Dishwasher or Host / Busser. If someone beats you to a job, refresh the vacancies. A player-owned house can assign any available employee duty."],
+      ["Earn a promotion","Earn 200 job XP here and average 80% quality over the latest ten matching tickets. Use all available tickets if fewer than ten. Cover still helps the team. Only work on your hired duty counts toward promotion."],
+      ["Change stations","Once promoted, clock in to any available employee duty here, including Chef and Manager. A new employer keeps its own record. Quitting and rejoining the same shop preserves your progress."]],
+      "Apply for a filled job. Verify no hire. Take an open job. Reach 200 job XP at 79% quality. Stay locked until the average reaches 80%. Change duties and verify the promotion sticks."],
+    ["A crew that can cover","career-npc-prep","Starting work in an idle restaurant gives the crew a full booking. The first five minutes belong to prep. Guests wait outside until the doors open.",[
+      ["Watch the door","Two diners line up first. Three more arrive at minute three. The groups can enter at 5:00 and 5:10 if there is room, food and demand. A new worker joining an active shift shares its clock."],
+      ["Choose staffing","NPC employers always cover empty positions. Player owners can switch helpers off before service. Experienced coworkers anticipate deadlines and can manage two burners. Their quality tops out at 92%."],
+      ["Compete for guests","Idle rivals near an active restaurant take a share of the district’s demand without running full shifts. An idle NPC venue can switch to live service when a visitor arrives."]],
+      "Advance 13 minutes in an empty world. Check for zero active shifts. Start work and check the full hour. At 4:59 all five guests are outside. At 5:00 the first pair reaches the host."]]:
     page("Crew and kitchen",title,"Playable",0)
     y=para(44,111,intro,524,12.4,"Bold",green)+10
     y=photo(shot,44,y,524,295)+15

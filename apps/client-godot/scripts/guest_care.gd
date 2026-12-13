@@ -20,6 +20,7 @@ var current: Dictionary={}
 var selected: Dictionary={}
 var version:=""
 var command:=""
+var notice:=""
 
 func setup(host) -> void:
 	game=host
@@ -50,6 +51,7 @@ func affected() -> Array:
 
 func next() -> void:
 	if command!="":return
+	notice=""
 	var list:=affected()
 	if list.is_empty():close();return
 	var index:=list.find_custom(func(p):return p.id==current.get("id"))
@@ -97,10 +99,11 @@ func refresh() -> void:
 		UI.text(b,Rect2(6,18,251,42),offer.label,20,INK,820,CENTER)
 		UI.text(b,Rect2(6,62,251,37),value,18,MID,650,CENTER)
 		UI.text(b,Rect2(6,100,251,38),gain,18,SEA if not b.disabled else MID,760,CENTER)
-	explanation.text="Choose a response to preview its effect. The original mistake stays on the review."
+	explanation.text=notice if not notice.is_empty() else "Choose a response to preview its effect. The original mistake stays on the review."
 
 func preview(offer: Dictionary) -> void:
 	if command!="":return
+	notice=""
 	selected=offer
 	for key in options:
 		var fill:=MINT if key==offer.id else PALE
@@ -113,7 +116,15 @@ func send() -> void:
 	if selected.is_empty() or command!="":return
 	confirm.disabled=true
 	confirm.text="Sending offer…"
-	command=game.realtime.send_command("manager.recover",game.current_shift_id,{"partyId":current.id,"choice":selected.id})
+	command=game.realtime.send_command("manager.recover",game.current_shift_id,{
+		"partyId":current.id,"choice":selected.id,
+		"preview":{"dimension":current.recovery.dimension,"offset":selected.offset,"costCents":selected.costCents}})
+
+func reject_offer(message: String) -> void:
+	command=""
+	notice=message
+	version=""
+	refresh()
 
 func close() -> void:
 	if is_instance_valid(game.current_floor):game.current_floor.set_process(true)

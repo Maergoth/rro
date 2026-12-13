@@ -59,7 +59,7 @@ process.on("unhandledRejection", (error) => {
 server.listen(config.port, config.host, () => {
   writeFileSync(pidPath, String(process.pid), "utf8");
   writeFileSync(controlTokenPath, controlToken, { encoding: "utf8", mode: 0o600 });
-  live.start(config.autoOpenNpcShifts);
+  live.start(config.estimateNpcRivals);
   console.log(`Rush & Revenue Online V1 server listening at http://${config.host}:${config.port}`);
   console.log(`Protocol ${registry.manifest.protocol}; content ${registry.manifest.contentHash.slice(0, 12)}; database ${databasePath}`);
 });

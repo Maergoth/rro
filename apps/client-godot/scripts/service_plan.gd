@@ -7,6 +7,7 @@ const GOLD:=Color("ffd293")
 signal schedule(minutes: int)
 var figures:={}
 var options:={}
+var staff_button
 
 func _ready() -> void:
 	name="ServicePlan"
@@ -30,6 +31,14 @@ func _ready() -> void:
 		b.name="Stop%d"%minutes
 		b.custom_minimum_size=Vector2(83,29)
 		options[minutes]=b
+	staff_button=preload("res://scripts/npc_staff_switch.gd").new()
+	staff_button.custom_minimum_size=Vector2(157,34)
+	add_child(staff_button)
+
+func staffing(host,restaurant: Dictionary,proprietor: bool,in_prep: bool) -> void:
+	staff_button.visible=not restaurant.get("isNpc",false) and restaurant.has("npcStaffEnabled")
+	if staff_button.visible:
+		staff_button.configure(host,restaurant.id,{"enabled":restaurant.npcStaffEnabled,"locked":not in_prep},proprietor)
 
 func _money(cents: int) -> String:
 	return ("−" if cents<0 else "")+"$%.2f"%(absi(cents)/100.)
@@ -49,10 +58,12 @@ func refresh(balance: Dictionary,minutes: int,paused: bool,busy: bool) -> void:
 		if balance.cleaningCents!=balance.baseCleaningCents:
 			cleaning+="   →   "+_money(balance.cleaningCents)+" after inspection"
 		cleaning+="\nPaid cleaning removes 80% of remaining dirt at close. Overtime and relief are separate."
-	_amount("Service costs",_money(balance.costCents+balance.prepaidCents),
+	var care:=int(balance.get("recoveryCents",0))
+	if care>0:cleaning+="\nGuest care   "+_money(care)+" already paid at the table."
+	_amount("Service costs",_money(balance.costCents+balance.prepaidCents+care),
 		"Includes the full shift’s operating costs and %s in ingredients already paid for."%_money(balance.prepaidCents)+cleaning)
 	_amount("Shift result",_money(result),
-		"Sales less service costs, before loan payments. Finish in profit with paying guests and work at least half the shift as Owner to earn 10 Owner Fundamentals XP.",
+		"Sales less service costs, before loan payments. The restaurant owner earns 10 Owner Fundamentals XP for a profitable shift with paying guests if they worked at least half the shift in any job.",
 		MINT if result>0 else GOLD)
 	_amount("Est. closing cash",_money(balance.cashAfterCents),
 		"With current sales, %s on hand and %s due on the loan. Future sales and overtime can change this."%[_money(balance.cashCents),_money(balance.loanCents)],

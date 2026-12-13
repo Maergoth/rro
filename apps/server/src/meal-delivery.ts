@@ -1,0 +1,93 @@
+import {newId} from "./database.js";
+import {courseDish} from "./menu.js";
+import {lampPenalty,mealTargetMs,needsRefire,originalCookMs,recipeTime} from "./plate-timing.js";
+import {availableMains} from "./protein-stock.js";
+import type {Database} from "./types.js";
+
+type Context=Record<string,unknown>;
+interface Ticket {id:string;party_id:string;service_shift_id:string;activity_id:string}
+
+// The promise starts when the kitchen receives a course. Do not use the
+// party's seating time, the reorder call or an individual worker's deadline.
+export function startMeal(menuId:unknown,course:unknown,orderedAt:number){
+  return {orderedAt,targetSeconds:mealTargetMs(menuId,course)/1000};
+}
+
+export function carryMeal(c:Context){
+  if(typeof c.orderedAt!=="number")return {};
+  return {orderedAt:c.orderedAt,targetSeconds:c.targetSeconds,
+    ...(c.recook?{recook:true,replacing:c.replacing,priorLateSeconds:c.priorLateSeconds}:{})};
+}
+
+export function recordHeat(db:Database,task:Ticket,context:Context){
+  const duration=originalCookMs({...task,owner_role_id:"cook",phase_index:0},context);
+  db.prepare("UPDATE service_tasks SET context_json=json_set(context_json,'$.originalCookMs',?) WHERE id=?")
+    .run(duration,task.id);
+}
+
+// Run inside the delivery transaction. A return is a decision by the diner
+// who received that plate. Only the result of that decision goes on the wire.
+export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
+  const {id,party_id:party,service_shift_id:shift}=task;
+  const group=db.prepare(`SELECT s.restaurant_id house,p.special_guest kind
+    FROM parties p JOIN service_shifts s ON s.id=p.service_shift_id WHERE p.id=?`).get(party)!;
+  const course=Number(context.course??1);
+  const quantity=Number(context.quantity??1);
+  const remade=context.recook===true;
+  const target=Number(context.targetSeconds)*1000;
+  const mealLateSeconds=Math.max(0,Math.floor((at-Number(context.orderedAt)-target)/1000));
+  const rows=db.prepare(`SELECT activity_id,completed_at,context_json,score_total,action_count FROM service_tasks
+    WHERE party_id=? AND activity_id IN ('cook-heat-control','chef-plate-inspection') AND state='completed'
+      AND json_extract(context_json,'$.guestChallenge') IS NULL
+      AND json_extract(context_json,'$.calledAt') IS ?
+      AND COALESCE(json_extract(context_json,'$.course'),1)=?
+      AND COALESCE(json_extract(context_json,'$.recook'),0)=?
+    ORDER BY rowid`).all(party,context.calledAt==null?null:Number(context.calledAt),course,Number(remade));
+  const diners=db.prepare("SELECT standards FROM guest_standards WHERE party_id=? ORDER BY seat").all(party);
+  const returned:number[]=[];
+  let loss=0;
+  const latest=new Map<number,(typeof rows)[number]>();
+  let inspection:number|undefined;
+  for(const row of rows){
+    if(row.activity_id==="chef-plate-inspection"){
+      if(row.action_count)inspection=Number(row.score_total)/Number(row.action_count);
+    }else latest.set(Number(JSON.parse(String(row.context_json)).plate??1),row);
+  }
+  for(const row of latest.values()){
+    const plate=JSON.parse(String(row.context_json));
+    const seat=Number(plate.plate??1);
+    const original=(context.replacing as number[]|undefined)?.[seat-1]??seat;
+    // Player visits and legacy tickets without profiles use neutral standards.
+    const standards=Number(diners[(original-1)%Math.max(1,diners.length)]?.standards??50);
+    const age=Math.max(0,at-Number(row.completed_at??at));
+    const cook=Number(plate.originalCookMs??recipeTime(context.menuId,course).cookMs);
+    const quality=inspection!==undefined && row.action_count
+      ? Math.round((inspection+Number(row.score_total)/Number(row.action_count))/2) : 90;
+    loss+=lampPenalty(age,cook);
+    if(group.kind!=="friend" && needsRefire(age,cook,standards,quality))returned.push(original);
+  }
+  const lampLoss=Math.round(loss/Math.max(1,quantity));
+  // One replacement per plate. Never strand a table on sold-out food or
+  // divert a cut already promised to another guest. Tomato needs no meat.
+  let capacity=remade?0:returned.length;
+  if(capacity && courseDish(context.menuId,course)?.protein){
+    const free=availableMains(db,String(group.house),shift,true);
+    capacity=Math.min(capacity,free?.get(String(context.menuId))??0);
+  }
+  const replacing=returned.slice(0,capacity);
+  const returnedPlates=replacing.length,unavailablePlates=returned.length-returnedPlates;
+  const result={lampLoss,mealLateSeconds,returnedPlates,unavailablePlates};
+  db.prepare(`UPDATE service_tasks SET context_json=json_patch(context_json,?) WHERE id=?`)
+    .run(JSON.stringify({...result,sentBack:returnedPlates>0}),id);
+  const damage=Math.max(Math.ceil(lampLoss/2),unavailablePlates?16:0);
+  if(damage){
+    const fact=[`Food lost ${lampLoss} quality under the lamp`,
+      returnedPlates?`${returnedPlates} sent back`:"",unavailablePlates?"Replacement unavailable":""].filter(Boolean).join(" · ");
+    db.prepare(`INSERT INTO review_evidence(id,service_shift_id,party_id,dimension,delta,fact,created_at)
+      VALUES(?,?,?,'food',?,?,?)`).run(newId("evidence"),shift,party,-damage,fact,at);
+    db.prepare("UPDATE parties SET satisfaction=MAX(0,satisfaction-?) WHERE id=?").run(damage,party);
+  }
+  // Count each late second only once, including if the kitchen has to remake it.
+  const overdueMs=1000*Math.max(0,mealLateSeconds-Number(context.priorLateSeconds??0));
+  return {result,overdueMs,replacing};
+}

@@ -1,6 +1,7 @@
 extends Control
 ## The owner or working Chef edits a draft. The server snapshots each new table's order.
 const UI = preload("res://scripts/atlas_ui.gd")
+const Target = preload("res://scripts/recipe_target.gd")
 const INK := Color("103e5d")
 const SEA := Color("007c84")
 const MID := Color("45657b")
@@ -58,7 +59,8 @@ func setup(host, id: String, menu: Dictionary) -> void:
 	stock_button.tooltip_text = "Check portions, order meat and track deliveries. Your menu draft stays open."
 	cancel = UI.button(card, Rect2(1162, 36, 148, 50), "Cancel", close, 18)
 	UI.skin(cancel, INK, INK, Color("276485"), 25)
-	UI.text(card, Rect2(48,91,900,39), "Select what to offer. Percentages estimate how often guests will order each item.", 20, MID, 620)
+	UI.text(card, Rect2(48,86,900,29), "Choose what to offer. Percentages show how often guests may order each item.", 19, MID, 620)
+	UI.text(card, Rect2(48,113,900,27), "Serve each course within its target time. Guests rate late meals lower.", 17, SEA, 710)
 	for item in menu.choices:
 		var x:=48 + options.size()*304
 		var b:=UI.button(card,Rect2(x,147,288,210),"",_toggle_main.bind(item.id))
@@ -69,9 +71,12 @@ func setup(host, id: String, menu: Dictionary) -> void:
 		UI.place(b,plate,Rect2(94,6,100,100))
 		UI.text(b,Rect2(6,105,276,35),item.label,23,INK,830,CENTER)
 		var method: String={"house":"Grill","special":"Grill + baste","tasting":"3 steps + second course"}[item.id]
+		var target:=Target.card(item)
+		if target:method=target if item.has("secondCourse") else method+"   ·   "+target
 		UI.text(b,Rect2(6,139,276,28),method,17,MID,660,CENTER)
 		_designation(b,item,288,170)
 		b.tooltip_text=item.method+"\n"+_terms(item)
+		if target:b.tooltip_text+="\n"+Target.hint(item)
 	# Sort by preparation effort, preserving the server's stable recipe IDs.
 	var choices: Array=menu.drinkChoices.duplicate()
 	choices.sort_custom(func(left,right):return left.weight>right.weight)
