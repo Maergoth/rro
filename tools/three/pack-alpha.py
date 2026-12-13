@@ -39,6 +39,8 @@ def script(z,name,cmd,init=True):
 
 with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
     for name,pattern in [("apps/client-godot/assets","*.png"),("apps/client-godot/assets","*.svg"),
+                         ("apps/client-godot/assets/atlas","*.ttf"),("apps/client-godot/assets/atlas","*.txt"),
+                         ("apps/client-godot/assets/atlas","*.gdshader"),("apps/client-godot/assets/ui/atlas","*.png.import"),
                          ("apps/client-godot/scripts","*.gd"),("apps/client-godot/runtime3d","*.gd"),
                          ("apps/client-godot/runtime3d","*.json"),("apps/client-godot/runtime3d","*.bin"),
                          ("dist/server","*.js"),("packages/game-data","*.json"),("node_modules/ws","*")]:
@@ -48,6 +50,7 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
                  "tools/three/alpha.gd","tools/three/alpha.mjs","tools/three/try-restaurant.gd","tools/three/try-restaurant.mjs"):
         z.write(item,base+item)
     z.write("output/pdf/RRO-Game-Design.pdf",base+"Game design.pdf")
+    z.write("THIRD_PARTY_NOTICES.md",base+"THIRD_PARTY_NOTICES.md")
     z.write(node,base+"bin/node.exe")
     z.write(godot,base+"bin/godot.exe")
     script(z,"Play alpha","alpha.mjs")
@@ -58,7 +61,9 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
 
 Extract the entire Dinner Rush folder to a writable location.
 Open Play alpha.cmd. Keep its console open until service ends.
-The first launch imports artwork. Choose Server, Ready up, then Start service.
+The first launch imports artwork. Drag the globe, scroll to zoom, right-click to recenter.
+Select a country by land or flag. Click a label or region row to set the crew market.
+Choose Server, Ready up, then Start service. The info button explains the goals.
 Press Tab for a different ticket. Press Space to claim one.
 Press Space when the moving marker enters the target. Complete all three steps.
 Serve numbered tables to earn reviews. Aim for 3 tickets per worker at 70+ quality.

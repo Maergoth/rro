@@ -26,6 +26,12 @@ Copyright © 2011 Einar Otto Stangvik.
 Copyright © 2013 Arnout Kazemier and contributors.  
 Copyright © 2016 Luigi Pinca and contributors.
 
+## Atlas and type
+
+Made with [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/). The public-domain data includes [Natural Earth II with shaded relief and water](https://www.naturalearthdata.com/downloads/50m-raster-data/50m-natural-earth-2/), [Admin 0 countries](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/50m-admin-0-countries-2/) and [lakes](https://www.naturalearthdata.com/downloads/50m-physical-vectors/). The game adds colors, region hubs and gameplay values. The boundaries are for game navigation.
+
+[DM Sans](https://github.com/google/fonts/tree/main/ofl/dmsans) is copyright 2014 The DM Sans Project Authors. [Fraunces](https://github.com/google/fonts/tree/main/ofl/fraunces) is copyright 2018 The Fraunces Project Authors. Both are distributed under the SIL Open Font License 1.1. See [DM Sans terms](apps/client-godot/assets/atlas/DMSans-OFL.txt) and [Fraunces terms](apps/client-godot/assets/atlas/Fraunces-OFL.txt).
+
 ## Development-only components
 
 The GitHub source declares these tools; they are not embedded as game logic in the standalone server:

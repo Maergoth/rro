@@ -1,6 +1,8 @@
 class_name TaskPanel
 extends VBoxContainer
 
+const UI = preload("res://scripts/atlas_ui.gd")
+
 signal task_claim_requested(task_id: String)
 signal task_action_requested(task_id: String, action: String)
 
@@ -130,6 +132,7 @@ func refresh_queue() -> void:
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		if rehearsal:
 			var prefix: String=("RIVAL  " if task.rivalry else "")+str(table_names.get(task.partyId,"House"))
+			button.set_meta("ticket",task.id)
 			button.text="%s   /   %s\n%s   ·   %ds"%[prefix,task.label,"YOURS" if claimed_by==character_id else marker,due_seconds]
 			button.clip_text=true
 			button.add_theme_font_size_override("font_size",14)
@@ -146,12 +149,25 @@ func refresh_queue() -> void:
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		queue_box.add_child(empty)
 	title_label.text = "ROLE WORKBOARD  ·  %d OWNED" % owned_count
+	if rehearsal:
+		title_label.text = "Tickets   ·   %d in your role"%owned_count
+		highlight_ticket()
+
+func highlight_ticket() -> void:
+	for ticket in queue_box.get_children():
+		if not ticket is Button or not ticket.has_meta("ticket"):continue
+		var active: bool = ticket.get_meta("ticket")==selected_task.get("id")
+		var style := UI.box(Color("3c342b") if active else UI.TILE,UI.GOLD if active else UI.RULE)
+		style.set_content_margin_all(9)
+		ticket.add_theme_stylebox_override("normal",style)
+		ticket.add_theme_stylebox_override("hover",style)
 
 func select_task(task: Dictionary) -> void:
 	selected_task = task
 	var key:=str(task.id,task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("rivalry"))
 	if last_detail==key:return
 	last_detail=key
+	if rehearsal:highlight_ticket()
 	stage.band=task.get("timing",{})
 	var owner_role := str(task.get("ownerRoleId", ""))
 	var off_role := owner_role != current_role_id
@@ -175,6 +191,9 @@ func select_task(task: Dictionary) -> void:
 	if claimed_by.is_empty():
 		var claim := Button.new()
 		claim.text = "CLAIM TASK" if not off_role else "CLAIM (\u221218 off-role)"
+		if rehearsal:
+			claim.text = "Space   ·   Claim ticket" if not off_role else "Space   ·   Claim off-role (−18)"
+			UI.primary(claim)
 		claim.custom_minimum_size.y = 52
 		claim.add_theme_font_size_override("font_size", 18)
 		claim.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -193,6 +212,7 @@ func select_task(task: Dictionary) -> void:
 				button.add_theme_font_size_override("font_size",14)
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			button.add_theme_color_override("font_color", Color("f3e8c8") if index == 0 else Color("e68b7e"))
+			if rehearsal and index==0:UI.primary(button)
 			button.tooltip_text = "Controlled response" if index == 0 else "Faster/riskier response; failure can create incidents and review evidence."
 			button.pressed.connect(request_action.bind(str(task.get("id", "")), action))
 			action_box.add_child(button)

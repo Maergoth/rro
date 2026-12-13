@@ -12,8 +12,12 @@ test("client bindings preserve each rendered item and movement sends an explicit
   assert.match(taskPanel, /select_task\.bind\(task\.duplicate\(true\)\)/);
   assert.doesNotMatch(taskPanel, /pressed\.connect\(func\(\) -> void: select_task\(task\)\)/);
   assert.match(builder, /select_catalog\.bind\("object", item_id/);
-  assert.match(main, /set_home_region\.bind\(rid\)/);
-  assert.match(main, /open_region\.bind\(selected_region\)/);
+  const atlas = read("apps/client-godot/scripts/market_atlas.gd");
+  assert.match(atlas, /_career_select\.bind\(district\)/);
+  assert.match(atlas, /pick_region\.connect\(_career_select\)/);
+  assert.match(atlas, /action\.call\(career_region\)/);
+  assert.match(main, /if first_home:set_home_region\(region\.id\)/);
+  assert.match(main, /else:open_region\(region\)/);
   assert.match(main, /Visit live shift as a guest/);
   assert.match(main, /Become an owner/);
   assert.match(main, /navigate_to\(show_found_restaurant\)/);

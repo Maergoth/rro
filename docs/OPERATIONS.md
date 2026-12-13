@@ -17,6 +17,18 @@ For the persistent game, run `npm ci` and `npm run build` at the root, then `npm
 
 A full account shift currently runs four real hours. The long-term crew booking is a separate 60-minute design. Dinner Rush shares the actual server's task and review logic with a three-minute cutoff. The [rehearsal controller](../apps/server/src/rehearsal.ts) is injected only by [alpha.mjs](../tools/three/alpha.mjs) into its temporary local database. It sets jobs and grants a furnished house for the round. Never wire it into the persistent launcher. `run/alpha-port.txt` contains only a local port. Tokens stay in the child environment.
 
+## World atlas
+
+The lobby, first home, job browser and report share [market_atlas.gd](../apps/client-godot/scripts/market_atlas.gd). In the lobby, changing the country is a local preview. Only the captain can commit a regional change. This resets everyone's ready state. In career mode, previewing a region changes the supply breakdown. Confirming either sets the first home or opens job listings. A career player's saved region stays put when browsing jobs.
+
+The [globe](../apps/client-godot/scripts/world_globe.gd) renders a Godot SphereMesh with an orthographic camera inside an isolated transparent SubViewport. It redraws on movement, resizing or selection. Longitude increases east and latitude increases north. The [Earth shader](../apps/client-godot/assets/atlas/earth.gdshader) and inverse mouse projection use the same longitude seam. The red, green and blue channels of the lossless boundary texture store land, border and pick ID. Keep its import settings and numeric sampling. A JPEG or lossy GPU compression corrupts picking.
+
+The 13 pins are city anchors within broader gameplay regions. They represent Baltimore, Portland, New Orleans, Toronto, Vancouver, Mexico City, Cancún, London, Manchester, Paris, Marseille, Tokyo and Osaka. They do not define legal or economic boundaries. The server still owns region IDs, licenses, demand, prices and remaining guests. The old percentage coordinates in the world data are unused by this viewer.
+
+- To add a market in an existing country, match its game ID in `HUBS` and set longitude, latitude and the two label directions. Add new countries to the end of both `ORDER` and the compiler's `markets` array, then update the view, flag and tab layout. Check the packed index range before extending beyond seven countries.
+- The two 4096 × 2048 texture layers are checked in. Run `node tools/three/atlas.mjs` only to rebuild them. It downloads and verifies three pinned Natural Earth datasets into `run/atlas`. The game runs offline. Background Blender can rebuild the [editable reference](../artwork/source/RRO-Atlas.blend) with `blender --background --factory-startup --python-exit-code 1 --python tools/three/atlas_blender.py`. Save manual changes separately first. Its studio materials and 13 physical anchors use the same data. Godot handles live lighting, country highlights, pin visibility and label placement separately.
+- After staging, compiling and importing the client, use `node tools/three/alpha.mjs --test --render --atlas` to send real mouse events through the viewport. It selects each market by label, checks the inverse transform and occlusion, drags, zooms, recenters and captures the career views. Use `--test --render` for the service and retry flow. Captures are in `run/models`.
+
 ## Crew and competition
 
 - Each human takes one duty. Two slots each for Server, Cook and Host / Busser and one each for Dishwasher, Manager, Chef and Owner give ten working seats. The rehearsal can seat two visiting players too. Vacant roles use NPC service. A second open seat in a human-run role does not add another autonomous operator.

@@ -10,6 +10,8 @@ On Windows, extract the source, install Node 24+ and Godot 4.4.1 and open **[Pla
 
 ![Dinner Rush market, duties and ready check](artwork/review/alpha-lobby.png)
 
+**Explore the 3D Earth.** Drag to rotate, scroll to zoom and right-click to recenter. Click a playable country on the globe or use its flag. This previews its regions. The captain changes the shared market by clicking a map label or a row. Switching regions clears the crew’s ready checks. The **i** button opens the shift goals and the ready count opens the roster.
+
 1. Pick a country and region. Check demand, cost and competition. **Customize & shop** edits the worker. Try **Server** first. Solo players get NPC coverage. For another local client, open **[Join alpha.cmd](Join%20alpha.cmd)** on this PC while the lobby is open. Take a second duty or **Rival guest**.
 2. Everyone chooses **Ready up**. The captain starts the three-minute shift. Use **Tab** or click to choose a ticket. **Space** claims it. Press **Space** inside the marked band for each of three timed stages. Click a risk action to take a lower-scoring shortcut. Work on the numbered tables to advance a review. House tasks alone cannot settle a party.
 3. Aim for **three completed human tickets per working player in aggregate, at least 70 average quality and one reviewed party**. Roles include Host / Busser, Server, Cook, Chef, Dishwasher, Manager and Owner. **Crew & guests** shows duty coverage, arrivals already spent, current draw and the regional reset. An NPC visitor named Scout demonstrates a paid challenge when no player visits and its cooldown permits.
@@ -57,7 +59,9 @@ On Windows, extract the source, install Node 24+ and Godot 4.4.1 and open **[Pla
 
 ### Editable Blender sources
 
-The [six Blender projects](artwork/source) preserve the rebuilt model library, Fine contour rig and clothes, style studies, operations catalog, personal garage and land obstacles. The [source audit](tools/three/check-sources.py) opens each with auto-execution disabled and checks its dependencies. Procedural runtime poses and exports need the companion scripts. Keep manual edits in a separate file before rebuilding from recipes.
+The [seven Blender projects](artwork/source) preserve the rebuilt model library, Fine contour rig and clothes, style studies, operations catalog, personal garage, land obstacles and [Earth model](artwork/source/RRO-Atlas.blend). The [source audit](tools/three/check-sources.py) opens each with auto-execution disabled and checks its dependencies. Procedural runtime poses and exports need the companion scripts. Keep manual edits in a separate file before rebuilding from recipes.
+
+The [atlas handoff](docs/OPERATIONS.md#world-atlas) covers the Godot mesh, the [Natural Earth](https://www.naturalearthdata.com/) data, click targets and the Blender scene. The playable map also appears in career onboarding and [Find Work](artwork/review/atlas-jobs.png).
 
 ### Compare furniture and test interactions
 

@@ -52,7 +52,7 @@ if(join){
 }
 try{
   const run=(token,peer=false)=>spawn(process.env.GODOT||"godot",["--path","apps/client-godot",
-    ...(test&&!render?["--headless"]:["--resolution","1440x900"]),"--script","../../tools/three/alpha.gd",
+    ...(test&&!render?["--headless"]:["--resolution",render?"1600x900":"1440x810"]),"--script","../../tools/three/alpha.gd",
     "--","http://127.0.0.1:"+port,...flags,...(peer?["--peer"]:[])],{windowsHide:test,stdio:"inherit",
     env:{...process.env,RRO_DEMO_TOKEN:token},...(test?{timeout:peerToken?235000:85000}:{})});
   const children=[run(sessionToken)];

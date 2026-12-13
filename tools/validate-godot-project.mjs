@@ -90,6 +90,21 @@ const approvedRasterRoots = [
 const unscopedRasters = rasterAssets.filter((path) => !approvedRasterRoots.some((root) => path.startsWith(`${root}/`) || path.startsWith(`${root}\\`)));
 assert.deepEqual(unscopedRasters, [], "Raster art must remain modular object, item, or UI art; baked restaurant/world backgrounds are forbidden.");
 const coreFurniture = JSON.parse(readFileSync(resolve(ROOT, "packages/game-data/core/furniture.json"), "utf8"));
+const atlasScript = readFileSync(resolve(CLIENT, "scripts/world_globe.gd"), "utf8");
+const geography = JSON.parse(readFileSync(resolve(ROOT,"packages/game-data/core/world.json"),"utf8"));
+const hubs = JSON.parse(atlasScript.match(/const HUBS = (\{[\s\S]*?\n\})/)[1]);
+assert.deepEqual(Object.keys(hubs).sort(),geography.flatMap(c=>c.regions.map(r=>r.id)).sort());
+for (const [lon,lat,x,y] of Object.values(hubs)) {
+  assert.ok(Math.abs(lon)<=180 && Math.abs(lat)<=90 && Math.abs(x)===1 && Math.abs(y)===1);
+}
+for (const layer of ["boundaries","relief"]) {
+  const name="assets/ui/atlas/"+layer+".png";
+  assert.ok(atlasScript.includes("res://"+name));
+  const texture=readFileSync(resolve(CLIENT,name));
+  assert.deepEqual([texture.readUInt32BE(16),texture.readUInt32BE(20),texture[24],texture[25]],[4096,2048,8,2]);
+  const settings=readFileSync(resolve(CLIENT,name+".import"),"utf8");
+  for (const key of ["compress/mode=0","mipmaps/generate=true","detect_3d/compress_to=0"]) assert.ok(settings.includes(key),name+" requires "+key);
+}
 for (const item of coreFurniture) {
   assert.ok(existsSync(resolve(CLIENT, "assets/objects/generated", `${item.id}.png`)), `Core furniture ${item.id} is missing its individual production sprite.`);
 }

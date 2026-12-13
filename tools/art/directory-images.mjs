@@ -3,7 +3,9 @@ import fs from "node:fs";
 import {createHash} from "node:crypto";
 import {join} from "node:path";
 const roots=["artwork/characters","artwork/construction","artwork/isometric","artwork/props","apps/client-godot/assets"];
-export const files=roots.flatMap(dir=>fs.readdirSync(dir,{recursive:true}).filter(f=>/\.(png|svg)$/i.test(f)).map(f=>join(dir,f).replaceAll("\\","/"))).sort();
+// Numeric shader inputs are checked in validate-godot-project, outside the item catalog.
+const atlasLayers=new Set(["relief","boundaries"].map(name=>"apps/client-godot/assets/ui/atlas/"+name+".png"));
+export const files=roots.flatMap(dir=>fs.readdirSync(dir,{recursive:true}).filter(f=>/\.(png|svg)$/i.test(f)).map(f=>join(dir,f).replaceAll("\\","/"))).filter(path=>!atlasLayers.has(path)).sort();
 const cache="run/directory-webp";
 const cacheFile=file=>cache+"/"+createHash("sha256").update(fs.readFileSync(file)).update("max300-q76-v1").digest("hex")+".webp";
 export async function previews(){

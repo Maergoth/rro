@@ -261,25 +261,20 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func show_region_select() -> void:
-	clear_screen(); add_background()
-	var center := VBoxContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	center.offset_left = -340; center.offset_right = 340; center.offset_top = -260; center.offset_bottom = 260
-	add_child(center)
-	var heading := Label.new(); heading.text = "CHOOSE YOUR REGION"; heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; heading.add_theme_font_size_override("font_size", 32); heading.add_theme_color_override("font_color", Color("efbc54")); center.add_child(heading)
-	var sub := Label.new(); sub.text = "This is where you'll live and work. Restaurants, jobs, and guest visits are all regional."; sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; sub.add_theme_color_override("font_color", Color("9eacab")); center.add_child(sub)
-	center.add_child(HSeparator.new())
-	var scroll := ScrollContainer.new(); scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL; center.add_child(scroll)
-	var list := VBoxContainer.new(); list.size_flags_horizontal = Control.SIZE_EXPAND_FILL; scroll.add_child(list)
-	for country in bootstrap.get("world", {}).get("countries", []):
-		var country_label := Label.new(); country_label.text = "%s  %s" % [country.get("flag", ""), country.get("name", "")]; country_label.add_theme_font_size_override("font_size", 20); country_label.add_theme_color_override("font_color", Color("80ceb2")); list.add_child(country_label)
-		for region in country.get("regions", []):
-			var rid: String = str(region.get("id", ""))
-			var btn := Button.new(); btn.text = "%s  ·  %d restaurants  ·  demand %d  ·  cost %d" % [region.get("name", ""), int(region.get("restaurantCount", 0)), int(region.get("demand", 0)), int(region.get("costIndex", 0))]; btn.custom_minimum_size.y = 48; btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			btn.pressed.connect(set_home_region.bind(rid))
-			list.add_child(btn)
-	var spacer := Control.new(); spacer.custom_minimum_size.y = 12; center.add_child(spacer)
-	status_label = Label.new(); status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; status_label.add_theme_color_override("font_color", Color("e78874")); center.add_child(status_label)
+	show_market_screen(true)
+
+func show_market_screen(first_home: bool) -> void:
+	clear_screen()
+	var view := preload("res://scripts/market_atlas.gd").new()
+	add_child(view)
+	var character: Dictionary = bootstrap.character
+	var home := "" if first_home else str(character.get("homeRegionId",""))
+	var profile := "%s    ·    $%.2f"%[character.name,character.cashCents/100.0]
+	var confirm := func(region: Dictionary) -> void:
+		if first_home:set_home_region(region.id)
+		else:open_region(region)
+	view.setup_career(bootstrap.world.countries,home,profile,get_tree().quit if first_home else navigate_back,confirm)
+	status_label = view.status
 
 func set_home_region(region_id: String) -> void:
 	api.post_json("/v1/character/set-region", {"regionId": region_id}, func(ok: bool, _data: Dictionary, _code: int) -> void:
@@ -408,43 +403,7 @@ func make_shell(section_title: String) -> VBoxContainer:
 	return root
 
 func show_find_work() -> void:
-	var root := make_shell("Find Work")
-	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(split)
-	var globe := WorldGlobe.new(); globe.custom_minimum_size = Vector2(700, 580); globe.size_flags_horizontal = Control.SIZE_EXPAND_FILL; globe.set_countries(bootstrap.get("world", {}).get("countries", [])); split.add_child(globe)
-	var panel := PanelContainer.new(); panel.custom_minimum_size.x = 420; split.add_child(panel)
-	var panel_box := VBoxContainer.new(); panel_box.add_theme_constant_override("separation", 10); panel.add_child(panel_box)
-	var panel_title := Label.new(); panel_title.text = "SELECT A REGION"; panel_title.add_theme_font_size_override("font_size", 22); panel_title.add_theme_color_override("font_color", Color("7fd0b2")); panel_box.add_child(panel_title)
-	var panel_sub := Label.new(); panel_sub.text = "Click a country on the map. Each region has unique economic conditions that affect earnings, hiring, and competition."; panel_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; panel_sub.add_theme_color_override("font_color", Color("8da0a2")); panel_box.add_child(panel_sub)
-	var region_scroll := ScrollContainer.new(); region_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL; panel_box.add_child(region_scroll)
-	var region_list := VBoxContainer.new(); region_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL; region_scroll.add_child(region_list)
-	globe.country_selected.connect(func(country: Dictionary) -> void:
-		panel_title.text = "%s  %s" % [country.get("flag", ""), country.get("name", "")]
-		panel_sub.text = ""
-		for child in region_list.get_children(): child.queue_free()
-		for region in country.get("regions", []):
-			var selected_region: Dictionary = region.duplicate(true)
-			var card := PanelContainer.new(); card.custom_minimum_size.y = 110; region_list.add_child(card)
-			var card_box := VBoxContainer.new(); card.add_child(card_box)
-			var rname := Label.new(); rname.text = str(region.get("name", "Region")); rname.add_theme_font_size_override("font_size", 18); rname.add_theme_color_override("font_color", Color("efbc54")); card_box.add_child(rname)
-			var demand_val := int(region.get("demand", 50))
-			var demand_indicator := "HIGH" if demand_val >= 70 else ("MED" if demand_val >= 40 else "LOW")
-			var demand_color := Color("75c5a7") if demand_val >= 70 else (Color("e7e5d5") if demand_val >= 40 else Color("e68472"))
-			var metrics := HBoxContainer.new(); card_box.add_child(metrics)
-			var demand_lbl := Label.new(); demand_lbl.text = "Demand: %s" % demand_indicator; demand_lbl.add_theme_color_override("font_color", demand_color); metrics.add_child(demand_lbl)
-			var cost_lbl := Label.new(); cost_lbl.text = "  Cost: %d" % int(region.get("costIndex", 100)); metrics.add_child(cost_lbl)
-			var cap_lbl := Label.new(); cap_lbl.text = "  Slots: %d/%d" % [int(region.get("restaurantCount", 0)), int(region.get("capacity", 0))]; cap_lbl.add_theme_color_override("font_color", Color("8da0a2")); metrics.add_child(cap_lbl)
-			var resources: Dictionary = region.get("resources", {})
-			var res_parts: Array[String] = []
-			for key in resources.keys():
-				var val := int(resources[key])
-				var arrow := "^" if val >= 70 else ("=" if val >= 40 else "v")
-				res_parts.append("%s%s" % [str(key).left(4).capitalize(), arrow])
-			var res_label := Label.new(); res_label.text = "  ".join(res_parts); res_label.add_theme_font_size_override("font_size", 11); res_label.add_theme_color_override("font_color", Color("8da0a2")); card_box.add_child(res_label)
-			var browse := Button.new(); browse.text = "Browse jobs"; browse.custom_minimum_size.y = 34
-			browse.pressed.connect(open_region.bind(selected_region))
-			card_box.add_child(browse)
-	)
-	var hint := Label.new(); hint.text = "Guest visits require employment in the same region."; hint.add_theme_color_override("font_color", Color("687b7d")); hint.add_theme_font_size_override("font_size", 11); panel_box.add_child(hint)
+	show_market_screen(false)
 
 func open_region(region: Dictionary) -> void:
 	navigate_to(show_region_restaurants.bind(region.duplicate(true)))
