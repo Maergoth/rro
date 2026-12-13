@@ -1,0 +1,111 @@
+// After building the server and staging the client, set GODOT to the executable.
+// node tools/three/pan-fixture.mjs [--render]
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { signup } from "../../dist/server/auth.js";
+import { loadContent } from "../../dist/server/content.js";
+import { createDatabase } from "../../dist/server/database.js";
+import { createHttpServer } from "../../dist/server/http-server.js";
+import { LiveService } from "../../dist/server/live-service.js";
+import { attachRealtime } from "../../dist/server/realtime.js";
+import { train } from "../../dist/server/training.js";
+import { buyStartingCar } from "../../dist/server/starting-car.js";
+import { visualChallenge } from "../../dist/server/visual-tasks.js";
+
+const registry = loadContent(), db = createDatabase(":memory:", registry);
+const live = new LiveService(db, registry, 10, 5, false, true);
+const http = createHttpServer(db, registry, live), realtime = attachRealtime(http, db, live);
+const scratch = mkdtempSync(join(tmpdir(), "rro-pan-"));
+let pulse;
+try {
+  const { account, sessionToken } = signup(db, registry, {
+    username: "fixture_Reese", displayName: "Reese", email: "cook@example.invalid", password: randomUUID() + "Z9!",
+  });
+  const worker = account.characterId;
+  train(db, registry, worker, {
+    starter: true, points: 5, strengths: ["memory", "empathy"],
+    skills: ["cook-fundamental-1", "server-fundamental-1", "server-fundamental-2", "cook-fundamental-2", "owner-fundamental-1"],
+  });
+  buyStartingCar(db, registry, worker, { sku: "switchback-rally-hatch-00" });
+  db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(worker);
+  db.prepare("INSERT INTO career_paths VALUES(?,?)").run(worker, "solo");
+  const house = db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();
+  db.prepare("UPDATE characters SET home_region_id=? WHERE id=?").run(house.region_id, worker);
+  db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
+    .run(randomUUID(), worker, house.id, house.region_id, "cook", Date.now());
+  const shift = live.openShift(house.id, null);
+  const parties = db.prepare("SELECT id FROM parties WHERE service_shift_id=?").all(shift.id).map(p => p.id);
+  while (parties.length < 2) parties.push(live.createParty(shift.id, "npc", null, 2));
+  parties.forEach((id, i) => db.prepare("UPDATE parties SET table_label=? WHERE id=?").run("T" + (4 + i), id));
+  const panId = live.createTask(shift.id, "cook-heat-control", parties[0], null, {}, 110);
+  const otherId = live.createTask(shift.id, "cook-heat-control", null, null, {}, 109);
+  const timedId = live.createTask(shift.id, "cook-heat-control", null, null, { orderCents: 800 }, 108);
+  // A sensed table competes with the player's own pan for the cue strip.
+  live.createTask(shift.id, "server-seat-order", parties[1], null, {
+    menuId: "house", quantity: 1, reorderStage: "call", senseRoll: 0, answeredAt: 0,
+    calledAt: Date.now() - 82000, respondBy: Date.now() + 38000,
+  }, 107);
+  const read = id => db.prepare("SELECT * FROM service_tasks WHERE id=?").get(id);
+  let warmed = false;
+  pulse = setInterval(() => {
+    if (!warmed && read(otherId).state === "claimed") {
+      const pan = read(panId), context = JSON.parse(pan.context_json);
+      if (context.panAt) {
+        // Advance once to the start of the acceptable window. From here the
+        // server's clock runs normally, including while the worker walks.
+        const { target, tolerance } = visualChallenge(pan, context);
+        const start = Date.now() - (target - tolerance + 40) * 16;
+        db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,
+          '$.panAt',?,'$.visualSenseRank',3) WHERE id=?`).run(start, panId);
+        warmed = true;
+      }
+    }
+    // Run six movement ticks per snapshot. Keep the actual route, collision
+    // checks and arrival command while leaving time for GPU readback.
+    for (let tick = 0; tick < 6; ++tick) live.applyMovement(.075);
+    live.emitSnapshot(shift.id);
+  }, 75);
+  http.listen(0, "127.0.0.1");
+  await once(http, "listening");
+  const render = process.argv.includes("--render");
+  if (render) mkdirSync("run/models", { recursive: true });
+  const game = spawn(process.env.GODOT || "godot", [
+    ...(render ? ["--resolution", "1600x900", "--position", "4000,4000", "--disable-vsync"] : ["--headless"]),
+    "--path", "apps/client-godot", "--log-file", join(scratch, "pan.log"),
+    "--script", "../../tools/three/check-pan.gd", "--", shift.id, panId, otherId, timedId,
+  ], { windowsHide: true, timeout: 45000, env: {
+    ...process.env, APPDATA: scratch, LOCALAPPDATA: scratch, HOME: scratch,
+    XDG_DATA_HOME: scratch, XDG_CACHE_HOME: scratch, XDG_CONFIG_HOME: scratch,
+    RRO_CAREER_TOKEN: sessionToken, RRO_CAREER_URL: "http://127.0.0.1:" + http.address().port,
+  } });
+  let output = "";
+  for (const stream of [game.stdout, game.stderr]) stream.on("data", chunk => { output += chunk; process.stdout.write(chunk); });
+  const [status, signal] = await once(game, "close");
+  clearInterval(pulse);
+  assert.equal(status, 0, "Godot pan fixture failed " + (signal ?? ""));
+  assert.doesNotMatch(output, /SCRIPT ERROR/);
+  assert.match(output, /Verified low heat/);
+  assert.ok(warmed);
+  const pan = read(panId);
+  assert.equal(pan.phase_index, 1);
+  assert.equal(pan.action_count, 1);
+  assert.equal(JSON.parse(pan.context_json).panAt, undefined);
+  assert.equal(JSON.parse(pan.history_json)[0].visual.success, true);
+  assert.equal(read(otherId).phase_index, 1);
+  assert.equal(read(timedId).action_count, 0);
+  const log = db.prepare("SELECT command_type FROM command_log WHERE character_id=? AND command_type LIKE 'kitchen.%' ORDER BY rowid").all(worker);
+  assert.deepEqual(log.map(row => row.command_type), ["kitchen.slow", "kitchen.turn"]);
+  console.log("Verified one step each on separate tickets and a single manual turn at the stove.");
+} finally {
+  clearInterval(pulse);
+  await realtime.close();
+  http.close();
+  live.stop();
+  db.close();
+  rmSync(scratch, { recursive: true, force: true });
+}

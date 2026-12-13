@@ -110,6 +110,11 @@ during service. Only new tables use changes. A double needs both Cook
 tickets before inspection. Priced extras require 70+, no misses and on-time
 service. Order more calls a server. A visitor may order again after each
 delivery until the check. Anyone who notices the call can cover it.
+Click a table or Kitchen to walk over, or use WASD and press F nearby.
+An in-person check can answer a call you missed. It leaves the ticket open.
+While searing, press F or right-click to check without letting go.
+For an untimed sear, Low heat lets you work elsewhere. Visit Kitchen
+and select Turn now to finish that step. Food keeps cooking while away.
 Listen First helps spot calls. Station Setup and Doneness Read help a Cook
 judge the crust. Rail Order warns a Chef when kitchen tickets are nearly due.
 Visitors can also buy challenges. If doubles are allowed they can use both

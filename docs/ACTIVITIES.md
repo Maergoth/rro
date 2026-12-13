@@ -17,17 +17,33 @@ A visitor can call for another dish from the end of the greeting until payment s
 | Order a round | Send `guest.reorder` with `{main: "special", quantity: 2}`. Check the **seated** menu. A House plate or special costs $8 extra, a tasting costs $25. Debit the entire amount once. Wait until delivery before asking again. No challenge allowance is consumed. |
 | Notice the table | A fixed roll from 1 to 100 belongs to this worker and this call. Reveal it when full seconds waiting + 20 per **Listen First** rank reaches that roll. Polling and changing seats cannot reroll. Even an untrained worker can spot the call by second 100. |
 | Read the cue | After the check succeeds, show **Glancing around** until second 40, **Looking for service** until 80, **Waving** until 120, then **Still waiting**. The worker who finished the greeting gets priority in their queue. A human Server's NPC partner waits 105 seconds before covering an unanswered call. |
-| Answer | Any worker who spots it may select **Start activity** or **Start cover**. Preview has no effect. The first claim records arrival and starts 75 seconds for intake. Returning the ticket preserves both times. Each full second of response beyond 120 costs two service points at intake completion, capped at 18. Use the larger loss from response, late completion, quality or misses. |
+| Answer | Any worker who spots it may select **Start activity** or **Start cover**. Preview has no effect. The first manual check at the table or claim of a spotted call records arrival and starts 75 seconds for intake. Returning the ticket preserves both times. Each full second of response beyond 120 costs two service points at intake completion, capped at 18. Use the larger loss from response, late completion, quality or misses. |
 | Serve | The intake makes one Cook ticket per plate. Both must finish before the extra Chef inspection, then a Server delivers. Main and repeat plates never share an inspection. Hold payment in `awaiting-delivery` if necessary. Score and charge supplies for each Cook ticket. Each Cook and Chef task also adds a dirty dish. |
 | Compete | `guest.challenge` can carry `quantity: 2` only for new specials or tastings on a menu with doubles enabled. Round the unit price first. Commit both receipts or neither. Two tickets consume both visit slots. Neither ticket can target a regular reorder. |
 
 Only the guest receives their live `order.reorder` status and response deadline. Filter join, HTTP and WebSocket data through `LiveService.view`. Reject a guessed call ID before the observer's check succeeds. Check again on claim. Once answered, the ticket is visible for handoff.
+
+## Check in person
+
+Click any table badge or choose it under **Locations**. WASD interrupts the walk. Press **F** near the destination for a direct check. The controls look the same whether or not a guest wants anything. A check at a quiet table does not pre-answer a future request.
+
+- `floor.check {spotId}` accepts a party ID or `kitchen`. The server assigns reachable approaches to real furniture. Overflow parties and rooms without fixtures use neutral floor positions. The A* route respects doors, walls, collisions and walking speed. Manual range is 1.25 grid cells without wall or diagonal corner crossings.
+- Read the current state on arrival. If the guests want to order, record the first response once and share the open ticket with the crew. **View ticket** opens a preview. Only **Start activity** or **Start cover** begins the game. Walking to a departed party never transfers a check to its replacement.
+- At Kitchen, read the current pan if you have one. Otherwise sample all Cook and Chef ticket times. Each checked time is a private, frozen reading that clears after seven seconds. In an activity, only cues already earned by this worker can appear above the station. The worker's pan takes precedence over table calls and kitchen warnings.
 
 ## Read kitchen timing
 
 The due time of a Cook or Chef ticket stays on the server. Add **Station Setup** and **Doneness Read** ranks up to three for the Cook. Use **Rail Order** for the Chef. At zero ranks the queue shows no timing clue. Otherwise each ticket gives up to 6 seconds of warning per rank, less a fixed offset of 0–4.95 seconds per worker. Show **Coming up**, then **Due now** in the last four seconds, then **Behind**. A paid challenge may still have a separate input deadline.
 
 [At the grill](../artwork/review/activity-sear.png), judge the browning cut against the plated example. There is no visible target time. Doneness cue odds by rank are 0%, 45%, 75% and 100%. A success at rank one marks the correct window. Ranks two and three add 150 and 300 ms of [warning before it](../artwork/review/sear-early.png). Returning a ticket changes the helping worker's rank and preserves the target. Practice uses the same cues.
+
+**Manual inspection.** Press F or right-click while holding, or use a second finger on touch. Show the result for 650 ms. The reading uses the same heat and tolerance as the release. It does not pause, release, score or reroll the step.
+
+**Low heat.** Before holding an untimed live sear, choose **Low heat · Step away**. Keep that one pan claimed. The worker may play another ticket. `kitchen.slow` records the start on the server. Effective hold time equals elapsed milliseconds divided by 16, rounded down and capped at 5000 ms. The original target and tolerance stay fixed. Normal ticket lateness still applies. A successful passive roll gives 125 effective ms of lead per rank. A manual visit always reads the pan, with 400 effective ms of lead.
+
+**Turn.** Return to the floor and visit Kitchen. Click **Turn now** at the stove. The server scores the moment of the turn, independent of the reading. `kitchen.turn` uses the ticket ID and phase, ignoring any client-supplied duration. A nonfinal turn returns the next phase to the crew. Leaving the shift clears the unattended pan and releases the unfinished ticket. Priced orders and challenges stay hands-on.
+
+**Test.** Run `node tools/three/sense-fixture.mjs --walk --render` and `node tools/three/pan-fixture.mjs --render`. Both use disposable data. The pan test accelerates heating and travel. The server tests in `tests/reorders.test.mjs` verify timing with a controlled clock. Check routing separately with `tests/floor-visits.test.mjs`.
 
 Test with `node --test tests/reorders.test.mjs tests/rivalry-v1.test.mjs` after building the server. `node tools/three/guest-fixture.mjs --render` exercises both tabs in Godot.
 

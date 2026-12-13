@@ -49,7 +49,7 @@ func capture(file: String) -> void:
 	if root.get_texture().get_image().save_png(folder.path_join(file))!=OK:fail("Could not save "+file)
 
 func run() -> void:
-	create_timer(25.0).timeout.connect(fail.bind("timeout"))
+	create_timer(32.0 if "--walk" in OS.get_cmdline_user_args() else 25.0).timeout.connect(fail.bind("timeout"))
 	root.add_child(screen)
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	screen.api.request_failed.connect(fail)
@@ -65,6 +65,9 @@ func run() -> void:
 		if party.order.has("reorder") or party.order.has("canReorder"):
 			fail("Diner order details gave away the hidden call")
 			return
+	if "--walk" in OS.get_cmdline_user_args():
+		await walk_and_check(OS.get_cmdline_user_args()[3])
+		return
 	stage="waiting for the table to be noticed"
 	print("Verified hidden call")
 	while ticket()==null:await process_frame
@@ -106,4 +109,50 @@ func run() -> void:
 		fail("The ticket did not retain its answered status on the floor")
 		return
 	print("Verified spotted call, explicit cover, return and execution timer")
+	quit(0)
+
+func walk_and_check(party_id: String) -> void:
+	var floor_view:=screen.current_floor
+	var worker_id: String=screen.bootstrap.character.id
+	var previous_id: String=""
+	for spot in [party_id,"kitchen"]:
+		stage="walking to "+spot
+		var badge: Button=floor_view.visits.badges.get(spot)
+		if not is_instance_valid(badge) or not badge.is_visible_in_tree() or badge.disabled:
+			fail("Missing a visible neutral visit badge")
+			return
+		if spot==party_id and badge.text!="T4":
+			fail("The table badge should only show its location")
+			return
+		badge.pressed.emit()
+		while screen.latest_snapshot.get("walkingTo","")!=spot:await process_frame
+		if spot==party_id:
+			await create_timer(.85).timeout
+			if ticket()!=null:
+				fail("The hidden call appeared before arrival")
+				return
+			await capture("career-walk.png")
+		stage="checking "+spot
+		while screen.latest_snapshot.get("walkingTo",""):await process_frame
+		var result=screen.latest_snapshot.get("checkResult")
+		if not result or result.spotId!=spot or result.id==previous_id or not result.message:
+			fail("No fresh result on arrival")
+			return
+		if floor_view.visits.nearest_id!=spot:
+			fail("The F prompt is not bound to the destination on arrival")
+			return
+		previous_id=result.id
+		if spot==party_id and (result.taskId!=ticket_id or ticket()==null or not task().context.get("answeredAt")):
+			fail("Checking the table should answer its hidden call")
+			return
+		if is_instance_valid(screen.activity_window):
+			fail("Walking started a minigame without permission")
+			return
+		for item in screen.latest_snapshot.tasks:
+			if item.claimedByCharacterId==worker_id:
+				fail("Walking claimed a ticket without permission")
+				return
+		await create_timer(.26).timeout
+		await capture("career-check.png" if spot==party_id else "career-kitchen.png")
+	print("Verified manual checks at an unspotted table and kitchen without claiming work")
 	quit(0)

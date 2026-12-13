@@ -1,5 +1,6 @@
 extends SubViewportContainer
 ## Shared orthographic restaurant. In a live shift the snapshot owns every position.
+signal camera_changed
 const MODEL_ROOT := "res://runtime3d/data/"
 const LIBRARY := "res://runtime3d/library.gd"
 var library
@@ -147,6 +148,12 @@ func refresh_camera() -> void:
 	lens.position=focus+pan+back*55
 	lens.look_at(focus+pan,Vector3.UP)
 	for segment in walls:segment[0].visible=segment[1].dot(back)<.01
+	camera_changed.emit()
+
+func grid_to_screen(point: Vector2, elevation: float) -> Vector2:
+	# A grid cell spans half a metre in the furnished room.
+	var pixel := lens.unproject_position(Vector3(point.x * .5, elevation, point.y * .5))
+	return pixel * size / Vector2(viewport_3d.size).max(Vector2.ONE)
 
 func on_floor(pixel: Vector2) -> Vector3:
 	var origin:=lens.project_ray_origin(pixel)

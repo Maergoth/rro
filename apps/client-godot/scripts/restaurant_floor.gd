@@ -2,12 +2,19 @@ class_name RestaurantFloor
 extends Control
 
 const IsoRoom = preload("res://scripts/iso_room.gd")
+const FloorChecks = preload("res://scripts/floor_checks.gd")
 var iso: IsoRoom
 var status_3d: Label
+var visits: FloorChecks
+var visits_blocked := false:
+	set(value):
+		visits_blocked = value
+		if is_instance_valid(visits):visits.set_blocked(value)
 
 signal build_action_requested(action: String, payload: Dictionary)
 signal movement_input(direction: Vector2)
 signal object_selected(object_data: Dictionary)
+signal visit_requested(spot_id: String)
 
 var snapshot: Dictionary = {}
 var content: Dictionary = {}
@@ -55,10 +62,44 @@ func set_snapshot(value: Dictionary) -> void:
 	snapshot = value
 	layout = value.get("layout", {})
 	if is_instance_valid(iso) and iso.visible:refresh_3d()
+	if is_instance_valid(visits):visits.update_state(snapshot)
 	queue_redraw()
+
+func enable_visits(character_id: String) -> void:
+	if build_mode or character_id.is_empty():return
+	if not is_instance_valid(visits):
+		visits=FloorChecks.new()
+		add_child(visits)
+		visits.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		visits.requested.connect(request_visit)
+		visits.project=project_visit
+	visits.worker_id=character_id
+	visits.set_blocked(visits_blocked)
+	visits.update_state(snapshot)
+	if is_instance_valid(iso) and iso.visible:refresh_3d()
+	queue_redraw()
+
+func project_visit(point: Vector2, elevation: float) -> Vector2:
+	if is_instance_valid(iso) and iso.visible:return iso.grid_to_screen(point,elevation)
+	return grid_to_screen(point)
+
+func refresh_visits() -> void:
+	if is_instance_valid(visits):visits.place_badges()
+
+func can_visit() -> bool:
+	return not build_mode and not visits_blocked and is_processing() and is_instance_valid(visits) and visits.is_visible_in_tree()
+
+func request_visit(spot_id: String) -> void:
+	if not can_visit() or not visits.badges.has(spot_id):return
+	# A trailing stop from earlier manual movement must not cancel a new walk.
+	last_sent_direction=Vector2.ZERO
+	visit_requested.emit(spot_id)
 
 func refresh_3d() -> void:
 	iso.update_snapshot(snapshot)
+	if is_instance_valid(visits):
+		status_3d.text="   %d parties     /     Q E rotate   ·   Wheel zoom   ·   Middle drag   ·   Home reset   "%snapshot.get("parties",[]).size()
+		return
 	var waiting:=0
 	var urgent:=0
 	for party in snapshot.get("parties",[]):
@@ -71,6 +112,7 @@ func toggle_iso() -> bool:
 	if not is_instance_valid(iso):
 		iso=IsoRoom.new()
 		add_child(iso)
+		iso.camera_changed.connect(refresh_visits)
 		iso.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		status_3d=Label.new()
 		status_3d.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -83,14 +125,20 @@ func toggle_iso() -> bool:
 		bg.set_corner_radius_all(8)
 		status_3d.add_theme_stylebox_override("normal",bg)
 		add_child(status_3d)
+		if is_instance_valid(visits):move_child(visits,-1)
 	else:
 		iso.visible=not iso.visible
 	status_3d.visible=iso.visible
 	if iso.visible:refresh_3d()
+	refresh_visits()
 	queue_redraw()
 	return iso.visible
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F and can_visit():
+		visits.check_nearby()
+		get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(iso) and iso.visible and event is InputEventKey and event.pressed and not event.echo:
 		iso.key_input(event.keycode)
 
@@ -101,6 +149,7 @@ func set_layout(value: Dictionary) -> void:
 
 func set_build_mode(enabled: bool) -> void:
 	build_mode = enabled
+	if is_instance_valid(visits):visits.set_blocked(enabled or visits_blocked)
 	build_tool = "select"
 	selected_catalog_id = ""
 	queue_redraw()
@@ -143,7 +192,7 @@ func object_at(cell: Vector2i) -> Dictionary:
 	return {}
 
 func _process(delta: float) -> void:
-	if build_mode:
+	if build_mode or visits_blocked:
 		return
 	movement_send_cooldown -= delta
 	if movement_send_cooldown <= 0.0:
@@ -166,6 +215,10 @@ func _exit_tree() -> void:
 		movement_input.emit(Vector2.ZERO)
 
 func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and can_visit():
+		if visits.pick_marker(event.position):
+			accept_event()
+			return
 	if is_instance_valid(iso) and iso.visible:
 		if iso.camera_input(event):accept_event()
 		return
@@ -173,6 +226,7 @@ func _gui_input(event: InputEvent) -> void:
 		var before := screen_to_grid(event.position)
 		cell_pixels = clampf(cell_pixels * (1.12 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.89), 18.0, 76.0)
 		camera_offset += event.position - grid_to_screen(Vector2(before) + Vector2(0.5, 0.5))
+		refresh_visits()
 		queue_redraw(); accept_event(); return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE:
 		panning = event.pressed
@@ -181,6 +235,7 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event(); return
 	if event is InputEventMouseMotion and panning:
 		camera_offset = camera_origin + event.position - pan_origin
+		refresh_visits()
 		queue_redraw(); accept_event(); return
 	if not build_mode:
 		return
@@ -267,7 +322,9 @@ func _draw() -> void:
 		preview.x = drag_preview_cell.x; preview.y = drag_preview_cell.y; preview.rotation = build_rotation
 		draw_object(preview, 0.65)
 	for incident in snapshot.get("incidents", []): draw_incident(incident)
-	for party in snapshot.get("parties", []): draw_party(party)
+	# Visit badges replace the old hash-positioned party dots for staff.
+	if not is_instance_valid(visits):
+		for party in snapshot.get("parties", []): draw_party(party)
 	for avatar in snapshot.get("presences", []): draw_avatar(avatar)
 	draw_hud()
 
@@ -364,6 +421,9 @@ func draw_incident(incident: Dictionary) -> void:
 	draw_string(ThemeDB.fallback_font, draw_position + Vector2(-7, 5), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("2a2117"))
 
 func draw_hud() -> void:
+	if is_instance_valid(visits) and not build_mode:
+		draw_string(ThemeDB.fallback_font, Vector2(24, 37), "Wheel zoom   ·   Middle drag to pan", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("ffebbf"))
+		return
 	var mode := "BUILD MODE" if build_mode else "LIVE SERVICE"
 	draw_rect(Rect2(16, 16, 226, 54), Color("0c1518", .9), true)
 	draw_string(ThemeDB.fallback_font, Vector2(30, 40), mode, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("7fd0b2") if not build_mode else Color("efbc54"))

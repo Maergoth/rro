@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { ranks } from "./mastery.js";
+import { panReading } from "./low-heat.js";
 import type { Database, Snapshot } from "./types.js";
 
 function rollFor(key:string, characterId:string) {
@@ -45,6 +46,14 @@ export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
       context.sense = sense;
     }
     const result = {...t,context};
+    if (context.panAt) {
+      context.panActive=true;
+      if (t.claimedByCharacterId===id && t.challenge)
+        context.panCue=panReading(t.challenge,context.panAt,now,false);
+      delete context.panAt;
+      delete result.elapsedMs;
+      delete result.challenge;
+    }
     if (context.reorderStage) {
       delete context.calledAt;
       delete context.respondBy;

@@ -14,6 +14,7 @@ const INGREDIENTS := ["Tomato", "Basil", "Onion", "Cheese", "Olives"]
 const RACKS := ["Plates", "Cups", "Cutlery"]
 const COLORS := [Color("f5a84c"), Color("43b99d"), Color("688fce")]
 const SEAR_SCALE_MS := 3000.0
+const CHECK_DURATION_MS := 650
 const SENSE_CHANCE := [0, 45, 75, 100]
 const SENSE_LEAD_MS := [0, 0, 150, 300]
 
@@ -26,6 +27,9 @@ var _variant := 0
 var _done := false
 var _down_at := -1
 var _elapsed := 0
+var _sear_touch := -1
+var _last_check := ""
+var _check_until := 0
 var _picks: Array[int] = []
 var _bold := UI.font(790)
 var _body := UI.font(650)
@@ -45,10 +49,14 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	_done = false
 	_down_at = -1
 	_elapsed = 0
+	_sear_touch = -1
+	_last_check = ""
+	_check_until = 0
 	set_process(false)
+	set_process_input(_game.kind == "sear")
 	match _game.kind:
 		"sear":
-			instruction = "Hold to sear. Let go when the crust matches the sample."
+			instruction = "Hold to sear. Check without letting go. Release when the crust matches."
 			var sear := _button("Sear", Rect2(12, 12, 936, 436))
 			sear.button_down.connect(_start_sear)
 			sear.button_up.connect(_release_sear)
@@ -87,6 +95,44 @@ func _start_sear() -> void:
 	set_process(true)
 	queue_redraw()
 
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or is_queued_for_deletion() or _game.get("kind") != "sear":return
+	# Consume both halves of F before the floor receives unhandled keys.
+	if event is InputEventKey and event.keycode == KEY_F:
+		get_viewport().set_input_as_handled()
+		if event.pressed and not event.echo:_check_sear()
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and _down_at >= 0:
+		get_viewport().set_input_as_handled()
+		if event.pressed:_check_sear()
+	elif event is InputEventScreenTouch and not _done and event.device != InputEvent.DEVICE_ID_EMULATION:
+		# Only the original finger can release the pan. A second tap samples it.
+		var local: Vector2 = get_global_transform_with_canvas().affine_inverse() * event.position
+		if event.pressed and buttons[0].get_rect().has_point(local):
+			get_viewport().set_input_as_handled()
+			if _down_at < 0:
+				_sear_touch = event.index
+				_start_sear()
+			elif event.index != _sear_touch:_check_sear()
+		elif not event.pressed and event.index == _sear_touch:
+			get_viewport().set_input_as_handled()
+			_release_sear()
+	elif event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION and _sear_touch >= 0:
+		get_viewport().set_input_as_handled()
+
+func _check_sear() -> void:
+	if _done or _down_at < 0:return
+	# A fixed reading from the same monotonic clock as release, independent
+	# of passive sense rolls. It does not track the cut as the heat rises.
+	var now := Time.get_ticks_msec()
+	var remaining := int(_game.target) - (now - _down_at)
+	var tolerance := int(_game.tolerance)
+	if remaining < -tolerance:_last_check = "Overdone"
+	elif remaining <= tolerance:_last_check = "Ready"
+	elif remaining <= tolerance + 350:_last_check = "Nearly done"
+	else:_last_check = "Too pale"
+	_check_until = now + CHECK_DURATION_MS
+	queue_redraw()
+
 func _process(_delta: float) -> void:
 	if _down_at < 0:return
 	_elapsed = Time.get_ticks_msec() - _down_at
@@ -97,6 +143,7 @@ func _release_sear() -> void:
 	if _done or _down_at < 0:return
 	_elapsed = clampi(Time.get_ticks_msec() - _down_at, 0, 5000)
 	_down_at = -1
+	_sear_touch = -1
 	_pick(_elapsed)
 
 func _pick(index: int) -> void:
@@ -350,7 +397,7 @@ func _draw_sear() -> void:
 	var rank := clampi(int(_game.get("senseRank", 0)), 0, 3)
 	var roll := clampi(int(_game.get("senseRoll", 50)), 0, 99)
 	var remaining := target - _elapsed
-	var message := "Searing…" if held else ("Checking…" if _done else "Hold to sear")
+	var message := "Searing…" if held else ("Submitted" if _done else "Hold to sear")
 	var tint := Color("ffcf72") if held else INK
 	if held and roll < SENSE_CHANCE[rank] and remaining >= -tolerance and remaining <= tolerance + SENSE_LEAD_MS[rank]:
 		var on_target := remaining <= tolerance
@@ -366,7 +413,16 @@ func _draw_sear() -> void:
 					_line(origin, origin + ray * (22 if on_target else 12), tint, 6 if on_target else 4)
 	var button := Rect2(466, 352, 482, 92)
 	_box(button, tint, 31, SEA if _focus(0) else Color.TRANSPARENT, 4)
-	_text(button, message, 28, INK if held else PAPER)
+	if _done:
+		_text(button, message, 28, PAPER)
+		return
+	_text(Rect2(466, 359, 482, 40), message, 27, INK if held else PAPER)
+	_text(Rect2(466, 398, 482, 33), "Check   ·   F  /  right-click  /  second finger", 18, INK if held else GREEN)
+	if held and Time.get_ticks_msec() < _check_until:
+		var report := Rect2(61, 366, 332, 60)
+		var fill := GREEN if _last_check == "Ready" else PAPER
+		_box(report, fill, 24, INK, 3)
+		_text(report, "Last check   ·   " + _last_check, 21, RED if _last_check == "Overdone" else INK)
 
 func _draw_pan(heat: float, held: bool) -> void:
 	_box(Rect2(12, 12, 430, 432), Color("e0f1f3"), 30)

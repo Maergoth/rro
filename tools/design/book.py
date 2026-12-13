@@ -185,6 +185,7 @@ link(44,706,64,"Compete as a guest")
 link(314,684,63,"Service recovery")
 link(314,706,65,"Repeat orders and table calls")
 link(44,728,66,"Read the kitchen")
+link(314,728,67,"Check in person or step away")
 end(733)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
@@ -350,7 +351,7 @@ for title,shot,intro,parts,fixture in [
     "Two Expert tastings cost $120. A Chef at Mastery 5 gets four seconds per step. The house can earn $50 on $40 of supplies. The $70 markup adds no review penalty."),
     ("Repeat orders and table calls","career-reorder","The guest can order another round after the greeting. Each delivery reopens ordering until the check. High-touch NPCs ask for a second helping after their first meal.",[
     ("Who notices first?","Each worker rolls 1–100 once per call. Reveal the call when seconds waiting plus 20 per Listen First rank reaches the roll. A glance becomes a search for service at 40 seconds, a wave at 80 and an overdue call at 120."),
-    ("Who answers?","Anyone who spots the table can cover. Starting intake stops the wait. The kitchen gets one job per plate. Inspect once, then deliver. Payment waits for delivery. The guest pays $8 per extra House plate or special, $25 per tasting.")],
+    ("Who answers?","Any worker can cover. A visit to the table or an explicit claim stops the wait. The kitchen gets one job per plate. Inspect once, then deliver. Payment waits for delivery. The guest pays $8 per extra House plate or special, $25 per tasting.")],
     "Answer at 122.9 seconds and finish intake cleanly. Record a four-point service loss. A handoff cannot reset the wait. A clean plate can still sell.")]:
     page("Service economics",title,"Career",0)
     y=para(44,111,intro,524,12.4,"Bold",green)+12
@@ -371,6 +372,17 @@ for label,shot,info in [
 txt(44,y+12,"Watching the queue","Bold",12.3,green)
 y=para(44,y+23,"Cook training or the Chef’s Rail Order can warn of a ticket deadline. Allow six seconds per rank minus a fixed offset under five seconds. At rank zero, show no warning. The timer for a paid challenge step is separate from food readiness.",524,11.6)+17
 end(check(y,"Hand a sear from a novice to a trained Cook. Preserve the plate and target. Recalculate cues for the new worker. Reopening the same step never rerolls its chance."))
+page("Service timing","Check in person or step away","Career",0)
+y=para(44,111,"A worker can always go and look. Training saves the walk when an early cue reaches them at another station.",524,12.4,"Bold",green)+14
+for label,shot,info in [
+    ("Check a table","career-check","Click a table or use WASD and press F nearby. The first worker to reach a waiting guest stops the response clock. The order stays open for anyone to take."),
+    ("Work two tickets","career-pan-cue","Press F during a hold to sample the crust. For an untimed sear, select Low heat before holding. A pan can keep cooking while you work another ticket. A successful cue appears above your activity."),
+    ("Return to Kitchen","career-pan-turn","Check the pan, then choose Turn now. The heat at the moment of the turn determines the score. Without a pan, a kitchen visit gives a frozen seven-second look at ticket times.")]:
+    txt(44,y+12,label,"Bold",12.3,green)
+    photo(shot,44,y+23,264,149)
+    para(324,y+26,info,244,11.4)
+    y+=183
+end(y)
 assert not overflow,overflow
 count=c.getPageNumber()-1
 c.save()

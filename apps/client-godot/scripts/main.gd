@@ -24,6 +24,7 @@ var activity_window
 var care_window
 var menu_window
 var guest_orders
+var visit_note
 var wallet_label: Label
 var current_builder: BuilderPalette
 var treasury_label: Label
@@ -212,6 +213,7 @@ func clear_screen() -> void:
 	care_window=null
 	menu_window=null
 	guest_orders=null
+	visit_note=null
 	current_builder = null
 	current_site=null
 	current_inventory_panel = null
@@ -465,10 +467,15 @@ func show_guest_care() -> void:
 	care_window.setup(self)
 
 func begin_activity(ticket: Dictionary) -> void:
+	if ticket.context.get("panActive"):
+		if ticket.claimedByCharacterId==bootstrap.character.id:current_floor.request_visit("kitchen")
+		return
 	if is_instance_valid(care_window) or is_instance_valid(activity_window) or current_shift_id.is_empty():return
 	activity_window=preload("res://scripts/activity_round.gd").new()
 	add_child(activity_window)
 	activity_window.setup(self,ticket)
+	current_floor.visits_blocked=true
+	if is_instance_valid(visit_note):visit_note.hide()
 
 
 
@@ -496,6 +503,13 @@ func show_shift() -> void:
 	if RestaurantFloor.IsoRoom.available():current_floor.toggle_iso()
 	var panel := PanelContainer.new(); panel.custom_minimum_size.x = 390; split.add_child(panel)
 	if presence_kind == "employee":
+		current_floor.enable_visits(str(bootstrap.character.id))
+		current_floor.visit_requested.connect(func(spot_id: String):
+			if not current_shift_id.is_empty() and not current_floor.visits_blocked:
+				realtime.send_command("floor.check",current_shift_id,{"spotId":spot_id}))
+		visit_note=preload("res://scripts/visit_note.gd").new()
+		current_floor.add_child(visit_note)
+		visit_note.setup(self)
 		current_task_panel = TaskPanel.new()
 		current_task_panel.visual=true
 		current_task_panel.activity_started.connect(begin_activity)
@@ -541,13 +555,17 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 				if p.kind=="employee":people.append(p.name+" ("+str(p.roleId).capitalize()+")")
 			shift_label.add_theme_color_override("font_color",Color("f6c572"))
 			shift_label.tooltip_text="Still on duty\n"+"\n".join(people)+"\n$2/min for the restaurant plus $1/min per worker.\nRelief finishes any remaining cleanup after the last exit."
-	if is_instance_valid(current_floor): current_floor.set_snapshot(snapshot)
+	if is_instance_valid(current_floor):
+		current_floor.visits_blocked=is_instance_valid(activity_window) or is_instance_valid(menu_window) or is_instance_valid(care_window)
+		current_floor.set_snapshot(snapshot)
+		if is_instance_valid(visit_note):visit_note.update_state(snapshot)
 	if is_instance_valid(current_task_panel): current_task_panel.set_state(snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
 	if is_instance_valid(activity_window):activity_window.snapshot(snapshot.get("tasks",[]))
 	if is_instance_valid(care_window):care_window.refresh()
 	if is_instance_valid(guest_orders):guest_orders.refresh()
 
 func on_command_ack(command_id: String, result: Dictionary) -> void:
+	if result.get("released") or result.has("walkingTo"):show_status("")
 	if is_instance_valid(care_window) and care_window.command==command_id:care_window.close()
 	if is_instance_valid(guest_orders):
 		if command_id==guest_orders.pending and result.has("costCents"):

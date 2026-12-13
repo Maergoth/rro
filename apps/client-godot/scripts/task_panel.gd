@@ -210,7 +210,7 @@ func refresh_queue() -> void:
 	for t in tasks:
 		var ctx: Dictionary=t.get("context",{})
 		key+=str(t.id,t.get("claimedByCharacterId"),t.get("phaseIndex"),t.get("dueAt"),ctx.get("orderCents"),
-			ctx.get("reorderStage"),ctx.get("answeredAt"),ctx.get("assignedServerId"),ctx.get("sense"),ctx.get("kitchenSense"))
+			ctx.get("checkedTime"),ctx.get("panActive"),ctx.get("panCue"),ctx.get("reorderStage"),ctx.get("answeredAt"),ctx.get("assignedServerId"),ctx.get("sense"),ctx.get("kitchenSense"))
 	if key==last_queue:
 		# Keep focus and mouse capture while a countdown ticks down.
 		for b in queue_box.get_children():
@@ -257,7 +257,11 @@ func refresh_queue() -> void:
 				elif EXTRA_STEPS.has(extra):
 					title="Extra order · "+EXTRA_STEPS[extra]
 				if task_role in ["cook","chef"] and task.context.has("kitchenSense"):
-					button.set_meta("sense",task.context.kitchenSense)
+					var reading: String=task.context.get("checkedTime","")
+					button.set_meta("sense",task.context.kitchenSense if reading.is_empty() else "Checked · "+reading)
+				if task.context.get("panActive"):
+					title="On low heat"
+					button.set_meta("sense",task.context.get("panCue",""))
 				button.set_meta("caption","%s   /   %s\n%s"%[prefix,title,"YOURS" if claimed_by==character_id else marker])
 				if not button.has_meta("sense"):button.set_meta("due",task.dueAt)
 				set_time_left(button)
@@ -301,7 +305,7 @@ func highlight_ticket() -> void:
 
 func select_task(task: Dictionary) -> void:
 	selected_task = task
-	var key:=str(task.id,task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("context",{}).get("ability"),task.get("rivalry"),kitchen_loss if task.ownerRoleId in ["cook","chef"] else 0)
+	var key:=str(task.id,task.context.get("panActive"),task.context.get("panCue"),task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("context",{}).get("ability"),task.get("rivalry"),kitchen_loss if task.ownerRoleId in ["cook","chef"] else 0)
 	if visual and task.context.get("reorderStage"):
 		key+=str(task.context.get("reorderStage"),task.context.get("answeredAt"),task.context.get("assignedServerId"),task.context.get("sense"))
 	if last_detail==key:return
@@ -395,6 +399,10 @@ func select_task(task: Dictionary) -> void:
 			return
 		begin=Button.new()
 		begin.text="Resume" if claimed_by==character_id else "Start activity" if not off_role else "Start cover"
+		if task.context.get("panActive"):
+			begin.text="Visit kitchen"
+			prompt_label.text="On low heat"
+			consequence_label.text="The pan keeps cooking. Check the kitchen to see the crust and turn it."
 		UI.primary(begin)
 		begin.custom_minimum_size=Vector2(146,54)
 		begin.size_flags_horizontal=Control.SIZE_EXPAND_FILL

@@ -188,6 +188,9 @@ export interface CommandEnvelope {
 }
 
 export interface Snapshot {
+  checkSpots?: import("./floor-visits.js").CheckSpot[];
+  walkingTo?: string;
+  checkResult?: {id:string,spotId:string,at:number,message:string,taskId?:string,pan?:boolean,phase?:number} | null;
   protocol: "rro.v1";
   cleanup: import("./cleanup.js").CleanupSnapshot;
   visitorReviews: Array<Record<string,unknown>>;
