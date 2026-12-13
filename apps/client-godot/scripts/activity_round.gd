@@ -623,7 +623,8 @@ func acknowledge(id: String, data: Dictionary) -> void:
 		if report:
 			help.text=report
 			help.size.y=69
-			help.add_theme_color_override("font_color",Color("9b3e22"))
+			var clear: bool=data.get("mealInGrace",0) and not data.get("lampLoss") and not data.get("returnedPlates") and not data.get("unavailablePlates")
+			help.add_theme_color_override("font_color",SEA if clear else Color("9b3e22"))
 		cue.hide()
 		pan_tip.hide()
 		release.text="Back to floor"

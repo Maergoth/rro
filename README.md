@@ -18,7 +18,9 @@ For the server handoff, start Career normally. Idle NPC competition uses [region
 
 [Role decisions and replay instructions](docs/playtests/ROLE-AUDIT.md) · [All 89 activity IDs](docs/playtests/ACTIVITY-COVERAGE.md) · [Kitchen](docs/playtests/KITCHEN-AUDIT.md) · [Front of house](docs/playtests/FRONT-OF-HOUSE-AUDIT.md) · [Leadership](docs/playtests/LEADERSHIP-AUDIT.md)
 
-For the next change, build with `npm run build:server` and follow the focused checks in the role report. Keep dish targets in `apps/server/src/menu.ts`, heat and tolerance curves in `plate-timing.ts` and delivery decisions in `meal-delivery.ts`. The client can show plate age and quality. Keep diner standards private. The [two clocks](docs/ACTIVITIES.md#the-table-and-the-plate) serve different purposes. A missed target can upset a guest even if the food is still hot.
+For the next change, build with `npm run build:server` and follow the focused checks in the role report. Keep dish targets in `apps/server/src/menu.ts`, heat and tolerance curves in `plate-timing.ts` and delivery decisions in `meal-delivery.ts`. The client can show plate age and quality. Keep diner standards private. The [two clocks](docs/ACTIVITIES.md#the-table-and-the-plate) serve different purposes. The [duo](artwork/review/career-recipe-target-menu.png) gives the starter 8 minutes, then the main 15. Guests allow through 9:00 and 16:30 respectively. [Wait loss](docs/design/SERVICE_RECOVERY.md#course-pacing) rises sharply after twice the target. Grilling and cooling run independently.
+
+For a paired order, read `firstCourse` and `secondCourse` on the menu. Read `tomato` on the ticket, recipe and pass to choose the food. Old orders without the flag can finish in the previous order. Check the [live grill](artwork/review/career-recipe-target-duo.png) against `tests/menu.test.mjs`, `tests/whole-cuts.test.mjs` and `tests/recook-flow.test.mjs`. The latter checks exact boundaries for a time-sensitive guest served by humans or NPCs and a return across the steep part of the curve.
 
 ## Test a full shift
 
@@ -109,7 +111,7 @@ Changes only affect new tables. If doubles are on, one in five groups who can af
 
 **Earn rested XP.** [Pass a drill](artwork/review/career-training-reward.png) to refill your character’s reserve to 1,000 XP once per shift. Complete every stage in order for a menu exercise. The next 1,000 base character XP earned on live tickets count double. Unused XP carries over. Commute and rivalry bonuses add separately. Role and skill XP stay at their usual rates. See the [worked example](docs/CAREER.md#rested-xp).
 
-**Follow the order.** Guests enter, sit and order a drink first. [Plain soda](artwork/review/career-menu-soda.png) takes one pour. The rare Sunset cocktail takes three precise measures. Take the main and side, then slice the actual ingredients. Turn and flip a burger, [baste a steak](artwork/review/career-food-baste.png) or [stir caramelized onions](artwork/review/career-food-onion.png) for the steak duo. Plate the prepared food and load the tray. The duo sends a second course of grilled tomato.
+**Follow the order.** Guests enter, sit and order a drink first. [Plain soda](artwork/review/career-menu-soda.png) takes one pour. The rare Sunset cocktail takes three precise measures. Take the main and side, then slice the actual ingredients. Turn and flip a burger, [baste a steak](artwork/review/career-food-baste.png) or [stir caramelized onions](artwork/review/career-food-onion.png) for the steak duo. Plate the prepared food and load the tray. The duo starts with a grilled tomato. Deliver it to start the steak course.
 
 **Cover a teammate.** When your queue is clear, [preview one waiting task](artwork/review/career-cover-offer.png) or open Cover for the full list. Only Start cover claims the ticket.
 

@@ -268,6 +268,10 @@ try{
   const meals=db.prepare(`SELECT count(*) deliveries,
     count(*) FILTER(WHERE json_extract(context_json,'$.recook')=1) remakes,
     count(*) FILTER(WHERE json_extract(context_json,'$.mealLateSeconds')>0) late,
+    count(*) FILTER(WHERE json_extract(context_json,'$.tomato')=1) starters,
+    count(*) FILTER(WHERE json_extract(context_json,'$.mealInGrace')=1) insideGrace,
+    count(*) FILTER(WHERE json_extract(context_json,'$.mealWaitPenalty')>0) waitLoss,
+    MAX(ROUND((completed_at-json_extract(context_json,'$.orderedAt'))/1000.0,1)) longestSeconds,
     count(*) FILTER(WHERE json_extract(context_json,'$.lampLoss')>0) faded,
     SUM(COALESCE(json_extract(context_json,'$.returnedPlates'),0)) returned,
     SUM(COALESCE(json_extract(context_json,'$.unavailablePlates'),0)) unavailable

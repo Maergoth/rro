@@ -32,8 +32,13 @@ var forecast: Dictionary={}
 var crowd: Label
 var revision:=0
 var pending:=false
+const PRICE_EFFECT={
+	"value":"−$2 per guest · +15% draw",
+	"standard":"Regional price plus extras",
+	"premium":"+$3 per guest · lower reach",
+}
 const STRATEGY={
-	"value":"Take $2 off per guest to gain 15% more weight in the draw.",
+	"value":"Save guests $2 each and boost your draw by 15%.",
 	"standard":"Charge the regional base price plus any extras.",
 	"premium":"Add $3 per guest. Some groups may choose a rival.",
 }
@@ -60,13 +65,14 @@ func setup(host, id: String, menu: Dictionary) -> void:
 	cancel = UI.button(card, Rect2(1162, 36, 148, 50), "Cancel", close, 18)
 	UI.skin(cancel, INK, INK, Color("276485"), 25)
 	UI.text(card, Rect2(48,86,900,29), "Choose what to offer. Percentages show how often guests may order each item.", 19, MID, 620)
-	UI.text(card, Rect2(48,113,900,27), "Serve each course within its target time. Guests rate late meals lower.", 17, SEA, 710)
+	UI.text(card, Rect2(48,113,900,27), Target.WAIT_GUIDE, 17, SEA, 710)
 	for item in menu.choices:
 		var x:=48 + options.size()*304
 		var b:=UI.button(card,Rect2(x,147,288,210),"",_toggle_main.bind(item.id))
 		options[item.id]=b
 		var plate:=Plate.new()
 		plate.dish=item.id
+		plate.paired=item.has("firstCourse")
 		plate.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		UI.place(b,plate,Rect2(94,6,100,100))
 		UI.text(b,Rect2(6,105,276,35),item.label,23,INK,830,CENTER)
@@ -216,7 +222,7 @@ func _render() -> void:
 		b.get_node("Check").text="Base $%.2f   ·   Avg. check $%.2f"%[info.base/100.,info.check/100.] if info else ("Calculating…" if pending else "")
 		b.get_node("Food").text="Ingredients    $%.2f"%(info.food/100.) if info else ""
 		b.get_node("Margin").text="After ingredients    $%.2f"%(info.margin/100.) if info else ""
-	crowd.get_parent().get_node("Help").text="Reach shows who can afford a meal.\n"+STRATEGY[pricing]
+	crowd.get_parent().get_node("Help").text="Reach shows who can pay.\n"+PRICE_EFFECT[pricing]
 	_apply_section(options,mains)
 	_apply_section(bar,drinks)
 	_highlight(doubles, bulk)
@@ -303,6 +309,7 @@ class Plate:
 	extends Control
 	var dish: String
 	var side_only:=false
+	var paired:=false
 	func _draw() -> void:
 		draw_circle(Vector2(51,54),49,Color("103e5d22"),true,-1,true)
 		draw_circle(Vector2(50,50),49,Color.WHITE,true,-1,true)
@@ -328,9 +335,17 @@ class Plate:
 				_butter(Vector2(49,47),1.05)
 				_garnish(Vector2(70,66))
 			"tasting":
-				_steak(Vector2(44,45),1.15)
-				_onions(Vector2(42,44),1.)
-				_tomato(Vector2(64,63),13)
+				_steak(Vector2(54,45) if paired else Vector2(44,45),1.15)
+				_onions(Vector2(52,44) if paired else Vector2(42,44),1.)
+				if paired:
+					var p:=Vector2(22,73)
+					draw_circle(p+Vector2(1,3),25,Color("103e5d33"),true,-1,true)
+					draw_circle(p,25,Color.WHITE,true,-1,true)
+					draw_arc(p,22,0,TAU,44,Color("67b7bb"),2,true)
+					_tomato(p,17)
+					for i in [-1,0,1]:
+						draw_line(p+Vector2(i*7-3,-11),p+Vector2(i*7+3,11),Color("812C1F"),2,true)
+				else:_tomato(Vector2(64,63),13)
 	func _tomato(p: Vector2,r: float) -> void:
 		draw_circle(p,r,Color("a63222"),true,-1,true)
 		draw_circle(p,r*.9,Color("f35839"),true,-1,true)

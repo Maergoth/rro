@@ -137,9 +137,9 @@ export function prepIngredient(db:Database,house:string,shift:string,worker:stri
 // A course takes one serving per ingredient per plate. Lock these deductions
 // when it reaches the kitchen, before a worker can claim or return a ticket.
 // A shortfall uses the house's normal made-to-order supplies and prep game.
-export function pullIngredients(db:Database,house:string,menuId:unknown,course:unknown,quantity:number,now:number){
+export function pullIngredients(db:Database,house:string,menuId:unknown,course:unknown,quantity:number,now:number,tomato?:unknown){
   const needs:number[]=[],credits=Array<number>(quantity).fill(0);
-  const recipe=courseDish(menuId,course);
+  const recipe=courseDish(menuId,course,tomato);
   let used=0;
   const lots=db.prepare(`SELECT id,order_id,quantity FROM ingredient_lots WHERE restaurant_id=? AND
     ingredient=? AND expires_at>? ORDER BY expires_at,id`);

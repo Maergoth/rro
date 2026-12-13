@@ -23,11 +23,11 @@ These are scripted, in-memory shifts on a one-second simulation clock. The timin
 
 ## From the kitchen to the table
 
-The [owner menu](../../artwork/review/career-recipe-target-menu.png) and [training cards](../../artwork/review/career-recipe-target-training.png) show one target per course. The clock starts when the kitchen receives the order and ends at the table. The burger allows 45 seconds, the butter-basted steak 65 seconds and the onion steak duo 85 seconds for course one. The grilled tomato gets 35 seconds from the arrival of course one. Two plates share a deadline. A remake keeps the original deadline.
+The [owner menu](../../artwork/review/career-recipe-target-menu.png) and [training cards](../../artwork/review/career-recipe-target-training.png) show one target per course. The clock starts when the kitchen receives the order and ends at the table. The grilled tomato starts the duo. Its target is 8 minutes. The steak gets 15 minutes after delivery of the tomato. All mains share this target. The extra allowance is 1 minute for starters and 90 seconds for mains. Two plates share a deadline. A remake keeps the original deadline.
 
 The target is a promise to the diner. It covers preparation, grilling, plating and running the meal. The Cook and Chef can read the target without seeing the hidden order timestamp or a countdown to doneness. The Server can see time left or time over on the delivery ticket. Under the lamp, each finished plate loses quality independently. A demanding diner may send theirs back sooner. The [delivery receipt](../../artwork/review/career-recipe-target-receipt.png) separates quality lost under the lamp from lateness and reports whether a replacement is coming.
 
-All three pictures are local Godot fixtures. The receipt simulates a correctly placed replacement with no further remake available. Its 95 reflects the delivery action. The guest still received the plate five seconds late, after it had lost 16 quality under the lamp. The worker does not learn the guest's private tolerance.
+All three pictures are local Godot fixtures. The receipt simulates a correctly placed replacement with no further remake available. Its 95 reflects the delivery action. The plate lost 16 quality under the lamp. Delivery five seconds past the target was still inside the allowance. The worker does not learn the guest's private tolerance.
 
 “Make a drink” now shows the drink alone on the Server's ticket. “Lineup drill” asks a trainee to choose a role. Only a real manager request uses “Call for help.”
 

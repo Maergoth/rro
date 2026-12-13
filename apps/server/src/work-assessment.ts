@@ -42,7 +42,7 @@ export function assessAction(db:Database,task:Ticket,worker:string,context:Recor
   const table=task.party_id?String(db.prepare("SELECT table_label FROM parties WHERE id=?").get(task.party_id)?.table_label??""):"";
   const service=!!table && (role==="server"||role==="host-busser");
   const plate=!!table && (role==="cook"||role==="chef");
-  const meal=courseDish(context.menuId,context.course);
+  const meal=courseDish(context.menuId,context.course,context.tomato);
   const dish=meal?.label??"Plate";
   const number=(context.plate?" #"+context.plate:"")+(Number(context.courses)>1?" · Course "+context.course:"");
   const job=service?(role==="server"?"Service":"Hosting"):plate?dish+number:labels[kind];

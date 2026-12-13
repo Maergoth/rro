@@ -23,9 +23,10 @@ func setup(challenge: Dictionary,phase: int) -> void:
 	tray=challenge.kind=="tray"
 	size=Vector2(960,460)
 	clip_contents=true
-	var part: String=food[0].label
-	instruction=ticket.name+"   ·   Drag "+part+" to the marked "+("seat." if tray and phase==2 else "spot.")
-	if food.size()>1:instruction=ticket.name+"   ·   Drag each "+part+" to its numbered spot."
+	var name_on_plate:=Recipe.plate_name(ticket)
+	var part: String="plate" if food[0].kind=="plate" else str(food[0].label).to_lower()
+	instruction=name_on_plate+"   ·   Drag the "+part+" to the marked "+("seat." if tray and phase==2 else "spot.")
+	if food.size()>1:instruction=name_on_plate+"   ·   Drag each "+part+" to its numbered spot."
 	if food[0].kind=="tray":instruction="Balance the loaded tray by dragging it onto the center mark."
 	mouse_default_cursor_shape=CURSOR_POINTING_HAND
 	queue_redraw()
@@ -86,8 +87,8 @@ func _gui_input(event: InputEvent) -> void:
 func _main(p: Vector2,k: float) -> void:
 	if ticket.id=="house":
 		Dish.burger(self,p,k*.91)
-	elif int(ticket.get("course",1))==2:
-		draw_grill_food(p,.48,.89*k,"tasting",2,"grill",90.)
+	elif Recipe.is_tomato(ticket):
+		draw_grill_food(p,.48,.89*k,"tasting",true,"grill",90.)
 	else:
 		_draw_cut(p,.55,Vector2(.72,.69)*k,true)
 		if ticket.id=="tasting":Dish.butter(self,p+Vector2(-12,-4)*k,.57*k)
@@ -128,7 +129,11 @@ func _draw() -> void:
 	_box(Rect2(0,0,960,456),Color("e4f1f4"),24)
 	_box(Rect2(0,0,960,55),INK,18)
 	if orders.is_empty():
-		_text(Rect2(22,4,916,46),"Practice order    ·    "+ticket.name+"    /    "+ticket.side,19,PAPER)
+		var course:="Practice order"
+		if ticket.get("courses")==2:course+="    ·    Course %d"%ticket.course
+		var plate:=Recipe.plate_name(ticket)
+		if not Recipe.is_tomato(ticket):plate+="    /    "+ticket.side
+		_text(Rect2(22,4,916,46),course+"    ·    "+plate,19,PAPER)
 	else:
 		for i in mini(4,orders.size()-slide):
 			var order: Dictionary=orders[slide+i]
@@ -163,6 +168,9 @@ func _draw() -> void:
 			draw_arc(target,54,0,TAU,64,SEA,4,true)
 			_disk(target,18,INK)
 			_text(Rect2(target.x-18,target.y-18,36,36),str(i+1) if food.size()>1 else "+",22,PAPER)
-		_text(Rect2(p.x-131,p.y+53,262,36),("%d   ·   "%(i+1) if food.size()>1 else "")+food[i].label,16,INK)
-	_text(Rect2(344,390,578,50),["Load tray","Balance" if food[0].kind=="tray" else "Add drink","Serve the table"][_phase] if tray else ["Main","Side","Garnish"][_phase],21,INK)
+		var label: String=Recipe.plate_name(ticket) if food[i].kind=="plate" else food[i].label
+		_text(Rect2(p.x-131,p.y+53,262,36),("%d   ·   "%(i+1) if food.size()>1 else "")+label,16,INK)
+	var focus: String=["Load tray","Balance" if food[0].kind=="tray" else "Add drink","Serve the table"][_phase] if tray else ["Main","Side","Garnish"][_phase]
+	if not tray and Recipe.is_tomato(ticket):focus="Starter" if ticket.get("course")==1 else "Grilled tomato"
+	_text(Rect2(344,390,578,50),focus,21,INK)
 	if source>=0:_part(food[source],cursor,.74)

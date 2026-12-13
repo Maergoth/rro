@@ -12,7 +12,7 @@ export function servicePass(db:Database,shiftId:string){
       AND t.state IN ('open','claimed','completed') ORDER BY t.created_at,t.rowid`).all(shiftId);
   type Row={
     taskId:string,partyId:string,table:string,course:number,courses:number,quantity:number,recook:boolean,
-    menuId:string,name:string,cut:string,side:string,drink:string|null,
+    menuId:string,tomato:boolean,name:string,cut:string,side:string,drink:string|null,
     stage:"waiting"|"plating"|"ready",claimedByCharacterId:string|null,
     plates:{number:number;ready:boolean;readyAt:number|null;cookMs?:number}[]
   };
@@ -28,12 +28,12 @@ export function servicePass(db:Database,shiftId:string){
     const plating=row.activity_id==="chef-plate-inspection";
     const delivery=row.activity_id==="server-delivery-seat-match";
     if(delivery && (row.state==="completed" || ctx.sentBack)){ pending.delete(key);continue; }
-    const meal=courseDish(ctx.menuId,course);
+    const meal=courseDish(ctx.menuId,course,ctx.tomato);
     if(!meal)continue;
     const quantity=ctx.quantity===2?2:1;
     const order:Row=pending.get(key)??{
       taskId:"",partyId,table:String(row.table_label),course,courses:Number(ctx.courses??1),quantity,recook,
-      menuId:meal.id,name:meal.label,cut:meal.cut,side:meal.side,
+      menuId:meal.id,tomato:!meal.protein,name:meal.label,cut:meal.cut,side:meal.side,
       drink:ctx.includeDrink?drinks.find(d=>d.id===ctx.drinkId)?.label??null:null,
       stage:"waiting",claimedByCharacterId:null,
       plates:Array.from({length:quantity},(_,i)=>({number:i+1,ready:false,readyAt:null})),
@@ -60,7 +60,7 @@ export function servicePass(db:Database,shiftId:string){
     const missing=order.plates.filter(p=>!p.ready).map(p=>p.number);
     const times=order.plates.flatMap(p=>p.readyAt===null?[]:[p.readyAt]);
     const plates=order.plates.map(({cookMs,...plate})=>plate.ready
-      ? {...plate,lamp:lampCurve(cookMs??recipeTime(order.menuId,order.course).cookMs)}
+      ? {...plate,lamp:lampCurve(cookMs??recipeTime(order.menuId,order.course,order.tomato).cookMs)}
       : plate);
     return {...order,plates,readyCount:order.quantity-missing.length,missing,oldestReadyAt:times.length?Math.min(...times):null};
   });

@@ -12,14 +12,20 @@ export function lateness(elapsed:number,table:boolean) {
   return table?Math.min(30,seconds*2):Math.min(28,3*Math.floor(seconds/5));
 }
 
+export function orderStakes(cents:number){
+  return cents>=1800?2:cents>=800?1.5:1;
+}
+
 // One complaint per ticket. A bad answer, a late table and a low average
 // can describe the same incident, so use the worst consequence just once.
-export function ticketReaction(score:number,history:Step[],overdueMs:number,cents:number) {
+export function ticketReaction(score:number,history:Step[],overdueMs:number,cents:number,mealWaitPenalty=0) {
   const misses=history.filter(s=>s.visual?.success===false).length;
   const seconds=Math.max(0,Math.floor(overdueMs/1000));
   const loss=Math.max(0,2*Math.ceil((70-score)/5),misses*3,seconds*2);
-  const stakes=cents>=1800?2:cents>=800?1.5:1;
-  const delta=loss ? -Math.min(18,Math.ceil(loss*stakes)) : score>=95?2:score>=80?1:0;
+  // Waiting for a meal is assessed once across the whole kitchen chain.
+  // The price and any previous delivery are already included in this amount.
+  const penalty=Math.max(mealWaitPenalty,Math.min(18,Math.ceil(loss*orderStakes(cents))));
+  const delta=penalty ? -penalty : score>=95?2:score>=80?1:0;
   return {delta,misses,seconds};
 }
 

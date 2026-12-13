@@ -179,11 +179,11 @@ appendix=["Career walkthrough","Active ability examples","Owner calendar","A day
     "Shared burners","Graphics and display","Who clicked first?","One wallet, separate workers",
     "Build from the lot","Learn the house menu","Shift and hourly offers","Limited editions",
     "Compete for tips","Shop off the clock","Choose the local service window","Prep and training shifts","Read a cut and wind the timer","Order and select protein","Portion a whole cut","Prep for the rush","Clock in and cover","Recognize a matching set","Examine a teammate","Stock the first service","From the host to the check",
-    "Set the last seating","Share the floor","Choose a dish load","Handle a surprise inspection","Seats and guest expectations","Friends and food critics","Pass time and remakes","Working owners and managers","First day at an NPC shop","A crew that can cover"]
+    "Set the last seating","Share the floor","Choose a dish load","Handle a surprise inspection","Seats and guest expectations","Friends and food critics","Pass time and remakes","Working owners and managers","First day at an NPC shop","A crew that can cover","Starter first, then main","When waiting hurts"]
 # Pages 55 and 56 continue the walkthrough.
 rect(44,462,524,1,sand)
 for i,title in enumerate(appendix):
-    link(44+(i%2)*270,480+(i//2)*12.1,54 if i==0 else i+56,title)
+    link(44+(i%2)*270,479+(i//2)*11.6,54 if i==0 else i+56,title)
 end(735)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
@@ -316,7 +316,7 @@ y=para(44,111,"Five friends can leave two duties to NPCs. Guests enter through t
 y=photo("activity-pour",44,y,524,295)+21
 for title,detail in [
     ("Before opening","Check coverage and stock the closet. The owner or an on-duty Manager buys copies. Each worker can borrow one alongside personal gear. Return it when switching tools or clocking out."),
-    ("Through the rush","Host seats the party. Server greets, mixes drinks and records the order. Cook grills, Chef plates and Server delivers. A tasting adds grilled tomato after steak. Finish checkback, dessert, payment and reset."),
+    ("Through the rush","Host seats the party. Server greets, mixes drinks and records the order. Cook grills, Chef plates and Server delivers. For the duo, grilled tomato comes first. Finish checkback, dessert, payment and reset."),
     ("Help another worker","Select a ticket to see the cost to cover. Start cover accepts it. Return ticket leaves completed steps and the deadline in place. The next worker uses their own training.")]:
     txt(44,y,title,"Bold",12.3,green)
     y=para(44,y+8,detail,524,11.5)+16
@@ -350,9 +350,9 @@ end(y)
 for title,shot,intro,parts,fixture in [
     ("Set the menu","career-menu-full","The owner can set the menu before opening. The owner or the Chef on duty can change it during service. Seated parties keep their original orders.",[
     ("Reach","Drop the burger to see which budgets still fit. Value cuts $2 per guest for 15% more weight in the regional draw. Premium adds $3. Higher ratings attract bigger orders."),
-    ("Risk","Compare the average check with ingredient costs. Butter-basted steak adds $8, the onion steak duo $25. Supplies cost 80% of the extras. Sell them with 70+, no misses and under one second overdue.")],
+    ("Risk","Compare the average check with ingredient costs. Butter-basted steak adds $8, the onion steak duo $25. Supplies cost 80% of the extras. Earn the upgrade sale with 70+ and no misses. Watch the separate table clock.")],
     "Two onion steak duos cost $40 in supplies. Two clean plates earn $50. Losing one sale changes the net from +$10 to −$15. Changing tomorrow’s menu cannot change today’s seated orders."),
-    ("When a table goes wrong","career-recovery","A table gives up to two points of praise per ticket. Every full second past due costs two. A manager can protect the review before the guests leave.",[
+    ("When a table goes wrong","career-recovery","A table gives up to two points of praise per ticket. Meal waits follow the curve on page 100. A manager can protect the review before the guests leave.",[
     ("One consequence per mistake","Use the largest loss from poor quality, misses or delay. Multiply it by 1.5 for orders from $8 or 2 from $18. Round up and cap at 18. Praise caps at four per dimension. Use the examples in docs/design/SERVICE_RECOVERY.md."),
     ("One offer per party","Preview an apology, a house credit or a partial comp. Restore up to half of one net loss, rounded down. Confirm before debiting the treasury. The offer never restores a lost sale.")],
     "Outside rush hours 3.0 drops 4.00 to 3.85 and 5.0 raises it to 4.05. One $30 comp can erase the $26.31 operating surplus in the worked 36-cover example."),
@@ -611,7 +611,7 @@ for title,shot,intro,parts,fixture in [
       ["Catch a break","A friend orders a real meal, tips 30%, leaves at least 4.5 stars and creates no mess. Friends cannot raise their own odds."]],
       "Reconnect during payment. Verify the critic has ordinary clothes and tickets. Finish the visit and check the review names the original table. Reconnect again and check the rating only moved once."],
     ["Pass time and remakes","career-pass-progress","The table cares how long it waited. Each plate also loses quality while it waits for the rest of the order. The pass shows both risks.",[
-      ["Read the recipe card","Serve a burger in 45 seconds, a butter-basted steak in 65 or the onion steak in 85. The tomato course gets 35 seconds from the first delivery. An extra order gets its own target."],
+      ["Read the recipe card","Aim for 8 minutes for the starter and 15 minutes for the main. An extra order gets its own target. Temperature depends on how long the plate has been waiting since it came off the heat."],
       ["Coordinate the pans","The first twelve seconds off heat are free. A plate then loses up to 30 quality points over twice its cooking time. Hover to see each plate. Use the oldest time to decide what to carry first."],
       ["Handle a return","Guest standards, cooking time and execution set the threshold. Only exceptionally demanding guests return good food quickly. Replace only the returned plate once, using unreserved stock. Keep the original order time."]],
       "Hold two burgers for 17 seconds. Give one diner high standards. Verify that only one patty is replaced, the extra wait counts once and the party gets one check and one review."],
@@ -629,7 +629,17 @@ for title,shot,intro,parts,fixture in [
       ["Watch the door","Two diners line up first. Three more arrive at minute three. The groups can enter at 5:00 and 5:10 if there is room, food and demand. A new worker joining an active shift shares its clock."],
       ["Choose staffing","NPC employers always cover empty positions. Player owners can switch helpers off before service. Experienced coworkers anticipate deadlines and can manage two burners. Their quality tops out at 92%."],
       ["Compete for guests","Idle rivals near an active restaurant take a share of the district’s demand without running full shifts. An idle NPC venue can switch to live service when a visitor arrives."]],
-      "Advance 13 minutes in an empty world. Check for zero active shifts. Start work and check the full hour. At 4:59 all five guests are outside. At 5:00 the first pair reaches the host."]]:
+      "Advance 13 minutes in an empty world. Check for zero active shifts. Start work and check the full hour. At 4:59 all five guests are outside. At 5:00 the first pair reaches the host."],
+    ["Starter first, then main","career-recipe-target-duo","A double order for the onion steak duo ties up two burners. Serve both tomatoes together before starting the steaks.",[
+      ["At the grill","Reserve the requested steaks when the party arrives. Use tomatoes for the starter. Turn them a quarter turn and flip at golden brown. Serve within 8 minutes of accepting the order."],
+      ["At the table","Delivery starts a fresh 15-minute target for the main. Pull the prepared onion, cheese and basil. Sear both steaks, baste and stir. Each finished plate can cool while the other is cooking."],
+      ["At checkout","Charge the $25 upgrade with each steak. The starter is included. An extra steak ordered later gets a separate target and arrives without another starter."]],
+      "Serve both starters at 8:08. Confirm zero wait loss. Verify that both steaks are still reserved. Serve them 14:42 later and check for one bill and one review."],
+    ["When waiting hurts","career-recipe-target-receipt","The crew has time to serve several tables. A cold plate can still disappoint a guest during the grace period.",[
+      ["Allow for the walk","Give the team an extra minute or 10% of the target, whichever is longer. The starter can arrive at 9:00 and the main at 16:30 with no loss for waiting."],
+      ["Watch the delay","For a standard burger, lose 1 point at 17 minutes, 3 at 22:30 and 12 at 30 minutes. Beyond twice the target, loss rises sharply to 26 at 31:30 and 40 at 33 minutes."],
+      ["Record one complaint","Compare the delivery mistake with the wait loss. Apply the larger once. A remake keeps the clock. Only the increase in wait loss counts when it arrives."]],
+      "Delay a burger by holding off on cooking. Deliver it fresh at 30 minutes. Expect 12 wait points lost and zero lamp loss. Repeat with a returned plate and deliver at 31:30 for 14 more points."]]:
     page("Crew and kitchen",title,"Playable",0)
     y=para(44,111,intro,524,12.4,"Bold",green)+10
     y=photo(shot,44,y,524,295)+15

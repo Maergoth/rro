@@ -70,7 +70,7 @@ func refresh(game,current: String,blocked: bool) -> void:
 		var focus:=id==current
 		var table: String=board.table_names.get(t.partyId,"House")
 		var method:="Grill"
-		if t.context.get("course",1)==1 and t.context.get("menuId") in ["special","tasting"]:
+		if not Target.is_tomato(t.context) and t.context.get("menuId") in ["special","tasting"]:
 			method=["Grill","Baste","Stir onions"][clampi(int(t.phaseIndex),0,2)]
 		var portion: Dictionary=t.context.get("portion",{})
 		if not hot and t.get("steps") and t.steps[int(t.phaseIndex)]:

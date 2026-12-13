@@ -6,10 +6,10 @@ const REQUESTS=[
 	["special-request","Butter-basted steak",8,"special"],
 	["split-check","Split check",12,""],
 	["impatient-pace","Faster service",18,""],
-	["tasting-menu","Onion steak duo",25,"tasting"]
+	["tasting-menu","Onion steak",25,"tasting"]
 ]
 const LEVELS=[["light","Light",1.0],["focused","Focused",1.6],["expert","Expert",2.4]]
-const DISHES:={"house":["House burger",8],"special":["Butter-basted steak",8],"tasting":["Onion steak duo",25]}
+const DISHES:={"house":["House burger",8],"special":["Butter-basted steak",8],"tasting":["Onion steak",25]}
 const STAGES:={"call":"Server call","prep":"Preparing ingredients","cook":"In the kitchen","inspect":"Chef inspection","deliver":"On the way"}
 var game
 var more_tab: Button

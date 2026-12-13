@@ -6,6 +6,7 @@ signal food_selected(ticket: Dictionary)
 
 const UI = preload("res://scripts/atlas_ui.gd")
 const Dish=preload("res://scripts/dish_art.gd")
+const Recipe=preload("res://scripts/recipe_target.gd")
 const INK := Color("103e5d")
 const SEA := Color("007b77")
 const MUTED := Color("4b687c")
@@ -111,7 +112,7 @@ func setup(challenge: Dictionary, phase: int) -> void:
 			cuts.clear()
 			hint=""
 			instruction="Slice from dot to dot." if _game.ingredients.size()==1 else "Swipe along each line from dot to dot, in order."
-			if recipe:instruction=recipe.name+"   ·   "+instruction
+			if recipe:instruction=Recipe.plate_name(recipe)+"   ·   "+instruction
 			mouse_default_cursor_shape=CURSOR_CROSS
 		"inspect":
 			instruction = "All three plates should match the order. Tap the incorrect plate."
@@ -740,7 +741,7 @@ func _juices(center: Vector2,k: float,heat: float) -> void:
 		_disk(p,4.8*k*strength,Color("993812"))
 		_disk(p+Vector2(-1,-1)*k,3.2*k*strength,Color("ffdc89"))
 
-func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,course: int,method: String,turn: float) -> void:
+func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,tomato: bool,method: String,turn: float) -> void:
 	if method=="onion":
 		Dish.skillet(self,center,k,heat)
 		Dish.onions(self,center,.89*k,heat,deg_to_rad(turn))
@@ -754,7 +755,7 @@ func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,course: i
 			var visible_sauce:=1. if j<int(turn) else .15
 			_line(center+Vector2(-width,y+5)*k,center+Vector2(width,y-5)*k,Color(tint,visible_sauce),6.*k)
 		Dish.butter(self,center+Vector2(18.,-27.)*k,k*maxf(.26,.8-heat*.4))
-	elif meal=="tasting" and course==2:
+	elif tomato:
 		var r:=57.*k
 		_disk(center,r,Color("a33329"))
 		_disk(center,r*.92,Color("fb6e48").lerp(Color("613025"),heat))
@@ -772,7 +773,7 @@ func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,course: i
 		cut_rotation=deg_to_rad(turn)
 		_draw_cut(center,heat,Vector2.ONE*.75*k)
 		cut_rotation=0.
-	if method=="grill" and course!=2:_juices(center,k,heat)
+	if method=="grill" and not tomato:_juices(center,k,heat)
 
 func _guide(center: Vector2,radius: float,k: float,gold: Color) -> void:
 	var bright:=Color("62f2bd")
@@ -822,7 +823,7 @@ func _draw_sear() -> void:
 	var tolerance:=int(_game.tolerance)
 	var recipe: Dictionary=_game.get("recipe",{})
 	var meal: String=recipe.get("id","house")
-	var course:=int(recipe.get("course",1))
+	var selected_tomato:=Recipe.is_tomato(recipe)
 	var rank:=clampi(int(_game.get("senseRank",0)),0,3)
 	var remaining:=target-_elapsed
 	var cue:=pan_cue
@@ -859,7 +860,7 @@ func _draw_sear() -> void:
 		var label: String="Free" if not slot.get("disabled") else "Offline"
 		var menu: Dictionary=slot.get("menu",{})
 		var code: String=meal if mine else menu.get("menuId","house")
-		var stage:=course if mine else int(menu.get("course",1))
+		var tomato:=selected_tomato if mine else Recipe.is_tomato(menu)
 		if cooking or mine or slot.get("offer"):
 			var heat:=_elapsed/SEAR_SCALE_MS if mine else float(slot.get("heat",menu.get("browning",3)/12.)) if cooking else 0.
 			heat=clampf(heat,0.,1.5)
@@ -868,13 +869,13 @@ func _draw_sear() -> void:
 					var p:=center+Vector2(-58+n*37,12*sin(n*1.7))*scale_factor
 					_disk(p,(13.+sin(Time.get_ticks_msec()/130.+n)*2)*scale_factor,Color("ed95314b"))
 			var method: String=technique if mine else "grill"
-			if not mine and stage==1 and code in ["special","tasting"]:
+			if not mine and not tomato and code in ["special","tasting"]:
 				method=["grill","baste","onion"][clampi(int(slot.get("phase",0)),0,2)]
 			var cut_scale:=minf(scale_factor,(rect.size.y-62.)/166.)
-			draw_grill_food(center,heat,cut_scale,code,stage,method,turn_degrees if mine else float(slot.get("rotation",menu.get("panRotation",0.))))
+			draw_grill_food(center,heat,cut_scale,code,tomato,method,turn_degrees if mine else float(slot.get("rotation",menu.get("panRotation",0.))))
 			if mine:_guide(center,(rect.size.y-68.)*.5,cut_scale,gold)
-			label="Patty" if code=="house" else "Grilled tomato" if stage==2 else "Steak"
-			if method=="grill" and stage==1 and cooking:
+			label="Patty" if code=="house" else "Grilled tomato" if tomato else "Steak"
+			if method=="grill" and not tomato and cooking:
 				var cut_data: Dictionary=recipe.get("portion",{}) if mine else menu.get("portion",{})
 				if cut_data:label=cut_data.doneness
 				# Smoke builds as the surface darkens, without a readiness alarm.
@@ -904,7 +905,7 @@ func _draw_sear() -> void:
 	_text(Rect2(709,12,241,39),aim,19,MUTED)
 	_plate(Vector2(830,130),78)
 	var sample_turn: float={"grill":90.,"baste":3.,"onion":180.}[technique]
-	draw_grill_food(Vector2(830,130),target/SEAR_SCALE_MS,.82,meal,course,technique,sample_turn)
+	draw_grill_food(Vector2(830,130),target/SEAR_SCALE_MS,.82,meal,selected_tomato,technique,sample_turn)
 	if technique=="baste":style="Golden butter"
 	if technique=="onion":style="Amber onions"
 	_technique_status(style,held)

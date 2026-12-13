@@ -86,7 +86,7 @@ Extend the live Manager priority game so a choice can move an idle NPC to an unc
 
 Give each guest ticket 75 seconds. Patient NPCs allow 90, time-sensitive 45 and high-touch 60. Menu-curious NPCs allow 55 for Server jobs only.
 
-**Transitions** Reserve a reachable table. Host seats, Server greets and mixes the drinks, then records the meal. Pull portions in expiry order. Slice missing ingredients. Grill and plate. Server delivers. The duo repeats from prep with grilled tomato. Finish checkback, dessert, payment and Host reset. Resolve extra requests before the review.
+**Transitions** Reserve a reachable table. Host seats, Server greets and mixes the drinks, then records the meal. Pull portions in expiry order. Slice missing ingredients. Grill and plate. Server delivers. Serve grilled tomato in 8 minutes, then start the steak’s 15 minutes. Finish checkback, dessert, payment and Host reset. Resolve extra requests before the review.
 
 **Menu** Owner or working Chef picks from three mains and five drinks at −$2, base or +$3. Weight affordable pairs by rating and demand. Roll 20% for enabled, affordable doubles with stock. Lock at seating. The [first purchase](../ACTIVITIES.md#order-kitchen-stock) arrives instantly. After that, count only uncommitted ready portions. Guests can leave for a rival.
 
@@ -98,7 +98,7 @@ Start activity or Start cover → play the ticket’s 1–3 steps → receive a 
 
 **Input** Pour, slice or drag to plates and trays. Preview the finish and standard time. Choose a stocked thickness from −12% to +12% before heating. The first valid start takes one piece. Estimate the return, turn 90° and judge the crust. Wipe dishes and spills in any order without a deadline.
 
-**Formula** Start at 87 controlled or 42 risky. Add the game result, skills, room, clothing, bag and stat bonus. Average 5 × (stat − 5) + gear rating / 5 using the ticket’s five weights. Round once, halves up. Subtract cover and S28 kitchen pressure. Late party steps lose 2 per full second up to 30. Other house steps lose 3 per full five seconds up to 28. Apply training relief and clamp to 5–100.
+**Formula** Start at 87 controlled or 42 risky. Add the game result, skills, room, clothing, bag and stat bonus. Average 5 × (stat − 5) + gear rating / 5 using the ticket’s five weights. Round once, halves up. Subtract cover and S28 kitchen pressure. Late party steps outside timed meal courses lose 2 per full second up to 30. Other house steps lose 3 per full five seconds up to 28. Apply training relief and clamp to 5–100.
 
 **Check** Give a Server Intellect 6, Stamina 9, Dexterity 5, Steady Pour, a pen and an overshirt. Isolate one correct controlled pour. Expect 87 + 8 + 4 + 1 = 100. Remove the shirt for 99, then the pen for 98. A repeated step cannot advance twice.
 
@@ -126,7 +126,7 @@ Compare execution against the purchased intensity. Resolve order revenue separat
 
 NPCs start from the room. For visitors start all five dimensions at the mean completed ticket score divided by 20, bounded to 1–4.8.
 
-**Evidence** For each completed dimension blend 70% of action quality on a 1–5 scale with 30% of its baseline. Then lose the largest of 2 per started five points below 70, 3 per failed step or 2 per full second late. Multiply by 1.5 at $8 or 2 at $18, round up and cap at 18. With zero loss, 70–79 is neutral, 80–94 adds 1 and 95+ adds 2. Cap praise at 4 per dimension per party. Ten points equal one star.
+**Evidence** For each completed dimension blend 70% of action quality on a 1–5 scale with 30% of its baseline. Then lose the largest of 2 per started five points below 70, 3 per failed step or 2 per full second late outside timed courses. Multiply by 1.5 at $8 or 2 at $18, round up and cap at 18. At delivery use the worse of that and the [meal wait](SERVICE_RECOVERY.md#course-pacing) deduction. With zero loss, 70–79 is neutral, 80–94 adds 1 and 95+ adds 2. Cap praise at 4 per dimension per party. Ten points equal one star.
 
 **Guest care** Before departure the Manager can restore up to half the net loss in one dimension, rounded down, once per party. Apology restores 1 free, a dish 3 for $12 or a partial comp 6 for $30. Debit the treasury immediately.
 

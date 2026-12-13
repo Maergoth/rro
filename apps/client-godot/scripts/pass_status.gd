@@ -2,6 +2,7 @@ extends Label
 ## The clock starts when the first finished plate leaves the grill.
 ## Unfinished pans keep their private timing and sensing rules.
 const UI=preload("res://scripts/atlas_ui.gd")
+const Recipe=preload("res://scripts/recipe_target.gd")
 var rows: Array=[]
 var clock_offset:=0
 var next_update:=0
@@ -48,6 +49,10 @@ static func table_name(row: Dictionary) -> String:
 
 static func detail(row: Dictionary,now: int) -> String:
 	var lines:=PackedStringArray(["%s · %s · %d/%d cooked · %s under lamp"%[table_name(row),action(row),row.readyCount,row.quantity,age(row,now)]])
+	if row.get("menuId")=="tasting":
+		var dish:="Grilled tomato" if Recipe.is_tomato(row) else "Onion steak"
+		if row.get("courses")==2:dish+=" · Course %d"%row.course
+		lines.append("    "+dish)
 	for plate in row.plates:
 		if not plate.ready:continue
 		var loss:=lamp_loss(plate,now)

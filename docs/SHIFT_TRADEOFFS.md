@@ -11,7 +11,7 @@ A short-staffed café has $500 to refit the twelve cells in front of its hot lin
 - Live movement is 2 cells per second with swept checks every 0.2 cells or less. The server currently schedules a four-hour shift. Compare real 60-minute periods, independent of the 4× in-game clock.
 - [Role equipment](../packages/game-data/core/role-equipment.json) defines 31 tools and 14 consumables. [Inventory service](../apps/server/src/inventory-service.ts) checks ownership, purchases, slots and uses. It records consumable effects. These effects and the new fatigue model have no current live scoring path.
 
-- The [live menu](CAREER.md#choose-which-order-to-save) controls workload. For floor tests hold prices, rating, regional demand and seats constant. Compare a burger and plain soda (one pour and one grill step) with the onion steak duo and Sunset cocktail (three pours, three heat steps, then a grilled tomato course). Record attempts and accepted parties separately. Premium adds $3 to the check and can turn away guests before they enter. The order weights depend on budget and available pairs.
+- The [live menu](CAREER.md#choose-which-order-to-save) controls workload. For floor tests hold prices, rating, regional demand and seats constant. Compare a burger and plain soda (one pour and one grill step) with the onion steak duo and Sunset cocktail (three pours, grilled tomato, then three steak heat steps). Record attempts and accepted parties separately. Premium adds $3 to the check and can turn away guests before they enter. The order weights depend on budget and available pairs.
 
 ## Material cards
 

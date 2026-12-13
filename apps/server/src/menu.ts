@@ -11,14 +11,17 @@ function cooking(...heat:("grill"|"baste"|"onion")[]){
   return {heat,steps,difficulty:["","Easy","Standard","Expert"][steps]!,
     phaseCounts:{prep:1,sear:steps,inspect:steps,order:2,tray:3}};
 }
+// These are promises to the table. Actual heat, prep and finishing times
+// depend on the selected dish, cut and cook, independently of service pace.
+export const coursePace = {smallPlate:8*60,main:15*60} as const;
 export const mains = [
-  { id:"house",label:"House burger",targetSeconds:45,cents:0,kind:"main",weight:70,...cooking("grill"),
+  { id:"house",label:"House burger",targetSeconds:coursePace.main,cents:0,kind:"main",weight:70,...cooking("grill"),
     protein:"beef" as const,grillRate:8,cut:"Burger",side:"Tomato",garnish:[0],sear:1480,crust:"Golden crust",
     method:"Slice the tomato. Turn the patty a quarter turn and match the requested finish." },
-  { id:"special",label:"Butter-basted steak",targetSeconds:65,cents:800,kind:"main",weight:22,...cooking("grill","baste"),
+  { id:"special",label:"Butter-basted steak",targetSeconds:coursePace.main,cents:800,kind:"main",weight:22,...cooking("grill","baste"),
     protein:"beef" as const,grillRate:4.2,cut:"Steak",side:"Herb butter",garnish:[0,1],sear:1900,crust:"Deep sear",
     method:"Prep tomato and basil. Crosshatch the steak, then spoon butter over it three times." },
-  { id:"tasting",label:"Onion steak duo",targetSeconds:85,cents:2500,kind:"main",weight:8,...cooking("grill","baste","onion"),
+  { id:"tasting",label:"Onion steak duo",targetSeconds:coursePace.main,cents:2500,kind:"main",weight:8,...cooking("grill","baste","onion"),
     protein:"beef" as const,grillRate:5,cut:"Steak",side:"Caramelized onion",garnish:[2,3,1],sear:1120,crust:"Light sear",
     method:"Prep onion, cheese and basil. Sear, baste three times and stir the onion half a turn." },
 ];
@@ -67,16 +70,21 @@ export function drawDrink(active:readonly string[]){
   }
   throw new ApiError(500,"This menu has no available drinks.");
 }
-// A tasting order includes this second course. It is never sold as an
-// unrelated extra, and a later à la carte request is a single plate.
-const tastingFinish={
-  protein:null,grillRate:4,label:"Grilled tomato",targetSeconds:35,cut:"Grilled tomato",side:"Roasted tomato",...cooking("grill"),
+// A new tasting set starts with this small plate. A stand-alone extra
+// or a paid steak request still gets the main only.
+const tastingStarter={
+  protein:null,grillRate:4,label:"Grilled tomato",targetSeconds:coursePace.smallPlate,cut:"Grilled tomato",side:"Roasted tomato",...cooking("grill"),
   garnish:[0],sear:1450,crust:"Golden crust",
   method:"Slice the tomato, turn it a quarter turn, then flip when golden.",
 };
-export function courseDish(menuId:unknown,course:unknown){
+// The position is for display. The plate type travels with a ticket so
+// in-flight orders from saves which served tomato last can finish unchanged.
+export function isTomato(menuId:unknown,course:unknown,tomato?:unknown){
+  return menuId==="tasting" && (typeof tomato==="boolean"?tomato:course===2);
+}
+export function courseDish(menuId:unknown,course:unknown,tomato?:unknown){
   const main=mains.find(d=>d.id===menuId);
-  return main?.id==="tasting" && course===2 ? {...main,...tastingFinish} : main;
+  return main && isTomato(menuId,course,tomato) ? {...main,...tastingStarter} : main;
 }
 const ids = mains.map(dish => dish.id);
 const drinkIds = drinks.map(drink => drink.id);
@@ -91,7 +99,7 @@ export function restaurantMenu(db: Database, restaurantId: string) {
     bulk: Boolean(row.bulk),
     pricing:(row.pricing??"standard") as PriceBand,
     choices: mains.map(dish => ({...dish,repeatCents:Math.max(800,dish.cents),
-      courses:dish.id==="tasting"?2:1,...(dish.id==="tasting"?{secondCourse:tastingFinish}:{})})),
+      courses:dish.id==="tasting"?2:1,...(dish.id==="tasting"?{firstCourse:tastingStarter,secondCourse:dish}:{})})),
     ingredients,
     drinks: row.drinks_json ? JSON.parse(String(row.drinks_json)) as string[] : [...drinkIds],
     drinkChoices: drinks,

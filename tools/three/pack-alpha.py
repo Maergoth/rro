@@ -83,7 +83,7 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
                 "playtests/KITCHEN-AUDIT","playtests/FRONT-OF-HOUSE-AUDIT"]:
         z.write("docs/"+doc+".md",base+"docs/"+doc+".md")
     for shot in ["host-turnover","manager-call","recovery","pass-progress","pass-queue",
-                 "recipe-target-menu","recipe-target-training","recipe-target-receipt",
+                 "recipe-target-menu","recipe-target-training","recipe-target-receipt","recipe-target-duo","recipe-target-main",
                  "npc-prep","npc-service","opening-line","opening-admission","district-details","district-jobs"]:
         path="artwork/review/career-"+shot+".png"
         z.write(path,base+path)
@@ -227,7 +227,9 @@ Higher ratings attract bigger spenders. Groups that can't afford a main
 and a drink can try another restaurant. Ingredient costs come out automatically.
 Soda takes one pour. The Sunset cocktail needs three precise measures.
 Flip a burger, baste a steak or stir onions for the two-course steak duo.
-Check recipe cards for the delivery target. On the pass, watch the oldest plate.
+Serve the grilled tomato starter within 8 minutes. Its delivery starts the
+15-minute clock for the steak. Guests allow through 9:00 and 16:30 respectively.
+Serve early when ready. On the pass, watch the oldest plate.
 After twelve seconds the food starts losing quality. Each diner can send a plate
 back once. A remake needs fresh ingredients and keeps the original deadline.
 Order more calls a server. A visitor may order again after each

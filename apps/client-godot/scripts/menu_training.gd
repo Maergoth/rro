@@ -85,6 +85,7 @@ func menu() -> void:
 			if is_main:
 				art=Art.Plate.new()
 				art.dish=entry.id
+				art.paired=entry.has("firstCourse")
 				UI.place(tile,art,Rect2(13,14,100,100))
 				art.scale=Vector2(.78,.78)
 			else:
@@ -96,7 +97,7 @@ func menu() -> void:
 			if is_main:
 				ui.label(tile,Rect2(94,8,span-110,32),entry.label,19,INK,830)
 				ui.label(tile,Rect2(94,39,span-110,28),entry.difficulty+"   ·   "+("2 courses" if entry.courses>1 else entry.side),16,MID,680)
-				ui.label(tile,Rect2(94,67,span-110,30),Art.Target.card(entry),16,GREEN,820)
+				ui.label(tile,Rect2(94,67,span-110,30),Art.Target.card(entry),15 if entry.has("firstCourse") else 16,GREEN,820)
 				tile.tooltip_text=Art.Target.hint(entry)
 			else:
 				ui.label(tile,Rect2(2,51,span-16,26),entry.label,18,INK,820,CENTER)
@@ -136,14 +137,20 @@ func select(field: String,id: String) -> void:
 	pairing.size.x=740 if course_switch.visible else 932
 	tip.size.x=pairing.size.x
 	if not course_switch.visible:selection.course=1
-	course_switch.text="View course %d"%(3-int(selection.course))
+	var paired:=dish.has("firstCourse") and course_switch.visible
+	course_switch.text=("View main" if selection.course==1 else "View starter") if paired else "View course %d"%(3-int(selection.course))
 	if selection.course==2:dish=dish.secondCourse
+	elif paired:dish=dish.firstCourse
 	if dish.get("targetSeconds"):
 		var start:="the first course arrives" if selection.course==2 else "the order reaches the kitchen"
-		caption.text="Serve within %ds after %s. Late meals hurt reviews.\nPick a station to practice. Food loses quality while it sits under the lamp."%[dish.targetSeconds,start]
+		caption.text="Aim for %s after %s. "%[Art.Target.duration(dish.targetSeconds),start]+Art.Target.allowance(dish.targetSeconds)+"\nPick a station to practice. Food loses quality under the lamp even during extra time."
 	var layers:=PackedStringArray()
 	for ingredient in dish.garnish:layers.append(catalog.ingredients[int(ingredient)])
-	pairing.text=("Course %d   "%selection.course if course_switch.visible else "")+dish.cut+"   ·   "+dish.crust+"   ·   "+dish.side+("" if course_switch.visible else "     "+" › ".join(layers))
+	var step:="Course %d   "%selection.course if course_switch.visible else ""
+	if paired:step="Starter   ·   " if selection.course==1 else "Main   ·   "
+	pairing.text=step+dish.cut+"   ·   "+dish.crust
+	if not paired or selection.course!=1:pairing.text+="   ·   "+dish.side
+	if not course_switch.visible:pairing.text+="     "+" › ".join(layers)
 	tip.text=dish.method
 	for station in options:
 		var phases:=int(drink.steps if station=="pour" else 3 if station=="order" else dish.phaseCounts[station])
@@ -177,6 +184,8 @@ func feedback(ok: bool,data: Dictionary,code: int,view) -> void:
 			"pour":recipe.note,
 			"tray":recipe.cut+"   ›   "+recipe.side+("   ›   "+recipe.drink if recipe.includeDrink else ""),
 		}[kind]
+		if kind in ["inspect","tray"] and Art.Target.is_tomato(recipe):
+			explanation=recipe.cut+(" + "+recipe.drink if kind=="tray" and recipe.includeDrink else "")
 		note.text=assessment(data)+"    ·    "+explanation
 		var index:=int(selection.get("phase",0))
 		var phases:=int(sample.challenge.mix.parts.size() if kind=="pour" else 3 if kind=="order" else recipe.phaseCounts.get(kind,1))

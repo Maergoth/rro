@@ -9,12 +9,14 @@ import {lampPenalty,mealTargetMs,needsRefire,originalCookMs,recipeTime,refireThr
 const heat={id:"grill",party_id:"T2",owner_role_id:"cook",activity_id:"cook-heat-control",phase_index:0};
 
 test("delivery promises and standard heat times cover each course independently",()=>{
-  for(const [menu,course,targetSeconds,cookMs] of [
-    ["house",1,45,11800],["special",1,65,15000],["tasting",1,85,20400],["tasting",2,35,5800],
+  for(const [menu,course,tomato,targetSeconds,cookMs] of [
+    ["house",1,false,900,11800],["special",1,false,900,15000],["tasting",1,true,480,5800],["tasting",2,false,900,20400],
+    // Legacy in-flight pairs and single extra steaks carry no plate marker.
+    ["tasting",1,undefined,900,20400],["tasting",2,undefined,480,5800],
   ]){
-    assert.deepEqual(recipeTime(menu,course),{targetSeconds,cookMs});
-    assert.equal(mealTargetMs(menu,course),1000*targetSeconds);
-    assert.equal(visualChallenge(heat,{menuId:menu,course}).recipe.targetSeconds,targetSeconds);
+    assert.deepEqual(recipeTime(menu,course,tomato),{targetSeconds,cookMs});
+    assert.equal(mealTargetMs(menu,course,tomato),1000*targetSeconds);
+    assert.equal(visualChallenge(heat,{menuId:menu,course,tomato}).recipe.targetSeconds,targetSeconds);
   }
   assert.deepEqual(recipeTime(null),recipeTime("house"));
 });

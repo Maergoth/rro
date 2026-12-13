@@ -274,13 +274,14 @@ func run() -> void:
 	book.back.pressed.emit()
 	if not await ready_for(func():return is_instance_valid(book.cards.tasting) and book.cards.tasting.is_visible_in_tree(),"switch from soda"):return
 	book.cards.tasting.pressed.emit()
+	if not book.pairing.text.contains("Grilled tomato") or book.options.sear.get_node("Count").text!="1 step":quit(1);return
 	book.course_switch.pressed.emit()
-	if not book.pairing.text.contains("Grilled tomato"):quit(1);return
+	if not book.pairing.text.contains("Steak") or book.options.sear.get_node("Count").text!="3 steps":quit(1);return
 	await shot("menu-second")
 	book.options.prep.pressed.emit()
 	if not await ready_for(func():return is_instance_valid(book.workspace),"second course"):return
 	var recipe: Dictionary=book.sample.challenge.recipe
-	if recipe.course!=2 or recipe.cut!="Grilled tomato" or recipe.includeDrink:quit(1);return
+	if recipe.course!=2 or recipe.tomato or recipe.cut!="Steak" or recipe.includeDrink:quit(1);return
 	await drag_round(book.workspace,book.sample.challenge)
 	if not await ready_for(func():return book.again.visible,"second course result"):return
 	if not book.outcome.get("success"):quit(1);return
@@ -370,8 +371,13 @@ func run() -> void:
 		editor.plans[band].pressed.emit()
 		await process_frame
 		var copy: Label=editor.crowd.get_parent().get_node("Help")
-		if editor.pricing!=band or copy.get_visible_line_count()<copy.get_line_count():
-			push_error("Price advice cut short for "+band)
+		# The headless driver does not draw the label. Check the shaped
+		# lines against its bounds there, and actual visibility in a window.
+		var lines:=copy.get_line_count()
+		var needed:=lines*copy.get_line_height()+maxi(0,lines-1)*copy.get_theme_constant("line_spacing")
+		var clipped:=needed>copy.size.y if DisplayServer.get_name()=="headless" else copy.get_visible_line_count()<lines
+		if editor.pricing!=band or not copy.text.contains(editor.PRICE_EFFECT[band]) or clipped:
+			push_error("Price preview for %s selected %s and showed %d/%d lines in %s (needs %d px)"%[band,editor.pricing,copy.get_visible_line_count(),lines,copy.size,needed])
 			quit(1)
 			return
 	await shot("menu-editor")
@@ -444,4 +450,9 @@ func run() -> void:
 		store=game.current_editor.guide.loadout
 		if store.shop.goods[store.gear_index].id!=daily.item.id or store.controls.buy.visible:quit(1);return
 		print("World shop purchase verified, sold-out handling and one-click equipment access.")
+	# Let the audio mixer release the active music and menu samples.
+	for stream in game.sound.decks+game.sound.voices:stream.stop()
+	await process_frame
+	game.queue_free()
+	await create_timer(.5).timeout
 	quit(0)

@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { newId, transaction } from "./database.js";
-import { mains,restaurantMenu } from "./menu.js";
+import { isTomato,mains,restaurantMenu } from "./menu.js";
 import {forecast,audience} from "./menu-demand.js";
 import {PREP_MS,seatingNow} from "./shift-prep.js";
 import type {ContentRegistry} from "./content.js";
@@ -35,8 +35,8 @@ type WholeRow = {protein:Protein,units:number};
 type OrderRow = {id:string,items_json:string,shipping:string,ordered_at:number,due_at:number,
   shipping_cents:number,subtotal_cents:number};
 
-export function proteinFor(menuId:unknown,course:unknown=1):Protein|null {
-  if(menuId==="tasting" && course===2)return null;
+export function proteinFor(menuId:unknown,course:unknown=1,tomato?:unknown):Protein|null {
+  if(isTomato(menuId,course,tomato))return null;
   return cuts.find(cut=>cut.menuId===menuId)?.protein??null;
 }
 
@@ -137,12 +137,12 @@ export function receive(db:Database,house:string,now:number){
   });
 }
 
-export function prepForCourse(db:Database,shift:string,menu:unknown,course:unknown,quantity:number){
+export function prepForCourse(db:Database,shift:string,menu:unknown,course:unknown,quantity:number,tomato?:unknown){
   return transaction(db,()=>{
     const house=String(db.prepare("SELECT restaurant_id FROM service_shifts WHERE id=?").get(shift)!.restaurant_id);
     const now=Date.now();
     receive(db,house,now);
-    return pullIngredients(db,house,menu,course,quantity,now);
+    return pullIngredients(db,house,menu,course,quantity,now,tomato);
   });
 }
 
@@ -212,7 +212,7 @@ function promises(db:Database,shift:string){
     AND state IN ('open','claimed') AND json_extract(context_json,'$.proteinUsed') IS NULL
     AND (json_extract(context_json,'$.reorderStage') IN ('call','prep','cook')
       OR (json_extract(context_json,'$.recook')=1 AND activity_id IN ('cook-knife-prep','cook-heat-control')
-          AND COALESCE(json_extract(context_json,'$.course'),1)=1)
+          AND COALESCE(json_extract(context_json,'$.tomato'),json_extract(context_json,'$.course')=2,0)=0)
       OR (activity_id='cook-heat-control' AND json_extract(context_json,'$.guestChallenge') IS NOT NULL))`).all(shift)){
     const c=JSON.parse(String(task.context_json));
     reserve(c.menuId,task.activity_id==="cook-knife-prep" || c.reorderStage==="call"?Number(c.quantity??1):1);

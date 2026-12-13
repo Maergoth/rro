@@ -12,6 +12,7 @@ import {ServiceAfterPrep} from "./serving.mjs";
 import { drawOrder, restaurantMenu, setMenu } from "../dist/server/menu.js";
 import { visualChallenge, judgeStep } from "../dist/server/visual-tasks.js";
 import { practice } from "../dist/server/practice.js";
+import { checkCents } from "../dist/server/server-tips.js";
 
 const registry = loadContent();
 function fixture(t) {
@@ -73,6 +74,9 @@ test("all six menu drills and live work share the same pictured recipe and judge
   const game={order:["server","seat-order"],prep:["cook","prep"],sear:["cook","heat-control"],
     inspect:["chef","plate-inspection"],pour:["server","pour-setup"],tray:["server","delivery-seat-match"]};
   const menu=restaurantMenu(db,id);
+  const duo=menu.choices.find(row=>row.id==="tasting");
+  assert.deepEqual([duo.firstCourse,duo.secondCourse].map(row=>[row.label,row.targetSeconds]),
+    [["Grilled tomato",480],["Onion steak duo",900]]);
   for(const dish of menu.choices)for(const drink of menu.drinkChoices){
     const selection={restaurantId:id,menuId:dish.id,drinkId:drink.id};
     for(const [kind,[roleId,activity]] of Object.entries(game)){
@@ -134,11 +138,36 @@ test("all six menu drills and live work share the same pictured recipe and judge
     }
   }
   setMenu(db,id,owner,{mains:["tasting"],drinks:["lime"],bulk:false});
-  const two=practice(db,registry,owner,{shiftId:"study",requestId:randomUUID(),restaurantId:id,menuId:"tasting",drinkId:"lime",course:2,roleId:"chef",kind:"inspect"});
-  assert.equal(two.challenge.recipe.name,"Grilled tomato");
-  assert.equal(two.challenge.parts[0].label,"Grilled tomato");
+  for(const course of [1,2]){
+    const tomato=course===1;
+    const plate={shiftId:"study",restaurantId:id,menuId:"tasting",drinkId:"lime",course};
+    for(const [kind,roleId] of [["prep","cook"],["sear","cook"],["inspect","chef"],["tray","server"]]){
+      const {challenge}=practice(db,registry,owner,{...plate,kind,roleId,requestId:randomUUID()});
+      assert.equal(challenge.recipe.course,course);
+      assert.equal(challenge.recipe.tomato,tomato);
+      assert.equal(challenge.recipe.name,tomato?"Grilled tomato":"Onion steak duo");
+      assert.equal(challenge.recipe.targetSeconds,tomato?480:900);
+      if(kind==="prep")assert.deepEqual(challenge.ingredients,tomato?[0]:[2,3,1]);
+      if(kind==="sear")assert.equal(!!challenge.recipe.portion,!tomato);
+      if(kind==="inspect")assert.equal(challenge.parts[0].label,tomato?"Grilled tomato":"Steak");
+      if(kind==="tray")assert.equal(challenge.parts[0].label,challenge.recipe.name);
+    }
+  }
   assert.throws(()=>practice(db,registry,owner,{shiftId:"study",requestId:randomUUID(),restaurantId:id,menuId:"house",drinkId:"lime",roleId:"server",kind:"pour"}),{status:409});
   assert.equal(db.prepare("SELECT xp FROM characters WHERE id=?").get(owner).xp,5);
+});
+
+test("individual tasting requests and additional orders stay single steaks",()=>{
+  for(const request of [{guestChallenge:"tasting-menu"},{reorderStage:"cook"}]){
+    const ticket={id:randomUUID(),activity_id:"cook-heat-control",owner_role_id:"cook",phase_index:0};
+    const {recipe}=visualChallenge(ticket,{menuId:"tasting",course:1,quantity:1,...request});
+    assert.equal(recipe.courses,1);
+    assert.equal(recipe.tomato,false);
+    assert.equal(recipe.cut,"Steak");
+    assert.equal(recipe.targetSeconds,900);
+    assert.deepEqual(recipe.heat,["grill","baste","onion"]);
+    assert.ok(recipe.portion);
+  }
 });
 
 test("only an on-duty chef can change another player's menu", t => {
@@ -303,7 +332,7 @@ test("the authenticated restaurant menu endpoint saves edits and rejects an unau
   }
 });
 
-test("a seated party keeps its menu and two simultaneous cooks must both finish before one chef inspection", t => {
+test("a seated party keeps its duo, each course starts a fresh clock and two cooks share one main inspection", t => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 3, 16, 16) });
   const { db, live, id, owner, second, regionId } = kitchen(t);
   // A double tasting requires a high-spending table even with a value cover.
@@ -316,6 +345,7 @@ test("a seated party keeps its menu and two simultaneous cooks must both finish 
   const order = () => live.snapshot(shiftId).parties.find(party => party.id === partyId).order;
   const saved = () => db.prepare("SELECT * FROM party_orders WHERE party_id = ?").get(partyId);
   const atSeating = saved();
+  const baseCheck=checkCents(db,partyId);
   assert.equal(atSeating.order_cents, 2500);
   assert.equal(atSeating.drink_id,"lime");
   assert.equal(atSeating.price_delta,-200);
@@ -357,6 +387,13 @@ test("a seated party keeps its menu and two simultaneous cooks must both finish 
     }
     for (let step = 0; step < next.phaseCount; ++step) {
       const [current] = tasks();
+      if(activity==="cook-knife-prep"){
+        assert.equal(current.context.tomato,true);
+        assert.equal(current.context.course,1);
+        assert.equal(current.context.targetSeconds,480);
+        assert.equal(current.challenge.recipe.cut,"Grilled tomato");
+        assert.deepEqual(current.challenge.ingredients,[0]);
+      }
       if(activity.startsWith("server-")) {
         assert.equal(current.challenge.recipe.id,"tasting");
         assert.equal(current.challenge.recipe.drink,"Lime soda");
@@ -374,53 +411,26 @@ test("a seated party keeps its menu and two simultaneous cooks must both finish 
   const plates = () => tasks().sort((a, b) => a.context.plate - b.context.plate);
   const pass=()=>live.view(live.snapshot(shiftId),owner.characterId).pass.filter(row=>row.partyId===partyId);
   assert.deepEqual(pass(),[]);
-  assert.deepEqual(plates().map(p => [p.activityId, p.context.menuId, p.context.orderCents, p.context.plate]), [
-    ["cook-heat-control", "tasting", 2500, 1], ["cook-heat-control", "tasting", 2500, 2],
-  ]);
-  plates().forEach((plate, i) => start(cooks[i], plate.id));
-  const inspections = () => db.prepare(`SELECT id FROM service_tasks WHERE party_id = ?
-    AND activity_id = 'chef-plate-inspection'`).all(partyId);
-  let firstReadyAt;
-  for (let step = 0; step < 3; ++step) {
-    const [first, secondPlate] = plates();
-    assert.equal(first.claimedByCharacterId, owner.characterId);
-    assert.equal(secondPlate.claimedByCharacterId, second.account.characterId);
-    // Independent normal-heat pans. The order that finishes first varies
-    // with the two recipes. Neither can push out inspection on its own.
-    const cooking = [first,secondPlate].map((plate,i)=>{
-      const payload={taskId:plate.id,phase:step,rotation:visualAnswer(plate.challenge)[1]};
-      const { panScale }=send(cooks[i],"kitchen.start",payload);
-      return {payload,cook:cooks[i],readyAt:Date.now()+Math.ceil(panScale*plate.challenge.target)};
-    }).sort((a,b)=>a.readyAt-b.readyAt);
-    for (const [index,pan] of cooking.entries()) {
-      t.mock.timers.tick(pan.readyAt-Date.now());
-      const result=send(pan.cook,"kitchen.turn",pan.payload);
-      assert.equal(result.success,true);
-      assert.equal(result.assessment.match,100);
-      assert.equal(result.assessment.action,["Sear","Butter baste","Caramelize onion"][step]);
-      assert.equal(result.completed,step===2);
-      if (index===0) {
-        assert.equal(inspections().length,0);
-        if(step===2){
-          firstReadyAt=Date.now();
-          assert.equal(pass()[0].stage,"waiting");
-          assert.equal(pass()[0].taskId,"");
-          assert.equal(pass()[0].plates.filter(p=>p.ready).length,1);
-          assert.equal(pass()[0].readyCount,1);
-          assert.deepEqual(pass()[0].missing,[pan.cook===owner?2:1]);
-          assert.equal(pass()[0].oldestReadyAt,firstReadyAt);
-        }
-      }
-    }
-  }
-  assert.equal(inspections().length, 1);
-  assert.deepEqual(tasks().map(task => task.activityId), ["chef-plate-inspection"]);
-  const serve=()=>{
+  const initialOrder=Date.now();
+  let orderedAt=initialOrder,firstReadyAt;
+  const stock=()=>db.prepare("SELECT SUM(portions) n FROM protein_lots WHERE restaurant_id=? AND protein='medallion'").get(id).n;
+  const before=stock();
+  const checkClock=(task,course)=>{
+    assert.equal(task.context.course,course);
+    assert.equal(task.context.tomato,course===1);
+    assert.equal(task.context.orderedAt,orderedAt);
+    assert.equal(task.context.targetSeconds,course===1?480:900);
+  };
+  const serve=course=>{
     for(const [activity,stage] of [["chef-plate-inspection","plating"],["server-delivery-seat-match","ready"]]){
       const [task]=tasks();
       assert.equal(task.activityId,activity);
+      checkClock(task,course);
       const [entry]=pass();
       assert.equal(entry.stage,stage);
+      assert.equal(entry.course,course);
+      assert.equal(entry.courses,2);
+      assert.equal(entry.cut,course===1?"Grilled tomato":"Steak");
       assert.equal(entry.taskId,task.id);
       assert.ok(entry.plates.every(p=>p.ready && p.readyAt!==null));
       assert.equal(entry.readyCount,2);
@@ -440,48 +450,118 @@ test("a seated party keeps its menu and two simultaneous cooks must both finish 
         assert.equal(current.challenge.recipe.quantity,2);
         assert.equal(current.challenge.parts.length,stage==="ready" && phase===1?1:2);
         assert.ok(current.challenge.parts.every(part=>part.kind!=="drink"));
-        play(owner,current);
+        assert.equal(current.challenge.recipe.tomato,course===1);
+        const result=play(owner,current);
+        if(stage==="ready" && result.completed){
+          assert.equal(result.returnedPlates,0);
+          const elapsed=Date.now()-orderedAt;
+          assert.equal(result.mealWaitPenalty,0);
+          if(course===1){
+            assert.ok(elapsed>480000 && elapsed<540000);
+            assert.equal(result.mealLateSeconds,Math.floor((elapsed-480000)/1000));
+            assert.equal(result.mealInGrace,1);
+          }else{
+            assert.ok(elapsed<900000 && Date.now()-initialOrder>990000);
+            assert.equal(result.mealLateSeconds,0);
+            assert.equal(result.mealInGrace,0);
+          }
+        }
       }
     }
   };
-  assert.equal(pass()[0].course,1);
-  assert.equal(pass()[0].courses,2);
-  serve();
-  assert.deepEqual(pass(),[]);
-  const [prep]=tasks();
-  assert.equal(prep.activityId,"cook-knife-prep");
-  assert.equal(prep.context.course,2);
-  start(owner,prep.id);
-  assert.equal(prep.phaseCount,1);
-  for(let phase=0;phase<prep.phaseCount;phase++){
-    const [step]=tasks();
-    assert.equal(step.challenge.kind,"prep");
-    assert.equal(step.challenge.recipe.cut,"Grilled tomato");
-    play(owner,step);
-  }
+  // Hold the order before firing. The starter will reach the table just
+  // inside its grace period while both plates are still fresh.
+  t.mock.timers.tick(475000);
   assert.equal(plates().length,2);
   for(const plate of plates()){
-    assert.equal(plate.context.course,2);
+    checkClock(plate,1);
     assert.equal(plate.context.orderCents,0);
     start(owner,plate.id);
     assert.equal(plate.phaseCount,1);
     for(let phase=0;phase<plate.phaseCount;phase++){
       const current=tasks().find(t=>t.id===plate.id);
       assert.equal(current.challenge.recipe.cut,"Grilled tomato");
+      assert.equal(current.challenge.recipe.tomato,true);
+      assert.equal(current.challenge.recipe.portion,undefined);
       const payload={taskId:plate.id,phase};
       const {panScale}=send(owner,"kitchen.start",payload);
       t.mock.timers.tick(Math.ceil(current.challenge.target*panScale));
       assert.equal(send(owner,"kitchen.turn",payload).success,true);
     }
     if(pass()[0].readyCount===1){
-      assert.ok(pass()[0].oldestReadyAt>firstReadyAt,"a new course starts its own pass age");
+      assert.deepEqual(pass()[0].missing,[2]);
       firstReadyAt=pass()[0].oldestReadyAt;
     }
   }
-  assert.equal(pass()[0].course,2);
+  assert.equal(stock(),before);
   assert.equal(pass()[0].cut,"Grilled tomato");
-  serve();
+  serve(1);
+  assert.equal(stock(),before);
+  assert.equal(checkCents(db,partyId),baseCheck+200,"only the lime soda has been sold");
   assert.deepEqual(pass(),[]);
+  orderedAt=Date.now();
+  const [prep]=tasks();
+  assert.equal(prep.activityId,"cook-knife-prep");
+  checkClock(prep,2);
+  start(owner,prep.id);
+  assert.equal(prep.phaseCount,1);
+  for(let phase=0;phase<prep.phaseCount;phase++){
+    const [step]=tasks();
+    assert.equal(step.challenge.kind,"prep");
+    assert.equal(step.challenge.recipe.cut,"Steak");
+    assert.deepEqual(step.challenge.ingredients,[2,3,1]);
+    play(owner,step);
+  }
+  // An 860s kitchen wait is on target only if the main starts a new clock.
+  t.mock.timers.tick(860000);
+  assert.deepEqual(plates().map(p => [p.activityId, p.context.menuId, p.context.orderCents, p.context.plate]), [
+    ["cook-heat-control", "tasting", 2500, 1], ["cook-heat-control", "tasting", 2500, 2],
+  ]);
+  plates().forEach((plate, i) => start(cooks[i], plate.id));
+  const inspections = () => db.prepare(`SELECT id FROM service_tasks WHERE party_id = ?
+    AND activity_id = 'chef-plate-inspection' AND json_extract(context_json,'$.course')=2`).all(partyId);
+  for (let step = 0; step < 3; ++step) {
+    const [first, secondPlate] = plates();
+    assert.equal(first.claimedByCharacterId, owner.characterId);
+    assert.equal(secondPlate.claimedByCharacterId, second.account.characterId);
+    // Independent normal-heat pans. Neither unlocks an inspection alone.
+    const cooking = [first,secondPlate].map((plate,i)=>{
+      checkClock(plate,2);
+      assert.equal(plate.challenge.recipe.cut,"Steak");
+      assert.equal(plate.challenge.recipe.tomato,false);
+      const payload={taskId:plate.id,phase:step,rotation:visualAnswer(plate.challenge)[1]};
+      const { panScale }=send(cooks[i],"kitchen.start",payload);
+      return {payload,cook:cooks[i],readyAt:Date.now()+Math.ceil(panScale*plate.challenge.target)};
+    }).sort((a,b)=>a.readyAt-b.readyAt);
+    for (const [index,pan] of cooking.entries()) {
+      t.mock.timers.tick(pan.readyAt-Date.now());
+      const result=send(pan.cook,"kitchen.turn",pan.payload);
+      assert.equal(result.success,true);
+      assert.equal(result.assessment.match,100);
+      assert.equal(result.assessment.action,["Sear","Butter baste","Caramelize onion"][step]);
+      assert.equal(result.completed,step===2);
+      if (index===0) {
+        assert.equal(inspections().length,0);
+        if(step===2){
+          assert.ok(Date.now()>firstReadyAt,"a new course starts its own pass age");
+          firstReadyAt=Date.now();
+          assert.equal(pass()[0].stage,"waiting");
+          assert.equal(pass()[0].taskId,"");
+          assert.equal(pass()[0].plates.filter(p=>p.ready).length,1);
+          assert.equal(pass()[0].readyCount,1);
+          assert.deepEqual(pass()[0].missing,[pan.cook===owner?2:1]);
+          assert.equal(pass()[0].oldestReadyAt,firstReadyAt);
+        }
+      }
+    }
+  }
+  assert.equal(inspections().length, 1);
+  assert.deepEqual(tasks().map(task => task.activityId), ["chef-plate-inspection"]);
+  assert.equal(stock(),before-2);
+  serve(2);
+  assert.equal(checkCents(db,partyId),baseCheck+5200,"the same bill adds precisely two steaks");
+  assert.deepEqual(pass(),[]);
+  for(const cook of cooks)live.heartbeat(cook,shiftId);
   assert.equal(tasks().length,0,"The guests eat before the two-bite check");
   t.mock.timers.tick(8000);
   live.tick();

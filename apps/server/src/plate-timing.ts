@@ -8,7 +8,7 @@ type HeatTicket = Parameters<typeof visualChallenge>[0];
 // the live grill. Time spent finding a burner or switching stations buys
 // no extra time under the lamp. Include every heat stage, even after resume.
 export function originalCookMs(task:HeatTicket,context:Record<string,unknown>):number{
-  const dish=courseDish(context.menuId,context.course)??mains[0]!;
+  const dish=courseDish(context.menuId,context.course,context.tomato)??mains[0]!;
   if(dish.id!==context.menuId)context={menuId:dish.id,practice:true};
   let ms=0;
   for(let phase_index=0;phase_index<dish.heat.length;phase_index++){
@@ -20,15 +20,15 @@ export function originalCookMs(task:HeatTicket,context:Record<string,unknown>):n
 
 // The menu promise spans acceptance through delivery. The shorter cook
 // duration is a fallback for old saves with no recorded cut or doneness.
-export function recipeTime(menuId:unknown,course:unknown=1){
-  const dish=courseDish(menuId,course)??mains[0]!;
+export function recipeTime(menuId:unknown,course:unknown=1,tomato?:unknown){
+  const dish=courseDish(menuId,course,tomato)??mains[0]!;
   const cookMs=originalCookMs({id:"standard",activity_id:"cook-heat-control",owner_role_id:"cook",phase_index:0},
-    {menuId:dish.id,course,practice:true});
+    {menuId:dish.id,course,tomato,practice:true});
   return {targetSeconds:dish.targetSeconds,cookMs};
 }
 
-export function mealTargetMs(menuId:unknown,course:unknown=1){
-  return (courseDish(menuId,course)??mains[0]!).targetSeconds*1000;
+export function mealTargetMs(menuId:unknown,course:unknown=1,tomato?:unknown){
+  return (courseDish(menuId,course,tomato)??mains[0]!).targetSeconds*1000;
 }
 
 // The public curve is stable across snapshots. Clients only advance the

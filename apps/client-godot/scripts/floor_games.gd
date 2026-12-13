@@ -191,6 +191,7 @@ func order_from_menu(recipe: Dictionary) -> void:
 			art=Art.Plate.new()
 			art.dish=id
 			art.side_only=sides
+			art.paired=id=="tasting" and recipe.has("tomato")
 			UI.place(tile,art,Rect2(width*.5-78,20,100,100))
 			art.scale=Vector2(1.57,1.57)
 		art.mouse_filter=Control.MOUSE_FILTER_IGNORE

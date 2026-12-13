@@ -284,8 +284,13 @@ for(const full of [true,false])test(`${full?"full":"partial"} prep covers only t
     assert.ok(condition(),"the table should reach the next expected station");
   };
   until(()=>heat().length===2);
-  assert.deepEqual(boards().map(row=>row.prepNeeds),full?[]:[[3]],"only cheese is short on the first course");
-  assert.deepEqual(counts(),full?{onion:2,cheese:2,basil:2,tomato:2}:{onion:1,cheese:0,basil:0,tomato:1});
+  assert.ok(heat().every(row=>row.course===1 && row.tomato && row.orderCents===0));
+  assert.deepEqual(boards().map(row=>row.prepNeeds),full?[]:[[0]],"the starter uses only tomatoes");
+  assert.deepEqual(counts(),{...pantry,tomato:0});
+  assert.equal(portions(stock().stock,"medallion"),5,"the first course consumes no steak");
+  until(()=>heat().length===4);
+  assert.deepEqual(boards().map(row=>row.prepNeeds),full?[]:[[0],[3]],"only cheese is short for the main");
+  assert.deepEqual(counts(),full?{onion:2,cheese:2,basil:2,tomato:0}:{onion:1,cheese:0,basil:0,tomato:0});
   const call={shiftId,id:randomUUID(),type:"guest.reorder",payload:{main:"tasting",quantity:2}};
   const receipt=live.handleCommand(guest,call);
   assert.deepEqual(live.handleCommand(guest,call),receipt);
@@ -295,7 +300,8 @@ for(const full of [true,false])test(`${full?"full":"partial"} prep covers only t
   const prep=boards();
   assert.equal(prep.length,full?0:3);
   if(!full){
-    assert.deepEqual(prep.find(row=>row.course===2).prepNeeds,[0],"only one tomato remains for two plates");
+    assert.deepEqual(prep.find(row=>row.course===1 && !row.reorderStage).prepNeeds,[0],"only one tomato remains for two plates");
+    assert.deepEqual(prep.find(row=>row.course===2).prepNeeds,[3]);
     assert.deepEqual(prep.find(row=>row.reorderStage==="prep").prepNeeds,[2,3,1]);
   }
   const pans=heat();
@@ -305,9 +311,16 @@ for(const full of [true,false])test(`${full?"full":"partial"} prep covers only t
     assert.deepEqual(group.map(row=>row.ingredientCents),credits);
     assert.ok(group.every(row=>row.preparedUsed===used));
   };
-  verify(pans.filter(row=>!row.reorderStage && row.course===1),full?[90,90]:[90,45],full?6:5);
-  verify(pans.filter(row=>!row.reorderStage && row.course===2),full?[25,25]:[25,0],full?2:1);
-  verify(pans.filter(row=>row.reorderStage==="cook"),full?[90,90]:[30,0],full?6:1);
+  const starters=pans.filter(row=>!row.reorderStage && row.course===1);
+  const mains=pans.filter(row=>!row.reorderStage && row.course===2);
+  const additional=pans.filter(row=>row.reorderStage==="cook");
+  verify(starters,full?[25,25]:[25,0],full?2:1);
+  verify(mains,full?[90,90]:[90,45],full?6:5);
+  verify(additional,full?[90,90]:[30,0],full?6:1);
+  assert.ok(starters.every(row=>row.tomato && !row.proteinUsed && row.orderCents===0));
+  assert.ok([...mains,...additional].every(row=>!row.tomato && row.proteinUsed==="medallion" && row.orderCents===2500));
+  assert.equal(tickets("server-delivery-seat-match").length,3,"one starter delivery, one main and one additional order");
+  assert.equal(tickets("server-split-payment").length,1,"all courses and extra plates share a bill");
   const {supplies}=orderTotals(db,shiftId);
   assert.equal(supplies,4*2500*0.8);
   live.closeShift(shiftId);

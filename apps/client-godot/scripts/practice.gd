@@ -166,8 +166,12 @@ func begin(ok: bool,data: Dictionary,_code: int,view) -> void:
 func practice_target(challenge: Dictionary) -> String:
 	var recipe: Dictionary=challenge.get("recipe",{})
 	if not recipe.get("targetSeconds"):return ""
+	if recipe.has("orderPart"):
+		for dish in house_menu.get("choices",[]):
+			if dish.id==recipe.id and dish.get("firstCourse"):
+				return "\n"+Round.Target.card(dish)+". The main’s clock starts when the starter arrives."
 	var start:="after course one" if recipe.get("course",1)==2 else "from order to table"
-	return "\nIn service, your crew has %ds %s."%[recipe.targetSeconds,start]
+	return "\nAim for %s %s. "%[Round.Target.duration(recipe.targetSeconds),start]+Round.Target.allowance(recipe.targetSeconds)
 
 func check_inputs(inputs: Array) -> void:
 	if busy:return

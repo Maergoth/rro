@@ -26,7 +26,13 @@ The **first two decisions** are in the build. Owners can work the floor and reta
 | Manager | Give an apology, authorize a house credit, pause seating or request cover on a real ticket. | **Grant one capped leadership award for a good staffed hour?** Include clean hours without complaints and count free recovery equally. | Starting complaints, spending more money and repeatedly requesting help must never earn more XP. |
 | Owner | Work a station, change the menu, set capacity or use spare stock when burgers run low. | **Keep the desk optional and show one avoidable loss at close?** Compare wasted stock, overtime and lost covers using the ledger. | The crew can name one purchasing or staffing change for tomorrow. Avoid required paperwork. |
 
-## Four one-hour replays
+## Real-time course pacing
+
+A subsequent scripted one-hour dinner replay used `--all-roles --full --rush --adaptive --coordinated` with [8-minute starters and 15-minute mains](../design/SERVICE_RECOVERY.md#course-pacing). The crew delivered 112 courses, including 3 starters. The slowest delivery took 67.2 seconds. None crossed the wait threshold. In contrast, 26 lost quality on the pass. Automated inputs finish quickly. Check with a human crew whether keeping several plates hot provides enough pressure before tuning the wait rule.
+
+The [paired-order test](../../tests/menu.test.mjs) takes a starter past 8 minutes, then uses nearly 15 minutes for the steaks. Neither incurred a wait loss. The [wait tests](../../tests/recook-flow.test.mjs) exercise the final millisecond of grace, the sharp rise and a late remake with only the difference charged.
+
+## Four one-hour replays before the pacing change
 
 Each replay used seven scripted workers in the same restaurant, one per base duty, and NPC replacements in unfilled seats. The workers chose from their own filtered views. The test submitted their actions together and advanced the real service by one simulated second. There were 300 seconds of prep and 3,300 seconds of service. Only the test controlled time. Lunch used paced arrivals. Dinner used a stock-sensitive seating policy. Each run scheduled an inspection at minute 30.
 

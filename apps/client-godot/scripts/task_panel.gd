@@ -403,8 +403,9 @@ func ticket_drink(context: Dictionary) -> String:
 	return Menu.DRINKS.get(context.get("drinkId"),"")
 
 func order_label(context: Dictionary) -> String:
-	if context.get("course",1)==2:return "Grilled tomato"
 	var label: String=Menu.MAINS.get(context.get("menuId"),"House burger")
+	if Round.Target.is_tomato(context):label="Grilled tomato"
+	elif context.get("menuId")=="tasting" and (context.get("course")==2 or context.get("reorderStage") or context.get("guestChallenge")):label="Onion steak"
 	return "%s ×%d"%[label,context.quantity] if context.get("quantity",1)>1 else label
 
 func refresh_workload(snapshot: Dictionary) -> void:

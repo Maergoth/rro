@@ -152,7 +152,8 @@ func redraw_rack() -> void:
 		var slot:={"focus":i==focus,"menu":item.selection,"phase":item.selection.get("phase",0)}
 		if item.has("view"):
 			var sample: Dictionary=item.sample
-			slot.menu={"menuId":sample.challenge.recipe.id,"course":sample.challenge.recipe.course}
+			var recipe: Dictionary=sample.challenge.recipe
+			slot.menu={"menuId":recipe.id,"course":recipe.course,"tomato":Station.Recipe.is_tomato(recipe)}
 			slot.duration=sample.challenge.target*sample.panScale/1000.
 			slot.ticket={"slot":i}
 			if item.view._down_at>=0:slot.owner="Cooking"

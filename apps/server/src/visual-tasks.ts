@@ -54,7 +54,7 @@ export function phaseCount(task:Ticket,context:Record<string,unknown>){
   if(kind==="seat" && context.seating)return Math.max(1,task.phase_index+1);
   if(kind==="reset" && turnoverTicket(task,context))return 1;
   if(kind==="rack" && context.quickRack)return Math.max(2,task.phase_index+1);
-  const meal=courseDish(context.menuId,context.course);
+  const meal=courseDish(context.menuId,context.course,context.tomato);
   if(!meal)return 3;
   let count=3;
   if(kind==="pour")count=drinkById(context.drinkId).steps;
@@ -325,7 +325,7 @@ export function judgeSlicing(challenge:Challenge,inputs:unknown,elapsed:number,r
 }
 
 function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Ticket) {
-  const dish=courseDish(context.menuId,context.course);
+  const dish=courseDish(context.menuId,context.course,context.tomato);
   if (!dish) return;
   const drink=drinks.find(d=>d.id===context.drinkId)??drinks[0]!;
   const orderPart=task?.activity_id==="server-contextual-greeting" && !context.practice?"drink":
@@ -341,7 +341,7 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
     ? portionFor(dish.protein,key,dish.sear,dish.grillRate,!!context.practice,Number(context.thicknessPct??0)) : undefined;
   return {
     id:dish.id, name:dish.label, side:dish.side, cut:dish.cut, crust:dish.crust, method:dish.method,
-    targetSeconds:dish.targetSeconds,steps:dish.steps,phaseCounts:dish.phaseCounts,heat:dish.heat,action,...(portion?{portion}:{}),
+    tomato:!dish.protein,targetSeconds:Number(context.targetSeconds??dish.targetSeconds),steps:dish.steps,phaseCounts:dish.phaseCounts,heat:dish.heat,action,...(portion?{portion}:{}),
     ...(task && challengeKind(task)==="order"?{orderPart,optionIds:options.map(item=>item.id),
       options:options.map(item=>orderPart==="side" && "side" in item?item.side:item.label)}:{}),
     garnish:dish.garnish.slice(), mainIndex:mains.findIndex(d=>d.id===dish.id), drink:drink.label,

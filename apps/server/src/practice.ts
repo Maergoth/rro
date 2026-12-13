@@ -130,7 +130,11 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
   if(!task) throw new ApiError(400,"Select a station for this role.");
   if(typeof body.requestId!=="string" || !body.requestId.trim() || body.requestId.length>128)
     throw new ApiError(400,"Provide a unique request ID for each drill.");
-  const request=JSON.stringify([role.id,body.kind,body.menuId,body.drinkId,body.phase??0,body.course??1]);
+  const plateDrill=body.kind!=="order" && body.kind!=="pour";
+  // An unnumbered tasting drill is the stand-alone steak. Its tray may
+  // include a drink, unlike course two of a paired order.
+  const requestedCourse=body.course??(body.menuId==="tasting" && plateDrill?null:1);
+  const request=JSON.stringify([role.id,body.kind,body.menuId,body.drinkId,body.phase??0,requestedCourse]);
   const existing=db.prepare(`SELECT request_json,sample_json,training_id FROM practice_drills
     WHERE character_id=? AND service_shift_id=? AND request_id=?`).get(id,shift,body.requestId);
   if(existing){
@@ -161,12 +165,15 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
     }
     if(body.course!==undefined && body.course!==1 && !(body.course===2 && selection.menuId==="tasting"))
       throw new ApiError(400,"Select an available course.");
-    selection.course=body.course??1;
+    selection.course=requestedCourse??1;
+    // Order practice asks for the set by name. The kitchen rehearses
+    // the particular plate the worker selected.
+    selection.tomato=selection.menuId==="tasting" && body.course===1 && plateDrill;
     selection.practice=true;
     selection.offeredMains=menu.mains;
     selection.offeredDrinks=menu.drinks;
     selection.orderCents=body.kind==="pour"?drinkById(selection.drinkId).cents:
-      body.kind==="order"?0:courseDish(selection.menuId,selection.course)?.cents??0;
+      body.kind==="order"?0:courseDish(selection.menuId,selection.course,selection.tomato)?.cents??0;
     if(body.menuId!==undefined)count=phaseCount({...task,phase_index:0},selection);
     if(task.phase_index>=count)
       throw new ApiError(400,"That recipe has no such step.");

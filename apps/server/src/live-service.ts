@@ -16,10 +16,10 @@ import {checkOpening,openings,promotion,jobReview} from "./npc-jobs.js";
 import {Coworkers,coworkerQuality} from "./coworkers.js";
 import {npcStaffEnabled} from "./npc-staff.js";
 import { regionalEmployees, staffDirectory } from "./staff.js";
-import { restaurantMenu, drawOrder, drawDrink, drinkById } from "./menu.js";
+import { isTomato, restaurantMenu, drawOrder, drawDrink, drinkById } from "./menu.js";
 import {audience,bands,chooseMeal} from "./menu-demand.js";
 import { servicePass } from "./service-pass.js";
-import {carryMeal,deliverMeal,recordHeat,startMeal} from "./meal-delivery.js";
+import {carryMeal,deliverMeal,mealDeadline,recordHeat,startMeal} from "./meal-delivery.js";
 import { callDetails, pendingOrder, orderStatus, nextOrderStep, answerCall } from "./reorders.js";
 import { tableCue, forObserver, kitchenRank, recipeForClient } from "./perception.js";
 import { ranks } from "./mastery.js";
@@ -1291,7 +1291,7 @@ export class LiveService extends EventEmitter {
   private publicTask(row: any): Record<string, unknown> {
     const activity = this.registry.activityById.get(row.activity_id);
     const stored = this.ticketContext(row);
-    const { replacing, priorLateSeconds, visualSenseRank, visualStartedAt, visualSafety, visualPourMs, visualScrubRank, proteinCostCents, ingredientCredits, ingredientCents, thicknessPct, assignedServerId, ...context } = stored;
+    const { replacing, priorLateSeconds, priorWaitPenalty, visualSenseRank, visualStartedAt, visualSafety, visualPourMs, visualScrubRank, proteinCostCents, ingredientCredits, ingredientCents, thicknessPct, assignedServerId, ...context } = stored;
     const kind=challengeKind(row);
     const cleaning=isCleaning(kind);
     return {
@@ -1536,7 +1536,10 @@ export class LiveService extends EventEmitter {
       foodQuality: furnitureEffects.serviceModifiers.foodQuality,
       sanitation: furnitureEffects.serviceModifiers.sanitation,
     };
-    const latePenalty = cleaning ? 0 : lateness(now-task.due_at,!!task.party_id);
+    // Food gets one wait assessment at delivery. A delayed table must not
+    // turn a perfect cut, sear and tray into three additional mistakes.
+    const mealDue=mealDeadline(context);
+    const latePenalty = cleaning || mealDue!==undefined ? 0 : lateness(now-task.due_at,!!task.party_id);
     const activeRivalry = isRivalryMetadata(context.rivalry) && context.rivalry.status === "active" ? context.rivalry : null;
     const rivalryAction = activeRivalry
       ? calculateRivalryActionEffect(activeRivalry, { controlled: !failure && actionIndex === 0, offRole })
@@ -1558,7 +1561,7 @@ export class LiveService extends EventEmitter {
       timing:timing+(ability?(ability.miss+(context.ability==="steady-heat"?22:0)):0),
     },shiftId);
     // The previous neutral stat adjustment of −1 is in the action base now.
-    const focusBonus=context.rush===false && task.party_id && step?.success && actionIndex===0 && now<=task.due_at ? 2 : 0;
+    const focusBonus=context.rush===false && task.party_id && step?.success && actionIndex===0 && now<=(mealDue??task.due_at) ? 2 : 0;
     const score = failure ? 5 : Math.max(5, Math.min(100, (actionIndex === 0 ? 87 : 42) + timing + attributeBonus + furnitureModifier + accessoryBonus + focusBonus
       + proficiency + edition - latePenalty - rolePenalty - pressure));
     const history = json<any[]>(task.history_json, []);
@@ -1835,7 +1838,7 @@ export class LiveService extends EventEmitter {
       const original = json<Record<string, unknown>>(targetTask.context_json, {});
       // A visitor's extra request must never replace an already ordered plate.
       const targetContext = { ...original, rivalry, orderCents:Number(original.orderCents??0)+selected.challenge.baseCostCents };
-      const dueAt = Math.min(Number(targetTask.due_at),Math.max(now + 5_000, Number(targetTask.due_at) - selected.effect.dueWindowReductionMs));
+      const dueAt = mealDeadline(original) ?? Math.min(Number(targetTask.due_at),Math.max(now + 5_000, Number(targetTask.due_at) - selected.effect.dueWindowReductionMs));
       const priority = Math.min(100, Number(targetTask.priority) + selected.effect.priorityBoost);
       this.db.prepare("UPDATE service_tasks SET context_json = ?, priority = ?, due_at = ?, updated_at = ? WHERE id = ?")
         .run(JSON.stringify(targetContext), priority, dueAt, now, taskId);
@@ -1890,14 +1893,14 @@ export class LiveService extends EventEmitter {
     };
   }
 
-  private remake(task:any,c:Record<string,unknown>,replacing:number[],late:number){
+  private remake(task:any,c:Record<string,unknown>,replacing:number[],priorWaitPenalty:number){
     const {party_id:party,service_shift_id:shift}=task;
     const course=Number(c.course??1),quantity=replacing.length;
-    const batch=prepForCourse(this.db,shift,c.menuId,course,quantity);
+    const batch=prepForCourse(this.db,shift,c.menuId,course,quantity,c.tomato);
     // Only returned plates need fresh ingredients. No new guest order or sale.
     const prep={...carryMeal(c),...batch,course,courses:c.courses??1,
       ...(c.reorderStage?nextOrderStep({...c,quantity},"prep"):{chainIndex:PARTY_CHAIN.indexOf("cook-knife-prep")}),
-      menuId:c.menuId,quantity,recook:true,replacing,priorLateSeconds:late};
+      menuId:c.menuId,tomato:isTomato(c.menuId,course,c.tomato),quantity,recook:true,replacing,priorWaitPenalty};
     if(!c.reorderStage)this.db.prepare("UPDATE parties SET service_phase='cook-knife-prep' WHERE id=?").run(party);
     if(batch.prepNeeds.length)this.createTask(shift,"cook-knife-prep",party,null,prep,116);
     else if(c.reorderStage)this.advanceReorder(task,prep);
@@ -1908,8 +1911,7 @@ export class LiveService extends EventEmitter {
     const rewards:Record<string,number>={};
     const dimension = DIMENSION_BY_ROLE[task.owner_role_id] ?? "service";
     const context = json<Record<string, unknown>>(task.context_json, {});
-    const timedMeal=this.timedService && !this.rehearsal && task.party_id && !context.guestChallenge && !context.practice
-      && typeof context.orderedAt==="number" && typeof context.targetSeconds==="number";
+    const timedMeal=this.timedService && !this.rehearsal && task.party_id && mealDeadline(context)!==undefined;
     if(timedMeal && task.activity_id==="cook-heat-control")recordHeat(this.db,task,context);
     const delivery=timedMeal && task.activity_id==="server-delivery-seat-match"
       ? deliverMeal(this.db,task,context,at):null;
@@ -1957,7 +1959,8 @@ export class LiveService extends EventEmitter {
       const history=json<{visual?:{success:boolean}}[]>(task.history_json,[]);
       const cents=Number(context.orderCents??0);
       const waitOverdue = context.reorderStage==="call" ? Number(context.answeredAt)-Number(context.respondBy) : 0;
-      const reaction=ticketReaction(score,history,Math.max(waitOverdue,delivery?.overdueMs??0,at-task.due_at),Math.max(cents,Number(context.stakesCents??0)));
+      const reaction=ticketReaction(score,history,timedMeal?0:Math.max(waitOverdue,at-task.due_at),
+        Math.max(cents,Number(context.stakesCents??0)),delivery?.result.mealWaitPenalty);
       let delta=reaction.delta;
       if(delta>0){
         const praise=this.db.prepare(`SELECT COALESCE(SUM(delta),0) earned FROM review_evidence
@@ -1967,7 +1970,8 @@ export class LiveService extends EventEmitter {
       if(cents>0)this.db.prepare("UPDATE service_tasks SET context_json=json_set(context_json,'$.servedOrder',?) WHERE id=?")
         .run(Number(reaction.delta>=0),task.id);
       const fact=[activity.label,score+"/100",risky?"risky":"",reaction.misses?reaction.misses+" missed":"",
-        reaction.seconds?reaction.seconds+"s late":"",rivalryResolution?"overcame rival request":""].filter(Boolean).join(" · ");
+        delivery?.result.mealWaitPenalty?delivery.result.mealLateSeconds+"s past target":
+          reaction.seconds?reaction.seconds+"s late":"",rivalryResolution?"overcame rival request":""].filter(Boolean).join(" · ");
       this.db.prepare("INSERT INTO review_evidence (id, service_shift_id, party_id, dimension, delta, fact, source_task_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .run(newId("evidence"), task.service_shift_id, task.party_id, dimension, delta, fact, task.id, Date.now());
       this.db.prepare("UPDATE parties SET satisfaction = MAX(0, MIN(100, satisfaction + ?)) WHERE id = ?").run(delta, task.party_id);
@@ -1977,7 +1981,7 @@ export class LiveService extends EventEmitter {
           this.db.prepare("UPDATE drink_orders SET served=1 WHERE party_id=? AND perk='drink-forgiveness'").run(task.party_id);
           this.db.prepare("UPDATE service_tasks SET state='served-with-food',completed_at=? WHERE party_id=? AND state='deferred'").run(at,task.party_id);
         }
-        this.remake(task,context,delivery.replacing,delivery.result.mealLateSeconds);
+        this.remake(task,context,delivery.replacing,delivery.result.mealWaitPenalty);
       }else if (context.reorderStage) this.advanceReorder(task,context);
       else if (!context.guestChallenge) this.advanceParty(task.party_id,task.activity_id,context);
       else if(this.db.prepare("SELECT 1 FROM parties WHERE id=? AND service_phase='last-request'").get(task.party_id))
@@ -2044,11 +2048,16 @@ export class LiveService extends EventEmitter {
         covers:party.special_guest==="friend"?0:Number(party.unbussed_covers??0),
         spotless:party.special_guest==="friend"
       }:undefined;
+      // New duos fire the tomato first. On the second course serve the
+      // other dish, including if this save already served a steak first.
+      const tomato=next==="cook-knife-prep"
+        ? courses===2 && (!more || !isTomato(order?.menu_id,completed.course,completed.tomato))
+        : isTomato(order?.menu_id,course,completed.tomato);
       const meal:Record<string,unknown>=next==="cook-knife-prep" && this.timedService && !this.rehearsal
-        ? startMeal(order?.menu_id??"house",course,Date.now())
+        ? startMeal(order?.menu_id??"house",course,Date.now(),tomato)
         : ["cook-heat-control","chef-plate-inspection","server-delivery-seat-match"].includes(next)?carryMeal(completed):{};
       const details={...meal,chainIndex:PARTY_CHAIN.indexOf(next),menuId:order?.menu_id??"house",
-        quantity:Number(meal.recook?completed.quantity:order?.quantity??1),course,courses,
+        quantity:Number(meal.recook?completed.quantity:order?.quantity??1),course,courses,tomato,
         ...(turnover?{turnover}:{})};
       // A high-touch diner asks for another plate once the original course
       // reaches the table. The dining room can exercise this without a PvP visitor.
@@ -2064,7 +2073,7 @@ export class LiveService extends EventEmitter {
         }
       }
       if(next==="cook-knife-prep"){
-        const batch=prepForCourse(this.db,party.service_shift_id,details.menuId,course,details.quantity);
+        const batch=prepForCourse(this.db,party.service_shift_id,details.menuId,course,details.quantity,tomato);
         if(batch.prepNeeds.length)this.createTask(party.service_shift_id,next,partyId,null,{...details,...batch});
         else this.advanceParty(partyId,next,{...details,...batch});
       }else if(next==="cook-heat-control"){
@@ -2072,7 +2081,7 @@ export class LiveService extends EventEmitter {
           this.createTask(party.service_shift_id,next,partyId,null,{...details,plate,
             ingredientCents:(completed.ingredientCredits as number[]|undefined)?.[plate-1]??0,
             preparedUsed:completed.preparedUsed,
-            orderCents:course>1 || meal.recook?0:Math.max(plate===1?0:800,Number(order?.order_cents??0))});
+            orderCents:tomato || meal.recook?0:Math.max(plate===1?0:800,Number(order?.order_cents??0))});
       }else this.createTask(party.service_shift_id, next, partyId, null, details, next===BEVERAGE?115:undefined);
     } else {
       // A supplemental paid request cannot be evaded by rushing the final reset.
@@ -2328,7 +2337,7 @@ export class LiveService extends EventEmitter {
       (id, service_shift_id, party_id, incident_id, activity_id, owner_role_id, lane, priority, state, context_json, history_json, created_at, due_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)`)
       .run(id, shiftId, partyId, incidentId, activity.id, activity.roleId, activity.lane, priorityOverride ?? activity.priority,
-        delay?"dining":"open",JSON.stringify(context),ready,context.reorderStage==="call" ? Number(context.respondBy) : ready + windowMs,now);
+        delay?"dining":"open",JSON.stringify(context),ready,context.reorderStage==="call" ? Number(context.respondBy) : (mealDeadline(context)??ready + windowMs),now);
     return id;
   }
 
@@ -2481,7 +2490,7 @@ export class LiveService extends EventEmitter {
           if(hotLineBlocked)return false;
           if(candidate.phase_index!==0)return true;
           const context=JSON.parse(candidate.context_json);
-          const protein=proteinFor(context.menuId,context.course);
+          const protein=proteinFor(context.menuId,context.course,context.tomato);
           if(!protein || context.proteinUsed)return true;
           stock??=drawerStock(this.db,String(shift.restaurant_id));
           return stock.some(row=>row.protein===protein && row.portions>0);
@@ -2527,7 +2536,7 @@ export class LiveService extends EventEmitter {
     const challenge=visualChallenge(task,context);
     // Simulate an NPC response, not a guaranteed loss for a paid request.
     const missed=!!challenge.timeLimitMs && (3500-level*300+Math.random()*3800)>challenge.timeLimitMs;
-    const score=coworkerQuality(level,furnitureModifier,pressure,task.party_id?lateness(now-task.due_at,true):0,missed);
+    const score=coworkerQuality(level,furnitureModifier,pressure,task.party_id && mealDeadline(context)===undefined?lateness(now-task.due_at,true):0,missed);
     // A worker can hand off a half-finished ticket. Preserve their completed
     // phases when an NPC takes over the remaining work.
     const count=phaseCount(task,context);

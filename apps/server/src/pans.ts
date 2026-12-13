@@ -23,7 +23,7 @@ export function panScale(challenge:Challenge) {
   const recipe=challenge.recipe;
   if(recipe?.portion)return portionScale(recipe.portion);
   const rate=recipe?.action==="baste" || recipe?.action==="onion"?2:
-    recipe?.course===2?4:recipe?.id==="tasting"?5:recipe?.id==="special"?6:NORMAL_SCALE;
+    recipe?.tomato?4:recipe?.id==="tasting"?5:recipe?.id==="special"?6:NORMAL_SCALE;
   return challenge.timeLimitMs
     ? Math.min(rate, challenge.timeLimitMs / burnLevel(challenge))
     : rate;
@@ -61,7 +61,7 @@ export function panReading(challenge:Challenge, started:number, now:number, manu
 // A double has two cook tickets. Each one removes one piece when the
 // cook starts heat. Focus, subsequent stages and resuming never spend stock.
 export function takeCut(db:Database,restaurant:string,context:Record<string,unknown>,thickness?:unknown){
-  const protein=proteinFor(context.menuId,context.course);
+  const protein=proteinFor(context.menuId,context.course,context.tomato);
   if(!protein || context.proteinUsed)return;
   if(thickness!==undefined && !Number.isInteger(thickness))
     throw new ApiError(400,"Select a cut in the protein drawer.");

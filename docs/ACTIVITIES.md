@@ -12,14 +12,21 @@ Live work comes from arrivals, orders, repeat requests, incidents, actual cleanu
 
 ## The table and the plate
 
-Read the [recipe card](../artwork/review/career-recipe-target-menu.png) for the time from accepting an order to serving it. Allow 45 seconds for a burger, 65 for butter-basted steak and 85 for onion steak. Its tomato course gets 35 seconds from the first delivery. Each extra order starts a new clock on acceptance. Measuring the wait for someone to take that extra order is a separate check.
+Read the [recipe card](../artwork/review/career-recipe-target-menu.png) for the guest’s target. The timer starts when the kitchen receives the order. In the onion steak duo, deliver the [starter](../artwork/review/career-recipe-target-training.png) before starting the [main](../artwork/review/career-recipe-target-main.png). Each added order gets a fresh clock on acceptance. The wait for someone to take that order is separate.
+
+| Course | Aim to serve by | No wait loss through | Wait loss accelerates after |
+| --- | ---: | ---: | ---: |
+| Grilled tomato starter | 8:00 | 9:00 | 16:00 |
+| Burger or steak main | 15:00 | 16:30 | 30:00 |
+
+These are real minutes and seconds. Serve earlier when the food is ready. The second target starts when the starter reaches the table. Each course gets the longer of one minute or 10% extra. A 30-second target would allow 1:30. The targets leave room to manage several orders on the [same grill](../artwork/review/career-recipe-target-duo.png). [Service recovery](design/SERVICE_RECOVERY.md#course-pacing) gives the sources and formula.
 
 The [pass](../artwork/review/career-pass-progress.png) shows ready count, oldest age and average quality lost on ready plates. Hover for individual losses. The clock starts as each plate comes off heat. Plating and carrying the tray count. A guest can be unhappy about a fresh meal that took too long or a stale plate served well before the target.
 
 - **Quality.** Twelve seconds are free. Over twice the plate’s intended cooking duration it loses up to 30 points. Use the actual cut, requested finish and heat stages. Average the losses at delivery, halve that average and round up for the food penalty. Keep the employee’s execution score intact.
 - **Return.** Use each plate’s Cook and Chef scores, intended heat time and the receiving diner’s private standards. A standard burger scoring at least 85 has a 71-second return threshold at typical standards. At 17 seconds only the two highest standards values can reject it. Friends skip returns. The [kitchen audit](playtests/KITCHEN-AUDIT.md) gives the curve and test distribution.
 - **Replacement.** Keep the diner, bill and promised delivery time. Re-prep only affected portions. A replacement consumes its own available stock and starts a new lamp clock. Protect promised portions. If stock is gone or the replacement is refused, end the loop with at least 16 points of food loss for that delivery.
-- **Delivery.** Compare lateness against the recipe with any ticket delay and use the worse delay for the [service reaction](design/SERVICE_RECOVERY.md). A remake counts only newly elapsed seconds over the recipe target. The [receipt](../artwork/review/career-recipe-target-receipt.png) separates quality lost from time past target.
+- **Delivery.** Apply one wait assessment to the course, even when two cooks share it. The [receipt](../artwork/review/career-recipe-target-receipt.png) keeps whole seconds beyond the target (`mealLateSeconds`), the grace indicator (`mealInGrace`) and actual wait deduction (`mealWaitPenalty`) separate. Remakes keep the original time and incur only any increase in that deduction.
 
 ## Follow an order to the pass
 
@@ -27,7 +34,7 @@ The [pass](../artwork/review/career-pass-progress.png) shows ready count, oldest
 2. The Server matches the main and side in two steps. Each course uses [prepared ingredients](#prep-ingredients) first. Open one prep board only for the missing types. Each plate needs a Cook ticket. A double needs two portions from [kitchen stock](#order-kitchen-stock) and two burners to cook both at once. Only the last completed pan opens plating for that course.
 3. An employee’s `pass` list shows actual food at the counter. Each row carries `table`, `partyId`, `course`, `courses`, `name`, `cut`, `side`, the pending `drink` or null and numbered `plates` with `ready` and `readyAt`. A partial double shows `waiting` and an empty `taskId`. At `plating` the ID selects the Chef ticket. At `ready` it selects the Server ticket. Confirm `claimedByCharacterId` before trying to claim it.
 4. The Chef plates each burger in one step. Butter-basted steak adds a side step. Onion steak adds the side and final garnish. The server loads the finished plates, adds a deferred drink or centers the tray, then serves the table. Delivering a course removes its row. Live rotation cannot generate unrelated trays or plating rounds.
-5. Burger and butter-basted steak diners advance to check-in. Delivering the duo’s steak sends a grilled tomato course to the kitchen. Check prepared tomatoes again, then grill one per plate. Grill and plate the tomato in one step each. The $25 supplement per tasting plate was booked with the steak. The second course adds no surcharge. A repeat request buys only the selected extra plates. It has its own prep, grill, plating and tray tickets.
+5. Burger and butter-basted steak diners advance to check-in. For the duo, pull the tomatoes first. Grill and plate each tomato in one step each. After delivery, pull the onion, cheese and basil for the steaks. Each steak books its $25 supplement once. An extra steak gets its own prep, grill, plating and tray tickets.
 
 ## Prep and training-only shifts
 
@@ -53,7 +60,7 @@ Use `POST /v1/character/practice` for the common operations below. [Practice pan
 | Operation | Request and result |
 | --- | --- |
 | Browse | Send `shiftId` and optionally `roleId` for station `kinds`, the current `menu` and your `tableLabel` or null. Browsing takes no table. |
-| Start | Add `kind` and a unique `requestId`. For a menu drill include `menuId`, `drinkId`, zero-based `phase` and optionally `course: 2` for grilled tomato. Retry with the same request ID. Read `example`, `challenge`, `tableLabel` and `tableObjectId` from the sample. Subsequent drills reuse the table. A full room returns HTTP 409. |
+| Start | Add `kind` and a unique `requestId`. For a menu drill include `menuId`, `drinkId`, zero-based `phase` and the course number. For the duo, use `course: 1` for grilled tomato and `course: 2` for onion steak. An unnumbered drill practices the stand-alone main. Retry with the same request ID. Read `example`, `challenge`, `tableLabel` and `tableObjectId` from the sample. Subsequent drills reuse the table. A full room returns HTTP 409. |
 | Check | Submit the same shift, role, kind, returned `example` and `inputs`. A repeated submission returns the first verdict. Only the first success per worker per shift refills rested XP. Finishing a drill keeps the table while you remain in Training. |
 | Leave | Send `{shiftId, leave: true}` on exit. Retrying returns `{left: true}`. Disconnect, clock-out or closing also release the table. Discard the old sample and use a new request ID after release. |
 
@@ -212,8 +219,8 @@ The due time of a Cook or Chef ticket stays on the server. Add **Pan Sense** and
 | --- | --- | --- | --- |
 | House burger | Tomato | Quarter-turn the patty and flip at the guest’s requested finish. | Burger |
 | Butter-basted steak | Tomato and basil | Quarter-turn and flip at the requested finish. Start basting and sweep between the two dots three times. Lift the steak when the butter turns golden. | Steak, herb butter |
+| Duo starter | Tomato | Quarter-turn the tomato and flip at golden brown. | Grilled tomato |
 | Onion steak duo | Onion, cheese and basil | Quarter-turn and flip at the requested finish. Baste as above. Start the onions and stir around the pan rim through half a turn. Lift at amber. | Steak, caramelized onion, basil |
-| Included second course | Tomato | Quarter-turn the tomato and flip at golden brown. | Grilled tomato |
 
 **Grill marks.** A timed flip can save a meal with imperfect marks. For a successful flip take the absolute difference from 90°. Allow 8° each way. Subtract `round(14 × max(0, difference − 8) / 82)` from the usual +8 quality. Missing the quarter turn entirely gives −6. Perfect marks cannot save late or burnt food. The recorded match starts with the percentage match to target heat and loses up to one quarter proportionally to angular error.
 
@@ -340,7 +347,7 @@ A human completing a table ticket gets 20 XP in its primary skill. A house ticke
 
 For the restaurant’s decision, see [Choose which order to save](CAREER.md#choose-which-order-to-save). The guest uses `guest.challenge` with `{challenge, intensity, dimension}` and an optional `targetTaskId` for their own untouched ticket. A standalone request creates a supplementary ticket. Payment creates work without changing satisfaction or review evidence. Keep the guest’s actual spend in `rivalry.costCents` separate from the base price in `context.orderCents`.
 
-Charge each ordered upgrade once. A plate books its price at the grill. A drink books its price at the bar or on the first tray if deferred. The second tomato course never repeats the steak charge. Completing a priced ticket incurs 80% supplies even on a failed sale. Deduct [prepaid portions](#order-kitchen-stock) before charging the balance. A good ticket earns its sale at departure. The price band applies separately per guest, locked at seating. Test the deferred case in `tests/crew-mastery.test.mjs` by switching from Premium to Value before the tray leaves.
+Charge each ordered upgrade once. A plate books its price at the grill. A drink books its price at the bar or on the first tray if deferred. The tomato starter is included in the steak price. Completing a priced ticket incurs 80% supplies even on a failed sale. Deduct [prepaid portions](#order-kitchen-stock) before charging the balance. A good ticket earns its sale at departure. The price band applies separately per guest, locked at seating. Test the deferred case in `tests/crew-mastery.test.mjs` by switching from Premium to Value before the tray leaves.
 
 For example, an Expert tasting request costs the visitor $60. Its $25 base price gives tier 2. The defending chef has 3.5 seconds per plating step. The sale requires no misses, an average of at least 70, and less than one full second of lateness. A completed dish uses $20 of supplies even if service fails. A successful dish earns $25 when the visit finishes, giving the restaurant $5 before shared costs. Abandoned visits earn no sale. A separate defense bonus requires controlled actions and an average of 72, 76 or 80 at Light, Focused or Expert respectively.
 

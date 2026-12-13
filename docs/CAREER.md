@@ -422,7 +422,7 @@ These weights drive live work quality across roles. Keep the formula in the impl
 
 Start at 87 for Controlled or 42 for Risky. A correct step adds 8 in games other than [sponge cleaning](ACTIVITIES.md#clean-plates-and-spills). For plates and spills, elapsed time affects quality without a cutoff or separate late penalty. A miss costs points according to the [game's scoring rules](../apps/server/src/visual-tasks.ts). Add one per capstone rank. A controlled action gets one extra per speed rank. A risky action gets two per capacity rank. Each stress rank restores up to two points lost to lateness. A starting passive leaves late penalties unchanged. Safety and recovery each offset two points of a negative game result per rank. Mitigation stops at the size of the penalty.
 
-Add the stat and gear bonus, [limited edition effects](#limited-editions), qualifying tree bonus, clothing, bag bonuses and furniture support. Subtract any kitchen backlog penalty and the cost of covering another duty, `max(0,18 - handoff ranks - 3 × cross-training ranks)`. For each step submitted after the ticket deadline, party work loses two points per full second up to 30. House work outside the sponge games loses three per full five seconds up to 28. Apply skill mitigation and clamp to 5–100. See [training](../apps/server/src/training.ts), [gear stats](../apps/server/src/gear-stats.ts) and [phase scoring](../apps/server/src/live-service.ts).
+Add the stat and gear bonus, [limited edition effects](#limited-editions), qualifying tree bonus, clothing, bag bonuses and furniture support. Subtract any kitchen backlog penalty and the cost of covering another duty, `max(0,18 - handoff ranks - 3 × cross-training ranks)`. Outside timed meal courses, a late party step loses two points per full second up to 30. A meal has one shared wait assessment at delivery. House work outside the sponge games loses three per full five seconds up to 28. Apply skill mitigation and clamp to 5–100. See [training](../apps/server/src/training.ts), [gear stats](../apps/server/src/gear-stats.ts) and [phase scoring](../apps/server/src/live-service.ts).
 
 ## Choose which order to save
 
@@ -454,14 +454,16 @@ Add the stat and gear bonus, [limited edition effects](#limited-editions), quali
 | --- | --- | --- | --- |
 | House burger | Quarter turn, guest’s requested finish | Tomato | Tomato |
 | Butter-basted steak | Requested finish → three butter strokes | Herb butter | Tomato → basil |
-| Onion steak duo, first course | Requested finish → three butter strokes → stir onions 180° | Caramelized onion | Onion → cheese → basil |
-| Duo, second course | Grilled tomato, golden crust | Roasted tomato | Tomato |
+| Onion steak duo, starter | Grilled tomato, golden crust | Roasted tomato | Tomato |
+| Duo, main | Requested finish → three butter strokes → stir onions 180° | Caramelized onion | Onion → cheese → basil |
 
 **Use the order.** The drink ticket comes up immediately after the greeting. Match the selected recipe. Swipe along the cut lines during prep. Work the grill to match the requested crust. Plate the food for the current course, load the tray and serve. Drinks served earlier stay off the tray. Drink Forgiveness adds a deferred drink to the first course.
 
-**Coordinate the kitchen.** Each course uses one prepared portion per ingredient per plate. Only missing ingredients appear on a prep board. A double creates two grill tickets. The pass shows the first plate waiting until the second is ready. Only then can the Chef start plating. The Server gets a ready tray after the Chef finishes. Delivering the duo’s first course checks prepared tomatoes for the second course. The $25 covers both courses. A reorder buys one course only.
+**Coordinate the kitchen.** Each course uses one prepared portion per ingredient per plate. Only missing ingredients appear on a prep board. A double creates two grill tickets. The pass shows the first plate waiting until the second is ready. Only then can the Chef start plating. The Server gets a ready tray after the Chef finishes. Serving the tomato starter starts the steak course. Check prepared onion, cheese and basil. The $25 covers both courses. A reorder buys one course only.
 
-**Ticket deadline.** A player visitor or quiet NPC allows 75 seconds per ticket. Patient NPCs allow 90 seconds, time-sensitive 45 and high-touch 60. Menu-curious diners allow 55 for Server tickets and 75 for the rest.
+**Meal pacing.** Aim for 8 minutes for starters and 15 for mains. Diners allow at least one extra minute or 10% of the target, whichever is longer. That means 9:00 for the starter and 16:30 for the main. Serve as soon as the course is ready. Watch the [pass](ACTIVITIES.md#the-table-and-the-plate) for cooling food. A remake keeps the same clock.
+
+**Other ticket deadlines.** A player visitor or quiet NPC allows 75 seconds per ticket. Patient NPCs allow 90 seconds, time-sensitive 45 and high-touch 60. Menu-curious diners allow 55 for Server tickets and 75 for the rest.
 
 **Order more.** During a visit choose **Order more → dish → quantity → Call server**. After the greeting and before payment, you can order again once your previous delivery arrives. The wallet pays $8 per extra burger or butter-basted steak and $25 per onion steak. Doubles must be offered. A guest can order without qualifying for a challenge. One pair of dishes counts as one call. See [server checks and kitchen cues](ACTIVITIES.md#notice-a-table-and-take-a-repeat-order).
 
@@ -503,9 +505,9 @@ For each completed party ticket, use its rounded mean score, number of failed vi
 | --- | --- |
 | Score below 70 | 2 per started five points short. Scores 65–69 lose 2, 60–64 lose 4. |
 | Incorrect step | 3 per step marked unsuccessful. A softened miss still counts. |
-| Late ticket | 2 per full second overdue. Training can soften the action score penalty. The guest still waited. |
+| Late ticket outside meal service | 2 per full second overdue. Training can soften the action score penalty. The guest still waited. |
 
-Multiply that loss by 1.5 for tier 1 or by 2 for tier 2. Round up and cap at 18 per ticket. With no loss, 70–79 earns zero, 80–94 earns +1 and 95–100 earns +2. Ordinary praise stops at +4 per party in each dimension. Other bonuses and Manager remedies are separate. Neither payment nor a successful defense awards review points.
+Multiply that loss by 1.5 for tier 1 or by 2 for tier 2. Round up and cap at 18 per ticket. On delivery use the worse of this result and the [course wait](design/SERVICE_RECOVERY.md#course-pacing) loss, which can reach 40. With no loss, 70–79 earns zero, 80–94 earns +1 and 95–100 earns +2. Ordinary praise stops at +4 per party in each dimension. Other bonuses and Manager remedies are separate. Neither payment nor a successful defense awards review points.
 
 **Manager → Guest care.** Select a dissatisfied party during service before departure. The game identifies one affected dimension and shows what each offer would restore. Among dimensions with at least two net points lost, choose the largest gross loss, breaking ties by larger net loss and then alphabetically. A party can receive one remedy. **Apologize** restores up to 1 free, a **House credit** up to 3 for $12, or a **Partial comp** up to 6 for $30. Cap the recovery at half the net loss rounded down. Add the restored amount to satisfaction up to 100. Confirming charges the house once and reduces projected profit by the same amount. A changed preview or a cheaper option with the same benefit blocks the purchase.
 

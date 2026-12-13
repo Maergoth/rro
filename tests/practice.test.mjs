@@ -21,11 +21,11 @@ function setup(t) {
   t.after(()=>{live.stop();db.close();});
   const house=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 LIMIT 1").get();
   const shiftId=live.openShift(house.id,null).id;
-  const hire=(name)=>{
+  const hire=(name,role="server")=>{
     const auth=signup(db,reg,{username:name,email:name+"@example.invalid",displayName:name,password:"Restaurant2026!"});
     const id=auth.account.characterId;
     db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
-      .run(randomUUID(),id,house.id,house.region_id,"server",Date.now());
+      .run(randomUUID(),id,house.id,house.region_id,role,Date.now());
     train(db,reg,id,{starter:true,points:1,skills:["server-timing-1"],strengths:Array(5).fill("luck")});
     return auth;
   };
@@ -100,7 +100,7 @@ function grill(t){
   const env=setup(t);
   env.join();
   const role={kind:"sear",roleId:"cook"};
-  const offer=(menuId="house",phase=0,course=1)=>env.run({...role,menuId,phase,course,drinkId:"soda",requestId:randomUUID()});
+  const offer=(menuId="house",phase=0,course=menuId==="tasting"?2:1)=>env.run({...role,menuId,phase,course,drinkId:"soda",requestId:randomUUID()});
   const start=sample=>env.run({...role,example:sample.example,startCooking:true});
   const finish=(sample,rotation=visualAnswer(sample.challenge)[1])=>env.run({
     ...role,example:sample.example,inputs:[0,rotation],started:0,panScale:1,heatedMs:999999
@@ -191,7 +191,7 @@ test("burnt food frees space, cannot grant XP and cancellation removes only this
   assert.equal(burnt.outcome,"Burnt");
   assert.equal(burnt.success,false);
   assert.equal(burnt.restedGranted,0);
-  const worker=hire("Brandt").account;
+  const worker=hire("Brandt","cook").account;
   live.join(worker,shiftId,{kind:"employee",roleId:"cook"});
   const other=body=>practice(db,reg,worker.characterId,{shiftId,kind:"sear",roleId:"cook",...body});
   assert.throws(()=>other({example:three.example,startCooking:true}),{status:404});
@@ -219,7 +219,7 @@ test("off-duty, visiting, closing and expired shifts cannot start or submit dril
   live.join(auth.account,shiftId,{kind:"guest"});
   assert.throws(()=>run(request),{status:403});
   join();
-  const other=hire("Rowan").account;
+  const other=hire("Rowan","cook").account;
   live.join(other,shiftId,{kind:"employee",roleId:"cook"});
   const sample=run(request);
   const submit={shiftId,roleId:request.roleId,kind:request.kind,example:sample.example,inputs:sample.challenge.sequence};
@@ -268,7 +268,7 @@ test("failed starts leave no seat or sample and a broke restaurant still allows 
 test("trainees never share seats with diners or each other and a full dining room refuses new training",t=>{
   const {db,live,house,shiftId,auth,run,join,hire}=setup(t);
   join();
-  const coworker=hire("River").account;
+  const coworker=hire("River","cook").account;
   live.join(coworker,shiftId,{kind:"employee",roleId:"cook"});
   const snap=()=>live.snapshot(shiftId);
   const count=diningTables(snap().layout,reg.furnitureById).length;

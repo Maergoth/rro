@@ -1,4 +1,5 @@
 import {newId} from "./database.js";
+import {orderStakes} from "./guest-experience.js";
 import {courseDish} from "./menu.js";
 import {lampPenalty,mealTargetMs,needsRefire,originalCookMs,recipeTime} from "./plate-timing.js";
 import {availableMains} from "./protein-stock.js";
@@ -9,14 +10,44 @@ interface Ticket {id:string;party_id:string;service_shift_id:string;activity_id:
 
 // The promise starts when the kitchen receives a course. Do not use the
 // party's seating time, the reorder call or an individual worker's deadline.
-export function startMeal(menuId:unknown,course:unknown,orderedAt:number){
-  return {orderedAt,targetSeconds:mealTargetMs(menuId,course)/1000};
+export function startMeal(menuId:unknown,course:unknown,orderedAt:number,tomato?:unknown){
+  return {orderedAt,targetSeconds:mealTargetMs(menuId,course,tomato)/1000};
+}
+
+export function mealGraceMs(targetMs:number){
+  return Math.max(60_000,Math.round(targetMs/10));
+}
+
+// One service deadline travels from the cutting board to the guest.
+// Timed inputs, paid challenges and heat still use their own action rules.
+export function mealDeadline(c:Context){
+  if(c.practice || c.guestChallenge || typeof c.orderedAt!=="number" ||
+     typeof c.targetSeconds!=="number" || c.targetSeconds<=0)return undefined;
+  const target=c.targetSeconds*1000;
+  return c.orderedAt+target+mealGraceMs(target);
+}
+
+// At double the target, the slope changes sharply. For legacy short dishes
+// whose grace could swallow the ramp, keep up to one minute of gradual loss.
+export function mealWait(elapsedMs:number,targetMs:number,cents=0,previous=0){
+  const late=Math.max(0,elapsedMs-targetMs);
+  const grace=mealGraceMs(targetMs);
+  const ramp=Math.max(targetMs-grace,Math.min(targetMs,60_000));
+  const beyond=Math.max(0,late-grace);
+  const fraction=beyond/ramp;
+  const base=fraction<=1 ? 12*fraction*fraction : 12+140*(beyond-ramp)/targetMs;
+  const total=Math.min(40,Math.ceil(base*orderStakes(cents)));
+  return {
+    mealLateSeconds:Math.floor(late/1000),
+    mealInGrace:Number(late>0 && late<=grace),
+    mealWaitPenalty:Math.max(0,total-previous)
+  };
 }
 
 export function carryMeal(c:Context){
   if(typeof c.orderedAt!=="number")return {};
   return {orderedAt:c.orderedAt,targetSeconds:c.targetSeconds,
-    ...(c.recook?{recook:true,replacing:c.replacing,priorLateSeconds:c.priorLateSeconds}:{})};
+    ...(c.recook?{recook:true,replacing:c.replacing,priorWaitPenalty:c.priorWaitPenalty}:{})};
 }
 
 export function recordHeat(db:Database,task:Ticket,context:Context){
@@ -35,7 +66,7 @@ export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
   const quantity=Number(context.quantity??1);
   const remade=context.recook===true;
   const target=Number(context.targetSeconds)*1000;
-  const mealLateSeconds=Math.max(0,Math.floor((at-Number(context.orderedAt)-target)/1000));
+  const wait=mealWait(at-Number(context.orderedAt),target,Number(context.stakesCents??0),Number(context.priorWaitPenalty??0));
   const rows=db.prepare(`SELECT activity_id,completed_at,context_json,score_total,action_count FROM service_tasks
     WHERE party_id=? AND activity_id IN ('cook-heat-control','chef-plate-inspection') AND state='completed'
       AND json_extract(context_json,'$.guestChallenge') IS NULL
@@ -60,7 +91,7 @@ export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
     // Player visits and legacy tickets without profiles use neutral standards.
     const standards=Number(diners[(original-1)%Math.max(1,diners.length)]?.standards??50);
     const age=Math.max(0,at-Number(row.completed_at??at));
-    const cook=Number(plate.originalCookMs??recipeTime(context.menuId,course).cookMs);
+    const cook=Number(plate.originalCookMs??recipeTime(context.menuId,course,context.tomato).cookMs);
     const quality=inspection!==undefined && row.action_count
       ? Math.round((inspection+Number(row.score_total)/Number(row.action_count))/2) : 90;
     loss+=lampPenalty(age,cook);
@@ -70,13 +101,13 @@ export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
   // One replacement per plate. Never strand a table on sold-out food or
   // divert a cut already promised to another guest. Tomato needs no meat.
   let capacity=remade?0:returned.length;
-  if(capacity && courseDish(context.menuId,course)?.protein){
+  if(capacity && courseDish(context.menuId,course,context.tomato)?.protein){
     const free=availableMains(db,String(group.house),shift,true);
     capacity=Math.min(capacity,free?.get(String(context.menuId))??0);
   }
   const replacing=returned.slice(0,capacity);
   const returnedPlates=replacing.length,unavailablePlates=returned.length-returnedPlates;
-  const result={lampLoss,mealLateSeconds,returnedPlates,unavailablePlates};
+  const result={lampLoss,...wait,returnedPlates,unavailablePlates};
   db.prepare(`UPDATE service_tasks SET context_json=json_patch(context_json,?) WHERE id=?`)
     .run(JSON.stringify({...result,sentBack:returnedPlates>0}),id);
   const damage=Math.max(Math.ceil(lampLoss/2),unavailablePlates?16:0);
@@ -87,7 +118,5 @@ export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
       VALUES(?,?,?,'food',?,?,?)`).run(newId("evidence"),shift,party,-damage,fact,at);
     db.prepare("UPDATE parties SET satisfaction=MAX(0,satisfaction-?) WHERE id=?").run(damage,party);
   }
-  // Count each late second only once, including if the kitchen has to remake it.
-  const overdueMs=1000*Math.max(0,mealLateSeconds-Number(context.priorLateSeconds??0));
-  return {result,overdueMs,replacing};
+  return {result,replacing};
 }
