@@ -1,4 +1,5 @@
 import {syncSites} from "./opponents.js";
+import {worldDate} from "./calendar.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -52,6 +53,84 @@ CREATE TABLE IF NOT EXISTS characters (
   hair_style TEXT NOT NULL DEFAULT 'short',
   hair_color TEXT NOT NULL DEFAULT '#30231d',
   created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS careers (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  period INTEGER NOT NULL,
+  broke_months INTEGER NOT NULL DEFAULT 0,
+  owner_defaults INTEGER NOT NULL DEFAULT 0,
+  generation INTEGER NOT NULL DEFAULT 1,
+  notice TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS action_progress (
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  node TEXT NOT NULL, xp INTEGER NOT NULL DEFAULT 0, spent INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(character_id,node)
+);
+CREATE TABLE IF NOT EXISTS action_perks (
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  perk TEXT NOT NULL, ranks INTEGER NOT NULL,
+  PRIMARY KEY(character_id,perk)
+);
+CREATE TABLE IF NOT EXISTS perk_uses (
+  task_id TEXT PRIMARY KEY REFERENCES service_tasks(id) ON DELETE CASCADE,
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id),
+  character_id TEXT NOT NULL REFERENCES characters(id),
+  perk TEXT NOT NULL,
+  settled INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ability_limits ON perk_uses(shift_id,character_id,perk);
+CREATE TABLE IF NOT EXISTS drink_orders (
+  party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id),
+  character_id TEXT NOT NULL REFERENCES characters(id),
+  perk TEXT NOT NULL, served INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS drink_limits ON drink_orders(shift_id,character_id,perk);
+CREATE TABLE IF NOT EXISTS starting_builds (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS career_paths (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  choice TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS crews (
+  leader_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  invite TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS crew_members (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  leader_id TEXT NOT NULL REFERENCES crews(leader_id) ON DELETE CASCADE,
+  duty TEXT NOT NULL,
+  ready_until INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS crew_roster ON crew_members(leader_id);
+CREATE TABLE IF NOT EXISTS opening_weeks (
+  restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
+  days INTEGER NOT NULL CHECK(days BETWEEN 0 AND 127)
+);
+CREATE TABLE IF NOT EXISTS opening_exceptions (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  day INTEGER NOT NULL, is_open INTEGER NOT NULL CHECK(is_open IN (0,1)),
+  PRIMARY KEY(restaurant_id,day)
+);
+CREATE TABLE IF NOT EXISTS operating_days (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  day INTEGER NOT NULL, source TEXT NOT NULL, covers INTEGER NOT NULL,
+  revenue INTEGER NOT NULL, expenses INTEGER NOT NULL, passive INTEGER NOT NULL,
+  PRIMARY KEY(restaurant_id,day)
+);
+CREATE TABLE IF NOT EXISTS career_statements (
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL,
+  period INTEGER NOT NULL,
+  house_id TEXT,
+  closing_cents INTEGER NOT NULL,
+  interest_cents INTEGER NOT NULL,
+  broke_months INTEGER NOT NULL,
+  PRIMARY KEY(character_id,generation,period)
 );
 
 CREATE TABLE IF NOT EXISTS character_attributes (
@@ -480,6 +559,9 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (current && current.value !== "1") throw new Error(`This server only supports the clean V1 database schema; found ${current.value}.`);
   db.prepare("INSERT OR IGNORE INTO application_meta (key, value) VALUES ('schema_version', '1')").run();
   db.prepare("INSERT OR REPLACE INTO application_meta (key, value) VALUES ('content_hash', ?)").run(registry.manifest.contentHash);
+  // Existing saves start with the current month. No retroactive penalties.
+  db.prepare("INSERT OR IGNORE INTO careers(character_id,period) SELECT id,? FROM characters").run(worldDate().period);
+  db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('accounting_day',?)").run(String(worldDate().ordinal));
   seedWorld(db, registry);
   return db;
 }

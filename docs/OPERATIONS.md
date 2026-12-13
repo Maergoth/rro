@@ -4,30 +4,24 @@ Start with the [implementation guide](GAME_DESIGN_DOCUMENT.md). The [34 contract
 
 ## Play the first loop
 
-The repository has four distinct entry points. Use Node 24+ and Godot 4.4.1. Windows launchers use the local Godot binary if available, then the `GODOT` environment variable or `godot` on PATH. Start from an extracted, writable checkout. The launchers can install missing Node packages.
+Use **[Play.cmd](../Play.cmd)**. Follow [the Career guide](CAREER.md) for appearance, starting stats, crew invites, duty swaps, progression and calendar rules. Use Node 24+ and Godot 4.4.1 for a source checkout. First use installs dependencies, stages the client and imports artwork.
 
-| Entry point | What to test | Lifetime |
-| --- | --- | --- |
-| [Play alpha](../Play%20alpha.cmd) | Dinner Rush, role selection, map, ready check, guests, timing, results and retry | One host process and a fresh in-memory world |
-| [Join alpha](../Join%20alpha.cmd) | A second account for another worker or a visiting rival on the same PC | Open in the lobby. Closing the host ends the session |
-| [Try ownership](../Try%20ownership.cmd) | Start with a $35,000 wallet, pick a property, build and open | Disposable |
-| [Try restaurant](../Try%20restaurant.cmd) | A furnished house, a sports car, commercial vehicle, anchors and deliveries with extra practice money | Disposable |
-
-For the persistent game, run `npm ci` and `npm run build` at the root, then `npm run dev:server`. In a second terminal run `godot --headless --path apps/client-godot --import` and `godot --path apps/client-godot`. Default host is loopback. Create a character, save appearance, choose a home region, then use Find Work or Become an owner. Job applications currently hire immediately. Employees clock back into the same restaurant. To challenge another house, join its live shift as a guest while employed in the region.
-
-A full account shift currently runs four real hours. The long-term crew booking is a separate 60-minute design. Dinner Rush shares the actual server's task and review logic with a three-minute cutoff. The [rehearsal controller](../apps/server/src/rehearsal.ts) is injected only by [alpha.mjs](../tools/three/alpha.mjs) into its temporary local database. It sets jobs and grants a furnished house for the round. Never wire it into the persistent launcher. `run/alpha-port.txt` contains only a local port. Tokens stay in the child environment.
+- The local launcher runs one shared world in `data/career.sqlite`. Each window gets its own session. Back up the whole data directory after closing all windows.
+- A separately administered server uses `config/server.v1.json` and defaults to `data/rro-v1.sqlite` on loopback. Start with `npm run build:server` and `node dist/server/index.js`. Clients can point a local `world.cfg` at the same accessible server origin. Remote sessions use server accounts. The sample setup supplies no public host or relay.
+- `node tools/three/career.mjs --test --render` runs an isolated client. Run `node --test tests/career.test.mjs tests/crew-mastery.test.mjs` after the server build. The legacy short round and property scripts are developer fixtures only. They are excluded from the player kit.
+- Operator expansion adds a whole row at a time with an expected capacity. See [the calendar and plots contract](CAREER.md#owner-calendar-and-scarce-plots).
 
 ## World atlas
 
-The shared MMO layer is the map of addresses and restaurant placements. The server can host many small shifts on that map. One shift has ten duty slots and two visiting seats. Joining one shift never increases the capacity of any other. The standalone alpha is local and disposable.
+The shared MMO layer is the map of addresses and restaurant placements. The server can host many small shifts on that map. One shift has ten duty slots and two visiting seats. Joining one shift never increases the capacity of any other.
 
 - Load `GET /v1/world`. Each playable region includes `capacity` and `sites` with cell, ID, public name, concept, rating, NPC flag and current service flag. The [district board](../apps/client-godot/scripts/district.gd) refreshes visible career data every eight seconds. A map viewer needs no duty slot. The land shader and hit test use the same enabled-country mask.
 - Use the integer `site` in a property purchase. A1 is 0 and J7 is 69. An omitted address chooses the first vacant cell for older clients. A conflict returns 409. Reload the board, pick an available address and reconfirm. The address, restaurant, personal debit and loan commit together. Failed houses release their site.
 - [Opponent selection](../apps/server/src/opponents.ts) takes the nearest three unbeaten NPCs, then fills spare positions with previously beaten NPCs. Distance is horizontal plus vertical steps, then lower cell index. Seed 130 NPCs across 650 addresses. Keep three NPC employers per region open in career and activate extra neighbors as owners open. Practice opens the current three and the crew.
-- To change the rehearsal starting cell, the captain sends `{action: "site", region, site}` to `POST /v1/rehearsal` while `plan.canPlace` is true. Validate the active region, check vacancy and clear ready checks. Lock the restaurant's address when service opens. Career purchases use the separate property command.
-- Read `plan.target` for the next rehearsal opponent and `challenge.record` for the latest committed attempt. The private crew endpoint also returns `challenge`. Require one review, three human completions in career or three per worker in practice, and 70 / 75 / 80 / 85 quality for opponents one through four. Later targets stay at 85. At three unique wins a career house may send and receive paid challenges. Check both parties before charging. Ordinary visits, NPC employers and invited rehearsal rivals retain their own rules.
+- The owner chooses a free site in the property market. The initial address assignment remains fixed for the life of the business.
+- Use the three nearby opponents to introduce the first paid challenge. The target quality rises from 70 to 75, 80 and then 85. Wins are attached to the restaurant.
 
-The lobby, first home, job browser and report share [market_atlas.gd](../apps/client-godot/scripts/market_atlas.gd). In the lobby, changing the country is a local preview. Only the captain can commit a regional change. This resets everyone's ready state. In career mode, previewing a region changes the supply breakdown. Confirming either sets the first home or opens job listings. A career player's saved region stays put when browsing jobs.
+The [Career screen](../apps/client-godot/scripts/career_view.gd) hosts the globe, opening days, finances and character hub. [Team room](../apps/client-godot/scripts/team_room.gd) handles reservations. [Training](../apps/client-godot/scripts/training.gd) handles character creation and [Skills](../apps/client-godot/scripts/mastery.gd) handles earned ranks.
 
 The [globe](../apps/client-godot/scripts/world_globe.gd) renders a Godot SphereMesh with an orthographic camera inside an isolated transparent SubViewport. It redraws on movement, resizing or selection. Longitude increases east and latitude increases north. The [Earth shader](../apps/client-godot/assets/atlas/earth.gdshader) and inverse mouse projection use the same longitude seam. The red, green and blue channels of the lossless boundary texture store land, border and pick ID. Keep its import settings and numeric sampling. A JPEG or lossy GPU compression corrupts picking.
 
@@ -35,16 +29,16 @@ The 13 pins are city anchors within broader gameplay regions. They represent Bal
 
 - To add a market in an existing country, match its game ID in `HUBS` and set longitude, latitude and the two label directions. Add new countries to the end of both `ORDER` and the compiler's `markets` array, then update the view, flag and tab layout. Check the packed index range before extending beyond seven countries.
 - The two 4096 × 2048 texture layers are checked in. Run `node tools/three/atlas.mjs` only to rebuild them. It downloads and verifies three pinned Natural Earth datasets into `run/atlas`. The game runs offline. Background Blender can rebuild the [editable reference](../artwork/source/RRO-Atlas.blend) with `blender --background --factory-startup --python-exit-code 1 --python tools/three/atlas_blender.py`. Save manual changes separately first. Its studio materials and 13 physical anchors use the same data. Godot handles live lighting, country highlights, pin visibility and label placement separately.
-- After staging, compiling and importing the client, use `node tools/three/alpha.mjs --test --render --atlas` to send real mouse events through the viewport. It selects each market by label, checks the inverse transform and occlusion, drags, zooms, recenters and captures the career views. Use `--test --render` for the service and retry flow. Captures are in `run/models`.
+- After staging, compiling and importing the client, use `node tools/three/career.mjs --test --render --atlas` to send real mouse events through the viewport. It selects each market by label, checks the inverse transform and occlusion, drags, zooms, recenters and captures the career views. Use `--test --render` for the service and retry flow. Captures are in `run/models`.
 
 ## Crew and competition
 
 - Each human takes one duty. Two slots each for Server, Cook and Host / Busser and one each for Dishwasher, Manager, Chef and Owner give ten working seats. Two visiting players can join each shift. Vacant roles use NPC service. A second open seat in a human-run role does not add another autonomous operator.
 - The host seats a party. Server greeting, drinks, interview and seat order lead to cook heat control and chef inspection. Delivery, follow-up, dessert and split payment return to the server. A host reset closes the visit. Other role queues can add work alongside this chain. Do not advance it for an extra guest request.
-- Use `GET /v1/restaurants/:id/crew` for the private team and public competitors. Only employees and the owner can see this roster. `GET /v1/regions/:id/restaurants` exposes aggregate market figures. [market.ts](../apps/server/src/market.ts) counts NPC party sizes across shifts by region and five-minute window. A departure frees capacity and leaves the arrival spent. A shift reopening cannot refill the pool. [S13 and S14](design/SERVICE.md#s13--convert-performance-into-demand--alpha--career) cover the arithmetic.
+- Use `GET /v1/restaurants/:id/crew` for the private team and public competitors. Only employees and the owner can see this roster. `GET /v1/regions/:id/restaurants` exposes aggregate market figures. [market.ts](../apps/server/src/market.ts) counts NPC party sizes across shifts by region and five-minute window. A departure frees capacity and leaves the arrival spent. A shift reopening cannot refill the pool. [S13 and S14](design/SERVICE.md#s13--convert-performance-into-demand--career) cover the arithmetic.
 - `guest.challenge` accepts one of five requests, one of five dimensions, an intensity and an optional untouched task from that party. [rivalry.ts](../apps/server/src/rivalry.ts) owns the price rounded to 50 cents, 45-second cooldown, visit/party/shift caps and counterplay. Costs come from the guest's wallet. Only completed work contributes evidence. The same restaurant cannot purchase its own challenges.
-- In the rehearsal the server computes a moving target from the task timestamp and phase. Controlled actions inside the band add eight points. Outside, the action loses at least 22 and at most 58. Risk starts at 43. Off-role assistance costs 18. Repeated or stale phase submissions fail. The twelve existing work presentations are a foundation for specialist games. The rehearsal uses one timed control for all seven roles.
-- The crew needs three completed human tasks per working player in aggregate, rounded mean quality at least 70 and one reviewed party. Guests separately see whether pressure landed. Ending early scores actual work to that point. Rehearsal progress survives round changes while the host stays open. A new region has its own house and demand history.
+- The server sets the moving target using the ticket timestamp and phase. Apply S10 scoring, then check [training modifiers](CAREER.md#character-growth). The common input still serves all roles.
+- Rival credit requires three completed human tickets across the crew, one reviewed party and the current opponent's mean quality threshold.
 
 ## Form, Function and Upkeep
 
@@ -63,7 +57,7 @@ A personal driver keeps 70% of the quoted gross less vehicle upkeep. The venue k
 
 ## Data and save contracts
 
-- [plots.ts](../apps/server/src/plots.ts) issues nine deterministic offers in `GET /v1/bootstrap`. Send `POST /v1/restaurants` with `name`, `regionId`, `site`, `concept`, `style`, `plotId`, `ownerOptIn: true` and optional `finance: true`. Recompute the offer using the authenticated character. Save a copy to `restaurant_plots`. Cash pays the full price or the deposit rounded up to 20%. The house starts with $8,000. Credit is interest-free up to $50,000. Closeout pays up to $250 of principal from available treasury. Employees cannot draw the loan, clear land or accept the debt.
+- [plots.ts](../apps/server/src/plots.ts) issues nine deterministic offers in `GET /v1/bootstrap`. Send `POST /v1/restaurants` with `name`, `regionId`, `site`, `concept`, `style`, `plotId`, `ownerOptIn: true` and optional `finance: true`. Recompute the offer using the authenticated character. Save a copy to `restaurant_plots`. Cash pays the full price or the deposit rounded up to 20%. The house starts with $8,000. Credit starts at zero APR with a $50,000 principal limit. Each failed ownership adds one annual percentage point. Monthly capitalization may take the balance above that limit. Closeout pays up to $250 of principal from available treasury. Employees cannot draw the loan, clear land or accept the debt.
 - [layout-service.ts](../apps/server/src/layout-service.ts) owns indoor cells and connections. `POST /v1/restaurants/:id/layout/expand` takes initial `width,height` in half-metre cells on vacant land, then `addWidth,addHeight`. The minimum first room is 8 by 8. Charge $18 per cell. Reserve both sides of the new door. The first shell currently starts at the northwest corner. East and south strips are implemented.
 - [parking.ts](../apps/server/src/parking.ts) validates `/layout/lot` actions `place`, `move`, `swap`, `remove`, `clear`, `borrow` and `repay`. Use metre coordinates `x,z` on a quarter-metre grid and rotations 0, 90, 180 or 270. `/layout/parking` takes a zero-based bay and `space`, `front` or `side`. The street occupies the south edge. Available bays cost land. Marking, front stop and one side accessory have independent slots. Include `replaceSku` for a replacement. `/layout/objects/:objectId/fitting` accepts a compatible tabletop on F002 or F018. Swaps charge the full replacement cost. Removing a fitting gives no refund.
 - [supplier.ts](../apps/server/src/supplier.ts) handles `POST /v1/restaurant/supplier` with `restaurantId` and `action` set to `view`, `buy`, `select`, `store`, `send`, `collect` or `clean`. Send `sku` and `route` where appropriate. `POST /v1/character/garage` handles personal vehicles with `park` and `home` for commuting. Validate eligibility, ownership and money inside the transaction. One outstanding order per fleet and one per driver. The quoted payout and return time survive restarts. The current cleaning action costs $2 and has a common recovery interval.
@@ -88,8 +82,8 @@ node tools/three/shop.mjs
 npm run verify
 npm run smoke:server
 godot --headless --path apps/client-godot --import
-node tools/three/alpha.mjs --test
-node tools/three/alpha.mjs --test --full
+node tools/three/career.mjs --test
+node tools/three/career.mjs --test --render
 node tools/three/try-restaurant.mjs --test --market
 node tools/three/owner-fixture.mjs
 node tools/three/live-fixture.mjs
@@ -97,7 +91,7 @@ godot --headless --path apps/client-godot --script ../../tools/three/check-live.
 godot --headless --path apps/client-godot --script ../../tools/three/check-supplier.gd
 ```
 
-Use `--render` on the single-client fixture to capture real views. The full rehearsal opens two headless clients and takes three real minutes. [Wardrobe checks](MODEL_HANDOFF.md#checking-the-fit) cover 576 swaps, 420 face and hair pairings and 175,126 compatible garment pairs across 98 poses. Supplier checks load 1,584 choices and sample 1,344 palm targets. They cannot certify every contact or cloth transition.
+Use `--render` on the single-client fixture to capture real views. The five-profile test covers shared service and independent pay. [Wardrobe checks](MODEL_HANDOFF.md#checking-the-fit) cover 576 swaps, 420 face and hair pairings and 175,126 compatible garment pairs across 98 poses. Supplier checks load 1,584 choices and sample 1,344 palm targets. They cannot certify every contact or cloth transition.
 
 ## Next playable work
 

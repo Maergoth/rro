@@ -7,6 +7,7 @@ import { signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { createHttpServer } from "../dist/server/http-server.js";
+import { LiveService } from "../dist/server/live-service.js";
 import {
   equipInventoryItem,
   getInventoryState,
@@ -90,7 +91,7 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
       { roleId: "server", slotId: "server-order", itemId: "server-click-pen" },
     ]);
 
-    const server = createHttpServer(db, registry, {}, undefined);
+    const server = createHttpServer(db, registry, new LiveService(db,registry,10,5), undefined);
     await new Promise((resolve, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", resolve);

@@ -4,6 +4,7 @@ import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
 import { ApiError, type AuthenticatedAccount, type Database } from "./types.js";
 
+import {worldDate} from "./calendar.js";
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 
 function sha256(value: string): string {
@@ -52,6 +53,7 @@ export function signup(db: Database, registry: ContentRegistry, body: Record<str
       (id, account_id, name, primary_color, secondary_color, cash_cents, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)`)
       .run(characterId, accountId, name, registry.content.appearance.defaultPrimary, registry.content.appearance.defaultSecondary, registry.startingCashCents, now);
+    db.prepare("INSERT INTO careers(character_id,period) VALUES(?,?)").run(characterId,worldDate(now).period);
     const attributes = [...registry.content.attributes].sort(() => randomInt(-1, 2));
     const insertAttribute = db.prepare("INSERT INTO character_attributes (character_id, attribute_id, value, potential) VALUES (?, ?, ?, 100)");
     attributes.forEach((attribute: any, index) => {
@@ -100,4 +102,17 @@ export function authenticateRequest(db: Database, req: IncomingMessage): Authent
 
 export function logout(db: Database, token: string): void {
   if (token) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
+}
+
+// Only the local desktop launcher calls this function. No network login bypass.
+export function desktopSession(db:Database,registry:ContentRegistry,slot:number) {
+  const key="local_profile_"+slot;
+  const row=db.prepare("SELECT value FROM application_meta WHERE key=?").get(key);
+  if(row)return issueSession(db,String(row.value));
+  const username="local_"+randomBytes(7).toString("hex");
+  const initial=signup(db,registry,{username,email:username+"@example.invalid",
+    displayName:["River","June","Sage","Flynn","Remy","Jo","Kit","Luca","Sam","Sky","Riley","Alex"][slot]??"Player "+(slot+1),
+    password:randomBytes(32).toString("hex")});
+  db.prepare("INSERT INTO application_meta(key,value) VALUES (?,?)").run(key,initial.account.id);
+  return initial.sessionToken;
 }

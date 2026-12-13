@@ -39,7 +39,7 @@ for(const item of supply.items) {
   if(!fs.existsSync(target)||sha(target)!==item.sha256)fs.copyFileSync(source,target);
 }
 fs.copyFileSync(path.join(from,"operations/index.json"),path.join(dest,"data/supply.json"));
-for (const name of ["supplier","wardrobe","appearance","look_render","atelier","outfit_gear","fitting","shop"]) {
+for (const name of ["supplier","wardrobe","appearance","look_render","atelier","outfit_gear","dye_wheel","fitting","shop"]) {
   const script=fs.readFileSync(path.join(from,name+".gd"),"utf8")
     .replaceAll(/res:\/\/([a-z_]+\.gd)/g,"res://runtime3d/$1")
     .replaceAll("res://operations/index.json","res://runtime3d/data/supply.json")
@@ -61,3 +61,6 @@ const output=path.join(dest,"data/catalog.json");
 const text=JSON.stringify(catalog);
 if(!fs.existsSync(output)||fs.readFileSync(output,"utf8")!==text)fs.writeFileSync(output,text);
 console.log("Staged",catalog.models.length,"models and the shared motion scripts for Godot.");
+for(const id of ["winter-lights","street-fair-week","spring-garden","autumn-harvest"]){
+  fs.copyFileSync("artwork/props/"+id+".png",path.join(dest,"data/event-"+id+".bin"));
+}

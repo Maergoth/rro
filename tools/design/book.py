@@ -127,7 +127,7 @@ def case(y,source,role):
         y=para(44,y+16,description,524,11.35,lead=1.18)+5
         actions="   >   ".join(p["actions"][0].replace("-"," ") for p in job["phases"])
         risks=" / ".join(p["actions"][1].replace("-"," ") for p in job["phases"])
-        txt(44,y+8,"Alpha    "+actions+"    /    Risk    "+risks,"Text",9.5,muted,524)
+        txt(44,y+8,"Play    "+actions+"    /    Risk    "+risks,"Text",9.5,muted,524)
         y+=21
     return check(y,rows[-1])
 
@@ -151,30 +151,32 @@ txt(43,79,"DESIGN     /     03                                    GAMEPLAY IMPLE
 txt(40,156,"Rush & Revenue","Title",50,cream)
 txt(44,199,"ONLINE","Bold",21,gold)
 para(44,239,"A shared world allocates addresses and customers. Each shift resolves a small team's actions, then returns one result to the world.",516,18,"Text",paper,1.22)
-photo("alpha-lobby",0,333,612,345)
+photo("career-start",0,333,612,345)
 txt(44,711,"34 SYSTEM CONTRACTS     /     89 ACTIVITIES     /     47 TEST CASES","Bold",12,gold)
-txt(44,747,"Alpha and Career identify live rules. Build identifies proposed mechanics.","Text",12,cream)
+txt(44,747,"Career identifies playable rules. Build identifies proposed mechanics.","Text",12,cream)
 c.showPage()
 page("Design 03","Implementation index","Start here",0)
-y=para(44,117,"Pick the operation, read its inputs and state changes, then run the assertion. The Alpha is a disposable local shift. Career uses persistent data. Build sections define unimplemented behavior. Rules are independent of the rendering engine.",524,12.7)+20
+y=para(44,117,"Read the inputs and state changes, then run the assertion. Career is the single persistent game. Build identifies proposed mechanics. Pages 50–54 walk through a five-person crew, skills, abilities and the calendar.",524,12.7)+20
 txt(44,y,"SYSTEMS     /     TWO PER PAGE","Bold",10,green)
 txt(314,y,"MARKET AND DUTY TABLES","Bold",10,green)
 for i,title in enumerate(chapters):link(44,y+25+i*23,i+3,title)
 link(314,y+25,20,"Region and license matrix")
 for i,(num,role,_) in enumerate(plan):link(314,y+48+i*23,num,role["label"])
 y+=235
-for term,body in [("World","Read S03, S14 and S32–34 before changing the map, NPC origins or regional concurrency."),("Shift","Read S02 and S06–12 before implementing a new activity or a new client."),("Fixtures","Use the activity ID beside each build proposal. Alpha and Risk list existing command choices in phase order.")]:
+for term,body in [("World","Read S03, S14 and S32–34 before changing the map, NPC origins or regional concurrency."),("Shift","Read S02 and S06–12 before implementing a new activity or a new client."),("Fixtures","Use the activity ID beside each build proposal. Play and Risk list existing command choices in phase order.")]:
     txt(315,y,term,"Bold",11,green)
     y=para(315,y+7,body,241,11.2)+22
 rect(44,642,524,1,sand)
-para(44,659,"Editable sources    /    docs/design/SERVICE.md and DRILLS.md. The live activity, item and world IDs come from packages/game-data/core. Use docs/OPERATIONS.md for launch commands and the handoff.",524,11.6,"Text",muted)
+link(44,669,50,"Career walkthrough")
+link(314,669,53,"Active ability examples")
+para(44,686,"Source files    /    docs/CAREER.md, design/SERVICE.md and design/DRILLS.md. Use docs/OPERATIONS.md for launch commands and test coverage.",524,11.6,"Text",muted)
 end(722)
 for i,title in enumerate(chapters):
     page("S%02d   +   S%02d"%(i*2+1,i*2+2),title,"Systems",0)
     y=contract(113,scenarios[2*i])
     y=contract(max(423,y+20),scenarios[2*i+1])
     end(y)
-page("S03    /    S14    /    S32","Regional starting conditions","Alpha + career",0)
+page("S03    /    S14    /    S32","Regional starting conditions","Career",0)
 y=para(44,113,"Use the seed values below for a clean world. Demand sets the five-minute budget. Cost affects operating expenses. The NPC column counts licensed competitors, including closed venues. Only open shifts compete for arrivals.",524,12.5)+21
 def row(y,fields,positions,widths,mode=0):
     if mode==1:rect(44,y,524,27,ink,3)
@@ -191,7 +193,7 @@ for country in world:
         y=row(y,[country["code"],rg["name"],rg["demand"],rg["costIndex"],24+math.floor(.6*rg["demand"]),len(rg["restaurants"]),rg["capacity"]],bounds,width,2 if i%2 else 0)
         i+=1
 assert i==13 and sum(len(r["restaurants"]) for a in world for r in a["regions"])==130
-y=para(44,y+16,"Example    /    A Mid-Atlantic rehearsal opens three NPCs beside one crew. With equal weight, each expects 18.75 of 75 guests over a full window. Integer parties and time remaining change actual receipts.",524,12,"Bold",green)+14
+y=para(44,y+16,"Example    /    A Mid-Atlantic service opens three NPCs beside one crew. With equal weight, each expects 18.75 of 75 guests over a full window. Integer parties and time remaining change actual receipts.",524,12,"Bold",green)+14
 end(check(y,"Verify 130 NPCs and 520 free addresses. A new player claims one free address. Seed occupancy was 20%. NPC count remains 130."))
 for start,role,items in plan:
     assert c.getPageNumber()==start
@@ -199,7 +201,7 @@ for start,role,items in plan:
     page("Loadout    /    "+role["id"],label,"Role catalog",0)
     specific=[o for o in kits if o["allowedRoleIds"]==[role["id"]]]
     shared=[o for o in kits if len(o["allowedRoleIds"])>1 and role["id"] in o["allowedRoleIds"]]
-    y=para(44,114,"Branches    /    "+"    •    ".join(v["label"] for v in role["branches"]),524,12.4,"Bold",green)+10
+    y=para(44,114,"Branches    /    "+"    •    ".join(("Drinks" if role["id"]=="server" and v["id"]=="timing" else v["label"]) for v in role["branches"]),524,12.4,"Bold",green)+10
     y=para(44,y,"Check role, level and slot before buying. Amounts use the personal wallet. The catalog specifies these modifiers. Verify a runtime effect before promising it to players.",524,11.6)+14
     for item in specific+shared:
         rect(44,y,524,1,sand)
@@ -220,6 +222,47 @@ for start,role,items in plan:
         y=case(max(419,y+16),right,role)
         end(y)
 assert len(seen)==len(lookup)==89 and sum(len(items) for _,_,items in plan)==47
+assert c.getPageNumber()==50
+for title,shot,intro,parts,fixture in [
+    ("Create a worker","career-training","Each player starts with a personal wallet of $35,000. Choose appearance first, then allocate two strengths and five starting points.",[
+    ("Appearance","Lock any features you want to keep. Randomize rerolls unlocked fields on the current tab. Hair and clothes have separate primary and secondary colors. Shop purchases use your wallet."),
+    ("Starting build","Two attributes start at 75. The other six start at 50. Edit a preset or mix roles. Investment determines the class label. The work you take determines what you practice.")],
+    "Save the appearance and close the game. Reopen at Stats. Choose Cook skills and take a Server seat."),
+    ("Open with four friends","career-path","Use a single world. The leader creates a crew and sends a code. Friends join with independent wallets, appearances and training.",[
+    ("Purchase and reserve","Choose a home region. The leader buys a property. Each worker accepts a job with Ready. A seat is held for ten minutes. A duplicate seat request must leave the first reservation intact."),
+    ("Open and clock in","The owner opens a shift for one or more hours. Five workers can play five different duties with five NPC seats. A teammate covering Business cannot change ownership, the calendar or the loan.")],
+    "Run tests/crew-mastery.test.mjs. Observe five independent WebSocket sessions, five payouts and one property."),
+    ("Earn and specialize","career-skills","Each of the 89 activities trains one of 28 primaries. Finish a table ticket for 20 action XP or a house task for 10. NPC work earns no personal XP.",[
+    ("Point allocation","Every 100 XP adds a rank and a local point. A point buys one rank of a linked specialization. The two paths branch from the action. Each perk caps at rank three. A prior rank opens the next node."),
+    ("Flex into another role","The strongest investment determines the class. A tie gives All-rounder. Practice and training improve scores for the task role. Assistance costs up to 18 points and can fall to zero.")],
+    "Deliver drinks five times. Spend the new point on Drinks. A second purchase without another rank must fail.")]:
+    page("Career walkthrough",title,"Playable",0)
+    y=para(44,111,intro,524,12.4,"Bold",green)+12
+    y=photo(shot,44,y,524,295)+20
+    for name,detail in parts:
+        txt(44,y,name,"Bold",12.3,green)
+        y=para(44,y+8,detail,524,11.6)+18
+    end(check(y+2,fixture))
+page("Action ranks","One pair per duty","Playable",0)
+y=para(44,112,"Choose an active perk before the first step on a matching ticket. Each rank buys one use per shift. A protected request, another worker’s claim or an exhausted charge must reject before spending.",524,12.1,"Bold",green)+16
+# The printable and in-repo catalogs share the exact same trigger and effect descriptions.
+for line in doc("CAREER").splitlines():
+    if not line.startswith("| ") or " · " not in line or "**" not in line:continue
+    role,left,right=[p.strip() for p in line.strip("|").split("|")]
+    txt(44,y+10,role,"Bold",12,coral)
+    bottom=max(para(44,y+18,left,251,11.2),para(317,y+18,right,251,11.2))
+    rect(44,bottom+8,524,1,sand)
+    y=bottom+17
+end(check(y+5,"A three-person Floater order earns $12 on departure. A duplicate command earns nothing extra."))
+page("Owner calendar","Keep a contested address","Playable",0)
+y=para(44,111,"Use the real New York date. Weekly days and dated exceptions decide which venues can serve. The server settles missed days before the next month.",524,12.4,"Bold",green)+12
+y=photo("career-schedule",44,y,524,295)+21
+for name,detail in [
+    ("Open or closed","A crew shift replaces NPC service. Otherwise, a built and open site receives one NPC hour. A closed day has no sales or payroll. Land, furniture and displays still cost upkeep."),
+    ("Default and release","Twelve nonpositive month-end balances in sequence retire the business and release its site. A positive close clears the streak. The next business loan costs one percentage point more annually.")]:
+    txt(44,y,name,"Bold",12.3,green)
+    y=para(44,y+8,detail,524,11.6)+18
+end(check(y+2,"A worker keeps their personal assets when the owner fails. An operator can append ten sites without renumbering existing plots."))
 assert not overflow,overflow
 count=c.getPageNumber()-1
 c.save()

@@ -3,7 +3,7 @@ extends "res://atelier.gd"
 const Wardrobe=preload("res://wardrobe.gd")
 const Look=preload("res://appearance.gd")
 const FILE="user://fine-contour-v1.json"
-const RAIL:=344.
+const RAIL:=390.
 const CARD:=Color("#e3dfd6")
 const FIELDS:=["top","apron","legs","shoes"]
 const GARMENTS:=[
@@ -26,6 +26,11 @@ var fields:={}
 var frames: Array=[]
 var swatches:={}
 var dyes:={}
+var locks: Dictionary={}
+var lock_buttons: Dictionary={}
+var wheel_panel: Panel
+var first_setup:=false
+var continue_button: Button
 var files: HBoxContainer
 var shop:=preload("res://shop.gd").new()
 var session: Dictionary={}
@@ -172,7 +177,7 @@ func menu() -> void:
 	panel.add_child(rail)
 	rail.add_theme_constant_override("separation",6)
 	rail.custom_minimum_size.x=RAIL-48
-	tag(rail,"R U S H   &   R E V E N U E",13,TEAL)
+	tag(rail,"1   /   APPEARANCE" if first_setup else "R U S H   &   R E V E N U E",13,TEAL)
 	heading=label(rail,"Character creator",28,INK,true)
 	heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	var nav:=row(rail)
@@ -188,18 +193,18 @@ func menu() -> void:
 	shop.setup(self,session,api)
 	var body: Control=pages[0]
 	var outfit: Control=pages[1]
-	tag(body,"FACE")
+	lock_item(body,"FACE","head")
 	var names:=row(body)
 	var labels: Array=[]
 	for i in 20:labels.append(Look.face_label(i))
 	field(names,"head",labels)
 	action_button(names,"All faces",set_mode.bind(4))
-	tag(body,"BUILD SIZE")
+	lock_item(body,"BUILD SIZE","broad")
 	var frame:=row(body)
 	for i in 2:frames.append(action_button(frame,["Slim","Broad"][i],choose.bind(i,"broad")))
-	tag(body,"SKIN TONE")
+	lock_item(body,"SKIN TONE","tone")
 	colors(body,"tone",Look.SKIN,7)
-	tag(body,"HAIRSTYLE")
+	lock_item(body,"HAIRSTYLE","hair")
 	var cuts:=row(body)
 	field(cuts,"hair",Look.HAIR_LABELS)
 	action_button(cuts,"All hair",set_mode.bind(7))
@@ -207,12 +212,15 @@ func menu() -> void:
 	tag(body,"HAIR COLOR PRESETS")
 	colors(body,"hair_color",Look.HAIR,10)
 	var facial:=row(body)
-	tag(facial,"FACIAL HAIR   ")
+	lock_item(facial,"FACIAL HAIR","beard")
 	field(facial,"beard",["Clean shaven","Stubble","Moustache","Goatee","Short beard"])
 	for i in 4:
-		tag(outfit,["SHIRT","APRON","TROUSERS","SHOES"][i])
+		lock_item(outfit,["SHIRT","APRON","TROUSERS","SHOES"][i],FIELDS[i])
 		field(outfit,FIELDS[i],GARMENTS[i])
 	tag(outfit,"ACCESSORIES")
+	var lock_row:=row(outfit)
+	lock_item(lock_row,"EARRINGS","earrings")
+	lock_item(lock_row,"TOWEL","towel")
 	var extra:=row(outfit)
 	for i in 3:switches.append(action_button(extra,["Earrings","Towel","Tray"][i],toggle_extra.bind(i)))
 	tag(outfit,"UNIFORM PRESETS")
@@ -236,8 +244,10 @@ func menu() -> void:
 	rail.add_child(HSeparator.new())
 	add_pickers(outfit,["primary","secondary"],"")
 	files=row(rail)
-	action_button(files,"Shuffle",shuffle)
-	action_button(files,"Save & continue" if api else "Save",save_look)
+	rail.move_child(files,3)
+	action_button(files,"Randomize",shuffle)
+	continue_button=action_button(files,"Next   ›   Stats" if first_setup else ("Save & continue" if api else "Save"),save_look)
+	tint(continue_button,true)
 	if not api:action_button(files,"Load",load_look)
 	status=tag(rail,"",13)
 	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -253,9 +263,9 @@ func menu() -> void:
 	bottom.add_theme_constant_override("separation",6)
 	for i in [6,4,7,5,0,1,2,3]:
 		modes.append([i,action_button(top,["Both sides","Torso","Full figure","Game angle","Faces","Profile","Preview","Hair"][i],set_mode.bind(i))])
-	if api:action_button(top,"Back",func():
+	if api and not first_setup:action_button(top,"Back",func():
 		if not saving and not shop.busy:finished.emit())
-	else:action_button(top,"Studio",func():get_tree().change_scene_to_file("res://studio.tscn"))
+	elif not api:action_button(top,"Studio",func():get_tree().change_scene_to_file("res://studio.tscn"))
 	for i in 3:actions.append(button(bottom,["Still","Walk","Reach"][i],animate.bind(i)))
 	freeze=button(bottom,"Pause",pause)
 	var hint:=label(bottom,"Drag to orbit    ·    Scroll to zoom    ·    Q / E",14,MUTE)
@@ -273,16 +283,17 @@ func add_pickers(group: Control, keys: Array, prefix: String) -> void:
 		var col:=VBoxContainer.new()
 		col.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		dyes_row.add_child(col)
-		tag(col,prefix+["PRIMARY","SECONDARY"][i])
-		var pick:=ColorPickerButton.new()
-		pick.edit_alpha=false
+		lock_item(col,prefix+["PRIMARY","SECONDARY"][i],keys[i])
+		var pick:=Button.new()
+		pick.tooltip_text="Open color wheel"
 		pick.custom_minimum_size=Vector2(0,32)
 		pick.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-		pick.color_changed.connect(dye.bind(keys[i]))
+		pick.pressed.connect(show_dye.bind(keys[i]))
 		col.add_child(pick)
 		dyes[keys[i]]=pick
 
 func set_page(i: int) -> void:
+	if is_instance_valid(wheel_panel):wheel_panel.queue_free()
 	page=i
 	for j in pages.size():
 		pages[j].visible=j==page
@@ -309,6 +320,7 @@ func toggle_extra(i: int) -> void:
 func dye(color: Color,key: String) -> void:
 	if setting:return
 	look[key]=color.to_html(false)
+	paint_swatch(key)
 	if key=="hair_primary":show_swatches("hair_color",Look.HAIR)
 	for body in bodies:
 		if body.visible:body.style(look)
@@ -318,16 +330,73 @@ func preset(i: int) -> void:
 	look.secondary=Look.DYES[i][1]
 	dress()
 
+func lock_item(parent: Control,title: String,key: String) -> void:
+	var line:=row(parent)
+	var caption:=tag(line,title,12)
+	caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var hold:=action_button(line,"Lock",toggle_lock.bind(key))
+	hold.add_theme_font_size_override("font_size",12)
+	hold.size_flags_horizontal=Control.SIZE_SHRINK_END
+	hold.tooltip_text="Keep this choice when randomizing"
+	lock_buttons[key]=hold
+
+func toggle_lock(key: String) -> void:
+	locks[key]=not locks.get(key,false)
+	lock_buttons[key].text="Locked" if locks[key] else "Lock"
+	tint(lock_buttons[key],locks[key])
+
 func shuffle() -> void:
-	if page==0:
-		for key in ["hair","head","tone"]:look[key]=randi()%Look.LIMITS[key]
-		look.hair_primary=Look.HAIR.pick_random()
-		look.hair_secondary=Look.HAIR.pick_random()
-	else:
-		for key in FIELDS:look[key]=randi()%Look.LIMITS[key]
-		preset(randi()%Look.DYES.size())
+	if is_instance_valid(wheel_panel):wheel_panel.queue_free()
+	if page==2:return
+	var keys: Array=["hair","head","tone","broad","beard","hair_primary","hair_secondary"] if page==0 else FIELDS+["earrings","towel","primary","secondary"]
+	var palette: Array=Look.DYES.pick_random()
+	for key in keys:
+		if locks.get(key,false):continue
+		match key:
+			"primary":look[key]=palette[0]
+			"secondary":look[key]=palette[1]
+			"hair_primary","hair_secondary":look[key]=Look.HAIR.pick_random()
+			"broad","towel","earrings":look[key]=bool(randi()%2)
+			_:look[key]=randi()%Look.LIMITS[key]
 	if mode in [4,7]:set_mode(6)
 	else:dress()
+
+func show_dye(key: String) -> void:
+	if is_instance_valid(wheel_panel):wheel_panel.queue_free()
+	wheel_panel=Panel.new()
+	var card:=color_style(Color("fbfeff"))
+	card.set_corner_radius_all(28)
+	card.shadow_color=Color("15385444")
+	card.shadow_size=16
+	wheel_panel.add_theme_stylebox_override("panel",card)
+	wheel_panel.size=Vector2(333,374)
+	wheel_panel.position=Vector2(27,172)
+	overlay.add_child(wheel_panel)
+	var title:=label(wheel_panel,key.capitalize(),18,INK,true)
+	title.position=Vector2(27,17)
+	var wheel:=preload("res://dye_wheel.gd").new()
+	wheel_panel.add_child(wheel)
+	wheel.position=Vector2(0,38)
+	var original:=Color(look[key])
+	wheel.setup(original)
+	wheel.changed.connect(dye.bind(key))
+	var cancel:=action_button(wheel_panel,"Cancel",func():
+		dye(original,key)
+		wheel_panel.queue_free())
+	cancel.position=Vector2(21,317)
+	cancel.size=Vector2(134,40)
+	var done:=action_button(wheel_panel,"Done",func():wheel_panel.queue_free())
+	done.position=Vector2(169,317)
+	done.size=Vector2(144,40)
+	tint(done,true)
+
+func paint_swatch(key: String) -> void:
+	var color:=Color(look[key])
+	for state in ["normal","hover","pressed"]:
+		var swatch:=color_style(color)
+		swatch.set_border_width_all(2)
+		swatch.border_color=Color("668298") if state=="normal" else TEAL
+		dyes[key].add_theme_stylebox_override(state,swatch)
 
 func save_look() -> void:
 	if not Look.valid(look):
@@ -371,7 +440,7 @@ func load_look() -> void:
 func sync_fields() -> void:
 	setting=true
 	for i in 2:tint(frames[i],i==int(look.broad))
-	for key in dyes:dyes[key].color=Color(look[key])
+	for key in dyes:paint_swatch(key)
 	for key in fields:fields[key].select(int(look[key]))
 	for i in 3:
 		var b: Button=switches[i]

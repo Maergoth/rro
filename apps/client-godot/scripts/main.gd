@@ -11,6 +11,11 @@ var current_restaurant_id := ""
 var current_role_id := ""
 var presence_kind := ""
 var guest_restriction := ""
+var timed_shift := false
+var shift_uses: Dictionary={}
+var desktop_career := false
+var career_view
+
 var latest_snapshot: Dictionary = {}
 var current_floor: RestaurantFloor
 var current_task_panel: TaskPanel
@@ -29,6 +34,8 @@ var screen_root: Control
 var shift_tasks_completed := 0
 var shift_start_cash := 0
 var shift_start_xp := 0
+var shift_label: Label
+var recap: Dictionary={}
 var debug_console: Control
 var debug_log: RichTextLabel
 var debug_visible := false
@@ -46,7 +53,11 @@ func _ready() -> void:
 	realtime.shift_closed.connect(shift_ended)
 	theme = make_theme()
 	api.server_url = load_server_url()
-	api.session_token = store.load_token()
+	api.session_token = store.load_token() if store.load_server_url()==api.server_url else ""
+	desktop_career = OS.has_environment("RRO_CAREER_TOKEN")
+	if desktop_career:
+		api.server_url = OS.get_environment("RRO_CAREER_URL")
+		api.session_token = OS.get_environment("RRO_CAREER_TOKEN")
 	build_debug_console()
 	log_debug("Client v%s started" % CLIENT_VERSION)
 	log_debug("Server: %s" % api.server_url)
@@ -106,6 +117,7 @@ func try_connect() -> void:
 	http.request(api.server_url + "/health")
 
 func load_server_url() -> String:
+	if OS.has_environment("RRO_REMOTE_WORLD"):return OS.get_environment("RRO_REMOTE_WORLD")
 	# Check for server.cfg next to the executable (one line: host or host:port)
 	var cfg_path := OS.get_executable_path().get_base_dir().path_join("server.cfg")
 	if FileAccess.file_exists(cfg_path):
@@ -129,7 +141,8 @@ func load_server_url() -> String:
 
 func make_theme() -> Theme:
 	var result := Theme.new()
-	result.default_font_size = 14
+	result.default_font_size = 15
+	result.default_font=preload("res://scripts/atlas_ui.gd").font(610)
 	result.set_color("font_color", "Label", Color("e7e5d5"))
 	result.set_color("font_color", "Button", Color("e7e5d5"))
 	result.set_color("font_hover_color", "Button", Color("ffffff"))
@@ -140,13 +153,15 @@ func make_theme() -> Theme:
 	result.set_constant("outline_size", "Label", 0)
 	result.set_constant("separation", "HBoxContainer", 9)
 	result.set_constant("separation", "VBoxContainer", 9)
-	var button := StyleBoxFlat.new(); button.bg_color = Color("203135"); button.border_color = Color("3d585c"); button.set_border_width_all(1); button.set_corner_radius_all(6); button.content_margin_left = 13; button.content_margin_right = 13; button.content_margin_top = 9; button.content_margin_bottom = 9
-	var hover := button.duplicate(); hover.bg_color = Color("315056"); hover.border_color = Color("70b69e")
-	var pressed := button.duplicate(); pressed.bg_color = Color("d7a94c"); pressed.border_color = Color("f2c96b")
+	var button := StyleBoxFlat.new(); button.bg_color = Color("1a5574"); button.border_color = Color("4486a3"); button.set_border_width_all(1); button.set_corner_radius_all(23); button.content_margin_left = 13; button.content_margin_right = 13; button.content_margin_top = 9; button.content_margin_bottom = 9
+	var hover := button.duplicate(); hover.bg_color = Color("186e92"); hover.border_color = Color("84e9da")
+	var pressed := button.duplicate(); pressed.bg_color = Color("beef69"); pressed.border_color = Color("c8f272")
 	result.set_stylebox("normal", "Button", button); result.set_stylebox("hover", "Button", hover); result.set_stylebox("pressed", "Button", pressed); result.set_stylebox("focus", "Button", hover)
-	var input := StyleBoxFlat.new(); input.bg_color = Color("111b1e"); input.border_color = Color("385156"); input.set_border_width_all(1); input.set_corner_radius_all(6); input.content_margin_left = 11; input.content_margin_right = 11; input.content_margin_top = 9; input.content_margin_bottom = 9
+	var input := StyleBoxFlat.new(); input.bg_color = Color("103854"); input.border_color = Color("479cb1"); input.set_border_width_all(1); input.set_corner_radius_all(19); input.content_margin_left = 11; input.content_margin_right = 11; input.content_margin_top = 9; input.content_margin_bottom = 9
 	result.set_stylebox("normal", "LineEdit", input); result.set_stylebox("focus", "LineEdit", hover)
-	var panel := StyleBoxFlat.new(); panel.bg_color = Color("10191c"); panel.border_color = Color("293d41"); panel.set_border_width_all(1); panel.set_corner_radius_all(9); panel.content_margin_left = 14; panel.content_margin_right = 14; panel.content_margin_top = 14; panel.content_margin_bottom = 14
+	for state in ["normal","hover","pressed","focus"]:
+		result.set_stylebox(state,"OptionButton",result.get_stylebox(state,"Button"))
+	var panel := StyleBoxFlat.new(); panel.bg_color = Color("0f3a59"); panel.border_color = Color("4088ac"); panel.set_border_width_all(1); panel.set_corner_radius_all(27); panel.content_margin_left = 14; panel.content_margin_right = 14; panel.content_margin_top = 14; panel.content_margin_bottom = 14
 	result.set_stylebox("panel", "PanelContainer", panel)
 	return result
 
@@ -154,6 +169,8 @@ func clear_screen() -> void:
 	for child in get_children():
 		if child != api and child != realtime and child != debug_console: child.queue_free()
 	screen_root = null
+	career_view=null
+	current_editor=null
 	status_label = null
 	current_floor = null
 	current_task_panel = null
@@ -162,19 +179,18 @@ func clear_screen() -> void:
 	current_inventory_panel = null
 
 func add_background() -> void:
-	var background := ColorRect.new()
-	background.color = Color("091113")
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var background:=preload("res://scripts/career_sky.gd").new()
+	background.soft=true
 	add_child(background)
-	move_child(background, 0)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	move_child(background,0)
 
 func show_login() -> void:
 	clear_screen(); add_background()
 	var composition := Control.new(); composition.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); add_child(composition)
 	var title := Label.new(); title.text = "RUSH & REVENUE\nONLINE"; title.position = Vector2(90, 90); title.add_theme_font_size_override("font_size", 50); title.add_theme_color_override("font_color", Color("efbc54")); composition.add_child(title)
 	var subtitle := Label.new(); subtitle.text = "A persistent hospitality world\nCrew a live restaurant. Own every decision."; subtitle.position = Vector2(95, 230); subtitle.add_theme_font_size_override("font_size", 20); subtitle.add_theme_color_override("font_color", Color("80ceb2")); composition.add_child(subtitle)
-	var feature := Label.new(); feature.text = "NATIVE V1  ·  SHARED SHIFTS  ·  4× SERVICE TIME\n196 ROLE SKILLS  ·  89 MULTI-PHASE ACTIVITIES"; feature.position = Vector2(95, 335); feature.add_theme_font_size_override("font_size", 13); feature.add_theme_color_override("font_color", Color("87999a")); composition.add_child(feature)
+	var feature := Label.new(); feature.text = "NATIVE V1  ·  SHARED SHIFTS  ·  REAL CALENDAR\n196 ROLE SKILLS  ·  89 MULTI-PHASE ACTIVITIES"; feature.position = Vector2(95, 335); feature.add_theme_font_size_override("font_size", 13); feature.add_theme_color_override("font_color", Color("87999a")); composition.add_child(feature)
 	var panel := PanelContainer.new(); panel.custom_minimum_size = Vector2(470, 610); panel.position = Vector2(size.x - 560, 90); panel.set_anchors_preset(Control.PRESET_TOP_RIGHT); panel.offset_left = -560; panel.offset_right = -90; panel.offset_top = 90; panel.offset_bottom = 790; composition.add_child(panel)
 	var form := VBoxContainer.new(); panel.add_child(form)
 	var heading := Label.new(); heading.text = "Log in"; heading.add_theme_font_size_override("font_size", 26); form.add_child(heading)
@@ -214,10 +230,12 @@ func labeled_rule(label: String) -> HBoxContainer:
 	var row := HBoxContainer.new(); var left := HSeparator.new(); left.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(left); var text := Label.new(); text.text = label; text.add_theme_font_size_override("font_size", 11); text.add_theme_color_override("font_color", Color("819193")); row.add_child(text); var right := HSeparator.new(); right.size_flags_horizontal = Control.SIZE_EXPAND_FILL; row.add_child(right); return row
 
 func accept_session(data: Dictionary) -> void:
-	api.session_token = str(data.get("sessionToken", "")); store.save_token(api.session_token); load_bootstrap()
+	api.session_token = str(data.get("sessionToken", "")); store.save_server_url(api.server_url); store.save_token(api.session_token); load_bootstrap()
 
 var nav_stack: Array[Callable] = []
 var first_character:=false
+var current_editor
+var open_team_after_home:=false
 const SUPPLY_PATH="res://runtime3d/supplier.gd"
 const CREATOR_PATH="res://runtime3d/fitting.gd"
 
@@ -231,9 +249,11 @@ func load_bootstrap() -> void:
 			return
 		bootstrap = data
 		var character: Dictionary = bootstrap.get("character", {})
-		if first_character and ResourceLoader.exists(CREATOR_PATH):
+		if (first_character or (character.training.starter and not character.appearance.creator)) and ResourceLoader.exists(CREATOR_PATH):
 			first_character=false
 			show_creator()
+		elif character.training.starter or character.chooseTeam:
+			show_start_steps()
 		elif open_new_site:
 			open_new_site=false
 			show_home()
@@ -243,6 +263,12 @@ func load_bootstrap() -> void:
 		else:
 			show_home()
 	)
+
+func show_start_steps() -> void:
+	clear_screen()
+	career_view=preload("res://scripts/career_view.gd").new()
+	add_child(career_view)
+	career_view.start_steps(self)
 
 func navigate_to(screen: Callable) -> void:
 	nav_stack.push_back(screen)
@@ -256,8 +282,18 @@ func navigate_back() -> void:
 		show_home()
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and timed_shift and is_instance_valid(current_task_panel) and event.keycode in [KEY_TAB,KEY_SPACE]:
+		current_task_panel.play_key(event.keycode)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if is_instance_valid(current_editor) and bootstrap.character.training.starter:return
 		if not current_shift_id.is_empty(): return
+		if is_instance_valid(career_view) and is_instance_valid(career_view.sheet):
+			if career_view.must_train:return
+			career_view.dismiss()
+			get_viewport().set_input_as_handled()
+			return
 		navigate_back()
 		get_viewport().set_input_as_handled()
 
@@ -266,16 +302,9 @@ func show_region_select() -> void:
 
 func show_market_screen(first_home: bool) -> void:
 	clear_screen()
-	var view := preload("res://scripts/market_atlas.gd").new()
-	add_child(view)
-	var character: Dictionary = bootstrap.character
-	var home := "" if first_home else str(character.get("homeRegionId",""))
-	var profile := "%s    ·    $%.2f"%[character.name,character.cashCents/100.0]
-	var confirm := func(region: Dictionary) -> void:
-		if first_home:set_home_region(region.id)
-		else:open_region(region)
-	view.setup_career(bootstrap.world.countries,home,profile,get_tree().quit if first_home else navigate_back,confirm)
-	status_label = view.status
+	career_view=preload("res://scripts/career_view.gd").new()
+	add_child(career_view)
+	career_view.setup(self,"home_region" if first_home else "work")
 
 func set_home_region(region_id: String) -> void:
 	api.post_json("/v1/character/set-region", {"regionId": region_id}, func(ok: bool, _data: Dictionary, _code: int) -> void:
@@ -283,94 +312,21 @@ func set_home_region(region_id: String) -> void:
 	)
 
 func show_home() -> void:
+	if not bootstrap.character.homeRegionId:
+		show_region_select()
+		return
 	nav_stack.clear()
 	nav_stack.push_back(show_home)
-	clear_screen(); add_background()
-	var margin := MarginContainer.new(); margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT); margin.add_theme_constant_override("margin_left", 48); margin.add_theme_constant_override("margin_right", 48); margin.add_theme_constant_override("margin_top", 36); margin.add_theme_constant_override("margin_bottom", 36); add_child(margin)
-	var root := VBoxContainer.new(); root.size_flags_horizontal = Control.SIZE_EXPAND_FILL; margin.add_child(root)
-	var character: Dictionary = bootstrap.get("character", {})
-	var employment = bootstrap.get("employment", null)
-	var top := HBoxContainer.new(); root.add_child(top)
-	var logo := Label.new(); logo.text = "RUSH & REVENUE ONLINE"; logo.add_theme_font_size_override("font_size", 28); logo.add_theme_color_override("font_color", Color("efbc54")); logo.size_flags_horizontal = Control.SIZE_EXPAND_FILL; top.add_child(logo)
-	var quit_btn := Button.new(); quit_btn.text = "Quit"; quit_btn.pressed.connect(func() -> void: get_tree().quit()); top.add_child(quit_btn)
-	var logout_btn := Button.new(); logout_btn.text = "Log out"; logout_btn.pressed.connect(log_out); top.add_child(logout_btn)
-	root.add_child(HSeparator.new())
-	var body := HBoxContainer.new(); body.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(body)
-	# Left: character card
-	var card := PanelContainer.new(); card.custom_minimum_size.x = 380; body.add_child(card)
-	var card_box := VBoxContainer.new(); card.add_child(card_box)
-	var name_label := Label.new(); name_label.text = str(character.get("name", "Operator")); name_label.add_theme_font_size_override("font_size", 28); name_label.add_theme_color_override("font_color", Color("efbc54")); card_box.add_child(name_label)
-	var stats := Label.new(); stats.text = "Level %d  ·  $%.2f  ·  %d SP" % [int(character.get("level", 1)), float(character.get("cashCents", 0)) / 100.0, int(character.get("skillPoints", 0))]; stats.add_theme_color_override("font_color", Color("80ceb2")); card_box.add_child(stats)
-	var role_label := Label.new(); role_label.text = "Role: %s" % str(character.get("activeRoleId", "none")).capitalize(); card_box.add_child(role_label)
-	card_box.add_child(HSeparator.new())
-	if employment != null and employment is Dictionary:
-		var job := Label.new(); job.text = "EMPLOYED AT"; job.add_theme_font_size_override("font_size", 12); job.add_theme_color_override("font_color", Color("819193")); card_box.add_child(job)
-		var employer := Label.new(); employer.text = str(employment.get("restaurantName", "Unknown")); employer.add_theme_font_size_override("font_size", 22); employer.add_theme_color_override("font_color", Color("f1ecda")); card_box.add_child(employer)
-		var job_details := Label.new(); job_details.text = "%s  ·  ★ %.1f  ·  sanitation %d" % [str(employment.get("roleId", "")).capitalize(), float(employment.get("rating", 0)), int(employment.get("sanitation", 0))]; job_details.add_theme_color_override("font_color", Color("9eacab")); card_box.add_child(job_details)
-		var quit_job := Button.new(); quit_job.text = "Quit this job"
-		quit_job.pressed.connect(func() -> void:
-			api.post_json("/v1/character/quit-job", {}, func(ok: bool, _data: Dictionary, _code: int) -> void:
-				if ok: load_bootstrap()
-			)
-		)
-		card_box.add_child(quit_job)
-	else:
-		var no_job := Label.new(); no_job.text = "No current employment"; no_job.add_theme_color_override("font_color", Color("687b7d")); card_box.add_child(no_job)
-		var hint := Label.new(); hint.text = "Use Find Work to get hired at a restaurant."; hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; hint.add_theme_color_override("font_color", Color("819193")); card_box.add_child(hint)
-	# Right: action buttons
-	var actions := VBoxContainer.new(); actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL; actions.add_theme_constant_override("separation", 9); body.add_child(actions)
-	var spacer := Control.new(); spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL; actions.add_child(spacer)
-	if employment != null and employment is Dictionary:
-		var clock_in := Button.new(); clock_in.text = "CLOCK IN — %s" % str(employment.get("restaurantName", "Work")); clock_in.custom_minimum_size.y = 72; clock_in.add_theme_font_size_override("font_size", 22)
-		clock_in.pressed.connect(func() -> void: clock_in_to_job(employment))
-		var team:=HBoxContainer.new()
-		actions.add_child(team)
-		clock_in.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		clock_in.clip_text=true
-		team.add_child(clock_in)
-		team.add_child(crew_button(employment.restaurantId))
-	var find_work := Button.new(); find_work.text = "Find Work"; find_work.custom_minimum_size.y = 56; find_work.add_theme_font_size_override("font_size", 18)
-	find_work.pressed.connect(func() -> void: navigate_to(show_find_work))
-	actions.add_child(find_work)
-	var owned: Array = bootstrap.get("ownedRestaurants", [])
-	if not owned.is_empty():
-		var my_rest := Button.new(); my_rest.text = "My Restaurant — %s" % str(owned[0].get("name", "")); my_rest.custom_minimum_size.y = 56; my_rest.add_theme_font_size_override("font_size", 18)
-		my_rest.pressed.connect(func() -> void: navigate_to(show_my_restaurant))
-		actions.add_child(my_rest)
-	else:
-		var found_rest := Button.new(); found_rest.text = "Become an owner   ·   Explore properties"; found_rest.custom_minimum_size.y = 56; found_rest.add_theme_font_size_override("font_size", 18)
-		found_rest.pressed.connect(func() -> void: navigate_to(show_found_restaurant))
-		actions.add_child(found_rest)
-	if ResourceLoader.exists(CREATOR_PATH):
-		var create:=Button.new()
-		create.text="Character creator & starting shop"
-		create.custom_minimum_size.y=52
-		create.pressed.connect(show_creator)
-		actions.add_child(create)
-	if ResourceLoader.exists(SUPPLY_PATH):
-		var supply:=Button.new()
-		supply.text="Restaurant supply & deliveries"
-		supply.custom_minimum_size.y=52
-		supply.pressed.connect(show_supplier)
-		var transport:=HBoxContainer.new()
-		actions.add_child(transport)
-		supply.text="Restaurant supply"
-		supply.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		transport.add_child(supply)
-		var garage:=Button.new()
-		garage.text="Personal garage"
-		garage.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		garage.pressed.connect(open_studio.bind(SUPPLY_PATH,true))
-		transport.add_child(garage)
-	var char_btn := Button.new(); char_btn.text = "Character & Skills"; char_btn.custom_minimum_size.y = 56; char_btn.add_theme_font_size_override("font_size", 18)
-	char_btn.pressed.connect(func() -> void: navigate_to(show_character))
-	actions.add_child(char_btn)
-	var inventory_btn := Button.new(); inventory_btn.text = "Role Inventory & Shop"; inventory_btn.custom_minimum_size.y = 56; inventory_btn.add_theme_font_size_override("font_size", 18)
-	inventory_btn.pressed.connect(func() -> void: navigate_to(show_inventory))
-	actions.add_child(inventory_btn)
-	var spacer2 := Control.new(); spacer2.size_flags_vertical = Control.SIZE_EXPAND_FILL; actions.add_child(spacer2)
-	status_label = Label.new(); status_label.add_theme_color_override("font_color", Color("e78874")); root.add_child(status_label)
-	var build_label := Label.new(); build_label.text = "v%s · rro.v1" % CLIENT_VERSION; build_label.add_theme_color_override("font_color", Color("687b7d")); root.add_child(build_label)
+	clear_screen()
+	career_view=preload("res://scripts/career_view.gd").new()
+	add_child(career_view)
+	career_view.setup(self,"home")
+	if open_team_after_home:
+		open_team_after_home=false
+		career_view.open_team()
+	if not recap.is_empty():
+		if not bootstrap.career.notice:career_view.show_recap(recap)
+		recap={}
 
 func crew_button(restaurant_id: String) -> Button:
 	var button:=Button.new()
@@ -382,13 +338,7 @@ func crew_button(restaurant_id: String) -> Button:
 	return button
 
 func clock_in_to_job(employment: Dictionary) -> void:
-	var restaurant_id := str(employment.get("restaurantId", ""))
-	var role_id := str(employment.get("roleId", ""))
-	show_status("Clocking in...")
-	api.post_json("/v1/restaurants/%s/shifts" % restaurant_id, {}, func(ok: bool, data: Dictionary, _code: int) -> void:
-		if not ok: return
-		join_shift(str(data.get("id", "")), "employee", role_id)
-	)
+	career_view.open_team(employment.restaurantId,employment.roleId,false)
 
 func make_shell(section_title: String) -> VBoxContainer:
 	clear_screen(); add_background()
@@ -473,6 +423,8 @@ func join_shift(shift_id: String, kind: String, role_id: String) -> void:
 	api.post_json("/v1/shifts/%s/join" % shift_id, {"kind": kind, "roleId": role_id, "partySize": 2}, func(ok: bool, data: Dictionary, _code: int) -> void:
 		if not ok: return
 		guest_restriction = data.get("guestRestriction","")
+		timed_shift = data.get("timedService",false)
+		shift_uses=data.get("uses",{})
 		current_shift_id = shift_id; current_restaurant_id = str(data.get("restaurantId", "")); presence_kind = kind; current_role_id = str(data.get("roleId", role_id)); latest_snapshot = data.get("snapshot", {})
 		realtime.connect_world(api.server_url, api.session_token); realtime.subscribe(shift_id); show_shift()
 	)
@@ -487,6 +439,7 @@ func show_shift() -> void:
 	var root := make_shell(title)
 	var strip := HBoxContainer.new(); strip.name="ServiceStrip"; root.add_child(strip)
 	var state := Label.new(); state.name="Clock"; state.text = "%s  ·  %s  ·  %s" % [presence_kind.to_upper(), current_role_id.to_upper(), shift_clock()]; state.size_flags_horizontal = Control.SIZE_EXPAND_FILL; state.add_theme_color_override("font_color", Color("80cdb1")); strip.add_child(state)
+	shift_label=state
 	if RestaurantFloor.IsoRoom.available():
 		var switch_view:=Button.new()
 		switch_view.text="Overhead floor"
@@ -500,7 +453,14 @@ func show_shift() -> void:
 	if RestaurantFloor.IsoRoom.available():current_floor.toggle_iso()
 	var panel := PanelContainer.new(); panel.custom_minimum_size.x = 390; split.add_child(panel)
 	if presence_kind == "employee":
-		current_task_panel = TaskPanel.new(); current_task_panel.task_claim_requested.connect(func(task_id: String) -> void: realtime.send_command("task.claim", current_shift_id, {"taskId": task_id})); current_task_panel.task_action_requested.connect(task_input); panel.add_child(current_task_panel); current_task_panel.set_state(latest_snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
+		current_task_panel = TaskPanel.new()
+		for ability in bootstrap.character.training.roles:current_task_panel.cover_costs[ability.id]=ability.cover
+		current_task_panel.uses=shift_uses
+		for node in bootstrap.character.web:
+			current_task_panel.primaries[node.key]=node
+		current_task_panel.perk_requested.connect(func(ticket: String,perk: String):
+			realtime.send_command("task.perk",current_shift_id,{"taskId":ticket,"perk":perk}))
+		current_task_panel.rehearsal=timed_shift; current_task_panel.task_claim_requested.connect(func(task_id: String) -> void: realtime.send_command("task.claim", current_shift_id, {"taskId": task_id})); current_task_panel.task_action_requested.connect(task_input); panel.add_child(current_task_panel); current_task_panel.set_state(latest_snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
 	else:
 		panel.add_child(make_guest_panel())
 
@@ -577,7 +537,9 @@ func send_guest_challenge(challenge_option: OptionButton, target_option: OptionB
 	realtime.send_command("guest.challenge", current_shift_id, payload)
 
 func shift_clock() -> String:
-	var closes := int(latest_snapshot.get("shift", {}).get("closesAt", 0)); var remaining := maxi(0, int((closes - Time.get_unix_time_from_system()*1000.0)/1000.0)); return "%02d:%02d remaining" % [floori(float(remaining)/60.0), remaining%60]
+	var closes:=int(latest_snapshot.get("shift",{}).get("closesAt",0))
+	var left:=maxi(0,ceili((closes-Time.get_unix_time_from_system()*1000.0)/1000.0))
+	return "%02d:%02d:%02d remaining"%[floori(left/3600.),floori(left/60.)%60,left%60]
 
 func send_movement(direction: Vector2) -> void:
 	if not current_shift_id.is_empty(): realtime.send_command("move", current_shift_id, {"x": direction.x, "y": direction.y})
@@ -585,15 +547,31 @@ func send_movement(direction: Vector2) -> void:
 func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	if str(snapshot.get("shift", {}).get("id", "")) != current_shift_id: return
 	latest_snapshot = snapshot
+	if is_instance_valid(shift_label):
+		shift_label.text="%s  ·  %s  ·  %s"%[presence_kind.capitalize(),current_role_id.capitalize(),shift_clock()]
 	if is_instance_valid(current_floor): current_floor.set_snapshot(snapshot)
 	if is_instance_valid(current_task_panel): current_task_panel.set_state(snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
 
 func on_command_ack(_command_id: String, result: Dictionary) -> void:
+	if result.has("uses") and is_instance_valid(current_task_panel):
+		current_task_panel.uses=result.uses
+		current_task_panel.last_detail=""
+		if not current_task_panel.selected_task.is_empty():current_task_panel.select_task(current_task_panel.selected_task)
 	if result.has("score"):
 		var score := int(result.get("score", 0))
 		var grade := "S" if score >= 95 else ("A" if score >= 85 else ("B" if score >= 70 else ("C" if score >= 55 else "F")))
 		if bool(result.get("completed", false)): shift_tasks_completed += 1
-		show_status("%s  %d/100  \u00b7  %s" % [grade, score, result.get("outcome", "resolved")])
+		var progress:=""
+		if result.has("growth") and is_instance_valid(current_task_panel):
+			var g: Dictionary=result.growth
+			var node: Dictionary=current_task_panel.primaries.get(g.node,{})
+			if not node.is_empty():
+				node.xp=g.xp
+				node.points=g.points
+				node.rank=g.rank
+				progress="    ·    +%d %s XP    ·    %d / 100"%[g.amount,node.label,int(g.xp)%100]
+				if g.rankUp:progress+="    ·    Rank up! +1 point"
+		show_status("%s  %d/100   ·   %s"%[grade,score,result.get("outcome","resolved")]+progress)
 		log_debug("[TASK] Score %d (%s) — %s" % [score, grade, result.get("outcome", "")])
 	elif result.has("message"): show_status(str(result.message))
 	elif result.has("error"): show_status(str(result.get("error", {}).get("message", "Error")))
@@ -604,29 +582,15 @@ func request_leave_shift() -> void:
 		if ok: show_shift_summary()
 	)
 
-func show_shift_summary() -> void:
-	realtime.close()
-	var _shift_id := current_shift_id
-	current_shift_id = ""; current_restaurant_id = ""
-	clear_screen(); add_background()
-	var center := VBoxContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	center.offset_left = -300; center.offset_right = 300; center.offset_top = -200; center.offset_bottom = 200
-	add_child(center)
-	var heading := Label.new(); heading.text = "SHIFT COMPLETE"; heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; heading.add_theme_font_size_override("font_size", 32); heading.add_theme_color_override("font_color", Color("efbc54")); center.add_child(heading)
-	center.add_child(HSeparator.new())
-	var role_line := Label.new(); role_line.text = "%s  \u00b7  %s" % [current_role_id.to_upper() if not current_role_id.is_empty() else "GUEST", presence_kind.to_upper()]; role_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; role_line.add_theme_font_size_override("font_size", 18); role_line.add_theme_color_override("font_color", Color("80ceb2")); center.add_child(role_line)
-	center.add_child(Control.new())
-	var tasks_line := Label.new(); tasks_line.text = "Tasks completed: %d" % shift_tasks_completed; tasks_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; tasks_line.add_theme_font_size_override("font_size", 20); center.add_child(tasks_line)
-	center.add_child(Control.new())
-	var cont := Button.new(); cont.text = "Continue"; cont.custom_minimum_size.y = 56; cont.add_theme_font_size_override("font_size", 20)
-	cont.pressed.connect(func() -> void: latest_snapshot = {}; load_bootstrap())
-	center.add_child(cont)
-	status_label = Label.new(); status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; status_label.add_theme_color_override("font_color", Color("9eacab")); center.add_child(status_label)
-
-func shift_ended(_id: String) -> void:
-	show_status("The restaurant closed for the day.")
+func show_shift_summary(finished:=false) -> void:
+	if current_shift_id.is_empty():return
+	recap={"finished":finished,"role":current_role_id if current_role_id!="" else presence_kind,
+		"restaurant":latest_snapshot.get("restaurant",{}).get("name","Restaurant"),
+		"tasks":shift_tasks_completed,"cash":shift_start_cash,"xp":shift_start_xp}
 	leave_shift_ui()
+
+func shift_ended(id: String) -> void:
+	if current_shift_id==id:show_shift_summary(true)
 
 func leave_shift_ui() -> void:
 	realtime.close(); current_shift_id = ""; current_restaurant_id = ""; latest_snapshot = {}; load_bootstrap()
@@ -639,11 +603,23 @@ func show_my_restaurant() -> void:
 	var finances := Label.new(); finances.text = "%s  ·  ★ %.2f  ·  sanitation %d  ·  treasury $%.2f" % [restaurant.get("name", "My restaurant"), float(restaurant.get("rating", 0)), int(restaurant.get("sanitation", 0)), float(restaurant.get("treasuryCents", 0))/100.0]; finances.add_theme_color_override("font_color", Color("80cdb1")); root.add_child(finances)
 	treasury_label=finances
 	var service_actions := HBoxContainer.new(); root.add_child(service_actions)
-	owner_shift = Button.new(); owner_shift.text = "Open owner shift"; owner_shift.custom_minimum_size.y = 48
+	var hours:=SpinBox.new()
+	hours.min_value=1
+	hours.max_value=24
+	hours.step=1
+	hours.suffix="h"
+	hours.tooltip_text="Length of the next shift in whole hours. An open shift keeps its original closing time."
+	service_actions.add_child(hours)
+	owner_shift = Button.new(); owner_shift.text = "Choose duty"; owner_shift.custom_minimum_size.y = 48
 	owner_shift.pressed.connect(func() -> void:
-		api.post_json("/v1/restaurants/%s/shifts" % current_restaurant_id, {}, func(ok: bool, data: Dictionary, _code: int) -> void:
-			if ok: join_shift(str(data.get("id", "")), "employee", "owner")
-		)
+		if not is_instance_valid(career_view):
+			career_view=preload("res://scripts/career_view.gd").new()
+			career_view.game=self
+			career_view.data=bootstrap
+			add_child(career_view)
+			career_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			career_view.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		career_view.open_team(current_restaurant_id,"owner",true,int(hours.value))
 	)
 	service_actions.add_child(owner_shift)
 	service_actions.add_child(crew_button(current_restaurant_id))
@@ -670,7 +646,7 @@ func show_my_restaurant() -> void:
 		if current_site.visible:current_site.frame.call_deferred())
 	service_actions.add_child(grid_toggle)
 	var borrow:=Button.new()
-	borrow.text="Borrow $1,000"
+	borrow.text="Borrow $1,000   ·   %.1f%% APR"%(bootstrap.career.aprBps/100.)
 	borrow.pressed.connect(func():current_site.apply_edit("lot",{"action":"borrow"}))
 	service_actions.add_child(borrow)
 	repay=Button.new()
@@ -714,7 +690,8 @@ func update_plan(data: Dictionary) -> void:
 	current_builder.set_layout(data)
 	if is_instance_valid(current_site):
 		current_site.apply_layout(data,bootstrap.content.furniture)
-		owner_shift.disabled=data.width==0
+		owner_shift.disabled=data.width==0 or (bootstrap.opening!=null and not bootstrap.opening.open)
+		if bootstrap.opening and not bootstrap.opening.open:owner_shift.text="Closed today"
 		grid_toggle.disabled=data.width==0
 		repay.disabled=data.debtCents==0
 		repay.text="Repay $%.2f"%(minf(100000.,data.debtCents)/100.)
@@ -767,6 +744,8 @@ func open_studio(path: String, garage:=false) -> void:
 	view.gui_embed_subwindows=true
 	canvas.add_child(view)
 	var editor=load(path).new()
+	current_editor=editor
+	if path==CREATOR_PATH:editor.first_setup=bootstrap.character.training.starter
 	if garage:editor.garage=true
 	editor.api=api
 	editor.session=bootstrap
@@ -819,98 +798,10 @@ func accept_inventory_action(ok: bool, _data: Dictionary, _code: int) -> void:
 		refresh_inventory_screen()
 
 func show_character() -> void:
-	var root := make_shell("Character")
-	var character: Dictionary = bootstrap.get("character", {})
-	var nav := HBoxContainer.new(); root.add_child(nav)
-	var skills_btn := Button.new(); skills_btn.text = "Skill Trees"; skills_btn.custom_minimum_size.y = 44
-	skills_btn.pressed.connect(func() -> void: navigate_to(show_skills))
-	nav.add_child(skills_btn)
-	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(split)
-	var stats_panel := PanelContainer.new(); split.add_child(stats_panel); var stats := VBoxContainer.new(); stats_panel.add_child(stats); var heading := Label.new(); heading.text = "RANDOMIZED APTITUDES"; heading.add_theme_font_size_override("font_size", 21); heading.add_theme_color_override("font_color", Color("7fd0b2")); stats.add_child(heading)
-	var explanation := Label.new(); explanation.text = "Every new character begins with two strengths, two weak areas, and mixed middle aptitude. This suggests roles; it never locks progression."; explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; stats.add_child(explanation)
-	for attribute in character.get("attributes", []):
-		var row := HBoxContainer.new(); var label := Label.new(); label.text = str(attribute.get("attributeId", "")).capitalize(); label.custom_minimum_size.x = 150; row.add_child(label); var bar := ProgressBar.new(); bar.value = float(attribute.get("value", 0)); bar.max_value = 100; bar.show_percentage = true; bar.custom_minimum_size = Vector2(300, 24); row.add_child(bar); stats.add_child(row)
-	var fit_parts: Array[String] = []
-	for fit in character.get("recommendedRoles", []).slice(0, 3): fit_parts.append("%s %d" % [fit.get("roleId", ""), int(fit.get("fit", 0))])
-	var fits := Label.new(); fits.text = "ROLE FIT  ·  " + "  ·  ".join(fit_parts); fits.add_theme_color_override("font_color", Color("efbc54")); stats.add_child(fits)
-	if ResourceLoader.exists(CREATOR_PATH):
-		var open:=Button.new()
-		open.text="Edit appearance & shop"
-		open.pressed.connect(show_creator)
-		nav.add_child(open)
-		return
-	var appearance_panel := PanelContainer.new(); appearance_panel.custom_minimum_size.x = 430; split.add_child(appearance_panel); var appearance := VBoxContainer.new(); appearance_panel.add_child(appearance); var appearance_heading := Label.new(); appearance_heading.text = "OUTFIT DESIGN"; appearance_heading.add_theme_font_size_override("font_size", 21); appearance.add_child(appearance_heading)
-	var outfit := OptionButton.new()
-	for value in bootstrap.get("content", {}).get("appearance", {}).get("outfitSilhouettes", []):
-		outfit.add_item(str(value).capitalize())
-		outfit.set_item_metadata(outfit.item_count-1, value)
-	var saved_outfit := str(character.get("appearance", {}).get("outfit", ""))
-	for outfit_index in range(outfit.item_count):
-		if str(outfit.get_item_metadata(outfit_index)) == saved_outfit:
-			outfit.select(outfit_index)
-			break
-	appearance.add_child(outfit)
-	var primary := ColorPickerButton.new(); primary.text = "Primary outfit color"; primary.color = Color(str(character.get("appearance", {}).get("primaryColor", "#2f684f"))); appearance.add_child(primary)
-	var secondary := ColorPickerButton.new(); secondary.text = "Secondary outfit color"; secondary.color = Color(str(character.get("appearance", {}).get("secondaryColor", "#d6a84b"))); appearance.add_child(secondary)
-	var preview := Control.new(); preview.custom_minimum_size = Vector2(360, 250); preview.draw.connect(func() -> void: draw_character_preview(preview, primary.color, secondary.color)); primary.color_changed.connect(func(_color: Color) -> void: preview.queue_redraw()); secondary.color_changed.connect(func(_color: Color) -> void: preview.queue_redraw()); appearance.add_child(preview)
-	var save := Button.new(); save.text = "Save appearance"
-	save.pressed.connect(func() -> void:
-		api.patch_json("/v1/character/appearance", {"outfit": outfit.get_item_metadata(outfit.selected), "primaryColor": "#" + primary.color.to_html(false), "secondaryColor": "#" + secondary.color.to_html(false)}, func(ok: bool, _data: Dictionary, _code: int) -> void:
-			if ok: load_bootstrap()
-		)
-	)
-	appearance.add_child(save)
-
-func draw_character_preview(control: Control, primary: Color, secondary: Color) -> void:
-	var center := Vector2(control.size.x*.5, 88); control.draw_circle(center, 34, Color("b9825c")); control.draw_rect(Rect2(center.x-48, center.y+30, 96, 118), primary, true); control.draw_rect(Rect2(center.x-48, center.y+70, 96, 18), secondary, true); control.draw_line(center+Vector2(-35,145), center+Vector2(-40,200), primary, 18); control.draw_line(center+Vector2(35,145), center+Vector2(40,200), primary, 18)
+	show_creator()
 
 func show_skills() -> void:
-	var root := make_shell("Role progression")
-	var top := HBoxContainer.new(); root.add_child(top); var role_option := OptionButton.new(); populate_roles(role_option, true); top.add_child(role_option); var points := Label.new(); points.text = "%d skill points available" % int(bootstrap.get("character", {}).get("skillPoints", 0)); points.add_theme_color_override("font_color", Color("efbc54")); top.add_child(points)
-	var scroll := ScrollContainer.new(); scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL; scroll.follow_focus = false; root.add_child(scroll); var tree := VBoxContainer.new(); tree.size_flags_horizontal = Control.SIZE_EXPAND_FILL; scroll.add_child(tree)
-	var render := func() -> void:
-		for child in tree.get_children(): child.queue_free()
-		var role_id := str(role_option.get_item_metadata(role_option.selected))
-		var role: Dictionary = {}
-		for candidate in bootstrap.get("content", {}).get("roles", []):
-			if str(candidate.get("id", "")) == role_id: role = candidate; break
-		if role.is_empty(): return
-		var fantasy := Label.new(); fantasy.text = str(role.get("fantasy", "")); fantasy.add_theme_font_size_override("font_size", 18); fantasy.add_theme_color_override("font_color", Color("7fd0b2")); tree.add_child(fantasy)
-		var unlocked := {}
-		for value in bootstrap.get("character", {}).get("unlockedSkills", []): unlocked[str(value.get("skillId", ""))] = true
-		var branch_order := ["fundamentals"]
-		for branch in role.get("branches", []): branch_order.append(str(branch.get("id", "")))
-		for branch_id in branch_order:
-			var branch_title := Label.new(); branch_title.text = str(branch_id).replace("-", " ").to_upper(); branch_title.add_theme_font_size_override("font_size", 18); branch_title.add_theme_color_override("font_color", Color("efbc54")); tree.add_child(branch_title)
-			var row := HBoxContainer.new(); tree.add_child(row)
-			for skill in role.get("skills", []):
-				if str(skill.get("branch", "fundamentals")) != branch_id: continue
-				var node := Button.new(); var is_unlocked := unlocked.has(str(skill.get("id", ""))); var requires := str(skill.get("requires", "")); var available := requires.is_empty() or unlocked.has(requires); node.text = "%s\n%d SP\n%s" % [("\u2713 " if is_unlocked else "") + str(skill.get("label", "Skill")), int(skill.get("cost", 1)), skill.get("description", "")]; node.custom_minimum_size = Vector2(188, 112); node.disabled = is_unlocked or not available; node.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-				var effect: Dictionary = skill.get("effect", {})
-				var tip_parts: Array[String] = []
-				if effect.has("type"): tip_parts.append(str(effect.get("type", "")).capitalize())
-				if effect.has("value"): tip_parts.append("+%s" % str(effect.get("value", "")))
-				node.tooltip_text = " ".join(tip_parts) if not tip_parts.is_empty() else str(skill.get("description", ""))
-				var skill_id := str(skill.get("id", ""))
-				var unlock_role := role_id
-				node.set_meta("skill_id", skill_id)
-				node.set_meta("role_id", unlock_role)
-				node.pressed.connect(unlock_skill.bind(node))
-				row.add_child(node)
-	role_option.item_selected.connect(func(_index: int) -> void: render.call()); render.call()
-
-func unlock_skill(button: Button) -> void:
-	var skill_id := str(button.get_meta("skill_id", ""))
-	var role_id := str(button.get_meta("role_id", ""))
-	log_debug("[SKILL] Unlocking %s for role %s" % [skill_id, role_id])
-	show_status("Unlocking...")
-	api.post_json("/v1/character/skills/unlock", {"roleId": role_id, "skillId": skill_id}, func(ok: bool, _data: Dictionary, _code: int) -> void:
-		if ok:
-			log_debug("[SKILL] Success")
-			load_bootstrap()
-		else:
-			log_debug("[SKILL] Failed")
-	)
+	if is_instance_valid(career_view):career_view.open_training()
 
 func log_out() -> void:
 	api.post_json("/v1/auth/logout", {}, func(_ok: bool, _data: Dictionary, _code: int) -> void:
@@ -919,3 +810,5 @@ func log_out() -> void:
 
 func show_status(message: String) -> void:
 	if is_instance_valid(status_label): status_label.text = message
+	if is_instance_valid(career_view) and is_instance_valid(career_view.team_room) and is_instance_valid(career_view.team_room.feedback):
+		career_view.team_room.feedback.text=message

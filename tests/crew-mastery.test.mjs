@@ -1,0 +1,261 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {once} from "node:events";
+import {randomUUID} from "node:crypto";
+import WebSocket from "ws";
+import {createDatabase} from "../dist/server/database.js";
+import {loadContent} from "../dist/server/content.js";
+import {signup} from "../dist/server/auth.js";
+import {foundRestaurant} from "../dist/server/layout-service.js";
+import {createHttpServer} from "../dist/server/http-server.js";
+import {LiveService} from "../dist/server/live-service.js";
+import {attachRealtime} from "../dist/server/realtime.js";
+import {train,training} from "../dist/server/training.js";
+import {actionNode,abilities,earn,skillWeb,specialize,uses,salesBonuses} from "../dist/server/mastery.js";
+import {startOver} from "../dist/server/career.js";
+import {worldDate} from "../dist/server/calendar.js";
+
+const reg=loadContent(),regionId="us-mid-atlantic";
+function starter(role){
+  const skills=reg.roleById.get(role).skills;
+  return {starter:true,points:5,skills:[0,1,4,5,12].map(i=>skills[i].id),strengths:["memory","empathy"]};
+}
+function member(db,n){
+  const username="friend"+n;
+  return signup(db,reg,{username,displayName:username,email:username+"@example.invalid",password:"Restaurant2026!"});
+}
+function exchange(socket,body,type){
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error("No "+type)),4000);
+    function receive(raw){
+      const msg=JSON.parse(raw.toString());
+      if(![type,"error"].includes(msg.type))return;
+      socket.off("message",receive);
+      clearTimeout(timer);
+      if(msg.type==="error")reject(new Error(JSON.stringify(msg)));else resolve(msg);
+    }
+    socket.on("message",receive);
+    socket.send(JSON.stringify(body));
+  });
+}
+test("five friends choose builds before purchase, cover different seats together and earn five independent payouts",async t=>{
+  const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,10,5,false,true);
+  const server=createHttpServer(db,reg,live),rt=attachRealtime(server,db,live);
+  const sockets=[];
+  t.after(async()=>{for(const s of sockets)s.close();await rt.close();server.close();live.stop();db.close()});
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  const base="127.0.0.1:"+server.address().port;
+  const group=Array.from({length:5},(_,i)=>member(db,i));
+  const api=async(i,url,body,method=body?"POST":"GET",expected=null)=>{
+    const res=await fetch("http://"+base+"/v1/"+url,{method,headers:{Authorization:"Bearer "+group[i].sessionToken,
+      "content-type":"application/json"},body:JSON.stringify(body)});
+    const value=await res.json();
+    assert(expected?res.status===expected:res.ok,url+" "+res.status+" "+JSON.stringify(value.error));
+    return value;
+  };
+  const roles=["cook","owner","server","host-busser","chef"];
+  const originals=["manager","server","chef","dishwasher","cook"];
+  const init=await Promise.all(group.map(async(_,i)=>{
+    const payload=await api(i,"bootstrap");
+    assert.equal(payload.character.cashCents,3500000);
+    await api(i,"character/set-region",{regionId});
+    return api(i,"character/train",starter(originals[i]));
+  }));
+  assert.equal(new Set(init.map(r=>r.classLabel)).size,5);
+  const {invite}=await api(0,"crew",{action:"create"});
+  await api(1,"crew",{action:"join",invite:"XXXXX"},"POST",404);
+  for(let i=1;i<5;i++)assert.equal((await api(i,"crew",{action:"join",invite})).invite,"");
+  const before=await api(0,"bootstrap");
+  const {id:house}=await api(0,"restaurants",{name:"Five Friends",regionId,site:69,plotId:before.plots[5].id,finance:true,ownerOptIn:true});
+  const take=(i,roleId,code)=>api(i,"crew",{action:"ready",house,roleId},"POST",code);
+  for(let i=0;i<5;i++)await take(i,roles[i]);
+  await take(2,"chef",409);
+  const board=await api(3,"crew");
+  assert.equal(board.people.filter(p=>p.ready).length,5);
+  assert.equal(board.people.filter(p=>p.leader).length,1);
+  assert.equal(board.people.find(p=>p.name==="friend2").role,"server");
+  await api(1,"restaurants/"+house+"/schedule",{week:0,exceptions:{},today:worldDate().ordinal},"PUT",403);
+  const path="restaurants/"+house+"/shifts";
+  const shift=await api(0,path,{hours:2});
+  const wallets=[];
+  for(let i=0;i<5;i++){
+    const player=(await api(i,"bootstrap")).character;
+    assert.equal(player.training.classLabel,init[i].classLabel);
+    wallets.push(player.cashCents);
+    if(i)assert.equal(player.cashCents,3500000);else assert(player.cashCents<3500000);
+    if(i===2)await api(i,"shifts/"+shift.id+"/join",{kind:"employee",roleId:"chef"},"POST",409);
+    const joined=await api(i,"shifts/"+shift.id+"/join",{kind:"employee",roleId:roles[i]});
+    assert.equal(joined.roleId,roles[i]);
+    const socket=new WebSocket("ws://"+base+"/v1/realtime");
+    sockets.push(socket);
+    await once(socket,"open");
+    await exchange(socket,{type:"auth",token:group[i].sessionToken},"ready");
+    await exchange(socket,{type:"subscribe",shiftId:shift.id},"snapshot");
+  }
+  const snap=live.snapshot(shift.id);
+  assert.equal(snap.presences.length,5);
+  assert.equal(snap.dutySlots.filter(d=>d.staffing==="npc").length,5);
+  assert.equal((await api(0,"crew")).people.filter(p=>p.working).length,5);
+  const command=(i,type,payload)=>exchange(sockets[i],{type:"command",command:{id:randomUUID(),type,shiftId:shift.id,payload}},"command.ack");
+  for(let i=0;i<5;i++){
+    const taskId=snap.tasks.find(t=>t.ownerRoleId===roles[i]).id;
+    await command(i,"task.claim",{taskId});
+    for(let phase=0;phase<3;phase++){
+      const task=live.snapshot(shift.id).tasks.find(t=>t.id===taskId);
+      const ack=await command(i,"task.action",{taskId,phase,action:task.phase.actions[0]});
+      if(phase===2)assert.equal(ack.result.growth.node,actionNode.get(task.activityId));
+    }
+    const person=(await api(i,"bootstrap")).character;
+    assert(person.xp>0&&person.cashCents>wallets[i]);
+    assert(person.roleProgress.find(r=>r.roleId===roles[i]).xp>0);
+  }
+  live.simulateNpc(shift.id);
+  assert(db.prepare("SELECT COUNT(*) n FROM service_tasks WHERE service_shift_id=? AND owner_role_id='dishwasher' AND state='completed'").get(shift.id).n>0);
+  await api(0,"shifts/"+shift.id+"/leave",{});
+  assert.equal(live.snapshot(shift.id).dutySlots.filter(d=>d.staffing==="npc").length,6);
+});
+
+function room(t){
+  const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,10,5);
+  t.after(()=>{live.stop();db.close()});
+  const player=member(db,10).account,id=player.characterId;
+  const house=foundRestaurant(db,reg,player,{name:"Practice",regionId,finance:true}).id;
+  const shift=live.openShift(house,player).id;
+  const command=(type,payload,key=randomUUID())=>live.handleCommand(player,{id:key,type,shiftId:shift,payload});
+  const complete=task=>{
+    command("task.claim",{taskId:task.id});
+    for(const phase of reg.activityById.get(task.activityId).phases)
+      command("task.action",{taskId:task.id,action:phase.actions[0]});
+  };
+  const active=party=>live.snapshot(shift).tasks.find(t=>t.partyId===party && !t.incidentId);
+  const drinks=()=>{
+    const party=live.createParty(shift,"npc",null,3);
+    complete(active(party));complete(active(party));
+    return active(party);
+  };
+  live.join(player,shift,{kind:"employee",roleId:"server"});
+  return {db,live,id,house,shift,command,complete,active,drinks};
+}
+
+test("five actual drinks tickets earn a local rank, Forgiveness waits for food, Floater pays once at departure",t=>{
+  const {db,live,id,shift,command,complete,active,drinks}=room(t);
+  const web=()=>skillWeb(db,reg,id);
+  const node="server/timing";
+  const spend=(perk,level=0)=>specialize(db,reg,id,{node,perk,level});
+  const activate=(task,perk,key)=>command("task.perk",{taskId:task.id,perk},key);
+  const stat=()=>web().find(n=>n.key===node);
+  for(let i=0;i<4;i++)complete(drinks());
+  assert.equal(stat().xp,80);
+  assert.throws(()=>spend("floater"),/points/);
+  complete(drinks());
+  assert.equal(stat().xp,100);
+  assert.equal(stat().points,1);
+  assert.throws(()=>spend("server-timing-1"),/path/);
+  assert.throws(()=>spend("signature"),/linked/);
+  spend("drink-forgiveness");
+  assert.throws(()=>spend("drink-forgiveness"),/points/);
+  const first=drinks(),party=first.partyId;
+  const read=()=>live.snapshot(shift).parties.find(p=>p.id===party);
+  const satisfaction=read().satisfaction;
+  const receipt=activate(first,"drink-forgiveness","delayed");
+  assert.deepEqual(activate(first,"drink-forgiveness","delayed"),receipt);
+  assert.equal(read().satisfaction,satisfaction);
+  assert.equal(read().drinksServed,false);
+  assert.equal(active(party).activityId,"server-menu-interview");
+  assert.equal(stat().xp,100);
+  assert.throws(()=>activate(drinks(),"drink-forgiveness"),/No uses/);
+  for(let i=0;i<5;i++)complete(active(party));
+  assert.equal(read().drinksServed,true);
+  for(let i=0;i<5;i++)complete(drinks());
+  spend("floater");
+  const order=drinks();
+  activate(order,"floater");
+  complete(order);
+  assert.equal(salesBonuses(db,shift).sales,0);
+  for(let i=0;i<12 && active(order.partyId);i++)complete(active(order.partyId));
+  assert.equal(salesBonuses(db,shift).sales,1200);
+  assert.equal(uses(db,id,shift).floater,0);
+  assert.equal(uses(db,id,"another").floater,1);
+  for(let i=0;i<4;i++)complete(drinks());
+  spend("floater",1);
+  assert.equal(uses(db,id,shift).floater,1);
+});
+
+test("all actions have a primary, 14 active examples and 196 passives across 28 paths, no starter rerolls or point leakage",t=>{
+  const {db,id}=room(t);
+  assert.deepEqual([...actionNode.keys()].sort(),reg.content.activities.map(a=>a.id).sort());
+  const nodes=skillWeb(db,reg,id);
+  assert.equal(nodes.length,28);
+  assert(nodes.every(n=>n.ids.length>0));
+  assert.equal(nodes.flatMap(n=>n.perks).length,210);
+  assert.equal(Object.values(abilities).flat().length,14);
+  const choice=starter("server");
+  assert.throws(()=>train(db,reg,id,{...choice,strengths:["palate","palate"]}),/different/);
+  assert.equal(training(db,reg,id).starter,true);
+  train(db,reg,id,choice);
+  assert.throws(()=>train(db,reg,id,choice),/action points/);
+  assert.equal(training(db,reg,id).classLabel,"Server · Drinks");
+  const cook=()=>training(db,reg,id).roles.find(r=>r.id==="cook");
+  const before=cook().cover;
+  for(let i=0;i<30;i++)earn(db,id,"cook-heat-control",true);
+  const pick=(node,perk,level)=>specialize(db,reg,id,{node,perk,level});
+  assert.throws(()=>pick("server/timing","floater",0),/points/);
+  for(let i=0;i<3;i++)pick("cook/stations","steady-heat",i);
+  assert.throws(()=>pick("cook/stations","steady-heat",3),/rank/);
+  for(let i=0;i<3;i++)pick("cook/stations","hot-pass",i);
+  assert(cook().cover<before);
+  assert.equal(training(db,reg,id).classLabel,"Cook · Station Mastery");
+  assert.throws(()=>startOver(db,reg,id,{confirm:"START OVER",generation:1}),/shift/);
+});
+
+test("all six other duties have two working limited-use examples driven by the same paths",t=>{
+  const {db,live,id,shift,house,command,active,complete}=room(t);
+  const play=(ticket,perk)=>{
+    const node=actionNode.get(ticket.activityId);
+    for(let i=0;i<5;i++)earn(db,id,ticket.activityId,true);
+    specialize(db,reg,id,{node,perk,level:0});
+    const first=command("task.perk",{taskId:ticket.id,perk});
+    assert.equal(first.uses[perk],0);
+    assert.throws(()=>command("task.perk",{taskId:ticket.id,perk}),/untouched/);
+    complete(ticket);
+  };
+  const party=()=>live.createParty(shift,"npc",null,2);
+  const value=(p,key)=>db.prepare("SELECT * FROM parties WHERE id=?").get(p)[key];
+  const newTask=activityId=>({id:live.createTask(shift,activityId,null,null,{}),activityId});
+  const first=party(),second=party();
+  const start=value(first,"satisfaction");
+  play(active(first),"warm-welcome");
+  assert(value(first,"satisfaction")>start);
+  play(active(second),"honest-wait");
+  assert.equal(value(second,"patience"),125);
+  for(const p of [first,second]){
+    for(let i=0;i<4;i++)complete(active(p));
+    assert.equal(active(p).activityId,"cook-heat-control");
+  }
+  play(active(first),"hot-pass");
+  assert.equal(active(first).dueAt-active(first).createdAt,95000);
+  play(active(second),"steady-heat");
+  play(active(first),"signature");
+  play(active(second),"final-touch");
+  for(let i=0;i<6&&active(first);i++)complete(active(first));
+  assert.equal(salesBonuses(db,shift).sales,600);
+  db.prepare("UPDATE restaurants SET sanitation=80 WHERE id=?").run(house);
+  play(newTask("dishwasher-rack-geometry"),"deep-rinse");
+  assert.equal(db.prepare("SELECT sanitation FROM restaurants WHERE id=?").get(house).sanitation,85);
+  play(newTask("dishwasher-cycle-cadence"),"water-saver");
+  const open=newTask("cook-mise-plan"),deadline=()=>db.prepare("SELECT due_at FROM service_tasks WHERE id=?").get(open.id).due_at;
+  const due=deadline();
+  play(newTask("manager-seating-throttle"),"rally");
+  assert.equal(deadline(),due+15000);
+  db.prepare("UPDATE parties SET satisfaction=60 WHERE id=?").run(second);
+  play(newTask("manager-labor-breaks"),"room-read");
+  assert.equal(value(second,"satisfaction"),63);
+  play(newTask("owner-vendor-negotiation"),"bulk-order");
+  assert.equal(salesBonuses(db,shift).savings,6500);
+  const xp=()=>db.prepare("SELECT xp FROM characters WHERE id=?").get(id).xp;
+  const before=xp();
+  play(newTask("owner-capital-portfolio"),"staff-fund");
+  assert(xp()-before>=18);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM perk_uses WHERE settled=1").get().n,12);
+});

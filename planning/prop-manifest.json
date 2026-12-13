@@ -608,6 +608,30 @@
       "height": 256,
       "sha256": "5ffcaf4011dfc773157cb5b9793c4e2a333e3bb1292853b0afb7322bee686ced",
       "group": "badges2"
+    },
+    {
+      "id": "winter-lights",
+      "path": "artwork/props/winter-lights.png",
+      "width": 256,
+      "height": 256,
+      "sha256": "f6a802a482350c41fcca2bd9b6fe11f45cea3fcccab4fb20eae15be81946009c",
+      "group": "market"
+    },
+    {
+      "id": "spring-garden",
+      "path": "artwork/props/spring-garden.png",
+      "width": 256,
+      "height": 256,
+      "sha256": "53eacca02474373c2fb85b1e655b8d86d5eeeadd32bc9289b4c5f5f4bd144e00",
+      "group": "market"
+    },
+    {
+      "id": "autumn-harvest",
+      "path": "artwork/props/autumn-harvest.png",
+      "width": 256,
+      "height": 256,
+      "sha256": "2e31e2d3d293c25eb51386f5b2e00a04307069d633798e30f77fdcd4581c55f6",
+      "group": "market"
     }
   ],
   "skills": {

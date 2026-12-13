@@ -160,7 +160,7 @@ export function changeLot(db:Database,reg:ContentRegistry,id:string,body:Record<
   if(action==="borrow"||action==="repay"){
     const balance=debt(db,id);
     const delta=action==="borrow"?100000:-Math.min(100000,balance);
-    if(!delta||balance+delta>5000000)throw new ApiError(409,"Owner credit ranges from $0 to $50,000.");
+    if(!delta||(delta>0 && balance+delta>5000000))throw new ApiError(409,"Owner credit ranges from $0 to $50,000.");
     if(!db.prepare("UPDATE restaurant_plots SET debt_cents=debt_cents+? WHERE restaurant_id=?").run(delta,id).changes)
       throw new ApiError(409,"This site has no loan account.");
     return {costCents:-delta,ref:action};

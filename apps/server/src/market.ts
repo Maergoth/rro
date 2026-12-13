@@ -1,4 +1,5 @@
 import type {Database} from "./types.js";
+import {activeEvents,adjustedDemand} from "./calendar.js";
 import type {ContentRegistry} from "./content.js";
 import {getFurnitureEffects} from "./layout-service.js";
 import {impact,property} from "./plots.js";
@@ -9,7 +10,7 @@ export const WAVE_MS=300_000;
 export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now=Date.now()){
   const start=Math.floor(now/WAVE_MS)*WAVE_MS;
   const demand=Number(db.prepare("SELECT demand FROM regions WHERE id=?").get(region)?.demand??0);
-  const budget=24+Math.floor(demand*.6);
+  const budget=24+Math.floor(adjustedDemand(demand,activeEvents(reg,now))*.6);
   const arrivals=db.prepare(`SELECT s.restaurant_id AS restaurant, SUM(p.size) AS covers
       FROM service_shifts s JOIN restaurants r ON s.restaurant_id=r.id JOIN parties p ON p.service_shift_id=s.id
       WHERE r.region_id=? AND p.party_kind='npc' AND p.created_at>=? AND p.created_at<? GROUP BY s.restaurant_id`)

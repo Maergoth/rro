@@ -83,7 +83,7 @@ for(const [i,path] of files.filter(f=>f.endsWith(".svg")).entries()){
 // The first page samples the different departments. Catalog ordering remains available.
 const feature=["F057","F065","F111","I019","F229","F004","F048","F158","F007","I002","B008","C008","F203","F014","P015","F218","F015","F011","F227","I017","F073","F082","F030","F228"];
 const data={rows,characters,palettes,roles:Object.keys(roles),feature};
-assert.equal(new Set(rows.map(x=>x.code)).size,427);
+assert.equal(new Set(rows.map(x=>x.code)).size,430);
 const paths=new Set(rows.flatMap(x=>[x.img,x.top,...(x.views||[]),...(x.alt||[])]).filter(Boolean));
 for(const c of characters)for(const v of [...c.uniforms,...c.gear].flatMap(x=>x.views))if(v)paths.add(v[0]);
 assert.deepEqual([...paths].sort(),files);

@@ -252,6 +252,7 @@ export function foundRestaurant(db: Database, registry: ContentRegistry, account
       VALUES (?, ?, ?, ?, ?, ?, 3.5, 100, 800000, ?, ?, 1, 0, ?)`)
       .run(id, regionId, account.characterId, name, concept, style, plot.building[0]!,plot.building[1]!,now);
     placeHouse(db,id,regionId,body.site);
+    db.prepare("UPDATE careers SET broke_months=0 WHERE character_id=?").run(account.characterId);
     db.prepare("INSERT INTO restaurant_plots VALUES(?,?,?)").run(id,JSON.stringify(plot),borrowed);
     db.prepare("UPDATE characters SET active_role_id='owner' WHERE id=?").run(account.characterId);
     ensureLayout(db,registry,id,true);

@@ -1,6 +1,6 @@
 # Station mechanics and acceptance fixtures
 
-These are build targets. The alpha binds each listed activity ID to its three existing phases and common timing check. Each case defines a proposed input, a state change and an observable test. Times use the service clock. Scores are local points out of 100 before S10 modifiers.
+These are build targets. Career binds each listed activity ID to its three existing phases and common timing check. Each case defines a proposed input, a state change and an observable test. Times use the service clock. Scores are local points out of 100 before S10 modifiers.
 
 ## Manager
 

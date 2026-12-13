@@ -36,7 +36,7 @@ class SiteCard:
 		var x:=size.x*.5
 		var tone:=Color("ffc269") if button_pressed else Color("94d9bc")
 		var bg:=StyleBoxFlat.new()
-		bg.set_corner_radius_all(12)
+		bg.set_corner_radius_all(26)
 		bg.bg_color=Color("163331") if button_pressed else Color("142729")
 		bg.border_color=tone if button_pressed or is_hovered() else Color("37504f")
 		bg.set_border_width_all(2)
@@ -221,7 +221,7 @@ func quote() -> void:
 	var down:=ceili(price/5.) if finance.button_pressed else price
 	var wallet:=int(session.character.cashCents)
 	summary.text="Wallet $%.2f    ·    Due now $%.2f    ·    Owner debt $%.2f    ·    Opening treasury $8,000\n"%[wallet/100.,down/100.,(price-down)/100.]
-	summary.text+="No interest. Up to $250 comes from available treasury each shift." if finance.button_pressed else "Clear obstacles individually as you build. The purchase price excludes clearing."
+	summary.text+="%.2f%% annual interest. Repay up to $250 each shift."%(session.career.aprBps/100.) if finance.button_pressed else "Clear obstacles individually as you build. The purchase price excludes clearing."
 	buy.text="Purchase and build" if wallet>=down else "Insufficient personal cash"
 	buy.disabled=not consent.button_pressed or wallet<down or region.disabled or site_index<0 or title_field.text.strip_edges().length()<3
 

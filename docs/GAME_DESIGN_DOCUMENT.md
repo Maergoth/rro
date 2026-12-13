@@ -4,7 +4,7 @@
 
 The game combines a persistent placement contest with small cooperative shifts. The MMO layer is the shared map. Each crew makes two linked decisions. Where should we compete for a limited supply of customers? Which task should each player commit to before a deadline? Both decisions must change the next shift's starting conditions.
 
-Use this page to assign work. Use the linked contracts for formulas, edge cases and expected outputs. **Alpha** denotes the disposable local Dinner Rush game. **Career** denotes the persistent server. **Build** denotes a proposed rule. A target minigame next to a working activity ID is still a proposal until its controls and acceptance case pass. The rules below apply to any replacement client.
+Use [Career](CAREER.md) for current formulas, commands and worked cases. **Build** identifies proposed rules. The input exercises in the drills specify planned minigames. The current client uses shared timing controls.
 
 ## 1. Define the simulation boundary first
 
@@ -18,7 +18,7 @@ Use this page to assign work. Use the linked contracts for formulas, edge cases 
 
 A new world has **130 NPC restaurants across 650 addresses** at **20% initial occupancy** in six countries and 13 regions. Every shift has **10 working seats** across seven roles. Each shift also permits two visiting players. Opening another restaurant creates another independent service instance. Viewing the map consumes no seats. An address does not change when a shift closes.
 
-**Current delivery.** The persistent server uses a single SQLite world, public map snapshots and individual shift streams. Visible career district boards refresh every eight seconds. Dinner Rush and Try ownership each use their own temporary database. They cannot place a restaurant on someone else's server. Internet matchmaking, private hosted instances and regional push subscriptions are build work under S29 and S34.
+**Current delivery.** Play.cmd starts one Career world. SQLite owns placements and individual shift streams carry live work. Visible district boards refresh every eight seconds. A crew code links up to ten friends on one server. Internet matchmaking, hosted instances and regional push subscriptions remain build work.
 
 ## 2. Make the decisions measurable
 
@@ -34,13 +34,12 @@ A new world has **130 NPC restaurants across 650 addresses** at **20% initial oc
 
 ## 3. Trace one session end to end
 
-1. **Preview.** Choose the USA and Mid-Atlantic. Demand 86 yields `24 + floor(0.6 × 86) = 75` arrivals per five real minutes. A new district contains 14 NPCs and 56 free addresses. Gray land cannot change the selection.
-2. **Place.** In practice the captain can click a vacant address until that region’s first shift. Changing it resets readiness. On a fresh board A1 is cell 0. The nearest three NPC addresses are B1, B3 and D2. Choosing J7 instead gives I6, G7 and I4. Use Manhattan distance, then numeric cell order. The first unbeaten NPC is the target. A plot controls the buildable land inside that address.
-3. **Start.** Two workers ready up. Freeze the target and job requirement at opening. The rehearsal starts a 180-second timer and opens the three neighbors. The persistent game also keeps three NPC employers per region available. Reuse an open shift for an overlapping neighbor.
-4. **Play.** The two workers finish six tickets at a mean quality of 72. At least one party receives a review. A team split of five and one is valid. One NPC-only job substituted for a human completion drops the count to five and fails the attempt.
-5. **Resolve.** The round passes at 70. The crew earns its first win against the local NPC. Repeating at 72 passes the next round but misses the second NPC's 75 requirement. That target remains. A win is a permanent mark for this house in its world. Its opponent keeps the address.
-6. **Unlock.** The third different win at 80 opens career paid challenges in both directions. Further targets require 85. Ordinary visits and competition for arrivals work from the first day. A private rehearsal can explicitly seat a rival from the start.
-7. **Retry.** Settlement runs once. Changing role and trying again keeps the prior wave's arrivals spent. A fresh wave replenishes the guest pool. Closing the rehearsal host discards its world. A persistent career restart reloads the existing addresses and wins.
+1. **Create five characters.** Save individual looks and starter builds. One leader creates a crew. Four friends enter the code. Each starts with $35,000 and chooses two strengths and five skill points.
+2. **Place.** The owner chooses a property in Mid-Atlantic. Base demand 86 yields 75 guests per five minutes before seasonal adjustments. The district starts with 14 NPC restaurants and 56 free addresses. A1 maps to 0, J7 to 69. Compare the nearest NPCs by Manhattan distance and break ties by cell number.
+3. **Open.** Test the owner on Cook and a friend on Business. The crew picks three more roles. Start one hour. All five players clock in. Five seats use NPC coverage. Each person earns their own wages and trains through the tasks they perform.
+4. **Specialize.** Complete five drink orders to earn 100 Drinks XP. Buy one of the two first specializations. A deferred drink cannot count as another completed order. A completed Floater upgrade for three diners adds $12 at departure. [All seven ability pairs and exact formulas](CAREER.md#working-abilities) are live.
+5. **Resolve.** Complete at least three human jobs, meet quality and finish a reviewed party. Win against three different opponents at 70, 75 and 80 to unlock paid challenges. Later targets require 85. Ordinary visits and competition for customers begin immediately.
+6. **Return.** Closed dates cost fixed upkeep. Unstaffed open dates run an NPC hour. Catch up missed dates in order. An uninterrupted twelve broke month-ends releases the plot. Each failed owner run adds one point to loan APR. See [owner rules](CAREER.md#owner-calendar-and-scarce-plots).
 
 ## 4. Assign a feature by contract
 
@@ -51,11 +50,11 @@ A new world has **130 NPC restaurants across 650 addresses** at **20% initial oc
 | Tickets, role controls, PvP and incidents | S09–12, S27–28 and the matching [activity cases](design/DRILLS.md) | Send an action for a specific claim and phase. Check the score, downstream job, timeout, duplicate input and final review. |
 | Failure, progression, pay and customization | S15–18 | Keep personal and house ledgers separate. Retry a close and verify a single payment. Change attire and job, then reload the character. |
 | Property, equipment, placement and transport | S19–26 | [Layout service](../apps/server/src/layout-service.ts), [parking](../apps/server/src/parking.ts), [property tests](../tests/property-market.test.mjs) |
-| Client flow or replacement renderer | S01, S03, S10, S29–31 | [Globe](../apps/client-godot/scripts/world_globe.gd), [district](../apps/client-godot/scripts/district.gd), [lobby](../tools/three/alpha.gd). Reproduce selection, rejection and recovery with the same server. |
+| Client flow or replacement renderer | S01, S03, S10, S29–31 | [Globe](../apps/client-godot/scripts/world_globe.gd), [district](../apps/client-godot/scripts/district.gd), [crew](../apps/client-godot/scripts/team_room.gd). Reproduce selection, rejection and recovery with the same server. |
 
 ## 5. Next playable work
 
-The current alpha shares one three-step timing mechanic across activities. Build these slices in order and retain the timing control for activities awaiting their own inputs.
+Career shares one three-step timing mechanic across activities. Build these slices in order and retain the timing control for activities awaiting their own inputs.
 
 1. **Manager dispatch, S08.** Select an idle NPC and an unclaimed ticket. Show the travel delay, lost coverage and cooldown before commit. Recheck the claim and the last Host seat at commit. Run M01 with a human attempting to claim the reserved job during travel.
 2. **Party handoff and routing, S27–28.** Lock a party's order, prepare it and release the tray. Carry the same party and ticket IDs through every step. Block one route with a spill. Reject a second pickup. Include NPC takeover and a reviewed guest at the end.
@@ -68,12 +67,12 @@ Run `npm ci` once with Node 24+, then `npm run verify` and `npm run smoke:server
 
 ```sh
 godot --headless --path apps/client-godot --import
-node tools/three/alpha.mjs --test --render --atlas
-node tools/three/try-restaurant.mjs --market --test --render
-node tools/three/alpha.mjs --test --render
-node tools/three/alpha.mjs --test --full
+
+node --test tests/career.test.mjs tests/crew-mastery.test.mjs
+
+
 ```
 
-The map check clicks all markets and tests locked land. The property check selects an address, confirms ownership, clears land, builds and opens. The short shift check forces a loss and retry. The full check runs two local clients through the timer. Record the failing command, IDs, expected state and actual state for a regression.
+The Godot check exercises the creator, locks, skill screen, crew, map, purchase, calendar, ready check, live ticket and payout. The server checks simulate a year away and connect five players using HTTP and WebSockets. Record the failing command, IDs, expected state and actual result for a regression.
 
 Edit [SERVICE.md](design/SERVICE.md) and [DRILLS.md](design/DRILLS.md) before regenerating the PDF with `python tools/design/book.py` (ReportLab and the Calibri and Georgia TrueType families, located using `RRO_BOOK_FONTS` or the Windows font directory). Use stable activity IDs. For a proposed activity specify the player's input, time or resource limit, state transition, failure outcome and a reproducible check. Keep tuning constants in one authoritative rule and test both sides of each threshold.

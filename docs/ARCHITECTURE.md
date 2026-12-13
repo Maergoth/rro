@@ -1,6 +1,8 @@
 # Runtime architecture
 
 **Baseline:** `1.0.0-alpha.2`
+
+**Career overrides** are defined in [the current implementation guide](CAREER.md). The desktop launcher starts the same game with a persistent local profile or connects to the configured shared world. See the guide for the crew, training, calendar and ability APIs.
 **Wire contract:** `rro.v1`  
 **Persistence schema:** clean V1, schema 1  
 **Client engine:** Godot 4.4.1+  
@@ -61,7 +63,7 @@ Public endpoints are intentionally small:
 | Method | Route | Purpose |
 |---|---|---|
 | GET | `/health` | Protocol, schema, content hash, and uptime |
-| POST | `/v1/auth/signup` | Create a local account and randomized character |
+| POST | `/v1/auth/signup` | Create a local account and character awaiting appearance and starting choices |
 | POST | `/v1/auth/login` | Create a bearer session |
 | GET | `/v1/content/manifest` | Content compatibility metadata |
 
@@ -173,7 +175,7 @@ V2 replaces deployment topology, not the core hospitality model. Every extracted
 - server authority and idempotency;
 - evidence-backed money and reviews;
 - stable content IDs and explicit migrations;
-- one-hour session balance and 4× time;
+- one-hour increments, civil month boundaries and NPC operation on unstaffed open days
 - NPC-to-player role handoff;
 - role responsibility and recoverable failure;
 - local-world support through an adapter rather than a second ruleset.

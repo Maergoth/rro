@@ -10,9 +10,9 @@ if str(godot).endswith("_console.exe"):
     godot=godot.with_name(godot.name.replace("_console.exe",".exe"))
 assert node.is_file() and godot.is_file()
 version=subprocess.check_output([str(node),"--version"],text=True).strip()
-dest=root/"release/RRO-Dinner-Rush-Windows-x64.zip"
+dest=root/"release/RRO-Career-Windows-x64.zip"
 dest.parent.mkdir(exist_ok=True)
-base="Dinner Rush/"
+base="Rush and Revenue/"
 prefix="""@echo off
 setlocal
 cd /d "%~dp0"
@@ -23,7 +23,7 @@ set "GODOT=%CD%\\bin\\godot.exe"
 suffix="""
 if not errorlevel 1 exit /b
 :fail
-echo Could not start the rehearsal. Extract the whole folder before launching. Start Play alpha before Join alpha.
+echo Could not start the game. Please extract the entire folder to a writable location.
 pause
 exit /b 1
 """
@@ -47,35 +47,43 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
         for path in sorted(Path(name).rglob(pattern)):
             if path.is_file():z.write(path,base+path.as_posix())
     for item in ("apps/client-godot/main.tscn","apps/client-godot/project.godot","package.json",
-                 "tools/three/alpha.gd","tools/three/alpha.mjs","tools/three/try-restaurant.gd","tools/three/try-restaurant.mjs"):
+                 "tools/three/career.mjs","tools/three/career-check.gd","tools/three/expand-region.mjs"):
         z.write(item,base+item)
     z.write("output/pdf/RRO-Game-Design.pdf",base+"Game design.pdf")
     z.write("THIRD_PARTY_NOTICES.md",base+"THIRD_PARTY_NOTICES.md")
     z.write(node,base+"bin/node.exe")
     z.write(godot,base+"bin/godot.exe")
-    script(z,"Play alpha","alpha.mjs")
-    script(z,"Join alpha","alpha.mjs --join",False)
-    script(z,"Try ownership","try-restaurant.mjs --market")
-    script(z,"Try restaurant","try-restaurant.mjs")
-    z.writestr(base+"Read me.txt",f"""RUSH & REVENUE ONLINE    /    PRIVATE LOCAL PLAYTEST
+    script(z,"Play","career.mjs")
+    z.writestr(base+"Read me.txt",f"""RUSH & REVENUE ONLINE    /    CAREER
 
-Extract the entire Dinner Rush folder to a writable location.
-Open Play alpha.cmd. Keep its console open until service ends.
-Gray land is unavailable. Select District map, then click an empty address.
-The captain sets the starting site. The first shift locks it for that region.
-Gold numbers show nearby NPC rivals. Aim for 70, 75, 80, then 85 quality.
-The first launch imports artwork. Drag the globe, scroll to zoom, right-click to recenter.
-Select a country by land or flag. Click a label or region row to set the crew market.
-Choose Server, Ready up, then Start service. The info button explains the goals.
-Press Tab for a different ticket. Press Space to claim one.
-Press Space when the moving marker enters the target. Complete all three steps.
-Serve numbered tables to earn reviews. Aim for 3 tickets per worker at 70+ quality.
-Before starting, open Join alpha.cmd on this PC for each friend or visiting rival.
-Everyone must ready up. The captain can end the round and restart.
-Closing the host ends this disposable world. Nothing touches a career save.
+Extract the whole Rush and Revenue folder to a writable location and open Play.cmd.
+Allow the first run to import the artwork. Keep the console open during play.
+Choose your appearance, stats and skills. Lock fields before randomizing.
+Create or join a crew, or continue solo. Pick a home on the globe.
+Gray countries are unavailable. Drag to rotate,
+scroll to zoom, right-click to recenter. District map shows rivals and free sites.
 
-Try ownership.cmd opens the property market. Try restaurant.cmd starts furnished.
-Game design.pdf separates the rehearsal from long-term plans.
+Click your name for your look. Find work or buy a restaurant with your wallet.
+To try ownership quickly, choose a furnished property, confirm the terms and buy.
+Group up holds a ready seat for ten minutes. Only the owner signs for the loan.
+Each worker can cover a new duty. Five table orders grant 100 XP on that path.
+Spend perk points in Skills. Click active perks before the first phase.
+Hours are whole hours of real time. Tab switches tickets. Space claims a ticket.
+Press Space again when the marker enters the target on each step.
+Run Play.cmd again on this PC for the next local profile in the same world.
+The default world is local. For a separately hosted Career server, put its
+origin in world.cfg beside Play.cmd and use a server account. All friends need
+the same world. No public matchmaking service is included.
+
+The date button shows finances. Owners can click their opening status to change
+weekly days or individual dates. Closed days still cost upkeep. If no live shift
+covers an open day, NPCs run one hour. Missed dates settle at the next launch.
+The world closes dates at midnight in New York. Twelve consecutive month ends
+at zero or below cost an owner their plot and add one percentage point of APR.
+Settings has a separate, irreversible Start over confirmation.
+
+After closing all windows, back up the whole data folder to keep your world.
+Game design.pdf describes the game rules and remaining work.
 
 This local kit uses copies of your installed Godot 4.4.1, Node.js {version} and ws.
 The ws license is in node_modules/ws/LICENSE. Runtime notices and credits

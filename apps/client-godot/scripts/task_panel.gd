@@ -8,6 +8,10 @@ signal task_action_requested(task_id: String, action: String)
 
 var character_id := ""
 var current_role_id := ""
+var cover_costs: Dictionary={}
+signal perk_requested(ticket: String,perk: String)
+var primaries: Dictionary={}
+var uses: Dictionary={}
 var tasks: Array = []
 var selected_task: Dictionary = {}
 var queue_box: VBoxContainer
@@ -127,7 +131,7 @@ func refresh_queue() -> void:
 		if not off_role: owned_count += 1
 		var button := Button.new()
 		var due_seconds := int((float(task.get("dueAt", 0)) - Time.get_unix_time_from_system() * 1000.0) / 1000.0)
-		var marker := "YOUR ROLE" if not off_role else "OFF ROLE −18"
+		var marker := "YOUR ROLE" if not off_role else "COVER −%d"%cover_costs.get(task_role,18)
 		button.text = "%s  ·  %s\n%s  ·  %ds" % [str(task.get("label", "Work")), marker, str(task.get("lane", "now")).to_upper(), due_seconds]
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		if rehearsal:
@@ -164,7 +168,7 @@ func highlight_ticket() -> void:
 
 func select_task(task: Dictionary) -> void:
 	selected_task = task
-	var key:=str(task.id,task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("rivalry"))
+	var key:=str(task.id,task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("context",{}).get("ability"),task.get("rivalry"))
 	if last_detail==key:return
 	last_detail=key
 	if rehearsal:highlight_ticket()
@@ -172,7 +176,7 @@ func select_task(task: Dictionary) -> void:
 	var owner_role := str(task.get("ownerRoleId", ""))
 	var off_role := owner_role != current_role_id
 	var claimed_by := str(task.get("claimedByCharacterId") if task.get("claimedByCharacterId")!=null else "")
-	role_label.text = "%s RESPONSIBILITY%s" % [owner_role.to_upper(), "  ·  OFF-ROLE PENALTY" if off_role else ""]
+	role_label.text = "%s RESPONSIBILITY%s" % [owner_role.to_upper(), "  ·  COVER −%d"%cover_costs.get(owner_role,18) if off_role else ""]
 	role_label.add_theme_color_override("font_color", Color("d65b4c") if off_role else Color("7fd0b2"))
 	var phase: Dictionary = task.get("phase", {})
 	prompt_label.text = "%s\n%s" % [str(task.get("label", "Work")), str(phase.get("prompt", "Choose the next controlled action."))]
@@ -187,12 +191,29 @@ func select_task(task: Dictionary) -> void:
 		role_label.text=str(table_names.get(task.partyId,"HOUSE"))+"   /   "+role_label.text
 		consequence_label.text="Space to claim. Then hit the box three times. Tab changes tickets."
 		if task.rivalry:consequence_label.text="Rival  ·  "+str(task.rivalry.challengeLabel)+"   /   "+str(task.rivalry.intensity)+"\n"+str(task.rivalry.counterplay.strategy)
+		var node: Dictionary=primaries.get(task.get("primary",""),{})
+		if not task.rivalry and not node.is_empty():
+			consequence_label.text="%s  ·  Rank %d  ·  %d / 100 XP    (+%d)\nSpace to claim and play. Tab switches tickets."%[node.label,node.rank,int(node.xp)%100,20 if task.partyId else 10]
+			if task.context.get("ability"):consequence_label.text+="   "+str(task.context.ability).capitalize()+" active."
 	for child in action_box.get_children(): child.queue_free()
+	var primary: Dictionary=primaries.get(task.get("primary",""),{})
+	if phase_index==0 and not task.rivalry and not task.context.get("guestChallenge") and not task.context.get("ability") and (claimed_by.is_empty() or claimed_by==character_id):
+		for perk in primary.get("perks",[]):
+			if not perk.active or not uses.get(perk.id,0):continue
+			if perk.id in ["drink-forgiveness","floater","warm-welcome","honest-wait","hot-pass","final-touch","signature"] and not task.context.has("chainIndex"):continue
+			var activate:=Button.new()
+			activate.text="%s  ×%d"%[perk.label,uses[perk.id]]
+			activate.tooltip_text=perk.effect
+			activate.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			activate.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			activate.add_theme_font_size_override("font_size",14)
+			activate.pressed.connect(perk_requested.emit.bind(task.id,perk.id))
+			action_box.add_child(activate)
 	if claimed_by.is_empty():
 		var claim := Button.new()
-		claim.text = "CLAIM TASK" if not off_role else "CLAIM (\u221218 off-role)"
+		claim.text = "CLAIM TASK" if not off_role else "COVER (−%d)"%cover_costs.get(owner_role,18)
 		if rehearsal:
-			claim.text = "Space   ·   Claim ticket" if not off_role else "Space   ·   Claim off-role (−18)"
+			claim.text = "Space   ·   Claim ticket" if not off_role else "Space   ·   Cover (−%d)"%cover_costs.get(owner_role,18)
 			UI.primary(claim)
 		claim.custom_minimum_size.y = 52
 		claim.add_theme_font_size_override("font_size", 18)

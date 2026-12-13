@@ -4,37 +4,36 @@
 
 **[Gameplay implementation guide](docs/GAME_DESIGN_DOCUMENT.md)** · [Design book](output/pdf/RRO-Game-Design.pdf) · [34 system contracts](docs/design/SERVICE.md) · [47 acceptance cases](docs/design/DRILLS.md) · [Run the builds](docs/OPERATIONS.md)
 
-## Play Dinner Rush
+## Play Career
 
-On Windows, extract the source, install Node 24+ and Godot 4.4.1 and open **[Play alpha.cmd](Play%20alpha.cmd)**. If needed, set `GODOT` to the Godot executable path. First launch installs missing dependencies, compiles the server and stages the game. Keep the host running. The rehearsal only uses a temporary world on this PC. Closing the host ends it for everyone.
+Open **[Play.cmd](Play.cmd)** on Windows with Node 24+ and Godot 4.4.1. The portable Windows playtest kit includes the runtimes. Extract to a writable folder. The source launcher stages artwork and builds the server. The first run takes longer. Keep the host process open. Everything is one Career world. [Read the detailed crew, skill and economy handoff](docs/CAREER.md).
 
-![Dinner Rush market, duties and ready check](artwork/review/alpha-lobby.png)
+1. **Make your character.** Click Lock beside anything you want to keep, then Randomize on the current tab. Pick a hair swatch or use the color disk and brightness bar. The two hair dyes and two clothing dyes are independent.
+2. **Pick two strengths and five starting skill points.** Try a starter or mix branches. The largest investment names your class. Your duty can change every shift. Your character owns their $35,000 balance, skills and gear.
+3. **Create a crew, join with a code or continue solo.** Choose your home region on the globe. Gray countries are unavailable. A crew leader can buy a restaurant. Pick a furnished property for the fastest opening. Only the owner pays the deposit and signs for the loan.
+4. **Group up.** Share the code with friends in the same world. Each picks a duty and presses Ready. The owner chooses the number of hours and opens. Friends clock in. NPCs fill gaps. Open Play again for another local profile. On separate PCs, configure [a shared world](docs/CAREER.md#play-a-five-person-opening). A crew code alone cannot connect different servers.
+5. **Play.** Switch tickets with Tab. Press Space to claim and press it inside the target for each phase. Prioritize numbered tables. Help another role if necessary. Your practice goes toward the work you actually complete.
 
-**Choose the market.** Drag to rotate, scroll to zoom and right-click to recenter. Colored countries are playable. Gray land is locked. A flag previews a country's regions. Click a pin or row to move the crew and clear ready checks. The **i** button opens the goals and the ready count opens the roster.
+![Career skill tree with the Drinks primary and its two specialization paths](artwork/review/career-skills.png)
 
-**Open District map.** Inspect a building to see its name, rating and service status. Gold marks the three nearby NPCs. Blue marks other NPCs. Mint marks player sites. Click any empty address as captain before the first shift in a region. Changing it resets everyone's ready checks. Starting locks that address for retries. In **Try ownership**, use **Map** to choose your own address before buying a parcel.
+**Earn action ranks.** The 89 activities feed 28 primary skills. At 100 action XP, choose a rank on that path. The 196 passives and 14 active examples all have three ranks. Try five drink orders, then open Skills → Server → Drinks. Drink Forgiveness delays drinks until the mains without a penalty. Floater upgrades every drink and adds $4 per guest on departure. Activate before the first input. A rank buys one use per shift.
 
-![Mid-Atlantic district with three nearby opponents](artwork/review/atlas-district.png)
+**Claim a site.** Six countries contain 13 regions, 130 initial NPC rivals and 650 addresses. The three nearest unbeaten opponents ask for quality 70, 75 and 80. Each win needs three completed human tickets and one reviewed party. Later opponents require 85. Three wins unlock paid PvP challenges. All restaurants compete for a finite regional pool immediately.
 
-**Beat the neighbors.** Each new district starts with 7–14 NPCs. Finish a reviewed party and meet the human ticket quota at 70, 75 and 80 quality against three distinct opponents. Further rivals require 85. In career, three wins unlock sending and receiving paid challenges. Normal visits and competition for guests begin immediately. The private alpha lets a friend play a rival guest from round one.
+**Open on your terms.** An owner can click the opening status to edit weekdays and dates. An open, built day without a live shift receives one simulated NPC hour. Closed days cost only passive upkeep. Each real month-end at zero or below counts toward a run of twelve, including months away. Failure frees the site. Future business loans cost one percentage point more annually per owner failure. Starting over with confirmation clears the whole build and rate.
 
-1. Pick a country and region. Check demand, cost and competition. **Customize & shop** edits the worker. Try **Server** first. Solo players get NPC coverage. For another local client, open **[Join alpha.cmd](Join%20alpha.cmd)** on this PC while the lobby is open. Take a second duty or **Rival guest**.
-2. Everyone chooses **Ready up**. The captain starts the three-minute shift. Use **Tab** or click to choose a ticket. **Space** claims it. Press **Space** inside the marked band for each of three timed stages. Click a risk action to take a lower-scoring shortcut. Work on the numbered tables to advance a review. House tasks alone cannot settle a party.
-3. Aim for **three completed human tickets per working player in aggregate, at least 70 average quality and one reviewed party**. Roles include Host / Busser, Server, Cook, Chef, Dishwasher, Manager and Owner. **Crew & guests** shows duty coverage, arrivals already spent, current draw and the regional reset. An NPC visitor named Scout demonstrates a paid challenge when no player visits and its cooldown permits.
-4. A rival spends their own cash on harder service. Choose an untouched task at your table or create an extra request. Defenders can overcome it. The result shows which requests landed, the house rating and personal earnings. The captain can end early or wait for last call, then return the crew to the lobby. Switch roles and try again.
+[Appearance](artwork/review/career-wheel.png) · [Starting skills](artwork/review/career-training.png) · [Crew options](artwork/review/career-path.png) · [Home region](artwork/review/career-start.png) · [Opening days](artwork/review/career-schedule.png) · [Live task](artwork/review/career-action.png)
 
-![Live service with a timed rival request](artwork/review/alpha-live.png)
-
-**Scope.** This is a source alpha. The short session uses the real service queue, server clock, wallets, guest challenges, NPCs and WebSockets. It shares one timing mechanic across activities. Most work still happens at the workboard. The regular server has persistent jobs, layouts and shifts. Scheduled invitations, internet hosting, handoffs at physical stations and a unique playable minigame for every activity remain planned. See [how the two modes differ](docs/OPERATIONS.md#play-the-first-loop).
+**Save location.** The default world is `data/career.sqlite` in the extracted folder. Back up the data folder with all windows closed. A fresh extraction starts a separate world. The local launcher supplies a server on this machine. Internet matchmaking, recurring bookings and unique physical minigames for every activity remain future work.
 
 ## Open and build a restaurant
 
-- **[Try ownership](Try%20ownership.cmd)** opens a disposable property market. City favors attraction, Suburbs favor access, and Rural favors space. Choose vacant land, a shell or a furnished property. Inspect the actual obstacles, personal deposit, upkeep, opening treasury and debt before opting in. Workers never inherit the owner's loan.
-- **[Try a furnished restaurant](Try%20restaurant.cmd)** opens Olive & Oak with practice funds, a Vesper and a catering van. Select pulsing anchors for a radial picker. Mint installs an item, gold replaces it, red quotes removal and blue builds a room or a wing. Drag loose pieces from the tray and move placed furniture. **R** rotates the preview. **Esc** cancels it. **Q / E**, wheel and **Home** control the camera.
+- **Explore properties** compares City, Suburbs and Rural sites. Choose vacant land, a shell or a furnished property. Inspect the obstacles, personal deposit, upkeep, opening treasury and debt before opting in.
+- In **My restaurant**, select pulsing anchors for a radial picker. Mint installs, gold replaces, red quotes removal and blue adds a room or wing. Drag loose pieces from the tray. **R** rotates the preview. **Esc** cancels it. **Q / E**, wheel and **Home** control the camera.
 - Mark a bay, add one front wheel stop and choose a side fitting. Fit a centerpiece on an Oak or Walnut Four-Top. Expand east or south to open a connecting door. Keep both sides clear. Use **Floor plan & furniture** for interior purchases and floor painting.
-- Return home for the **Personal garage** or **Restaurant supply**. Use a sports car to deliver lunch even if the restaurant has no fleet. The driver gets 70% less upkeep and the house receives 30%. Choose a sign, display piece, commercial vehicle or cleaning tool with the treasury. [Start a persistent game](docs/OPERATIONS.md#play-the-first-loop) to keep progress.
+- Return home for the **Personal garage** or **Restaurant supply**. Use a sports car to deliver lunch even if the restaurant has no fleet. The driver earns 70% of gross minus upkeep. The restaurant receives 30%. Choose a sign, display piece, commercial vehicle or cleaning tool with the treasury.
 
-![Three generated properties in the Suburbs](artwork/review/market.png)
+![Three generated properties in the Suburbs](artwork/review/career-market.png)
 
 [Vacant parcel](artwork/review/plot.png) · [Furnished lot](artwork/review/lot.png) · [Radial picker](artwork/review/radial.png) · [Placement](artwork/review/placement.png) · [Tabletop](artwork/review/tabletop.png) · [Connected rooms](artwork/review/sections.png) · [Crew and draw](artwork/review/crew.png)
 
@@ -118,7 +117,7 @@ The overhead and inventory PNGs live in `apps/client-godot/assets/`. The isometr
 
 ## Coding agent handoff
 
-Work from `agent/sprite-catalog` or a branch containing its assets. **Read [the service stories](docs/design/SERVICE.md) and [alpha handoff](docs/OPERATIONS.md) first.** Check [the 3D handoff](docs/MODEL_HANDOFF.md) for visual contracts. It supersedes the earlier instructions for building the room from PNGs. Check [the implementation plan](docs/IMPLEMENTATION_PLAN.md) for sequencing and [next-steps.json](planning/next-steps.json) for dependency IDs. Read the [operations handoff](docs/OPERATIONS.md) for the server contract, build order, technical limits and next playable features. The current character meshes can be replaced. Preserve the authored paint, colors, item IDs, measurements and worker contact tests.
+Work from `agent/sprite-catalog` or a branch containing its assets. **Read [the service stories](docs/design/SERVICE.md) and [Career handoff](docs/CAREER.md) first.** Check [the 3D handoff](docs/MODEL_HANDOFF.md) for visual contracts. It supersedes the earlier instructions for building the room from PNGs. Check [the implementation plan](docs/IMPLEMENTATION_PLAN.md) for sequencing and [next-steps.json](planning/next-steps.json) for dependency IDs. Read the [operations handoff](docs/OPERATIONS.md) for the server contract, build order, technical limits and next playable features. The current character meshes can be replaced. Preserve the authored paint, colors, item IDs, measurements and worker contact tests.
 
 1. **Reproduce the baseline.** Use Node 24+ and Godot 4.4.1. Run the following from the repository root. Use the absolute path of `tools/check-sprite-bindings.gd` if your launcher changes directories.
 
@@ -134,7 +133,7 @@ Work from `agent/sprite-catalog` or a branch containing its assets. **Read [the 
    godot --headless --path apps/client-godot --script ../../tools/three/check-live.gd
    godot --headless --path apps/client-godot --script ../../tools/three/check-supplier.gd
    node tools/three/owner-fixture.mjs
-   node tools/three/alpha.mjs --test
+   node tools/three/career.mjs --test
    node tools/three/try-restaurant.mjs --test --market
    blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/three/check-sources.py
    ```
@@ -168,7 +167,7 @@ The server, Windows controls, content packs, comprehensive design document and 2
 | World | 3D globe, 6 countries, 13 regional boards and 650 addresses with 130 named NPC restaurants at 20% starting occupancy |
 | Persistence | New V1 SQLite schema; accounts, sessions, characters, attributes, role progress, personal inventory/loadouts/audits, restaurants, layouts, live shifts, tasks, incidents, reviews, and ledgers |
 | Multiplayer | Authenticated WebSocket snapshots/commands, shared live shifts, public employee/guest entry, NPC vacancy coverage, duty handoff, recorded command IDs |
-| Roles | Manager, Owner, Server, Dishwasher, Chef, Cook, Host/Busser; 28 skills each (196 total) and independent progression |
+| Roles | Seven duties, independent practice, 28 primaries, 196 passive skills and 14 limited-use abilities |
 | Work | 89 role-authentic activities, four work lanes, three phases per task, controlled/risky choices, 12 animated minigame presentations, off-role penalties |
 | Consequences | Late pressure, partial failure, spills, sanitation loss/recovery, party patience/satisfaction, evidence-based reviews, wages and XP |
 | Guest competition | Five paid, legitimate requests; manual task target, timing/precision/memory/handoff/interruption dimension, three intensities, caps, telegraphing, and staff counterplay |
@@ -196,7 +195,7 @@ There is no browser gameplay runtime, compatibility facade, V0 database migratio
 
 ## Player installation on Windows
 
-The game and server are intentionally separate distributions.
+For local play, use Play.cmd above. The following instructions apply to dedicated servers and separately exported clients.
 
 ### Persistent local server
 
@@ -220,6 +219,7 @@ If an archive is named `RRO-Godot-Client-Source-…`, it is intentionally a deve
 
 | Context | Input |
 |---|---|
+| Live work | Tab changes tasks. Space claims or acts. Click an earned ability before the first phase. |
 | Restaurant movement | WASD or arrow keys |
 | Zoom | Mouse wheel |
 | Camera pan | Middle-button drag |

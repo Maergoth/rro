@@ -97,3 +97,13 @@ export function houseChallenge(db:Database,house:string){
 export function protectedHouse(db:Database,id:string){
   return db.prepare("SELECT is_npc FROM restaurants WHERE id=?").get(id)?.is_npc===0 && victories(db,id)<PROTECTION_WINS;
 }
+
+// Operator capability only. Compare-and-swap makes a repeated command harmless.
+export function expandDistrict(db:Database,region:string,expected:number,rows:number){
+  const capacity=expected+ADDRESS_COLUMNS*rows;
+  if(!Number.isSafeInteger(expected)||expected<=0||!Number.isSafeInteger(rows)||rows<=0||capacity>10000)
+    throw new ApiError(400,"Add whole rows of ten, up to 10,000 addresses per district.");
+  const result=db.prepare("UPDATE regions SET capacity=? WHERE id=? AND capacity=?").run(capacity,region,expected);
+  if(!result.changes)throw new ApiError(409,"Unknown district or capacity changed. Check the map and try again.");
+  return capacity;
+}

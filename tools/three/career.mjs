@@ -1,0 +1,88 @@
+// One persistent local world. Opening Play again seats the next local profile.
+import {spawn} from "node:child_process";
+import {randomUUID} from "node:crypto";
+import {once} from "node:events";
+import {existsSync,mkdirSync,readFileSync,unlinkSync,writeFileSync} from "node:fs";
+import {createServer,connect} from "node:net";
+import {resolve} from "node:path";
+import {loadContent} from "../../dist/server/content.js";
+import {createDatabase} from "../../dist/server/database.js";
+import {desktopSession,logout} from "../../dist/server/auth.js";
+import {createHttpServer} from "../../dist/server/http-server.js";
+import {LiveService} from "../../dist/server/live-service.js";
+import {attachRealtime} from "../../dist/server/realtime.js";
+
+const flags=process.argv.slice(2),test=flags.includes("--test");
+// A configured group uses the same Career client and signs in on its shared server.
+if(!test && existsSync("world.cfg")){
+  const url=new URL(readFileSync("world.cfg","utf8").trim());
+  if(!["http:","https:"].includes(url.protocol)||url.username||url.password||url.pathname!=="/"||url.search||url.hash)
+    throw new Error("Enter the server origin only in world.cfg.");
+  const connected=spawn(process.env.GODOT||"godot",["--path","apps/client-godot","--resolution","1440x810"],{
+    stdio:"inherit",env:{...process.env,RRO_REMOTE_WORLD:url.origin}
+  });
+  const [status]=await once(connected,"close");
+  process.exit(status??1);
+}
+const profile=test?"run/check-"+randomUUID():"data";
+const marker="run/career-host.json";
+mkdirSync(profile,{recursive:true});
+mkdirSync("run/models",{recursive:true});
+async function openAnotherWindow(){
+  if(test||!existsSync(marker))return false;
+  const {port,nonce}=JSON.parse(readFileSync(marker,"utf8"));
+  return new Promise((done,reject)=>{
+    const socket=connect(port,"127.0.0.1",()=>socket.write(nonce+"\n"));
+    socket.setTimeout(5000,()=>socket.destroy(new Error("Local world did not respond.")));
+    socket.on("error",e=>e.code==="ECONNREFUSED"?done(false):reject(e));
+    socket.on("data",line=>line.toString().trim()==="ready"?done(true):reject(new Error("No more local seats available.")));
+  });
+}
+if(await openAnotherWindow())process.exit(0);
+
+const reg=loadContent(),db=createDatabase(resolve(profile,"career.sqlite"),reg);
+const live=new LiveService(db,reg,10,5,false,true);
+const server=createHttpServer(db,reg,live);
+const ws=attachRealtime(server,db,live);
+server.listen(0,"127.0.0.1");
+await once(server,"listening");
+live.start();
+const clients=new Set(),nonce=randomUUID();
+const control=createServer(s=>{
+  s.setTimeout(5000,()=>s.destroy());
+  s.once("data",line=>s.end(line.toString().trim()===nonce && launch()?"ready":"busy"));
+});
+if(!test){
+  control.listen(0,"127.0.0.1");
+  await once(control,"listening");
+  writeFileSync(marker,JSON.stringify({port:control.address().port,nonce}),{mode:0o600});
+}
+function launch(){
+  let slot=0;
+  while(clients.has(slot))slot++;
+  if(slot>=12)return false;
+  clients.add(slot);
+  const token=desktopSession(db,reg,slot);
+  const args=["--path","apps/client-godot",...(test&&!flags.includes("--render")?["--headless"]:["--resolution",test?"1600x900":"1440x810"])];
+  if(test)args.push("--script","../../tools/three/career-check.gd","--",...flags);
+  const game=spawn(process.env.GODOT||"godot",args,{stdio:"inherit",windowsHide:test,
+    env:{...process.env,RRO_CAREER_TOKEN:token,RRO_CAREER_URL:"http://127.0.0.1:"+server.address().port},
+    ...(test?{timeout:65000}:{})});
+  game.on("error",e=>console.error(e.message));
+  game.once("close",async code=>{
+    clients.delete(slot);
+    logout(db,token);
+    if(clients.size)return;
+    if(!test){
+      control.close();
+      if(existsSync(marker)&&JSON.parse(readFileSync(marker,"utf8")).nonce===nonce)unlinkSync(marker);
+    }
+    live.stop();
+    await ws.close();
+    server.close();
+    db.close();
+    process.exitCode=code??1;
+  });
+  return true;
+}
+launch();

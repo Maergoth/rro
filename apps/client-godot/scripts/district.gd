@@ -1,5 +1,5 @@
 extends Control
-# Same address space in the world browser, rehearsal and owner purchase dialog.
+# Shared addresses in the district map and property market.
 const UI = preload("res://scripts/atlas_ui.gd")
 signal selected(cell: int)
 var tiles: Dictionary = {}
@@ -32,15 +32,21 @@ static func distance(a: int,b: int) -> int:
 	return absi(a%10-b%10)+absi(floori(a/10.0)-floori(b/10.0))
 
 func _ready() -> void:
-	UI.block(self,Rect2(0,0,900,703),Color("0c1928"))
-	caption = UI.text(self,Rect2(43,16,605,53),"",35,UI.PAPER,700,HORIZONTAL_ALIGNMENT_LEFT,true)
-	info = UI.text(self,Rect2(44,72,815,30),"",16,UI.DIM)
+	var panel:=Panel.new()
+	panel.add_theme_stylebox_override("panel",UI.box(Color("fbfeff"),Color.TRANSPARENT,46))
+	panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	UI.place(self,panel,Rect2(0,0,900,703))
+	caption = UI.text(self,Rect2(43,16,605,53),"",35,Color("0c385b"),700,HORIZONTAL_ALIGNMENT_LEFT,false)
+	info = UI.text(self,Rect2(44,72,815,30),"",16,Color("426f8c"))
 	cells = Control.new()
-	UI.place(self,cells,Rect2(35,114,835,438))
-	detail = UI.text(self,Rect2(47,558,805,41),"",20,UI.PAPER,660)
+	var scroll:=ScrollContainer.new()
+	UI.place(self,scroll,Rect2(35,114,847,438))
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.add_child(cells)
+	detail = UI.text(self,Rect2(47,558,805,41),"",20,Color("0c385b"),660)
 	owner_choice = UI.button(self,Rect2(580,614,267,56),"Confirm location",commit)
 	UI.primary(owner_choice)
-	legend = UI.text(self,Rect2(48,620,800,42),"",16,UI.DIM,620)
+	legend = UI.text(self,Rect2(48,620,800,42),"",16,Color("426f8c"),620)
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree() or not http or pending or data.is_empty():return
@@ -54,8 +60,9 @@ func _process(delta: float) -> void:
 		for country in result.countries:
 			for region in country.regions:
 				if region.id==data.id:
-					if region.sites!=data.sites:
+					if region.sites!=data.sites or region.capacity!=data.capacity:
 						data.sites=region.sites
+						data.capacity=region.capacity
 						update(data,chosen,[],buying)
 					return)
 
@@ -87,12 +94,13 @@ func update(entry: Dictionary, at := -1, nearby: Array = [], pick := false) -> v
 		cells.remove_child(node)
 		node.queue_free()
 	var rows := ceili(data.capacity/10.0)
-	var step := minf(61.0,405.0/rows)
-	var top := 13.0+(413-step*rows)*0.5
+	var step := clampf(405.0/rows,50.0,61.0)
+	var top := maxf(23,13.0+(413-step*rows)*0.5)
+	cells.custom_minimum_size=Vector2(821,maxf(433,top+rows*step+4))
 	for column in 10:
-		UI.text(cells,Rect2(30+column*79,top-21,73,21),char(65+column),14,UI.DIM,700,HORIZONTAL_ALIGNMENT_CENTER)
+		UI.text(cells,Rect2(30+column*79,top-21,73,21),char(65+column),14,Color("426f8c"),700,HORIZONTAL_ALIGNMENT_CENTER)
 	for row in rows:
-		UI.text(cells,Rect2(0,top+step*row,28,step),str(row+1),15,UI.DIM,680,HORIZONTAL_ALIGNMENT_CENTER)
+		UI.text(cells,Rect2(0,top+step*row,28,step),str(row+1),15,Color("426f8c"),680,HORIZONTAL_ALIGNMENT_CENTER)
 	for i in int(data.capacity):
 		var x := 31+79*(i%10)
 		var y := top+step*floori(i/10.0)+5
@@ -100,20 +108,20 @@ func update(entry: Dictionary, at := -1, nearby: Array = [], pick := false) -> v
 		btn.mouse_entered.connect(inspect.bind(i,false))
 		btn.focus_entered.connect(inspect.bind(i,false))
 		tiles[i] = btn
-		var tint: Color = UI.RULE
-		var fill := Color("152839")
+		var tint: Color = Color("bbdbe6")
+		var fill := Color("e2f2f7")
 		if i==chosen or occupied.has(i):
 			var npc: bool = occupied.has(i) and bool(occupied[i].npc)
-			tint = UI.MINT if not npc else (UI.GOLD if opponents.has(i) else Color("81b5df"))
-			fill = tint.lerp(UI.INK,.82)
+			tint = Color("008072") if not npc else (Color("b56a05") if opponents.has(i) else Color("1577ae"))
+			fill = tint.lerp(Color.WHITE,.82)
 			if i in opponents:
 				UI.mark(btn,"owner",11,(step-37)*.5,26,tint)
 				UI.text(btn,Rect2(38,0,25,step-11),str(opponents.find(i)+1),15,tint,700,HORIZONTAL_ALIGNMENT_CENTER)
 			else:
 				UI.mark(btn,"owner" if npc else "logo",21,(step-40)*.5,29,tint)
 		elif buying or placing:
-			UI.mark(btn,"plus",25,(step-32)*.5,20,UI.DIM)
-		UI.skin(btn,fill,tint,Color("345169"),6)
+			UI.mark(btn,"plus",25,(step-32)*.5,20,Color("426f8c"))
+		UI.skin(btn,fill,tint,Color("c3f4e4"),16)
 	inspect(chosen if chosen>=0 else int(occupied.keys().front()) if occupied.size()>0 else 0,false)
 
 func inspect(i: int, pressed: bool) -> void:

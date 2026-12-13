@@ -1,6 +1,6 @@
 # Gameplay contracts
 
-Alpha means the private Dinner Rush rehearsal. Career means the persistent game server. Build marks an unimplemented rule. Use the identifiers when writing issues, telemetry and tests. A command name identifies an operation and does not require a particular engine or transport.
+Career is the persistent game. The detailed handoff is in docs/CAREER.md. Build marks an unimplemented rule. Use the identifiers when writing issues, telemetry and tests. A command name identifies an operation and does not require a particular engine or transport.
 
 ## S01 | Shared world, bounded services | Architecture
 
@@ -12,21 +12,21 @@ Player intent → choose a location in a shared economy, then enter one small co
 
 **Check** Open A and B in the same region. A receives none of B's orders or movement. A party of four at B subtracts four from the remaining demand both read. Region C is unchanged.
 
-## S02 | Clear a three-minute shift | Alpha
+## S02 | Win a shift against a rival | Career
 
-Captain starts → server freezes the crew and evaluates the result at close.
+Open service → lock the opponent → meet the house target → close once.
 
-**Score** W is the number of working humans. Complete at least 3 × W human tickets in aggregate, average at least 70 quality and finish one reviewed table. Any mix of workers may deliver the count. Each job contributes its mean phase score once. Round the overall mean once.
+**Score** Complete at least three human tickets across the crew, average 70 quality against the first opponent and finish one reviewed party. Use S33 for later thresholds. Each completed job contributes its mean phase score once. Round the overall mean once.
 
-**Result** NPC completions advance parties without padding the human total. A visiting guest wins by landing a paid challenge. With no workers the guest condition alone decides the round. Local balances and map changes persist across retries until the host exits.
+**Result** NPCs can progress parties. They contribute no human completions. A visiting guest succeeds by landing paid pressure. The crew can defend it. The world retains cash, skills, addresses and wins between sessions.
 
-**Check** Two workers finish five and one jobs at mean 70, one review. Pass. Change only the review count to zero. Fail. Raising the rating or buying another table cannot substitute for the review.
+**Check** Two workers finish two and one jobs at mean 70, one review. Pass. Change the review count to zero. Fail. The first rival remains the target.
 
-## S03 | Select a market and address | Alpha + career
+## S03 | Select a market and address | Career
 
 Browse country → compare regions → inspect occupied lots → commit an address.
 
-**Map** Six countries have 13 playable regions. Gray land has no selectable ID. Flags and land preview a country. In practice the captain can change regions or click a vacant site before the region's first shift. Either change resets readiness. Opening locks the site for retries.
+**Map** Six countries have 13 playable regions. Gray land has no selectable ID. Flags and land preview a country. Each player chooses a home. A purchase commits a free address inside one region. Only the operator can add rows of ten sites.
 
 **Address** The district is a schematic with ten columns. Cell n maps to x = n mod 10 and y = floor(n / 10). Active restaurants reserve one cell each. A disabled or stale choice returns a conflict. Construction dimensions belong to the parcel inside that address.
 
@@ -36,7 +36,7 @@ Browse country → compare regions → inspect occupied lots → commit an addre
 
 Worker accepts employment or confirms a property purchase → server assigns the corresponding rights.
 
-**Ownership** Only the owner can build or borrow against the new house. Employment permits working an available seat. The owner seat checks the actual titleholder. A manager's job does not confer authority to buy a building. Local rehearsal delegates a temporary owner for testing.
+**Ownership** Only the owner can build or borrow against the new house. Employment permits working an available seat. Invited staff can work Business without acquiring financial rights. A manager's job does not confer authority to buy a building.
 
 **State** A starter has $35,000 personal cash. Treasury, debt, upkeep and improvement receipts belong to the restaurant. Character equipment, role progression and earned cash stay personal. A player can work without ever owning a parcel.
 
@@ -52,15 +52,15 @@ Captain submits restaurant, start instant, duration, cadence, roster and preferr
 
 **Check** Invite two cooks to the last seat. Accept simultaneously. One is confirmed, one remains on standby. Repeat across a clock change. Both clients agree on the instant and show local dates.
 
-## S06 | Lock roles and start service | Alpha + career
+## S06 | Form a crew and open | Career
 
-Select role → ready → captain starts → open → settle → return to lobby.
+Create or join a crew → confirm a duty → owner opens → clock in.
 
-**Roster** One Manager, Owner, Dishwasher and Chef. Two Servers, Cooks and Hosts. Two more seats are for visiting players. NPCs cover vacancies. Switching roles removes that player's ready flag. A full seat rejects the change before the original assignment is released.
+**Roster** The leader shares a code for this world. A ready worker accepts employment and holds a seat for ten minutes. Staff two each of Server, Cook and Host, one each of Manager, Business, Dishwasher and Chef, plus two visiting seats. Only the titleholder owns the loan.
 
-**Clock** The server sets the practice deadline to opening plus 180 seconds. Career now runs 240 real minutes at 4× game time. Scheduled bookings are a separate feature. End round scores work already completed. Starting needs the captain and every current player ready.
+**Clock** Open for 1–24 real hours in one-hour steps. Check all dates against the owner's calendar. Reuse an open shift. NPCs handle vacant roles. In a partially filled pair, they wait 15 seconds before picking up open work.
 
-**Check** Start with one unready player. Reject. After ready, replay start twice. All crew see one shift ID, one deadline, one set of initial parties and one set of receipts.
+**Check** Five players join a single shift. Another player tries to claim a held seat. Reject without losing the original job. Verify five personal payouts and one treasury.
 
 ## S07 | Reconnect without duplication | Build
 
@@ -82,7 +82,7 @@ Manager selects an unclaimed ticket and an idle NPC from another occupied duty, 
 
 **Check** At t=0 send a spare Host to a 12-second delivery. At t=4 eight seconds remain. A competing claim fails. At t=20 the Host returns. The next legal dispatch is t=45.
 
-## S09 | Advance a party | Alpha + career
+## S09 | Advance a party | Career
 
 A numbered party spawns its first required activity. Completion unlocks the next role.
 
@@ -92,17 +92,17 @@ A numbered party spawns its first required activity. Completion unlocks the next
 
 **Check** Create an extra split request during arrival. Finish it first. Arrival stays open and no review exists. Finish the 12 required stages. Exactly one table review exists.
 
-## S10 | Score a phase | Alpha
+## S10 | Score a phase | Career
 
 Claim a ticket → choose controlled or risky input for each of three ordered phases.
 
-**Formula** Start at 88 controlled or 43 risky. Add attribute and room modifiers. Subtract 18 off-role, the challenge penalty and 3 per full five seconds late up to 28. Clamp to 5–100. A controlled rehearsal hit adds 8. A miss subtracts min(58, round(22 + 86 × distance outside the band)).
+**Formula** Start at 88 controlled or 43 risky. Add attribute and room modifiers. Subtract 0–18 for assistance, the challenge penalty and 3 per full five seconds late up to 28. Clamp to 5–100. A controlled hit adds 8. A miss subtracts min(58, round(22 + 86 × distance outside the band)).
 
 **Input** The server computes the triangle-wave marker. Periods are 2.4, 2.6 or 2.8 seconds by role. Half-width = 0.18 minus 0.025 × challenge rank. Risk skips the timing adjustment. Claim with Space, act with Space, switch tickets with Tab.
 
 **Check** No other modifiers, on-time hit scores 96. Same hit off-role and ten seconds late scores 72. A repeated phase index cannot advance twice.
 
-## S11 | Purchase a rival challenge | Alpha + career
+## S11 | Purchase a rival challenge | Career
 
 Visiting player targets an untouched task or requests extra work before the party departs.
 
@@ -112,7 +112,7 @@ Visiting player targets an untouched task or requests extra work before the part
 
 **Check** Two simultaneous focused split requests target one fresh task. At most one succeeds and costs $19. A refused or repeated request cannot add another modifier.
 
-## S12 | Resolve defense | Alpha + career
+## S12 | Resolve defense | Career
 
 Last phase commits → compare execution against the purchased intensity.
 
@@ -122,7 +122,7 @@ Last phase commits → compare execution against the purchased intensity.
 
 **Check** Three controlled scores of 75, 76 and 77 beat Focused. Change one to risky while holding the average constant. No defender bonus. Replaying settlement changes neither wallet.
 
-## S13 | Convert performance into demand | Alpha + career
+## S13 | Convert performance into demand | Career
 
 Party completes → create evidence by task → write one review → update house rating.
 
@@ -132,37 +132,37 @@ Party completes → create evidence by task → write one review → update hous
 
 **Check** Quality 85 adds 5 points. A 3.6 food baseline becomes 4.1. A review of 4.2 moves 3.50 to 3.53. An unrelated party's evidence stays fixed.
 
-## S14 | Allocate finite arrivals | Alpha + career
+## S14 | Allocate finite arrivals | Career
 
 Every eight seconds, select a restaurant and assign a party from its regional pool.
 
-**Budget** Every aligned five minutes, B = 24 + floor(0.6 × base demand). Count people at arrival. Opening can spend up to five from the same pool. Paid player visits consume zero. Departure, closing and reopening never refund arrivals.
+**Budget** Every aligned five minutes, B = 24 + floor(0.6 × event-adjusted demand). Count people at arrival. Opening can spend up to five from the same pool. Paid player visits consume zero. Departure, closing and reopening never refund arrivals.
 
 **Selection** Weight = max(0.01, rating² × (0.5 + sanitation / 200) × plot attraction × (1 + 0.025 × access bonus)). Normalize across open houses. Among houses with fewer than eight parties, maximize (used + 3) × share fraction − covers. Clamp party size to remaining.
 
 **Check** Demand 86 yields 75. With 73 spent, a five-person draw admits two. Restart during that window and get zero. With equal surroundings, ratings 4 and 3 split the weights 16 to 9.
 
-## S15 | Lose, retry or close | Alpha + career
+## S15 | Settle a real month | Career
 
-Deadline or captain stop → freeze state, settle and show missed thresholds.
+At midnight in New York, settle yesterday before the new month's statement.
 
-**Retry** Report missing tickets, quality, review count and rival outcome independently. Return everyone unready to the same region. Carry cash, addresses, previous rival wins and regional receipts. No replay of paid commands. Practice resets when the host closes.
+**Failure** Count consecutive month-ends at zero or below in the owner's treasury or the worker's wallet. Count months away. A positive balance clears the count. At twelve, retire the house, free the site, end employment and fund a fresh wallet. Preserve earned skills and gear.
 
-**Failure** An idle NPC restaurant may fail below −$2,500 cash, rating 2.1 or sanitation 18. Release its address. A failed venue keeps historical receipts. Build player insolvency as a separate warning and restructure flow before any forced liquidation.
+**Credit** Each failed owner run adds 1 percentage point of annual interest. Capitalize round(debt cents × annual basis points / 120000) monthly. Start over clears credit history, skills, gear and appearance after typed confirmation outside service.
 
-**Check** Lose with 99 quality and one completed job. The report must show the count and review deficit. Retry in another market and return. The first market's spent arrivals are unchanged.
+**Check** Close all days at zero balance. At eleven closes the owner retains the address. At twelve a rival can buy it. The failed owner now borrows at 1% per year.
 
-## S16 | Close the ledger | Alpha + career
+## S16 | Close each day once | Career
 
-Close one shift once, in one transaction with its opponent result.
+Resolve actual service, unattended service or a closed day for each property.
 
-**Settlement** Revenue depends on departed covers, demand, task quality and furniture. Costs include $620 base, per-cover costs, unresolved work, upkeep, maintenance reserves, displays and land. Pay min($250, debt, positive funds remaining). Keep personal rewards separate.
+**Crew** Live shifts charge $620 per hour plus covers, incidents, cleaning and repair. Sales use departed covers, demand, task quality and furniture. Pay up to $250 of principal from remaining positive funds. A shift touching two dates suppresses NPC service on both.
 
-**Audit** Store ledger category, amount in cents, house and shift ID. Close releases duty seats and marks presences left. A closed record cannot cause another settlement. A skipped or rolled-back write must not grant a rival win.
+**Away** Open, built houses without shifts split one NPC hour of district demand after live receipts. Cap at 90 guests per venue. Closed and unbuilt sites have no sales or staffing costs. All pay daily land, display and furniture upkeep.
 
-**Check** With $190 available after operations and $400 owed, take $190 once. Principal is now $210. Retry close. No further payment, wear or win occurs.
+**Check** Miss two days. Close only the first. See one upkeep-only date and one NPC date. Reopen the save and verify the same two receipts and balance.
 
-## S17 | Create and equip a character | Alpha + career
+## S17 | Create and equip a character | Career
 
 Preview a build, customize appearance, buy equipment, assign a role slot and save.
 
@@ -172,15 +172,15 @@ Preview a build, customize appearance, buy equipment, assign a role slot and sav
 
 **Check** Buy a $9 pen with $35,000. Balance is $34,991. Reload the character. Changing shirt colors neither buys another pen nor transfers the original to another worker.
 
-## S18 | Award skill and personal income | Alpha + career
+## S18 | Rank the work performed | Career
 
-Complete a claimed job → apply its role's reward once.
+A completed ticket pays the worker and advances its own primary skill.
 
-**Calculation** XP = max(8, round(quality / 4)) plus defense XP. Gross pay in cents = 150 + round(3 × quality) plus defense bonus. Apply the equipped role kit's replacement costs. Each new employee starts with five skill points. Check prerequisites before spending them.
+**Rewards** XP = max(8, round(quality / 4)) plus defense XP. Pay 150 + 3 × quality cents plus defense bonuses less kit upkeep. Add 20 action XP at a table or 10 on house work. At each 100, award one point on that primary alone.
 
-**Build** New skill nodes should change a decision, such as exposing a second forecast or showing a tray's imbalance earlier. Keep score and ownership checks on the server. Never allow a passive to finish another player's phase.
+**Skills** Start with two strengths and five skill points. The strongest investment names the class. A different duty trains through use. Each of 28 primaries has two paths. Ranks cap at three per perk. Each active rank buys one use per shift.
 
-**Check** At quality 80 without defense, expect 20 XP and $3.90 gross. With only $0.09 in upkeep, expect $3.81 net. Re-delivering the command must not award either twice.
+**Check** Five drink orders earn one Drinks point. Spend on Floater. Upgrade three drinks and complete the visit for $12 extra. Retry the command and verify one receipt.
 
 ## S19 | Generate property offers | Career
 
@@ -198,7 +198,7 @@ Confirm owner role, region, address, plot ID and financing. The server recalcula
 
 **Transaction** Check one active ownership, free address, license capacity, funds and consent. Cash pays full price. Finance pays ceil(price in cents / 5) and records the balance as principal. Only after all checks commit the address, title, wallet debit, $8,000 treasury and plot.
 
-**Failure** A stale plot or occupied address cancels all writes. Quoting another location or changing financing clears consent. Use S16 at close. No interest accrues in this version.
+**Failure** A stale plot or occupied address cancels all writes. Quoting another location or changing financing clears consent. Use S16 at close. Apply the owner's current rate under S15.
 
 **Check** Financing $15,000 costs $3,000 now and leaves $12,000 debt. A 64-cell shell and a $195 tree leave $6,653 in operating cash. The driver's personal cash is unchanged by construction.
 
@@ -272,7 +272,7 @@ Player picks up an inspected plate, chooses a route and transfers it to a seat.
 
 **Check** Send a tray transfer twice while the guest changes seats. Exactly one carrier owns each plate. An old seat cannot complete delivery. Resolve the current seat once.
 
-## S28 | Route around incidents | Alpha + build
+## S28 | Route around incidents | Career + build
 
 A risky action can create incident work. Claim cleanup or delegate while more jobs arrive.
 
@@ -292,7 +292,7 @@ Client subscribes to a region. Joining a shift creates a second, restricted subs
 
 **Check** A map-only client sees an address change, a rating change and no guest names. Drop one update and reconnect. Its map matches a fresh snapshot. Sending an old shift action changes nothing.
 
-## S30 | Reduce interface load | Alpha + build
+## S30 | Reduce interface load | Career + build
 
 Show one current decision per view. Keep optional detail reachable without losing a pending selection.
 
@@ -312,23 +312,23 @@ Test the world and the service independently. Keep the session protocol stable i
 
 **Check** Run a full shift, a zero-input loss, a replay, an occupied-address purchase and a rival challenge. Block a release on duplicate rewards, leaked private state, a stuck required phase or a negative guest pool.
 
-## S32 | Select nearby NPC opponents | Alpha + career
+## S32 | Select nearby NPC opponents | Career
 
 A new house enters a district. Rank NPCs by street distance from its address.
 
 **World size** Seed 130 NPC restaurants in 650 addresses across 13 regions. Each starts with 7–14 NPCs. Distance is absolute column difference plus absolute row difference. Sort by distance, then cell number. Put beaten IDs after unbeaten ones. The first three form the nearby group.
 
-**Simulation** Practice opens the group and the crew's house. Career keeps three baseline NPC employers per region and opens additional neighbors for a player shift. Existing shifts are reused. All share one finite pool. A closed license is visible but draws no guests.
+**Simulation** The simulation keeps three baseline NPC employers per region and opens additional neighbors for a player shift. Existing shifts are reused. All share one finite pool. A closed license is visible but draws no guests.
 
 **Check** Preview A1 in a fresh Mid-Atlantic. Expect B1, B3 and D2. Switch to J7. Expect I6, G7 and I4. In a tie between B1 and A2, choose B1 first. Beat B1 and put it after all unbeaten opponents.
 
-## S33 | Beat rivals before open PvP | Alpha + career
+## S33 | Beat rivals before open PvP | Career
 
 Opening commits one target ID and quality requirement. Closing may award one distinct win for this house.
 
-**Requirements** Beat the first rival at quality 70, second at 75, third at 80 and later rivals at 85. Require one reviewed party plus three human tickets per worker in practice or three total in career. A normal practice pass at 72 does not clear an opponent asking for 75.
+**Requirements** Beat the first rival at quality 70, second at 75, third at 80 and later rivals at 85. Require one reviewed party and three human tickets total. Quality 72 misses a target of 75.
 
-**Protection** Until three distinct wins, a player-owned career venue cannot initiate or receive paid challenges. Ordinary visits and regional competition continue. NPC houses are eligible. A private practice crew may deliberately seat a rival guest from the first round.
+**Protection** Until three distinct wins, a player-owned career venue cannot initiate or receive paid challenges. Ordinary visits and regional competition continue. NPC houses are eligible.
 
 **Check** Lose to the same target twice and get no credit. Win three times against three different IDs. Only then allow paid pressure between eligible houses. A failed purchase spends zero.
 

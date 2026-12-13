@@ -49,9 +49,9 @@ var planet: MeshInstance3D
 var camera: Camera3D
 var earth_material: ShaderMaterial
 var label_face := UI.font(720)
-var label_style := UI.box(Color("0b2034fa"),Color("9ec6cb99"),7)
-var active_style := UI.box(UI.GOLD,Color("ffe5a9"),7)
-var hover_style := UI.box(Color("183657"),UI.PAPER,7)
+var label_style := UI.box(Color("10466ffa"),Color("edfaffdc"),18)
+var active_style := UI.box(Color("beef69"),Color.WHITE,18)
+var hover_style := UI.box(Color("007f92"),UI.PAPER,18)
 var initial_view := true
 var controls_enabled := true
 
@@ -278,7 +278,7 @@ func _marker(item: Dictionary) -> void:
 	markers[item.id] = point
 	var active: bool = item.id==region_id
 	var over: bool = item.id==region_hover
-	var ink: Color = UI.GOLD if active else UI.PAPER
+	var ink: Color = Color("beef69") if active else UI.PAPER
 	var sx := float(hub[2])
 	var sy := float(hub[3])
 	var width := label_face.get_string_size(item.name,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+30

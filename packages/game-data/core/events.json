@@ -1,0 +1,53 @@
+[
+  {
+    "id": "winter-lights",
+    "label": "Winter Lights",
+    "description": "Holiday gatherings bring more dinner guests. Produce deliveries take longer.",
+    "startsAt": "2026-12-12T00:00:00-05:00",
+    "endsAt": "2027-01-02T23:59:59-05:00",
+    "accent": "#31a2ca",
+    "modifiers": {
+      "demand": 6,
+      "produce": -3
+    },
+    "tags": [
+      "winter",
+      "annual"
+    ],
+    "contentPackId": "core-hospitality"
+  },
+  {
+    "id": "spring-garden",
+    "label": "Garden Week",
+    "description": "Garden terraces open for the season. Extra foot traffic keeps hosts busy.",
+    "startsAt": "2026-04-01T00:00:00-04:00",
+    "endsAt": "2026-04-07T23:59:59-04:00",
+    "accent": "#12ae83",
+    "modifiers": {
+      "demand": 4,
+      "labor": -3
+    },
+    "tags": [
+      "spring",
+      "annual"
+    ],
+    "contentPackId": "core-hospitality"
+  },
+  {
+    "id": "autumn-harvest",
+    "label": "Harvest Nights",
+    "description": "Evening festivities draw more diners and put pressure on local supplies.",
+    "startsAt": "2026-10-24T00:00:00-04:00",
+    "endsAt": "2026-10-31T23:59:59-04:00",
+    "accent": "#dc863c",
+    "modifiers": {
+      "demand": 5,
+      "fuel": -3
+    },
+    "tags": [
+      "autumn",
+      "annual"
+    ],
+    "contentPackId": "core-hospitality"
+  }
+]

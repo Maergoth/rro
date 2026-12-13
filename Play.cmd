@@ -11,7 +11,7 @@ node tools\three\stage.mjs
 if errorlevel 1 goto error
 "%GODOT%" --headless --path apps/client-godot --import
 if errorlevel 1 goto error
-node tools\three\alpha.mjs %*
+node tools\three\career.mjs
 if not errorlevel 1 exit /b
 :error
 echo Check Node 24 and Godot 4.4.1. Set GODOT to the executable path if needed.
