@@ -11,10 +11,10 @@ Live work comes from arrivals, orders, repeat requests, incidents, actual cleanu
 ## Follow an order to the pass
 
 1. The Server chooses the guest’s drink from the seated menu. This one-step greeting opens a priority 115 bar ticket. Pour plain soda once, lime soda twice or orange fizz, berry cooler and Sunset cocktail in three measured steps. See [portions and base weights](CAREER.md#choose-which-order-to-save). Drink Forgiveness moves the first round to the first food tray. Already served drinks never reappear on a tray.
-2. The Server matches the main and side in two steps. Each course needs one prep board with one to three cuts. Each plate needs a Cook ticket. A double needs two portions from [kitchen stock](#order-kitchen-stock) and two burners to cook both at once. Only the last completed pan opens plating for that course.
+2. The Server matches the main and side in two steps. Each course uses [prepared ingredients](#prep-ingredients) first. Open one prep board only for the missing types. Each plate needs a Cook ticket. A double needs two portions from [kitchen stock](#order-kitchen-stock) and two burners to cook both at once. Only the last completed pan opens plating for that course.
 3. An employee’s `pass` list shows actual food at the counter. Each row carries `table`, `partyId`, `course`, `courses`, `name`, `cut`, `side`, the pending `drink` or null and numbered `plates` with `ready` and `readyAt`. A partial double shows `waiting` and an empty `taskId`. At `plating` the ID selects the Chef ticket. At `ready` it selects the Server ticket. Confirm `claimedByCharacterId` before trying to claim it.
 4. The Chef plates each burger in one step. Butter-basted steak adds a side step. Onion steak adds the side and final garnish. The server loads the finished plates, adds a deferred drink or centers the tray, then serves the table. Delivering a course removes its row. Live rotation cannot generate unrelated trays or plating rounds.
-5. Burger and butter-basted steak diners advance to check-in. Delivering the onion steak duo opens a second prep board and one grilled tomato per ordered plate. Grill and plate the tomato in one step each. The $25 supplement per tasting plate was booked with the steak. The second course adds no surcharge. A repeat request buys only the selected extra plates. It has its own prep, grill, plating and tray tickets.
+5. Burger and butter-basted steak diners advance to check-in. Delivering the duo’s steak sends a grilled tomato course to the kitchen. Check prepared tomatoes again, then grill one per plate. Grill and plate the tomato in one step each. The $25 supplement per tasting plate was booked with the steak. The second course adds no surcharge. A repeat request buys only the selected extra plates. It has its own prep, grill, plating and tray tickets.
 
 ## Prep and training-only shifts
 
@@ -77,7 +77,7 @@ A visitor can call for another dish from the end of the greeting until payment s
 | Notice the table | A fixed roll from 1 to 100 belongs to this worker and this call. Reveal it when full seconds waiting + 20 per **Read the Table** rank reaches that roll. Polling and changing seats cannot reroll. Even an untrained worker can spot the call by second 100. |
 | Read the cue | After the check succeeds, show **Glancing around** until second 40, **Looking for service** until 80, **Waving** until 120, then **Still waiting**. The worker who finished the greeting gets priority in their queue. A human Server's NPC partner waits 105 seconds before covering an unanswered call. |
 | Answer | Any worker who spots it may select **Start activity** or **Start cover**. Preview has no effect. The first manual check at the table or claim of a spotted call records arrival and starts 75 seconds for intake. Returning the ticket preserves both times. Each full second of response beyond 120 costs two service points at intake completion, capped at 18. Use the larger loss from response, late completion, quality or misses. |
-| Serve | The Server records the dish and side. The Cook does one prep board for the order, then grills each plate. When all plates are ready, the Chef plates them together and the Server delivers. Main and repeat plates never share a plating ticket. Hold payment in `awaiting-delivery` if necessary. Score and charge supplies for each Cook ticket. Each Cook and Chef task also adds a dirty dish. |
+| Serve | The Server records the dish and side. The Cook slices any ingredient types still short, then grills each plate. When all plates are ready, the Chef plates them together and the Server delivers. Main and repeat plates never share a plating ticket. Hold payment in `awaiting-delivery` if necessary. Score and charge supplies for each Cook ticket. Each Cook and Chef task also adds a dirty dish. |
 | Compete | `guest.challenge` can carry `quantity: 2` only for new specials or tastings on a menu with doubles enabled. Round the unit price first. Commit both receipts or neither. Two tickets consume both visit slots. Neither ticket can target a regular reorder. |
 
 Only the guest receives their live `order.reorder` status and response deadline. Filter join, HTTP and WebSocket data through `LiveService.view`. Reject a guessed call ID before the observer's check succeeds. Check again on claim. Once answered, the ticket is visible for handoff.
@@ -100,7 +100,7 @@ Open **My scores** to compare input match, final score and the worker’s runnin
 
 ## Order kitchen stock
 
-**Availability.** The first delivery is instant. A crew can size it to the first tickets, but heat always requires real stock. After the first purchase, count only ready portions and pieces the crew has prepared. Pending shipments and unopened packages cannot satisfy demand. Placing an order reserves a protein type. The cook chooses the specific cut. Once there is only one portion available, a double becomes a single on arrival. Reject later requests for sold-out portions before charging a visitor. If every main sells out, a new party can visit a rival.
+**Availability.** The first delivery is instant. A crew can size it to the first tickets, but heat always requires real stock. After the first purchase, count only ready portions and pieces the crew has prepared. Unopened meat and pending shipments cannot meet a protein reservation. Garnish shortages add prep work and leave the dish available. Placing an order reserves a protein type. The cook chooses the specific cut. Once there is only one portion available, a double becomes a single on arrival. Reject later requests for sold-out portions before charging a visitor. If every main sells out, a new party can visit a rival.
 
 A player restaurant starts with an empty drawer. Open **Kitchen stock** from Career or the menu editor. The titleholder, a hired Chef on or off the clock, or an employee currently covering the Chef station can order for that restaurant. The Owner duty alone grants no purchasing rights. Check availability against the planned menu before admitting guests. A double uses two pieces. Slicing vegetables prepares the garnishes and never creates meat.
 
@@ -110,11 +110,11 @@ A player restaurant starts with an empty drawer. Open **Kitchen stock** from Car
 | Butter-basted steak | `steak` | $3.50 | Strip loin · $14 | 200 | 3 |
 | Onion steak duo | `medallion` | $5.50 | Tenderloin · $22 | 100 | 2 |
 
-**Delivery.** The restaurant’s first successful purchase arrives immediately with free shipping. Later deliveries take 24 real hours with Standard for free, four hours with Express for $15 or one hour with Rush for $35. Pay from the restaurant treasury at checkout. Deliveries continue while the crew is away. The first stock read at or after the deadline adds the shipment once. Leftovers carry over. NPC restaurants start stocked and top up to the targets above on their first stock read each UTC day. No player restaurant receives that refill.
+**Delivery.** The restaurant’s first successful purchase arrives immediately with free shipping. Later deliveries take 24 real hours with Standard for free, four hours with Express for $15 or one hour with Rush for $35. Pay from the restaurant treasury at checkout. Deliveries continue while the crew is away. The first stock read at or after the deadline adds the shipment once. Sealed meat, whole cuts and raw packs keep indefinitely. Prepared stock ages in real time. NPC restaurants start stocked and top up to the targets above and four raw packs of each ingredient on their first stock read each UTC day. No player restaurant receives that refill.
 
-**Inspect.** Send authenticated `GET /v1/restaurants/{id}/proteins`. Read `eligible`, `firstOrder`, `catalog`, `shipping`, `stock`, `wholeStock`, `pending`, `treasuryCents` and `serverTime`. Only eligible buyers receive the treasury balance and pending orders. Prices are in cents and times are Unix milliseconds. Each catalog entry gives `protein`, `menuId`, `label`, `unitCents`, `standardSeconds` for medium, `wholeLabel`, `wholeCents` and `yieldCount`. Each delivery option gives `id`, `hours` and `feeCents`.
+**Inspect.** Send authenticated `GET /v1/restaurants/{id}/proteins`. Read `eligible`, `firstOrder`, `catalog`, `shipping`, `stock`, `wholeStock`, `meatDates`, `ingredients`, `pantry`, `pending`, `treasuryCents` and `serverTime`. Only eligible buyers receive the treasury balance and pending orders. Prices are in cents and times are Unix milliseconds. Each catalog entry gives `protein`, `menuId`, `label`, `unitCents`, `standardSeconds` for medium, `wholeLabel`, `wholeCents` and `yieldCount`. Each delivery option gives `id`, `hours` and `feeCents`.
 
-**Buy.** Send authenticated `POST /v1/restaurants/{id}/proteins`. Use one line per protein and format with a positive integer count. Combine [whole cuts](../artwork/review/career-stock-whole.png) and ready portions in one shipment. The limit is 500 portions including five per whole package. Ready portions always include a standard piece and orders of five or more of one type include all thicknesses. Whole packages cost 20% less per portion and arrive unsliced.
+**Buy.** Send authenticated `POST /v1/restaurants/{id}/proteins`. Use a positive integer count on each line. Combine [whole cuts](../artwork/review/career-stock-whole.png), ready meat and [ingredients](../artwork/review/career-stock-ingredients-first.png). Each item allows one `whole` line and one `portions` line. The 500-serving cap counts every whole cut or pack as five. Ready meat orders always include a standard piece and orders of five or more of one type include all thicknesses. Whole cuts cost 20% less per portion and arrive unsliced.
 
 ```json
 {
@@ -125,20 +125,39 @@ A player restaurant starts with an empty drawer. Open **Kitchen stock** from Car
     {"protein": "patty", "portions": 20},
     {"protein": "steak", "portions": 5},
     {"protein": "steak", "whole": 1},
-    {"protein": "medallion", "portions": 5}
+    {"protein": "medallion", "portions": 5},
+    {"ingredient": "tomato", "whole": 2},
+    {"ingredient": "tomato", "portions": 8}
   ]
 }
 ```
 
-**Verify.** Expect HTTP 200 with refreshed stock and a `receipt`. For this opening order, `subtotalCents` and `totalCents` are 8400, `shippingCents` is zero, `instant` is true and `dueAt` equals `orderedAt`. The ledger records one `protein-purchase` of −8400 cents. Expect 30 ready pieces in `stock` and `{"protein":"steak","units":1}` in `wholeStock`. On the receipt `unitCents` is 350 for each ready steak and 1400 for the whole loin. The same basket sent with a new ID, `firstOrder: false` and `shipping: "express"` costs 9900 cents. Its receipt stays in `pending` until `dueAt`, 14,400,000 milliseconds later.
+**Verify.** Expect HTTP 200 with refreshed stock and a `receipt`. For this opening order, `subtotalCents` and `totalCents` are 8800, `shippingCents` is zero, `instant` is true and `dueAt` equals `orderedAt`. The ledger records one `protein-purchase` of −8800 cents. Expect 30 ready pieces in `stock` and `{"protein":"steak","units":1}` in `wholeStock`. The tomato row in `pantry` reports two packs and eight ready portions. On the receipt `unitCents` is 350 for each ready steak and 1400 for the whole loin. The same basket sent with a new ID, `firstOrder: false` and `shipping: "express"` costs 10300 cents. Its receipt stays in `pending` until `dueAt`, 14,400,000 milliseconds later.
 
 **Retry.** Reuse the original request ID and body after a timeout. The buyer receives the same receipt with current stock. A different buyer or basket using that ID gets HTTP 409. Send `firstOrder: true` when the buyer expects instant delivery. If another buyer already secured it, return 409 and ask for a delivery speed. Insufficient funds also return 409. Invalid baskets return 400 and unauthorized buyers get 403. Failed purchases leave the treasury, stock and first delivery allowance intact. See [ordering and fulfillment](../apps/server/src/protein-stock.ts).
 
-**Settle.** At close, credit completed priced grill tickets against supplies and completed regular portions for departed parties against operating cost. Use the ready unit price for purchased portions, including those prepared in house. Both charges stop at zero. Five steaks receive $17.50 of credit against eligible costs. Buying a $14 loin saves the kitchen $3.50. Shipping and waste stay paid. Complimentary NPC stock receives no credit.
+**Settle.** At close, credit completed priced grill tickets against supplies and completed regular portions for departed parties against operating cost. Each plate credits purchased protein and prepared ingredients at their ready unit prices, including portions sliced in house. Both charges stop at zero. Five steaks receive $17.50 of credit against eligible costs. Buying a $14 loin saves the kitchen $3.50. Shipping and waste stay paid. Complimentary NPC stock receives no credit.
+
+## Prep ingredients
+
+Open **Prep ahead → Ingredients** during prep or service. Any clocked-in employee can slice packs after leaving Training. A guest, an employee in a closed training session or a crew in cleanup cannot spend stock. The [board](../artwork/review/career-portion-ingredients.png) uses the same art and swipe coordinates as a live prep ticket.
+
+| Ingredient | Bulk pack | Ready portion | Life after slicing or ready delivery |
+| --- | ---: | ---: | ---: |
+| Tomato | $1.00 | $0.25 | 30 min |
+| Basil | $0.60 | $0.15 | 20 min |
+| Onion | $1.20 | $0.30 | 45 min |
+| Cheese | $1.80 | $0.45 | 60 min |
+
+**Slice.** Read the employee snapshot’s `pantry` row. When `whole > 0`, its `board` gives three guides. Send `kitchen.prep` with a unique `runId` of up to 100 characters, `ingredient` and nine packed `inputs` for press, midpoint and release on each guide. Grade accuracy as `round(precision × coverage / 100)`. Coverage below 75 or accuracy below 40 returns 400 with the pack intact. On success, consume one pack. Final quality of 85+ yields five portions, 65–84 yields four and lower passing scores yield three. Record unused pieces as trim. The [receipt](../artwork/review/career-portion-prepared.png) includes `accuracy`, `quality`, `portions`, `trim`, `expiresAt` and [XP](#matching-duty-xp). Retrying the same run returns the saved result. A second worker competing for the last pack gets 409.
+
+**Rotate stock.** A raw pack has no expiry. The timer starts at slicing or the scheduled arrival of a prepped tray, even offline. Read `whole`, `portions`, earliest `expiresAt`, `expiring` quantity and cumulative `wasted` from each pantry row. Use first-expiring stock first, then lot ID. At expiry discard leftovers and record the loss once. Trim and spoilage are already paid at checkout. Do not debit them again.
+
+**Fill a ticket.** When a course or reorder reaches the kitchen, [allocate](../apps/server/src/pantry.ts) one prepared serving of each required ingredient per plate. Record `preparedUsed` and the credit on each plate before anyone claims it. A full match goes straight to grill. A shortfall creates one board containing only ingredient types still needed in `prepNeeds`. Regular made-to-order supplies cover missing pieces. For two butter-basted steaks with two prepared tomatoes and one basil, use all three portions, credit $0.40 to the first plate and $0.25 to the second, and show only basil on the board. Returning the ticket never deducts stock again.
 
 ## Portion meat
 
-During prep or open service, any clocked-in employee can choose **Portion meat** beside **Closet**. Leave Training first. Guests, training-only shifts and closing crews cannot prepare stock. Select a whole package and follow the [four guides](../artwork/review/career-portion-board.png) from left to right. Swipe all the way across each highlighted guide. The fourth valid swipe submits the batch automatically. Until then the package remains available to coworkers.
+During prep or open service, any clocked-in employee can choose **Prep ahead → Portion meat**. Leave Training first. Guests, training-only shifts and closing crews cannot prepare stock. Select a whole package and follow the [four guides](../artwork/review/career-portion-board.png) from left to right. Swipe all the way across each highlighted guide. The fourth valid swipe submits the batch automatically. Until then the package remains available to coworkers.
 
 **Command.** Send `kitchen.portion` with a unique `runId` of up to 100 characters, the package protein and four swipes. On a board 1,000 units wide, record each stroke’s horizontal position at the top, middle and bottom crossings. The guide centers are 200, 400, 600 and 800. All three integer positions must be within 90 units of that stroke’s center.
 
@@ -152,7 +171,9 @@ During prep or open service, any clocked-in employee can choose **Portion meat**
 
 **Widths.** Compute each boundary as `(top + 2 × middle + bottom) / 4`. A standard piece spans 200 units. The [server](../apps/server/src/protein-prep.ts) fits all four boundaries together to minimize squared position error while the two outer edges stay fixed. Each piece can span 176, 188, 200, 212 or 224 units. The corresponding thicknesses are −12%, −6%, 0%, +6% and +12%. Their sum must be zero. No cut creates extra meat.
 
-**Result.** Consume one package, add five pieces to `proteinDrawer` and award 10 XP to `cook/mise` in one transaction. Return `runId`, `protein`, `thicknesses`, `accuracy` and `growth`. The [result](../artwork/review/career-portion-result.png) for this example is `[-12,12,0,6,-6]` at 90% accuracy. At medium, the [five steaks](../artwork/review/career-portion-drawer.png) take 7.04, 8.96, 8, 8.48 and 7.52 seconds respectively. To score alignment, average the absolute distance from the guide using the same 1, 2, 1 weights, then round `100 × (1 − mean distance / 90)`. Every completed batch yields five pieces.
+**Result.** Consume one package, add five pieces to `proteinDrawer` and award 10 XP to `cook/mise` in one transaction. Return `runId`, `protein`, `thicknesses`, `accuracy` and `growth`. The [result](../artwork/review/career-portion-result.png) for this example is `[-12,12,0,6,-6]` at 90% accuracy. At medium, the [five steaks](../artwork/review/career-portion-drawer.png) take 7.04, 8.96, 8, 8.48 and 7.52 seconds respectively. To score alignment, average the absolute distance from the guide using the same 1, 2, 1 weights, then round `100 × (1 − mean distance / 90)`. Every completed batch yields five pieces and [character XP](#matching-duty-xp).
+
+**Use by.** Hand-cut pieces expire 90 minutes after slicing. If the kitchen would run short on an existing order, reserve just enough pieces to cover that shortfall until service ends. Sealed purchased portions keep. Read the first expiry, quantity due and waste for each protein in `meatDates`. Within the requested thickness, use the earliest expiry first, then sealed stock. The worker still chooses the thickness.
 
 **Contention.** The first valid submission takes the last package. Reject the second worker’s attempt with 409. A matching retry by the same employee in the same shift with the same run ID and protein returns the original receipt without stock or XP changes. Invalid cuts return 400 before consumption.
 
@@ -282,6 +303,12 @@ Use active rivalry rank R, from 0 to 3. The larger of `orderCents` and `stakesCe
 
 The controlled base is 87 and the risky base is 42. Add the challenge modifier, [stat, gear and matching tree bonuses](CAREER.md#stat-weights-by-duty), furniture, accessory bonus and proficiency. Subtract lateness, coverage and kitchen pressure. Clamp to 5–100. For games other than scrub and spill, each full second past the table deadline costs 2 points, capped at 30. House tasks lose 3 per full five seconds, capped at 28. Apply the [learned starter effects](CAREER.md#what-the-starting-skills-do) for the first or final step and for a correct match. Only trained perks that specify lateness reduce late penalties. The rounded mean of the ticket’s step scores determines batch size. Risky nonfinal steps on route, precision or process jobs scoring 55 or less can cause a spill. Cleanup actions cannot create another spill.
 
+### Matching duty XP
+
+[Clock in](../artwork/review/career-stock-duty.png) for a job to add 10% of completed matching work’s base XP to character XP. Check the active employee’s shift role against the ticket’s owner role. Carry tenths between jobs and shifts per character. Covering earns normal XP and leaves the carry unchanged. For a live ticket use `max(8, round(score / 4))` before commute, rested or rivalry bonuses. Read `personalXp` and `dutyBonus` from the completion receipt. Role XP and skill XP receive no multiplier.
+
+Both **Prep ahead** tabs use Cook duty and `round(quality / 10)` base character XP. A perfect batch pays 11 character XP to a Cook and 10 to a covering Server. Both earn 10 Mise en Place XP. No role XP, cash, commute, rested draw, reviews or loot come from the batch.
+
 A human completing a table ticket gets 20 XP in its primary skill. A house ticket, including cleanup, grants 10 XP. Every 100 XP grants one skill point in that primary. Spend it to raise its starting passive or buy a linked perk. The single starter point counts toward the three-rank cap on the chosen passive. A character who starts with Steady Pour can spend the points earned at 100 and 200 Drinks XP to reach ranks two and three. [Practice](#train-during-open-service) uses the same challenge generator and judge. It creates no live ticket, expense or guest. Rested XP increases personal character XP on live work only. The amounts that advance skills and roles stay the same.
 
 ### Clean plates and spills
@@ -385,6 +412,7 @@ Build the server and run the focused tests from the repository root.
 node node_modules/typescript/bin/tsc -p apps/server/tsconfig.json
 node --no-warnings --test tests/visual-tasks.test.mjs tests/cleanup.test.mjs tests/career.test.mjs tests/service-recovery.test.mjs
 node --no-warnings --test tests/burners.test.mjs tests/practice.test.mjs tests/egg-timer.test.mjs tests/cut-doneness.test.mjs tests/protein-orders.test.mjs tests/whole-cuts.test.mjs
+node --no-warnings --test tests/duty-xp.test.mjs tests/rested-xp.test.mjs tests/commute-xp.test.mjs
 ```
 
 [Visual tests](../tests/visual-tasks.test.mjs) cover all games, invalid inputs, phase replay, perks, assistance and NPC handoffs. [Cleanup tests](../tests/cleanup.test.mjs) cover parallel work, pressure, handoffs, logout, orphaned sessions, restart, overtime and a month boundary. [Career tests](../tests/career.test.mjs) cover daily receipts and deferred settlement.

@@ -209,7 +209,7 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
       counts: { roles: content.roles.length, skills: content.roles.reduce((sum, role) => sum + role.skills.length, 0), activities: content.activities.length, furniture: content.furniture.length, roleEquipment: content.roleEquipment.items.length, events: content.events.length, contentPacks: content.contentPacks.length },
       capabilities: [
         "godot-native-only", "authoritative-actions", "shared-live-shifts", "open-call-duty-slots", "guest-presence",
-        "modular-layouts", "four-way-rotation", "causal-incidents", "evidence-reviews", "data-driven-skills", "persistent-role-loadouts", "personal-equipment-economy", "subclass-packs",
+        "modular-layouts", "four-way-rotation", "causal-incidents", "evidence-reviews", "data-driven-skills", "persistent-role-loadouts", "personal-equipment-economy", "edition-bonuses", "subclass-packs",
       ],
     },
   };

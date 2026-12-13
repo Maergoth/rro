@@ -43,13 +43,15 @@ test("the whole world rotates once at New York midnight through every exclusive,
     assert.equal(daily.remaining,daily.limit);
     assert.equal(daily.priceCents,daily.item.priceCents);
     assert.equal(daily.monthlyCents,daily.item.monthlyCents??0);
-    assert.deepEqual(daily.item.allowedRoleIds,[daily.roleId]);
+    assert.equal(daily.item.edition.roleId,daily.roleId);
+    assert.equal(daily.item.allowedRoleIds.length,7);
+    assert.equal(daily.item.edition.equippedByRole[daily.roleId],0);
     assert.equal(daily.endsAt-Date.now(),(i?24:23)*hour);
     seen.add(daily.item.id);
     t.mock.timers.tick(daily.endsAt-Date.now()-1);
     assert.equal(current().id,daily.id);
     t.mock.timers.tick(1);
-    assert.notEqual(current().item.rarity,daily.item.rarity);
+    if(daily.item.rarity==="orange")assert.equal(current().item.rarity,"purple");
     assert.notEqual(current().roleId,daily.roleId);
     assert.throws(()=>buy(daily.id),{status:409});
   }
@@ -158,7 +160,7 @@ test("an existing one-offer world upgrades without consuming the saved reward an
 
 test("simultaneous HTTP buyers compete for the last orange copy and the winner can retry after sellout",async t=>{
   const {db,current}=setup(t);
-  if(current().item.rarity!=="orange")t.mock.timers.tick(current().endsAt-Date.now());
+  for(let day=0;day<4 && current().item.rarity!=="orange";day++)t.mock.timers.tick(current().endsAt-Date.now());
   const live=new LiveService(db,reg,1,1),server=createHttpServer(db,reg,live);
   server.listen(0,"127.0.0.1");
   await once(server,"listening");

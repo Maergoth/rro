@@ -84,7 +84,19 @@ for (const role of baseRoles) {
   assert.ok(starter.some(item=>item.kind==="consumable" && !item.lootOnly),role.id+" needs a starter consumable.");
   assert.ok(starter.filter(item=>item.rarity==="blue").length>=2,role.id+" needs two blue personal rewards.");
   const rewards=starter.filter(item=>item.lootOnly);
-  assert.equal(rewards.length,2);
+  assert.equal(rewards.length,35);
+  const themed=rewards.filter(item=>item.edition.roleId===role.id);
+  const set=themed.filter(item=>item.rarity==="purple"),solo=themed.filter(item=>item.rarity==="orange");
+  assert.equal(set.length,4);
+  assert.equal(new Set(set.map(i=>i.edition.setId)).size,1);
+  assert.ok(set.every(i=>i.edition.required===2 && i.edition.members.length===4));
+  assert.equal(solo.length,1);
+  assert.equal(solo[0].edition.required,1);
+  assert.equal(solo[0].edition.setId,null);
+  for(const duty of Object.keys(roleEquipment.roleSlots)){
+    const slots=set.flatMap(item=>item.equipSlots.filter(slot=>roleEquipment.roleSlots[duty].includes(slot)));
+    assert.deepEqual(slots.sort(),[...roleEquipment.roleSlots[duty]].sort());
+  }
   for(const item of rewards) {
     assert.ok(item.equipSlots.some(slot=>roleEquipment.roleSlots[role.id].includes(slot)),item.id);
     assert.ok(role.attributeWeights[Object.keys(item.roleStats[role.id])[0]]>0,item.id);
@@ -97,7 +109,7 @@ assert.equal(progression.roles.reduce((sum, role) => sum + role.fundamentals.len
 assert.equal(activities.length, 89);
 assert.equal(roleEquipment.schemaVersion, 1);
 assert.equal(roleEquipment.items.length, 45);
-assert.equal(allEquipment.length,59);
+assert.equal(allEquipment.length,80);
 const restaurantTools = allEquipment.filter(item=>item.restaurantOnly);
 const personalShop = allEquipment.filter(item=>!item.restaurantOnly && !item.lootOnly);
 assert.equal(restaurantTools.length,39);

@@ -44,85 +44,246 @@
       "id": "manager-rush-board", "artId": "owner-tasting-notebook",
       "roleId": "manager", "slotId": "manager-reference",
       "name": "Rush Hour Journal", "rarity": "purple", "stat": "intellect", "priceCents": 3600,
+      "setId": "rush-hour", "setName": "Rush Hour", "special": "rush", "specialty": "team",
       "description": "A pocket journal with a ribbon for each station and a page for each rush."
     },
     {
       "id": "manager-clear-channel", "artId": "compression-service-shoes",
       "roleId": "manager", "slotId": "manager-attire",
       "name": "Lucky Laces", "rarity": "orange", "stat": "luck", "priceCents": 14200,
+      "special": "miss", "specialty": "team",
       "description": "A tiny four-leaf clover peeks out from under each tongue."
     },
     {
       "id": "owner-carbon-ledger", "artId": "owner-tasting-notebook",
       "roleId": "owner", "slotId": "owner-portfolio",
       "name": "Carbon Copy Notebook", "rarity": "purple", "stat": "intellect", "priceCents": 5400,
+      "setId": "carbon-copy", "setName": "Carbon Copy", "special": "final", "specialty": "money",
       "description": "Each sheet has a tearaway copy for sharing your ideas with the team."
     },
     {
       "id": "owner-forecast-tablet", "artId": "compression-service-shoes",
       "roleId": "owner", "slotId": "owner-attire",
       "name": "Founder's Oxfords", "rarity": "orange", "stat": "intellect", "priceCents": 18500,
+      "special": "house", "specialty": "money",
       "description": "The initials in the heel belong to the owner who opened the block’s first café."
     },
     {
       "id": "server-signed-pen", "artId": "server-click-pen",
       "roleId": "server", "slotId": "server-order",
       "name": "Regular’s Lucky Pen", "rarity": "purple", "stat": "intellect", "priceCents": 1800,
+      "setId": "the-regular", "setName": "The Regular", "special": "guest", "specialty": "drinks",
       "description": "A departing regular engraved the barrel with their usual order."
     },
     {
       "id": "server-orbit-tray", "artId": "compression-service-shoes",
       "roleId": "server", "slotId": "server-attire",
       "name": "Orbit Shoes", "rarity": "orange", "stat": "dexterity", "priceCents": 4900,
+      "special": "drinks", "specialty": "guests",
       "description": "The soft soles bend easily when you pivot between packed tables."
     },
     {
       "id": "dish-tide-hook", "artId": "owner-tasting-notebook",
       "roleId": "dishwasher", "slotId": "dish-utility",
       "name": "High Tide Journal", "rarity": "purple", "stat": "dexterity", "priceCents": 2900,
+      "setId": "high-tide", "setName": "High Tide", "special": "house", "specialty": "cleaning",
       "description": "Waterproof pages keep your notes legible even beside a sink full of suds."
     },
     {
       "id": "dish-turbine-nozzle", "artId": "compression-service-shoes",
       "roleId": "dishwasher", "slotId": "dish-protective",
       "name": "Turbine Shoes", "rarity": "orange", "stat": "dexterity", "priceCents": 12300,
+      "special": "cleaning", "specialty": "plates",
       "description": "Spiral treads channel water away with every stride."
     },
     {
       "id": "chef-sampler-roll", "artId": "owner-tasting-notebook",
       "roleId": "chef", "slotId": "chef-reference",
       "name": "Sampler’s Notebook", "rarity": "purple", "stat": "intellect", "priceCents": 5700,
+      "setId": "tasting-flight", "setName": "Tasting Flight", "special": "opening", "specialty": "plates",
       "description": "A pocket full of tasting notes, from the first batch to the house favorite."
     },
     {
       "id": "chef-pinpoint-probe", "artId": "compression-service-shoes",
       "roleId": "chef", "slotId": "chef-attire",
       "name": "Lucky Penny Loafers", "rarity": "orange", "stat": "luck", "priceCents": 16400,
+      "special": "final", "specialty": "plates",
       "description": "A coin from the first night’s tips sits inside each heel."
     },
     {
       "id": "cook-spring-turner", "artId": "owner-tasting-notebook",
       "roleId": "cook", "slotId": "cook-utility",
       "name": "Line Cook’s Sketchbook", "rarity": "purple", "stat": "dexterity", "priceCents": 4500,
+      "setId": "on-the-line", "setName": "On the Line", "special": "success", "specialty": "kitchen",
       "description": "Greaseproof pages hold your sketches of the perfect plate."
     },
     {
       "id": "cook-pulse-timer", "artId": "compression-service-shoes",
       "roleId": "cook", "slotId": "cook-attire",
       "name": "Hot Streak Sneakers", "rarity": "orange", "stat": "luck", "priceCents": 2700,
+      "special": "heat", "specialty": "kitchen",
       "description": "A little flame stitched on the heel marks a month of spotless shifts."
     },
     {
       "id": "host-gilt-book", "artId": "owner-tasting-notebook",
       "roleId": "host-busser", "slotId": "host-utility",
       "name": "Gilt Pocket Journal", "rarity": "purple", "stat": "charisma", "priceCents": 3800,
+      "setId": "gilt-welcome", "setName": "Gilt Welcome", "special": "first", "specialty": "guests",
       "description": "Gold-edged pages for the little details that make regulars feel welcome."
     },
     {
       "id": "host-counterweight", "artId": "compression-service-shoes",
       "roleId": "host-busser", "slotId": "host-attire",
       "name": "Cloudstep Shoes", "rarity": "orange", "stat": "stamina", "priceCents": 6500,
+      "special": "late", "specialty": "tables",
       "description": "A cushion under each heel takes the sting out of a double shift."
+    },
+    {
+      "id": "manager-rush-hour-pen", "artId": "server-click-pen",
+      "roleId": "manager", "slotId": "manager-operations",
+      "name": "Rush Hour Rollerball", "rarity": "purple", "stat": "charisma", "priceCents": 2400,
+      "setId": "rush-hour",
+      "description": "A numbered brass pen from the busiest café on the block."
+    },
+    {
+      "id": "manager-rush-hour-shoes", "artId": "compression-service-shoes",
+      "roleId": "manager", "slotId": "manager-attire",
+      "name": "Rush Hour Wingtips", "rarity": "purple", "stat": "stamina", "priceCents": 7300,
+      "setId": "rush-hour",
+      "description": "A pair of polished wingtips with a soft herringbone tread."
+    },
+    {
+      "id": "manager-rush-hour-tin", "artId": "manager-morale-candy-tin",
+      "roleId": "manager", "slotId": "manager-kit",
+      "name": "Rush Hour Token", "rarity": "purple", "stat": "luck", "priceCents": 3200,
+      "setId": "rush-hour",
+      "description": "A first train token in a little hinged case."
+    },
+    {
+      "id": "owner-carbon-copy-pen", "artId": "server-click-pen",
+      "roleId": "owner", "slotId": "owner-tech",
+      "name": "Carbon Copy Fountain", "rarity": "purple", "stat": "intellect", "priceCents": 3500,
+      "setId": "carbon-copy",
+      "description": "A fountain pen with midnight ink and a fine split nib."
+    },
+    {
+      "id": "owner-carbon-copy-shoes", "artId": "compression-service-shoes",
+      "roleId": "owner", "slotId": "owner-attire",
+      "name": "Carbon Copy Brogues", "rarity": "purple", "stat": "charisma", "priceCents": 8700,
+      "setId": "carbon-copy",
+      "description": "Matching perforated brogues with a black satin shine."
+    },
+    {
+      "id": "owner-carbon-copy-tin", "artId": "manager-morale-candy-tin",
+      "roleId": "owner", "slotId": "owner-accessory",
+      "name": "Carbon Copy Seal", "rarity": "purple", "stat": "luck", "priceCents": 4400,
+      "setId": "carbon-copy",
+      "description": "A first edition wax seal in a silver pocket case."
+    },
+    {
+      "id": "server-the-regular-book", "artId": "owner-tasting-notebook",
+      "roleId": "server", "slotId": "server-carry",
+      "name": "Regular’s Guest Book", "rarity": "purple", "stat": "charisma", "priceCents": 2400,
+      "setId": "the-regular",
+      "description": "An embossed notebook filled with familiar names."
+    },
+    {
+      "id": "server-the-regular-shoes", "artId": "compression-service-shoes",
+      "roleId": "server", "slotId": "server-attire",
+      "name": "Regular’s Low Tops", "rarity": "purple", "stat": "dexterity", "priceCents": 4800,
+      "setId": "the-regular",
+      "description": "A favorite pair broken in along familiar routes."
+    },
+    {
+      "id": "server-the-regular-tin", "artId": "manager-morale-candy-tin",
+      "roleId": "server", "slotId": "server-utility",
+      "name": "Regular’s First Tip", "rarity": "purple", "stat": "luck", "priceCents": 1800,
+      "setId": "the-regular",
+      "description": "The first coin a regular left you, tucked in a keepsake tin."
+    },
+    {
+      "id": "dishwasher-high-tide-pen", "artId": "server-click-pen",
+      "roleId": "dishwasher", "slotId": "dish-wash",
+      "name": "High Tide Gel Pen", "rarity": "purple", "stat": "intellect", "priceCents": 1600,
+      "setId": "high-tide",
+      "description": "A sealed pen with a translucent sea glass barrel."
+    },
+    {
+      "id": "dishwasher-high-tide-shoes", "artId": "compression-service-shoes",
+      "roleId": "dishwasher", "slotId": "dish-protective",
+      "name": "High Tide Clogs", "rarity": "purple", "stat": "stamina", "priceCents": 5400,
+      "setId": "high-tide",
+      "description": "Sea blue clogs with wave grooves around the soles."
+    },
+    {
+      "id": "dishwasher-high-tide-tin", "artId": "manager-morale-candy-tin",
+      "roleId": "dishwasher", "slotId": "dish-chemistry",
+      "name": "High Tide Shell", "rarity": "purple", "stat": "luck", "priceCents": 1400,
+      "setId": "high-tide",
+      "description": "A tiny spiral shell in a salt-stained tin."
+    },
+    {
+      "id": "chef-tasting-flight-pen", "artId": "server-click-pen",
+      "roleId": "chef", "slotId": "chef-blade",
+      "name": "Sampler’s Fine Point", "rarity": "purple", "stat": "dexterity", "priceCents": 3400,
+      "setId": "tasting-flight",
+      "description": "A fine nib for sketching the last detail of a course."
+    },
+    {
+      "id": "chef-tasting-flight-shoes", "artId": "compression-service-shoes",
+      "roleId": "chef", "slotId": "chef-attire",
+      "name": "Sampler’s Oxfords", "rarity": "purple", "stat": "stamina", "priceCents": 9100,
+      "setId": "tasting-flight",
+      "description": "Oxblood leather over a quiet rubber sole."
+    },
+    {
+      "id": "chef-tasting-flight-tin", "artId": "manager-morale-candy-tin",
+      "roleId": "chef", "slotId": "chef-precision",
+      "name": "Sampler’s Medal", "rarity": "purple", "stat": "charisma", "priceCents": 6300,
+      "setId": "tasting-flight",
+      "description": "A small brass medal from the neighborhood tasting fair."
+    },
+    {
+      "id": "cook-on-the-line-pen", "artId": "server-click-pen",
+      "roleId": "cook", "slotId": "cook-station",
+      "name": "Line Cook’s Ink Pen", "rarity": "purple", "stat": "intellect", "priceCents": 2100,
+      "setId": "on-the-line",
+      "description": "A compact pen with a checkered enamel clip."
+    },
+    {
+      "id": "cook-on-the-line-shoes", "artId": "compression-service-shoes",
+      "roleId": "cook", "slotId": "cook-attire",
+      "name": "Line Cook’s High Tops", "rarity": "purple", "stat": "stamina", "priceCents": 6500,
+      "setId": "on-the-line",
+      "description": "A pair of high tops with flame-red stitching."
+    },
+    {
+      "id": "cook-on-the-line-tin", "artId": "manager-morale-candy-tin",
+      "roleId": "cook", "slotId": "cook-precision",
+      "name": "Line Cook’s Matchbook", "rarity": "purple", "stat": "luck", "priceCents": 2600,
+      "setId": "on-the-line",
+      "description": "A vintage diner matchbook preserved in a polished case."
+    },
+    {
+      "id": "host-busser-gilt-welcome-pen", "artId": "server-click-pen",
+      "roleId": "host-busser", "slotId": "host-desk",
+      "name": "Gilt Welcome Pen", "rarity": "purple", "stat": "charisma", "priceCents": 2500,
+      "setId": "gilt-welcome",
+      "description": "A gold nib and a satin finish for handwritten greetings."
+    },
+    {
+      "id": "host-busser-gilt-welcome-shoes", "artId": "compression-service-shoes",
+      "roleId": "host-busser", "slotId": "host-attire",
+      "name": "Gilt Welcome Slippers", "rarity": "purple", "stat": "stamina", "priceCents": 5700,
+      "setId": "gilt-welcome",
+      "description": "Low shoes trimmed with a thin gold welt."
+    },
+    {
+      "id": "host-busser-gilt-welcome-tin", "artId": "manager-morale-candy-tin",
+      "roleId": "host-busser", "slotId": "host-reset",
+      "name": "Gilt Welcome Charm", "rarity": "purple", "stat": "luck", "priceCents": 3000,
+      "setId": "gilt-welcome",
+      "description": "A tiny golden door key in a hinged pocket case."
     }
   ],
   "items": [

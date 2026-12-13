@@ -165,7 +165,15 @@ function missedStep(penalty:number,outcome:string,resist:number) {
   return { success: false, modifier: -(softened ? Math.ceil(penalty / 2) : penalty), softened, outcome };
 }
 
-function judgeSlicing(challenge:Challenge,inputs:unknown,elapsed:number,resist:number) {
+export function batchChallenge(shift:string,label:string):Challenge {
+  const index=ingredients.indexOf(label),ids=[index,index,index];
+  const hash=createHash("sha256").update(shift+"-"+label).digest();
+  const sequence=cutGuides(ids,hash,0);
+  return {kind:"prep",seed:hash[0]!,variant:0,target:sequence[0]!,ingredients:ids,
+    sequence,tolerance:22,timeLimitMs:0,assist:"Follow all three guides."};
+}
+
+export function judgeSlicing(challenge:Challenge,inputs:unknown,elapsed:number,resist:number) {
   // Each swipe samples the press, halfway point by path length and release.
   const total=challenge.sequence.length/2;
   if (!Array.isArray(inputs) || inputs.length!==total*3 || [...inputs].some(p=>
@@ -359,7 +367,8 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
     const length = kind === "reset" ? 4 + (hash[13]! + phase) % 2 : 3;
     sequence = order.slice(phase).concat(order.slice(0, phase)).slice(0, length);
     if (kind==="prep") {
-      const cuts=recipe?.garnish.slice()??sequence;
+      const cuts=Array.isArray(context.prepNeeds) && context.prepNeeds.length
+        ? context.prepNeeds as number[] : recipe?.garnish.slice()??sequence;
       sequence=cutGuides(cuts,hash,phase);
       const chance=Number(context.visualSafety??0);
       assist=titles[task.owner_role_id]+(timeLimitMs?` · ${timeLimitMs/1000}s per step`:"")

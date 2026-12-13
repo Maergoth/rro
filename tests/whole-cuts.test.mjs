@@ -6,8 +6,11 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {orderTotals} from "../dist/server/guest-experience.js";
 import {LiveService} from "../dist/server/live-service.js";
+import {setMenu} from "../dist/server/menu.js";
 import {portionCuts} from "../dist/server/protein-prep.js";
-import {availableMains,orderProteins,proteinStock,takeWhole} from "../dist/server/protein-stock.js";
+import {availableMains,orderProteins,prepForCourse,proteinStock,takeWhole} from "../dist/server/protein-stock.js";
+import {batchChallenge} from "../dist/server/visual-tasks.js";
+import {visualAnswer} from "./visual-inputs.mjs";
 import {PREP_MS} from "../dist/server/shift-prep.js";
 
 const registry=loadContent();
@@ -255,4 +258,157 @@ test("on-duty slicing unlocks service and settlement credits the full ready pric
   live.closeShift(shiftId);
   const billed=db.prepare("SELECT amount_cents FROM ledger_entries WHERE category='order-supplies' AND reference_id=?").all(shiftId);
   assert.deepEqual(billed.map(row=>row.amount_cents),[-(supplies-350*quantity)]);
+});
+
+for(const full of [true,false])test(`${full?"full":"partial"} prep covers only the ingredients available for each course and reorder`,t=>{
+  const {db,live,house,hire,cook,owner,buy,stock,open}=kitchen(t);
+  const guest=hire("DuoGuest","server");
+  setMenu(db,house.id,owner.characterId,{mains:["tasting"],drinks:["soda"],bulk:true});
+  const pantry=full?{onion:4,cheese:4,basil:4,tomato:2}:{onion:3,cheese:1,basil:2,tomato:1};
+  buy(cart([whole("medallion"),...Object.entries(pantry).map(([ingredient,portions])=>({ingredient,portions}))]));
+  const {shiftId,admit,slice}=open();
+  admit(); // No meat yet, so the guest below gets the first available table.
+  live.handleCommand(cook,slice("medallion"));
+  const {partyId}=live.join(guest,shiftId,{kind:"guest",partySize:2});
+  // Fix the normally random quantity. Every course now needs two servings.
+  db.prepare("UPDATE party_orders SET quantity=2 WHERE party_id=?").run(partyId);
+  live.leave(owner,shiftId);
+  live.leave(cook,shiftId);
+  const tickets=activity=>db.prepare(`SELECT context_json FROM service_tasks
+    WHERE party_id=? AND activity_id=? ORDER BY rowid`).all(partyId,activity).map(row=>JSON.parse(row.context_json));
+  const heat=()=>tickets("cook-heat-control");
+  const boards=()=>tickets("cook-knife-prep");
+  const counts=()=>Object.fromEntries(stock().pantry.map(row=>[row.ingredient,row.portions]));
+  const until=condition=>{
+    for(let i=0;i<60 && !condition();i++)live.simulateNpc(shiftId);
+    assert.ok(condition(),"the table should reach the next expected station");
+  };
+  until(()=>heat().length===2);
+  assert.deepEqual(boards().map(row=>row.prepNeeds),full?[]:[[3]],"only cheese is short on the first course");
+  assert.deepEqual(counts(),full?{onion:2,cheese:2,basil:2,tomato:2}:{onion:1,cheese:0,basil:0,tomato:1});
+  const call={shiftId,id:randomUUID(),type:"guest.reorder",payload:{main:"tasting",quantity:2}};
+  const receipt=live.handleCommand(guest,call);
+  assert.deepEqual(live.handleCommand(guest,call),receipt);
+  until(()=>db.prepare("SELECT departed_at FROM parties WHERE id=?").get(partyId).departed_at!==null);
+  assert.deepEqual(counts(),{onion:0,cheese:0,basil:0,tomato:0});
+  assert.equal(portions(stock().stock,"medallion"),1,"only the four steaks consume meat");
+  const prep=boards();
+  assert.equal(prep.length,full?0:3);
+  if(!full){
+    assert.deepEqual(prep.find(row=>row.course===2).prepNeeds,[0],"only one tomato remains for two plates");
+    assert.deepEqual(prep.find(row=>row.reorderStage==="prep").prepNeeds,[2,3,1]);
+  }
+  const pans=heat();
+  assert.equal(pans.length,6);
+  const verify=(group,credits,used)=>{
+    assert.deepEqual(group.map(row=>row.plate),[1,2]);
+    assert.deepEqual(group.map(row=>row.ingredientCents),credits);
+    assert.ok(group.every(row=>row.preparedUsed===used));
+  };
+  verify(pans.filter(row=>!row.reorderStage && row.course===1),full?[90,90]:[90,45],full?6:5);
+  verify(pans.filter(row=>!row.reorderStage && row.course===2),full?[25,25]:[25,0],full?2:1);
+  verify(pans.filter(row=>row.reorderStage==="cook"),full?[90,90]:[30,0],full?6:1);
+  const {supplies}=orderTotals(db,shiftId);
+  assert.equal(supplies,4*2500*0.8);
+  live.closeShift(shiftId);
+  // Tomatoes accompany the included course, so they belong to regular
+  // operating costs. Only four priced steaks offset this supply charge.
+  const billed=db.prepare("SELECT amount_cents FROM ledger_entries WHERE category='order-supplies' AND reference_id=?").all(shiftId);
+  assert.deepEqual(billed.map(row=>row.amount_cents),[-(supplies-4*550-(full?360:165))]);
+});
+
+const minute=60_000;
+const tray=(ingredient,portions=1)=>({ingredient,portions});
+const pack=(ingredient,whole=1)=>({ingredient,whole});
+const find=(snapshot,id="tomato")=>snapshot.pantry.find(item=>item.ingredient===id);
+
+test("mixed deliveries age from arrival even while offline, only prepped goods expire and waste never debits twice",t=>{
+  const {stock,buy}=kitchen(t);
+  for(const items of [[tray("tomato"),tray("tomato")],[pack("basil",100),ready("steak")],
+    [pack("olive")],[{...pack("cheese"),protein:"patty"}],[{...pack("basil"),portions:1}]])
+    assert.throws(()=>buy(cart(items)),{status:400});
+  const opening=buy(cart([pack("onion"),tray("basil",3),ready("patty")]));
+  assert.equal(opening.receipt.totalCents,120+45+125);
+  assert.equal(find(opening,"basil").expiresAt,Date.now()+20*minute);
+  assert.equal(find(opening,"onion").expiresAt,null);
+  const next=cart([tray("cheese",3),pack("cheese"),whole("patty")],"rush");
+  const second=buy(next);
+  assert.equal(second.receipt.totalCents,135+180+500+3500);
+  assert.equal(find(second,"cheese").whole,0);
+  t.mock.timers.tick(120*minute);
+  for(const data of [stock(),buy(next),stock()]){
+    assert.equal(data.treasuryCents,second.treasuryCents);
+    assert.equal(find(data,"cheese").whole,1);
+    assert.equal(find(data,"cheese").portions,0);
+    assert.equal(find(data,"cheese").wastedCents,135);
+    assert.equal(find(data,"basil").wastedCents,45);
+    assert.equal(find(data,"onion").whole,1);
+    assert.equal(portions(data.stock,"patty"),1);
+  }
+});
+
+test("batch accuracy determines usable yield and waste, oldest portions go first and a retry never consumes more",t=>{
+  const {live,stock,buy,open,cook,owner,db}=kitchen(t);
+  buy(cart([tray("tomato",2),pack("tomato",3)]));
+  const {shiftId}=open();
+  const ideal=visualAnswer(batchChallenge(shiftId,"Tomato"));
+  function batch(dy){
+    return {id:randomUUID(),shiftId,type:"kitchen.prep",payload:{ingredient:"tomato",
+      runId:randomUUID(),inputs:ideal.map(p=>p+dy*1024)}};
+  }
+  assert.throws(()=>live.handleCommand(cook,batch(50)),{status:400});
+  assert.equal(find(stock()).whole,3);
+  t.mock.timers.tick(minute);
+  for(const [dy,n] of [[0,5],[13,4],[23,3]]){
+    const command=batch(dy);
+    const result=live.handleCommand(cook,command);
+    assert.equal(result.portions,n);
+    assert.equal(result.trim,5-n);
+    assert.deepEqual(live.handleCommand(cook,{...command,id:randomUUID()}),result);
+    assert.throws(()=>live.handleCommand(owner,{...command,id:randomUUID()}),{status:409});
+  }
+  assert.throws(()=>live.handleCommand(owner,batch(0)),{status:409});
+  assert.equal(find(stock()).wastedCents,60);
+  assert.equal(find(stock()).expiring,2);
+  assert.deepEqual(prepForCourse(db,shiftId,"house",1,1),{preparedUsed:1,prepNeeds:[],ingredientCredits:[25]});
+  assert.equal(find(stock()).expiring,1);
+  t.mock.timers.tick(29*minute);
+  assert.equal(find(stock()).portions,12);
+  assert.equal(find(stock()).wastedCents,85);
+  t.mock.timers.tick(minute);
+  assert.equal(find(stock()).portions,0);
+  assert.equal(find(stock()).wastedCents,325);
+  assert.deepEqual(prepForCourse(db,shiftId,"house",1,1),{preparedUsed:0,prepNeeds:[0],ingredientCredits:[0]});
+});
+
+test("expired hand cuts protect only existing commitments until service ends",t=>{
+  const {live,stock,buy,cook,open,db,hire}=kitchen(t);
+  buy(cart([whole("steak")]));
+  const guest=hire("LastSteak","server");
+  const {shiftId,slice,admit,available}=open();
+  admit();
+  live.handleCommand(cook,slice("steak"));
+  const {partyId}=live.join(guest,shiftId,{kind:"guest",partySize:1});
+  const {quantity}=db.prepare("SELECT quantity FROM party_orders WHERE party_id=?").get(partyId);
+  db.prepare("UPDATE service_shifts SET closes_at=? WHERE id=?").run(Date.now()+91*minute,shiftId);
+  t.mock.timers.tick(90*minute);
+  assert.equal(available("special"),0);
+  assert.equal(portions(stock().stock,"steak"),quantity);
+  assert.equal(stock().meatDates.find(r=>r.protein==="steak").wasted,5-quantity);
+  t.mock.timers.tick(minute);
+  assert.equal(portions(stock().stock,"steak"),0);
+  assert.equal(stock().meatDates.find(r=>r.protein==="steak").wasted,5);
+});
+
+test("upgrading a stocked NPC kitchen seeds missing ingredients without refilling meat",t=>{
+  const {db}=kitchen(t);
+  const {id}=db.prepare("SELECT id FROM restaurants WHERE is_npc=1 AND status='active' AND owner_character_id IS NULL LIMIT 1").get();
+  proteinStock(db,id);
+  takeWhole(db,id,"steak");
+  db.prepare("DELETE FROM ingredient_lots WHERE restaurant_id=?").run(id);
+  db.prepare("UPDATE npc_protein_deliveries SET ingredients_seeded=0 WHERE restaurant_id=?").run(id);
+  for(const data of [proteinStock(db,id),proteinStock(db,id)]){
+    assert.deepEqual(data.pantry.map(r=>r.whole),[4,4,4,4]);
+    assert.equal(data.wholeStock.find(r=>r.protein==="steak").units,2);
+  }
 });

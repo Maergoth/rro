@@ -27,6 +27,8 @@ var page: Control
 var footer: Control
 var note: Label
 var source: Label
+var effects: Panel
+var extra:=0
 var busy:=false
 var result:=""
 
@@ -42,16 +44,17 @@ func open(position_index: int) -> void:
 	if is_instance_valid(page):
 		page.hide()
 		page.queue_free()
-	page=Control.new()
-	UI.place(self,page,Rect2(0,0,666,664))
 	index=posmod(position_index,offers.size())
 	offer=offers[index]
 	item=offer.item
+	extra=178 if item.get("edition") else 0
+	page=Control.new()
+	UI.place(self,page,Rect2(0,-extra*.5,666,664+extra))
 	result=results.get(offer.id,"")
 	var stock: Dictionary=screen.data.content.roleEquipment
 	var accent:=Gear.tint(item,true)
 	var role: String=offer.roleId
-	var background: Panel=screen.panel(page,Rect2(0,0,666,664),INK,42)
+	var background: Panel=screen.panel(page,Rect2(0,0,666,664+extra),INK,42)
 	var frame:=UI.box(INK,accent,42,3)
 	frame.shadow_size=16
 	frame.shadow_color=Color("06274660")
@@ -87,13 +90,14 @@ func open(position_index: int) -> void:
 	var title:=UI.text(page,Rect2(228,153,405,68),item.name,24,accent,810)
 	title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	UI.text(page,Rect2(229,219,405,31),Gear.bonus(item,role),19,WHITE,770)
-	UI.text(page,Rect2(229,251,405,32),"Roles   "+Gear.roles(item,stock),17,MIST,620)
-	var description:=UI.text(page,Rect2(40,291,586,63),item.description,17,WHITE,520)
-	description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	UI.text(page,Rect2(229,251,405,32),"Equippable by all roles" if extra else "Roles   "+Gear.roles(item,stock),17,MIST,620)
+	if not extra:
+		var description:=UI.text(page,Rect2(40,291,586,63),item.description,17,WHITE,520)
+		description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var cost: String=screen.money(offer.monthlyCents)+" / month"
 	if item.kind=="consumable":cost+="    ·    Single boost for your next "+Gear.role(role)+" action"
-	UI.text(page,Rect2(40,357,591,35),cost,17,MIST,620)
-	UI.block(page,Rect2(39,400,588,1),Color("426480"))
+	UI.text(page,Rect2(40,357+extra,591,35),cost,17,MIST,620)
+	UI.block(page,Rect2(39,400+extra,588,1),Color("426480"))
 	display()
 
 func next_open() -> void:
@@ -104,11 +108,18 @@ func next_open() -> void:
 			return
 
 func display() -> void:
+	if extra:
+		if is_instance_valid(effects):
+			effects.hide()
+			effects.queue_free()
+		effects=Gear.effects(page,Rect2(39,293,588,241),item,offer.roleId,screen.data.inventory,true)
+		effects.mouse_filter=MOUSE_FILTER_STOP
+		effects.tooltip_text=Gear.members_tip(item,offer.roleId,screen.data.inventory)
 	if is_instance_valid(footer):
 		footer.hide()
 		footer.queue_free()
 	footer=Control.new()
-	UI.place(page,footer,Rect2(36,413,594,231))
+	UI.place(page,footer,Rect2(36,413+extra,594,231))
 	var price: String=screen.money(offer.priceCents)
 	var sale: String="Limited edition" if item.lootOnly else "Offer price"
 	if offer.discountPercent>0:sale="%d%% off   ·   Usually %s"%[offer.discountPercent,screen.money(offer.listPriceCents)]

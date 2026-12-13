@@ -619,8 +619,9 @@ func refresh_portions(snapshot: Dictionary) -> void:
 	if not is_instance_valid(portion_button):return
 	var units:=0
 	for row in snapshot.get("wholeStock",[]):units+=int(row.units)
-	portion_button.visible=units>0 and snapshot.shift.state=="open" and not snapshot.shift.get("closedTraining",false)
-	portion_button.text="Portion meat  ·  %d"%units
+	for row in snapshot.get("pantry",[]):units+=int(row.whole)
+	portion_button.visible=snapshot.shift.state=="open" and not snapshot.shift.get("closedTraining",false)
+	portion_button.text="Prep ahead  ·  %d"%units if units else "Prep ahead"
 	if is_instance_valid(portion_board):portion_board.refresh(snapshot)
 
 func open_staff(training: bool) -> void:
@@ -674,7 +675,7 @@ func show_shift() -> void:
 	if presence_kind=="employee":
 		portion_button=Button.new()
 		portion_button.name="PortionMeat"
-		portion_button.tooltip_text="Divide a whole cut into five portions for the grill."
+		portion_button.tooltip_text="Slice meat and ingredients before the rush. Check remaining packs and freshness."
 		portion_button.pressed.connect(open_portions)
 		strip.add_child(portion_button)
 		refresh_portions(latest_snapshot)
@@ -817,12 +818,12 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 			wallet_label.text="%s  ·  LV %d  ·  $%.2f"%[person.name,person.level,person.cashCents/100.]
 		guest_orders.acknowledge(command_id,result)
 	if is_instance_valid(activity_window):activity_window.acknowledge(command_id,result)
-	if result.has("thicknesses") and result.has("growth") and is_instance_valid(current_task_panel):
+	if result.has("runId") and result.has("growth") and is_instance_valid(current_task_panel):
 		var growth: Dictionary=result.growth
 		var skill: Dictionary=current_task_panel.primaries.get(growth.node,{})
 		if skill:
 			for key in ["xp","points","rank"]:skill[key]=growth[key]
-		show_status("5 portions added   ·   %d%% accuracy   ·   +%d Mise en Place XP"%[result.accuracy,growth.amount])
+		show_status("%d portions added   ·   %d%% accuracy   ·   "%[result.get("portions",5),result.accuracy]+preload("res://scripts/work_scores.gd").reward(result))
 	if result.has("uses") and is_instance_valid(current_task_panel):
 		current_task_panel.uses=result.uses
 		current_task_panel.last_detail=""
@@ -845,6 +846,7 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 				progress="    ·    +%d %s XP    ·    %d / 100 XP"%[g.amount,node.label,int(g.xp)%100]
 				if g.rankUp:progress+="    ·    +1 skill point"
 		if result.get("carBonus"):progress+="    ·    Car +%d character XP"%result.carBonus
+		if result.get("dutyBonus"):progress+="    ·    Duty +%d character XP"%result.dutyBonus
 		show_status(preload("res://scripts/work_scores.gd").receipt(result)+progress)
 		log_debug("[TASK] Score %d (%s) — %s" % [score, grade, result.get("outcome", "")])
 	elif result.has("message"): show_status(str(result.message))

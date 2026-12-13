@@ -1,6 +1,8 @@
 import { FloorRounds } from "./floor-rounds.js";
 import { Movement,collisionMap } from "./movement.js";
-import {availableMains,drawerStock,proteinFor,wholeStock} from "./protein-stock.js";
+import {availableMains,drawerStock,proteinFor,wholeStock,receive,prepForCourse} from "./protein-stock.js";
+import {pantry,meatDates,prepIngredient} from "./pantry.js";
+import {dutyBonus} from "./duty-xp.js";
 import {portionWhole} from "./protein-prep.js";
 import { takeCut, startPan, leavePan, panScale, panHeat, panFailure, panRotation, type PanFailure } from "./pans.js";
 import { freeBurner, kitchenStatus } from "./burners.js";
@@ -8,7 +10,7 @@ import { districtOverview, marketTerms, regionalMarket } from "./market.js";
 import { checkPremium, regionalTime } from "./regional-time.js";
 import { neighborhood } from "./market-sites.js";
 import { addCovers, cleanupState, clockOut, finishWork, kitchenPenalty, queues, workload } from "./cleanup.js";
-import { gearForAction, spendBoost } from "./gear-stats.js";
+import { editionBonus, gearForAction, spendBoost } from "./gear-stats.js";
 import { regionalEmployees, staffDirectory } from "./staff.js";
 import { restaurantMenu, drawOrder, drawDrink, drinkById } from "./menu.js";
 import {audience,bands,chooseMeal} from "./menu-demand.js";
@@ -26,7 +28,7 @@ import {earnShiftLoot,rollShiftLoot,rewardProgress} from "./shift-loot.js";
 import {payServerTip} from "./server-tips.js";
 import {assessAction,assessVisit,matchPercent,scorecard} from "./work-assessment.js";
 import { recoverService, recoveryStatus } from "./service-recovery.js";
-import { challengeKind, isCleaning, judgeStep, phaseCount, visualChallenge, visualPerks } from "./visual-tasks.js";
+import { batchChallenge, challengeKind, isCleaning, judgeStep, phaseCount, visualChallenge, visualPerks } from "./visual-tasks.js";
 import { accessoryScore, styleRatings } from "./style-shop.js";
 import {activeEvents as eventsAt,worldDate} from "./calendar.js";
 import { catchUp,isOpen } from "./operations.js";
@@ -777,7 +779,7 @@ export class LiveService extends EventEmitter {
     const cached = this.db.prepare("SELECT result_json FROM command_log WHERE character_id = ? AND command_id = ?").get(account.characterId, command.id) as any;
     if (cached) return json(cached.result_json, {});
     if (this.cookingShifts.has(shiftId)) this.expirePans(shiftId,Date.now(),undefined,inputAt);
-    const prepping=command.type==="kitchen.portion" && shift.service_mode==="prep";
+    const prepping=(command.type==="kitchen.portion" || command.type==="kitchen.prep") && shift.service_mode==="prep";
     if(shift.service_mode!=="open" && !prepping && command.type!=="move" && !command.type.startsWith("timer."))
       throw new ApiError(409,"Service is closed. Use Training or the supply closet.");
     if(shift.state==="closing" && ["guest.challenge","guest.reorder"].includes(command.type))throw new ApiError(409,"Service has ended.");
@@ -790,15 +792,25 @@ export class LiveService extends EventEmitter {
     const cookKey=shiftId+":"+account.characterId;
     if(["move","floor.check","task.claim","kitchen.leave"].includes(command.type))this.atGrill.delete(cookKey);
     switch (command.type) {
-      case "kitchen.portion":
-        if(current.kind!=="employee")throw new ApiError(403,"Clock in to prepare whole cuts.");
+      case "kitchen.prep":
+      case "kitchen.portion": {
+        if(current.kind!=="employee")throw new ApiError(403,"Clock in to prepare ingredients.");
         if(shift.state!=="open" || inputAt<Number(shift.opened_at) || inputAt>=Number(shift.closes_at))
           throw new ApiError(409,"Prep is available before opening and during service.");
-        result=portionWhole(this.db,String(shift.restaurant_id),shiftId,account.characterId,payload,inputAt);
+        const prepBonus=editionBonus(this.db,this.registry,account.characterId,current.role_id,"cook",{
+          activityId:"cook-knife-prep",first:true,final:true,controlled:true,success:true,guest:false,
+          rush:Boolean(regionalTime(String(this.db.prepare("SELECT region_id FROM restaurants WHERE id=?")
+            .get(shift.restaurant_id)!.region_id),inputAt).rush),late:0,pressure:0,timing:0,
+        });
+        if(command.type==="kitchen.prep"){
+          receive(this.db,String(shift.restaurant_id),Date.now());
+          result=prepIngredient(this.db,String(shift.restaurant_id),shiftId,account.characterId,payload,inputAt,prepBonus);
+        }else result=portionWhole(this.db,String(shift.restaurant_id),shiftId,account.characterId,payload,inputAt,prepBonus);
         this.atGrill.delete(cookKey);
         this.bump(shiftId);
         this.emitSnapshot(shiftId);
         break;
+      }
       case "timer.wind":
       case "timer.set":
       case "timer.clear":
@@ -924,6 +936,9 @@ export class LiveService extends EventEmitter {
     if(!state.presences.some(p=>p.characterId===characterId && p.kind==="employee"))return state;
     state.proteinDrawer=drawerStock(this.db,String(state.shift.restaurantId));
     state.wholeStock=wholeStock(this.db,String(state.shift.restaurantId));
+    state.meatDates=meatDates(this.db,String(state.shift.restaurantId));
+    state.pantry=pantry(this.db,String(state.shift.restaurantId)).map(row=>({...row,
+      ...(row.whole?{board:batchChallenge(String(state.shift.id),row.label)}:{})}));
     if(state.kitchen.timerSource)state.eggTimer=kitchenTimer(this.db,String(state.shift.id),state.serverTime);
     state.restedXp=restedXp(this.db,characterId);
     state.restedClaimed=restedClaimed(this.db,characterId,String(state.shift.id));
@@ -974,13 +989,19 @@ export class LiveService extends EventEmitter {
   private advanceReorder(task:any, context:Record<string,unknown>) {
     const {service_shift_id:shift,party_id:party} = task;
     switch (context.reorderStage) {
-      case "call":
-        this.createTask(shift,"cook-knife-prep",party,null,nextOrderStep(context,"prep"),96);
+      case "call": {
+        const batch=prepForCourse(this.db,shift,context.menuId,1,Number(context.quantity));
+        const prep={...nextOrderStep(context,"prep"),...batch};
+        if(batch.prepNeeds.length)this.createTask(shift,"cook-knife-prep",party,null,prep,96);
+        else this.advanceReorder(task,prep);
         break;
+      }
       case "prep":
         for (let plate=1;plate<=Number(context.quantity);plate++) {
           this.createTask(shift,"cook-heat-control",party,null,{
             ...nextOrderStep(context,"cook"),plate,orderCents:context.unitCents,
+            ingredientCents:(context.ingredientCredits as number[]|undefined)?.[plate-1]??0,
+            preparedUsed:context.preparedUsed,
           },96);
         }
         break;
@@ -1080,7 +1101,7 @@ export class LiveService extends EventEmitter {
   private publicTask(row: any): Record<string, unknown> {
     const activity = this.registry.activityById.get(row.activity_id);
     const stored = this.ticketContext(row);
-    const { visualSenseRank, visualStartedAt, visualSafety, visualPourMs, visualScrubRank, proteinCostCents, thicknessPct, ...context } = stored;
+    const { visualSenseRank, visualStartedAt, visualSafety, visualPourMs, visualScrubRank, proteinCostCents, ingredientCredits, ingredientCents, thicknessPct, ...context } = stored;
     const kind=challengeKind(row);
     const cleaning=isCleaning(kind);
     return {
@@ -1146,7 +1167,7 @@ export class LiveService extends EventEmitter {
       return {handoff:"Next course · Cook"};
     if (context.reorderStage) {
       const stage = String(context.reorderStage);
-      const next = {call:"Prep next",prep:"Grill next",cook:"Chef next",inspect:"Server next",deliver:"Order delivered"};
+      const next = {call:"Cook next",prep:"Grill next",cook:"Chef next",inspect:"Server next",deliver:"Order delivered"};
       if (stage==="cook" && this.db.prepare(`SELECT 1 FROM service_tasks WHERE party_id=? AND id<>?
         AND state IN ('open','claimed') AND json_extract(context_json,'$.reorderStage')='cook'`).get(task.party_id,task.id))
         return {handoff:"Other plate pending"};
@@ -1296,7 +1317,7 @@ export class LiveService extends EventEmitter {
     const attributeValues=characterAttributes(this.db,account.characterId);
     const ability=training(this.db,this.registry,account.characterId,attributeValues).roles.find(r=>r.id===task.owner_role_id);
     const rolePenalty=offRole?(ability?.cover??18):0;
-    const gear = gearForAction(this.db, this.registry, account.characterId, task.owner_role_id,shiftId);
+    const gear = gearForAction(this.db, this.registry, account.characterId, task.owner_role_id,shiftId,current.role_id);
     for (const [stat,value] of Object.entries(styleRatings(this.db,account.characterId)))gear.stats[stat]=(gear.stats[stat]??0)+value;
     const taskRole = this.registry.roleById.get(task.owner_role_id);
     const attributeBonus = taskRole ? scoreAttributes(taskRole, attributeValues, gear.stats) : 0;
@@ -1327,10 +1348,15 @@ export class LiveService extends EventEmitter {
       +Math.min(latePenalty,ability.late)+Math.min(Math.max(0,-timing),ability.miss+(context.ability==="steady-heat"?22:0)):0;
     const accessoryBonus=accessoryScore(this.db,account.characterId,!!task.party_id,actionIndex===0);
     const pressure=kitchenPenalty(this.db,shiftId,task.owner_role_id);
+    const edition=failure?0:editionBonus(this.db,this.registry,account.characterId,current.role_id,task.owner_role_id,{
+      activityId:task.activity_id,first:task.phase_index===0,final:finalPhase,controlled:actionIndex===0,success:!!step?.success,
+      guest:!!task.party_id,rush:!!context.rush,late:latePenalty-(ability?.late??0),pressure,
+      timing:timing+(ability?(ability.miss+(context.ability==="steady-heat"?22:0)):0),
+    });
     // The previous neutral stat adjustment of −1 is in the action base now.
     const focusBonus=context.rush===false && task.party_id && step?.success && actionIndex===0 && now<=task.due_at ? 2 : 0;
     const score = failure ? 5 : Math.max(5, Math.min(100, (actionIndex === 0 ? 87 : 42) + timing + attributeBonus + furnitureModifier + accessoryBonus + focusBonus
-      + proficiency - latePenalty - rolePenalty - pressure));
+      + proficiency + edition - latePenalty - rolePenalty - pressure));
     const history = json<any[]>(task.history_json, []);
     history.push({
       phaseId: phase.id,
@@ -1343,7 +1369,7 @@ export class LiveService extends EventEmitter {
       ...(step ? { visual: step } : {}),
       attributeBonus, gearStats: gear.stats,
       furnitureModifier,
-      proficiency,rolePenalty,accessoryBonus,pressure,focusBonus,
+      proficiency,rolePenalty,accessoryBonus,pressure,focusBonus,edition,
       controlled: !failure && actionIndex === 0,
       rivalry: rivalryAction ? {
         challengeId: activeRivalry?.challengeId,
@@ -1359,7 +1385,7 @@ export class LiveService extends EventEmitter {
     const assessment=assessAction(this.db,task,account.characterId,context,history,challengeKind(task),match);
     history[history.length-1].assessment=assessment;
     let growth:ReturnType<typeof earn>|undefined;
-    let carBonus=0;
+    let rewards:Record<string,number>={};
     if (finalPhase && activeRivalry) {
       const scores = history.map((entry) => Number(entry.score)).filter((score) => Number.isFinite(score));
       const controlledActions = history.filter((entry) => entry.controlled === true).length;
@@ -1381,7 +1407,7 @@ export class LiveService extends EventEmitter {
         action_count = action_count + 1, context_json = ?, history_json = ?, updated_at = ?, completed_at = ? WHERE id = ?`)
         .run(finalPhase ? "completed" : "claimed", finalPhase ? task.phase_index : task.phase_index + 1, account.characterId, score, JSON.stringify({ ...context, offRole, rolePenalty }), JSON.stringify(history), now, finalPhase ? now : null, task.id);
       if (turnPan && !finalPhase && (failure || !attended)) this.unclaim(shiftId,account.characterId,task.id);
-      if (finalPhase) carBonus=this.finishTask({ ...task, context_json: JSON.stringify(context), history_json: JSON.stringify(history) }, activity, failure ? null : account.characterId, Math.round((task.score_total + score) / (task.action_count + 1)), actionIndex > 0,now);
+      if (finalPhase) rewards=this.finishTask({ ...task, context_json: JSON.stringify(context), history_json: JSON.stringify(history) }, activity, failure ? null : account.characterId, Math.round((task.score_total + score) / (task.action_count + 1)), actionIndex > 0,now);
       if(finalPhase && !failure){
         growth=earn(this.db,account.characterId,task.activity_id,!!task.party_id);
         resolvePerk(this.db,task,account.characterId);
@@ -1410,11 +1436,11 @@ export class LiveService extends EventEmitter {
       ...(finalPhase?this.handoff(task,context):{}),
       ...(finalPhase && task.party_id ? {guestResult:this.guestResult(task,context)} : {}),
       ...(growth ? {growth} : {}),
-      ...(carBonus ? {carBonus} : {}),
+      ...rewards,
       nextPhaseIndex: finalPhase ? null : task.phase_index + 1,
       attributeBonus, gearStats: gear.stats,
       furnitureModifier,
-      proficiency,rolePenalty,accessoryBonus,focusBonus,
+      proficiency,rolePenalty,accessoryBonus,focusBonus,edition,
       rivalry: rivalryAction ? {
         challengeId: activeRivalry?.challengeId,
         dimension: activeRivalry?.dimension,
@@ -1645,8 +1671,8 @@ export class LiveService extends EventEmitter {
     };
   }
 
-  private finishTask(task: any, activity: any, characterId: string | null, score: number, risky: boolean, at=Date.now()): number {
-    let carBonus=0;
+  private finishTask(task: any, activity: any, characterId: string | null, score: number, risky: boolean, at=Date.now()): Record<string,number> {
+    const rewards:Record<string,number>={};
     const dimension = DIMENSION_BY_ROLE[task.owner_role_id] ?? "service";
     const context = json<Record<string, unknown>>(task.context_json, {});
     if(task.activity_id==="server-delivery-seat-match" && task.party_id && !context.guestChallenge){
@@ -1691,8 +1717,11 @@ export class LiveService extends EventEmitter {
         +(rivalryResolution?.bonusCashCents??0);
       this.db.prepare("UPDATE role_progress SET xp = xp + ?, tasks_completed = tasks_completed + 1, level = MIN(50, 1 + CAST((xp + ?) / 500 AS INTEGER)) WHERE character_id = ? AND role_id = ?")
         .run(xp, xp, characterId, task.owner_role_id);
-      carBonus=commuteBonus(this.db,task.service_shift_id,characterId,xp,at);
-      const personalXp=xp+carBonus+useRestedXp(this.db,characterId,baseXp);
+      const carBonus=commuteBonus(this.db,task.service_shift_id,characterId,xp,at);
+      if(carBonus)rewards.carBonus=carBonus;
+      rewards.dutyBonus=task.service_shift_id?dutyBonus(this.db,task.service_shift_id,characterId,task.owner_role_id,baseXp):0;
+      const personalXp=xp+carBonus+rewards.dutyBonus+useRestedXp(this.db,characterId,baseXp);
+      rewards.personalXp=personalXp;
       this.db.prepare(`UPDATE characters SET
         xp=xp+?,level=MIN(100,1+CAST((xp+?)/1000 AS INTEGER)),cash_cents=cash_cents+? WHERE id=?`)
         .run(personalXp, personalXp, cashReward, characterId);
@@ -1701,7 +1730,7 @@ export class LiveService extends EventEmitter {
       this.db.prepare("UPDATE incidents SET state = 'resolved', resolved_at = ? WHERE id = ?").run(Date.now(), task.incident_id);
       this.db.prepare("UPDATE restaurants SET sanitation = MIN(100, sanitation + 1) WHERE id = (SELECT restaurant_id FROM service_shifts WHERE id = ?)").run(task.service_shift_id);
     }
-    return carBonus;
+    return rewards;
   }
 
   private advanceParty(partyId: string, completedActivityId: string, completed:Record<string,unknown>={}): void {
@@ -1738,9 +1767,15 @@ export class LiveService extends EventEmitter {
         const call = callDetails(this.db,{...party,service_phase:next},details.menuId,1);
         this.createTask(party.service_shift_id,"server-seat-order",partyId,null,call,110);
       }
-      if(next==="cook-heat-control"){
+      if(next==="cook-knife-prep"){
+        const batch=prepForCourse(this.db,party.service_shift_id,details.menuId,course,details.quantity);
+        if(batch.prepNeeds.length)this.createTask(party.service_shift_id,next,partyId,null,{...details,...batch});
+        else this.advanceParty(partyId,next,{...details,...batch});
+      }else if(next==="cook-heat-control"){
         for(let plate=1;plate<=details.quantity;plate++)
           this.createTask(party.service_shift_id,next,partyId,null,{...details,plate,
+            ingredientCents:(completed.ingredientCredits as number[]|undefined)?.[plate-1]??0,
+            preparedUsed:completed.preparedUsed,
             orderCents:course>1?0:Math.max(plate===1?0:800,Number(order?.order_cents??0))});
       }else this.createTask(party.service_shift_id, next, partyId, null, details, next===BEVERAGE?115:undefined);
     } else {
@@ -2374,10 +2409,10 @@ export class LiveService extends EventEmitter {
     // included in an actual supply charge. Unserved waste stays a cost.
     const prepaid=this.db.prepare(`SELECT
       COALESCE(SUM(CASE WHEN json_extract(t.context_json,'$.orderCents')>0
-        THEN json_extract(t.context_json,'$.proteinCostCents') END),0) extras,
+        THEN COALESCE(json_extract(t.context_json,'$.proteinCostCents'),0)+COALESCE(json_extract(t.context_json,'$.ingredientCents'),0) END),0) extras,
       COALESCE(SUM(CASE WHEN COALESCE(json_extract(t.context_json,'$.orderCents'),0)=0
         AND p.departed_at IS NOT NULL AND json_extract(t.context_json,'$.guestChallenge') IS NULL
-        THEN json_extract(t.context_json,'$.proteinCostCents') END),0) regular
+        THEN COALESCE(json_extract(t.context_json,'$.proteinCostCents'),0)+COALESCE(json_extract(t.context_json,'$.ingredientCents'),0) END),0) regular
       FROM service_tasks t JOIN parties p ON p.id=t.party_id
       WHERE t.service_shift_id=? AND t.state='completed' AND t.activity_id='cook-heat-control'`).get(shiftId)!;
     orders.supplies=Math.max(0,orders.supplies-Number(prepaid.extras));

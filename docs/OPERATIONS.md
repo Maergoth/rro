@@ -58,9 +58,11 @@ The 13 pins are city anchors within broader gameplay regions. They represent Bal
 | Personal cars | First-hour XP | First-hour XP, route access and travel time | Monthly per car |
 | House fleet | Appearance | Route access and travel time | 1% of list price monthly per vehicle |
 | Signs and fixed displays | Delivery quote bonus | — | 1% of list price monthly per item |
-| Personal gear and shared work tools | Appearance is separate | Duty-specific modifiers | Monthly 2% of list price prorated by ownership, 1% for denim |
+| Personal gear and shared work tools | Appearance is separate | Stat ratings and bonuses on matching tasks | Monthly 2% of list price prorated by ownership, 1% for denim |
 
 [ratings.ts](../apps/server/src/ratings.ts) is shared with the catalog tools. Keep the zero-to-ten comparison fields simple. Read underlying values at the appropriate gameplay event. A $9 click pen costs $0.18 for a full month or $0.09 for half a month, however many orders the worker takes. [Ownership changes](../apps/server/src/personal-upkeep.ts) determine the final bill.
+
+**Verify limited editions.** Run `node --test tests/gear-editions.test.mjs tests/world-shop.test.mjs` after building. The World shop cycles through 35 pieces in 35 New York dates. Every fifth offer is an orange item with three copies. The other offers each have ten purple copies. Check that two distinct purple pieces from one set activate both effects. A third or fourth piece adds its rating only. An orange item works on its own. Cover another station and check the task’s `edition` score against its activity tags. Spares incur upkeep and never add another effect.
 
 For a personal delivery, split the quoted gross 70% to the driver and 30% to the venue. A $27 lunch pays $18.90 and $8.10 respectively. Choosing another eligible car for that trip leaves the split unchanged. [Personal vehicle upkeep](CAREER.md#choose-a-car-and-gear) is billed monthly. Signs and fixed displays can add up to 35% to the quote. Parked cars leave it unchanged. A dispatched vehicle keeps its bay. A house fleet delivery credits the venue with the entire quote. Bill each purchased fleet vehicle, sign, display and cleaning tool at 1% of list price per month, prorated for time owned.
 

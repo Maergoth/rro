@@ -3,6 +3,7 @@ import type {ContentRegistry} from "./content.js";
 import {newId,transaction} from "./database.js";
 import {getInventoryState,grantShiftLoot,MAX_LOOT_QUANTITY} from "./inventory-service.js";
 import {serverTips} from "./server-tips.js";
+import {editionPreview} from "./gear-stats.js";
 import {ApiError,type AuthenticatedAccount,type Database,type RoleEquipmentDefinition} from "./types.js";
 
 const HOUR=3600000;
@@ -74,7 +75,13 @@ export function rollShiftLoot(db:Database,reg:ContentRegistry,shift:string,onlyW
     const full=new Set(db.prepare("SELECT item_id FROM character_inventory WHERE character_id=? AND quantity>=?")
       .all(id,MAX_LOOT_QUANTITY).map(row=>row.item_id));
     const available=reg.content.roleEquipment.items.filter(item=>!item.restaurantOnly && !full.has(item.id));
-    const pool=available.filter(item=>item.requiredRoleLevel<=level && item.allowedRoleIds.includes(role));
+    const eligible=available.filter(item=>item.requiredRoleLevel<=level && item.allowedRoleIds.includes(role));
+    // Let players pursue one set by working its duty. If every piece of a
+    // rarity is at the spare cap, the grade can still pay out another theme.
+    const pool=eligible.filter(item=>!item.edition || item.edition.roleId===role);
+    for(const rarity of ["purple","orange"]){
+      if(!pool.some(item=>item.rarity===rarity))pool.push(...eligible.filter(item=>item.rarity===rarity));
+    }
     // A completely full stack of every blue item in this duty should
     // still leave the worker a usable blue option in another duty.
     if(!pool.some(item=>item.rarity==="blue"))
@@ -96,6 +103,8 @@ export function rollShiftLoot(db:Database,reg:ContentRegistry,shift:string,onlyW
 export function lootOffers(db:Database,reg:ContentRegistry,worker:string) {
   const rows=db.prepare(`SELECT l.*,COALESCE(i.quantity,0) owned FROM shift_loot l LEFT JOIN character_inventory i
     ON i.character_id=l.character_id AND l.item_id=i.item_id WHERE l.character_id=? AND l.state='open' ORDER BY l.hour`).all(worker);
+  if(!rows.length)return [];
+  const preview=editionPreview(db,reg,worker);
   return rows.flatMap(row=>{
     const item=reg.roleEquipmentById.get(String(row.item_id));
     if(!item || item.restaurantOnly)return [];
@@ -104,7 +113,7 @@ export function lootOffers(db:Database,reg:ContentRegistry,worker:string) {
     const details=row.details_json==="{}" ?
       {hours:0,quality:0,tables:0,tipCents:0,basis:"quality",...gradeChances(0)} :
       JSON.parse(String(row.details_json));
-    return [{id:row.offer_id,shiftId:row.shift_id,roleId:row.role_id,item,hour,kind:hour?"hourly":"discount",
+    return [{id:row.offer_id,shiftId:row.shift_id,roleId:row.role_id,item:preview(item),hour,kind:hour?"hourly":"discount",
       ownedQuantity:row.owned,priceCents:row.price_cents,listPriceCents:item.priceCents,discountPercent:row.discount_percent,
       monthlyCents:item.monthlyCents??0,...details}];
   });

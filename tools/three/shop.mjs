@@ -18,7 +18,10 @@ for (const item of catalog) {
   item.roleStats=gearStats(item,roles);
   item.monthlyCents=itemMonthlyCents(item.priceCents);
   const m = models.find(m => m.id===item.artId && m.key.startsWith("I"));
-  assert.ok(m && (item.kind!=="equipment" || m.mounts.length),item.id);
+  if(item.edition?.slotLabel==="Keepsake"){
+    assert.equal(m?.key,"I008",item.id);
+    assert.ok(fs.readFileSync("artwork/3d/outfit_gear.gd","utf8").includes(`const BELT_TIN="${item.artId}"`));
+  }else assert.ok(m && (item.kind!=="equipment" || m.mounts?.length),item.id);
   assert.ok(fs.existsSync("apps/client-godot/assets/items/"+item.iconId.replaceAll(".","-")+".png"),item.iconId);
 }
 const target = "artwork/3d/shop.json";

@@ -3,20 +3,23 @@ import type {ContentRegistry} from "./content.js";
 import {transaction} from "./database.js";
 import {getInventoryState,grantShiftLoot} from "./inventory-service.js";
 import {assertOffClock} from "./style-shop.js";
+import {editionPreview} from "./gear-stats.js";
 import {ApiError,type AuthenticatedAccount,type Database,type RoleEquipmentDefinition} from "./types.js";
 
-// Every exclusive appears once per cycle. Alternate grades, offsetting
-// orange by half a roster so consecutive days serve different roles.
+// Cycle seven themes and five offers independently. Each role sees its
+// four set pieces and one standalone orange exactly once every 35 days.
 function featuredItem(reg:ContentRegistry,day:number) {
-  const stock=(rarity:"purple"|"orange")=>reg.content.roleEquipment.items
-    .filter(item=>!item.restaurantOnly && item.lootOnly && item.rarity===rarity)
-    .sort((a,b)=>a.allowedRoleIds[0]!.localeCompare(b.allowedRoleIds[0]!) || a.id.localeCompare(b.id));
-  const purple=stock("purple"),orange=stock("orange"),cycle:RoleEquipmentDefinition[]=[];
-  for(let i=0;i<Math.max(purple.length,orange.length);i++) {
-    if(i<purple.length)cycle.push(purple[i]!);
-    if(i<orange.length)cycle.push(orange[(i+Math.floor(orange.length/2))%orange.length]!);
+  const themes=new Map<string,RoleEquipmentDefinition[]>();
+  for(const item of reg.content.roleEquipment.items){
+    if(item.restaurantOnly || !item.edition)continue;
+    const role=item.edition.roleId;
+    if(!themes.has(role))themes.set(role,[]);
+    themes.get(role)!.push(item);
   }
-  return cycle[day%cycle.length];
+  const role=[...themes.keys()].sort()[day%themes.size];
+  if(!role)return;
+  const items=themes.get(role)!.sort((a,b)=>Number(a.rarity==="orange")-Number(b.rarity==="orange") || a.id.localeCompare(b.id));
+  return items[day%items.length];
 }
 
 // Pin one quote per civil day across restarts and catalog reorderings.
@@ -38,7 +41,7 @@ function offer(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,day:
   const item=reg.roleEquipmentById.get(String(row.item_id));
   if(!item?.lootOnly || item.restaurantOnly)return null;
   const limit=Number(row.stock_limit);
-  return {id:"world-"+dateLabel(day)+"-"+item.id,item,roleId:item.allowedRoleIds[0]!,
+  return {id:"world-"+dateLabel(day)+"-"+item.id,item:editionPreview(db,reg,account.characterId)(item),roleId:item.edition!.roleId,
     priceCents:Number(row.price_cents),monthlyCents:item.monthlyCents??0,
     remaining:limit-Number(row.sold),limit,endsAt:midnight(day+1),serverTime,
     purchased:Boolean(row.purchased),ownedQuantity:Number(row.owned)};

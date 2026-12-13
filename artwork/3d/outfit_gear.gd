@@ -2,6 +2,7 @@ extends RefCounted
 ## Translate approved role item IDs into skinned replacements or rigid anchors.
 const Library=preload("res://library.gd")
 const Motion=preload("res://motion.gd")
+const BELT_TIN="manager-morale-candy-tin"
 var library
 var ids:={}
 
@@ -24,6 +25,9 @@ func fit(body, kit: Array) -> void:
 	for link in rig.get_children():
 		if link is BoneAttachment3D and link.name.begins_with("Equip_"):link.free()
 	for item in kit:
+		if item==BELT_TIN:
+			_mount_keepsake(body)
+			continue
 		var key: String=ids.get(item,"")
 		if key in ["","I001","I002","I019"]:continue
 		library.attach(body,key)
@@ -47,3 +51,20 @@ func fit(body, kit: Array) -> void:
 					delta=Transform3D(basis,palm-basis*Vector3(sign_x*.202,.85,.1015))
 				else:delta=Transform3D(basis,palm-basis*Motion.palm(sign_x))
 			piece.transform=rest.affine_inverse()*delta*rest*piece.transform
+
+# The keepsake uses the existing tin model. Its original is an inventory
+# prop, so mount a reduced copy at the belt without changing the source GLB.
+func _mount_keepsake(body) -> void:
+	var link:=BoneAttachment3D.new()
+	link.name="Equip_I008_Pelvis"
+	body.rig.add_child(link)
+	link.bone_name="Pelvis"
+	# A paused preview can swap equipment between skeleton updates.
+	link.transform=body.rig.get_bone_global_pose(body.rig.find_bone("Pelvis"))
+	var tin: Node3D=library.instantiate("I008")
+	link.add_child(tin)
+	var apron: bool=body.active.has("wrap") or body.active.has("waist")
+	var center:=Vector3(.104,.999,.148 if apron else .113)
+	var basis:=Basis(Vector3.UP,.37)*Basis(Vector3.RIGHT,PI/2.)*Basis.from_scale(Vector3(.28,.18,.26))
+	var rest: Transform3D=body.rests.Pelvis
+	tin.transform=rest.affine_inverse()*Transform3D(basis,center-basis*Vector3(.036,.071,-.033))

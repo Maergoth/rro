@@ -462,10 +462,13 @@ func display_step() -> void:
 	if pan_tip.visible:update_burners()
 	effect.text=challenge.assist
 	if last_seen.rivalry:effect.text="Rival challenge   ·   "+effect.text
-	if phase==0:result.text="Complete the ticket for +%d XP."%(20 if last_seen.partyId else 10)
-	if phase==0 and last_seen.context.get("cleanup"):result.text=CLEANUP[last_seen.context.cleanup]+"    ·    +10 XP"
+	if phase==0:result.text="Complete the ticket for +%d skill XP."%(20 if last_seen.partyId else 10)
+	if phase==0 and last_seen.context.get("cleanup"):result.text=CLEANUP[last_seen.context.cleanup]+"    ·    +10 skill XP"
 	if phase==0 and last_seen.context.get("orderCents"):
 		result.text="Finish on time with no misses and average 70+ to earn the sale."
+	if phase==0 and last_seen.ownerRoleId==game.current_role_id:result.text+="    ·    +10% character XP"
+	if phase==0 and last_seen.context.get("preparedUsed"):
+		result.text+="\nPrep crew supplied %d ingredient portions for this order."%last_seen.context.preparedUsed
 	risk.visible=phase_actions.size()>1 and challenge.kind not in ["scrub","spill"]
 	if challenge.kind in ["scrub","spill"]:wash_status()
 	risky=false
@@ -553,7 +556,7 @@ func acknowledge(id: String, data: Dictionary) -> void:
 		release.text="Back to floor"
 		countdown.text=""
 		risk.hide()
-		effect.text="Ticket complete" + ("    ·    +%d XP"%data.growth.amount if data.get("growth") else "")
+		effect.text=Scores.reward(data) if data.has("personalXp") else "Ticket complete"
 		if data.get("handoff"):
 			var table: String=game.current_task_panel.table_names.get(last_seen.partyId,"Table")
 			effect.text+="    ·    "+table+"   /   "+data.handoff

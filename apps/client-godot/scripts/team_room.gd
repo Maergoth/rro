@@ -27,6 +27,7 @@ var open_button: Button
 var menu_button: Button
 var leaving:=false
 var duty_buttons: Dictionary={}
+var duty_bonus: Label
 var plain_house: String=""
 var titleholder:=false
 var returning_from_shop:=false
@@ -140,7 +141,7 @@ func draw_solo() -> void:
 	choose_duty(700,105,titleholder)
 	var left=ui.panel(roster,Rect2(43,112,630,496),PALE,36)
 	ui.label(left,Rect2(37,24,555,60),ui.data.character.training.classLabel,28,BLUE,820)
-	paragraph(left,37,107,541,"Your class reflects your skills. Choose a different job to learn it on shift. Trained specialists have an advantage. Covering another station costs extra until you train.")
+	paragraph(left,37,107,541,"Your class reflects your skills. Choose a job for this shift. You can still cover other stations, and cross-training reduces the score penalty for doing so.")
 	forecast=ui.label(left,Rect2(37,259,554,133),"",18,GREEN,760)
 	refresh_forecast()
 	hours.visible=titleholder
@@ -255,11 +256,16 @@ func role_name(id: String) -> String:
 func choose_duty(x: int,y: int,desk: bool) -> void:
 	var i:=0
 	duty_buttons.clear()
+	duty_bonus=ui.label(roster,Rect2(x+10,y-10,588,35),"+10% character XP for completing "+role_name(role)+" tasks",18,GREEN,780,HORIZONTAL_ALIGNMENT_CENTER)
+	duty_bonus.tooltip_text="Your clock-in job sets the bonus. Covering other stations still earns regular XP."
+	duty_bonus.mouse_filter=Control.MOUSE_FILTER_STOP
 	for r in roles:
 		if r.id=="owner" and not desk:continue
 		var text: String=r.label+("     ·     "+str(r.branch) if r.branch else "")
-		var b=ui.button(roster,Rect2(x+10,y+3+i*64,588,55),text,choose.bind(r.id),TEAL if r.id==role else PALE,BLUE,18)
-		b.tooltip_text="Covering the Owner shift leaves financial control with the restaurant owner." if r.id=="owner" else "Take this duty to avoid losing %d points when doing its tasks."%r.cover
+		var b=ui.button(roster,Rect2(x+10,y+30+i*61,588,53),text,choose.bind(r.id),TEAL if r.id==role else PALE,BLUE,18)
+		b.tooltip_text="Clock in as "+r.label+" to earn 10% more character XP on this job’s tasks."
+		if r.id=="owner":b.tooltip_text+="\nFinancial control stays with the restaurant owner."
+		elif r.cover>0:b.tooltip_text+="\nCovering this station from another job costs %d quality points."%r.cover
 		duty_buttons[r.id]=b
 		i+=1
 

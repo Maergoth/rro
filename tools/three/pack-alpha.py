@@ -158,6 +158,10 @@ dining table from the first drill until Back to shift. No drill fees.
 Pass a station drill or every step of a menu exercise to refill rested
 XP once per shift. Double your next 1,000 base character XP from live
 tickets. Unused rested XP carries over. Skill XP is unchanged.
+Choose your job at clock-in for 10% more character XP on that work.
+Covering another job earns regular XP. Skill XP follows the action.
+Match two different purple pieces from one four-piece set. Orange works
+alone. Both effects follow the activity, even when covering a teammate.
 Hours are whole hours of real time. Click or Tab to preview a ticket.
 Choose Cover to see other roles' open work. My role only hides it again.
 Only Start activity or Start cover takes it. Activate perks before step one.
@@ -194,9 +198,13 @@ Ready portions with Whole cuts in one order. The first arrives immediately.
 Later orders take 24 hours with free shipping, four hours for $15, or one
 hour for $35. Five ready portions of one type cover all five thicknesses.
 Whole cuts save 20%. Before opening or during service, any employee can
-choose Portion meat beside Closet. Follow the guides from left to right,
+choose Prep ahead, then Portion meat. Follow the guides from left to right,
 swiping all the way across each. The fourth swipe stocks five portions and
-earns 10 Mise en Place XP. Only prepared pieces count toward available meals.
+earns 10 Mise en Place XP. Hand-cut meat lasts 90 minutes.
+Under Ingredients, three swipes make 3 to 5 portions per pack. Five saves
+20% over ready trays. Four breaks even. The kitchen uses the oldest first
+and skips slicing for stocked ingredients. Unopened packs keep. Prepared
+basil lasts 20 minutes, tomato 30, onion 45 and cheese 60, even offline.
 Choose a pile in the protein drawer before Start grilling. Each shows the
 thickness and count. Starting a pan takes one portion. Read the requested
 finish and standard time. Thicker cuts take longer and thinner ones cook faster.
@@ -242,9 +250,9 @@ with zipfile.ZipFile(dest) as archive:
     assert archive.testzip() is None
     assert sum(s.endswith(".ogg") for s in archive.namelist())==25
     for feature in ["shift-loot","character-checkout","movement","commute-xp","world-shop","server-tips",
-                    "protein-stock","protein-prep","portions","rested-xp","practice-grill","egg-timer","shift-prep"]:
+                    "pantry","duty-xp","gear-stats","protein-stock","protein-prep","portions","rested-xp","practice-grill","egg-timer","shift-prep"]:
         assert base+"dist/server/"+feature+".js" in archive.namelist()
-    for screen in ["portion_board","portion_surface","protein_orders"]:
+    for screen in ["pantry_board","portion_board","portion_surface","protein_orders"]:
         assert base+"apps/client-godot/scripts/"+screen+".gd" in archive.namelist()
     assert sum(s.endswith(".bin") for s in archive.namelist())>930
 digest=hashlib.sha256(dest.read_bytes()).hexdigest()

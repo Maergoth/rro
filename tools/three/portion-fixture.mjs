@@ -70,6 +70,9 @@ try{
   assert.equal(result.protein,"steak");
   assert.deepEqual(result.thicknesses,[-12,12,0,6,-6]);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM protein_prep_runs WHERE character_id=?").get(id).n,1);
+  const veg=db.prepare("SELECT result_json FROM ingredient_prep_runs WHERE character_id=?").get(id);
+  assert.equal(JSON.parse(veg.result_json).portions,5);
+  assert.equal(JSON.parse(veg.result_json).dutyBonus,1);
   assert.equal(packages(),before-1);
   assert.equal(JSON.parse(pan.payload_json).taskId,taskId);
   assert.equal(JSON.parse(pan.result_json).portion.thicknessPct,-12);

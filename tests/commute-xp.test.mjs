@@ -39,8 +39,8 @@ function setup(t) {
     assert.ok(result.completed);
     const after=pay(), base=after.roleXp-before.roleXp;
     assert.ok(base>0);
-    assert.equal(after.xp-before.xp,base+(result.carBonus??0));
-    return {base,bonus:result.carBonus??0};
+    assert.equal(after.xp-before.xp,base+(result.carBonus??0)+result.dutyBonus);
+    return {base,bonus:result.carBonus??0,duty:result.dutyBonus};
   }
   return {db,live,id,account,shift,join,select,pay,complete};
 }
@@ -53,12 +53,14 @@ test("car XP starts on the worker's first clock-in, carries fractions and expire
   assert.deepEqual(join().carXp,receipt);
   db.prepare("UPDATE characters SET xp=995 WHERE id=?").run(id);
   const first=complete();
+  assert.equal(first.duty,Math.floor(first.base/10));
   assert.equal(first.bonus,Math.floor(first.base*.08));
   assert.equal(pay().level,2);
   t.mock.timers.tick(HOUR-1);
   select("vesper-wedge-supercar-00");
   assert.deepEqual(join("manager").carXp,receipt);
   const second=complete();
+  assert.equal(second.duty,0,"a Manager covering a Server ticket keeps commute XP only");
   assert.equal(first.bonus+second.bonus,Math.floor((first.base+second.base)*8/100));
   const before=db.prepare("SELECT remainder FROM shift_commutes WHERE shift_id=? AND character_id=?").get(shift,id).remainder;
   assert.equal(before,((first.base+second.base)*8)%100);

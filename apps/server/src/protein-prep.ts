@@ -1,6 +1,6 @@
 import { transaction } from "./database.js";
-import { earn } from "./mastery.js";
 import { takeWhole } from "./protein-stock.js";
+import { meatLifeMinutes,prepRewards } from "./pantry.js";
 import { ApiError, type Database } from "./types.js";
 
 // Board width is 1000. Each guide is one 200-unit portion from the
@@ -38,7 +38,7 @@ export function portionCuts(input:unknown){
   return {thicknesses:fits.get(0)!.widths,accuracy:Math.round(100*(1-miss/(16*90)))};
 }
 
-export function portionWhole(db:Database,house:string,shift:string,worker:string,payload:Record<string,unknown>,at:number){
+export function portionWhole(db:Database,house:string,shift:string,worker:string,payload:Record<string,unknown>,at:number,edition=0){
   const {protein,runId,inputs}=payload;
   if(typeof runId!=="string" || !runId.trim() || runId.length>100 ||
     (protein!=="steak" && protein!=="patty" && protein!=="medallion"))
@@ -52,12 +52,13 @@ export function portionWhole(db:Database,house:string,shift:string,worker:string
       return JSON.parse(String(receipt.result_json)) as Record<string,unknown>;
     }
     const lot=takeWhole(db,house,protein);
-    const add=db.prepare(`INSERT INTO protein_lots(restaurant_id,order_id,protein,thickness,portions,unit_cents)
-      VALUES(?,?,?,?,?,?)`);
+    const expiresAt=at+meatLifeMinutes*60000;
+    const add=db.prepare(`INSERT INTO protein_lots(restaurant_id,order_id,protein,thickness,portions,unit_cents,expires_at)
+      VALUES(?,?,?,?,?,?,?)`);
     for(const thickness of new Set(cuts.thicknesses)){
-      add.run(house,lot.orderId||null,protein,thickness,cuts.thicknesses.filter(t=>t===thickness).length,lot.unitCents);
+      add.run(house,lot.orderId||null,protein,thickness,cuts.thicknesses.filter(t=>t===thickness).length,lot.unitCents,expiresAt);
     }
-    const result={runId,protein,...cuts,growth:earn(db,worker,"cook-knife-prep",false)};
+    const result={runId,protein,...cuts,expiresAt,...prepRewards(db,shift,worker,cuts.accuracy,edition)};
     db.prepare(`INSERT INTO protein_prep_runs(id,restaurant_id,shift_id,character_id,protein,result_json,created_at)
       VALUES(?,?,?,?,?,?,?)`).run(runId,house,shift,worker,protein,JSON.stringify(result),at);
     return result;

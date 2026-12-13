@@ -19,6 +19,7 @@ var page: Control
 var timer: Label
 var info: Label
 var status: Label
+var effects: Panel
 var buy: Button
 var close: Button
 var busy:=false
@@ -112,6 +113,10 @@ func show_offer(data: Dictionary) -> void:
 	page=Control.new()
 	UI.place(panel,page,Rect2(0,126,916,528))
 	var item: Dictionary=offer.item
+	var exclusive: bool=item.get("edition")!=null
+	panel.position.y=-34 if exclusive else 0
+	panel.size.y=722 if exclusive else 654
+	page.size.y=596 if exclusive else 528
 	var stock: Dictionary=screen.data.content.roleEquipment
 	var accent:=Gear.tint(item,true)
 	var card: Panel=screen.panel(page,Rect2(37,0,284,316),INK,34)
@@ -121,26 +126,39 @@ func show_offer(data: Dictionary) -> void:
 	UI.text(badge,Rect2(0,0,190,43),Gear.grade(item).to_upper(),18,INK,840,CENTER)
 	UI.text(page,Rect2(350,0,520,55),item.name,31,Gear.tint(item),840)
 	UI.text(page,Rect2(352,57,520,35),Gear.bonus(item,offer.roleId),22,SEA,800)
-	UI.text(page,Rect2(352,96,520,31),Gear.slot(item,stock,offer.roleId)+"    ·    Level %d"%item.requiredRoleLevel,17,MUTED,660)
-	var description:=UI.text(page,Rect2(352,130,514,80),item.description,18,INK,570)
-	description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var meta:=Gear.slot(item,stock,offer.roleId)+"    ·    Level %d"%item.requiredRoleLevel
 	var cost: String=screen.money(offer.monthlyCents)+" / month"
-	UI.text(page,Rect2(352,210,523,34),cost,17,MUTED,640)
-	status=UI.text(page,Rect2(352,250,525,40),"",19,SEA,800)
-	screen.panel(page,Rect2(352,299,515,13),Color("daeaf0"),7)
-	var width:=roundi(515.0*offer.remaining/maxi(1,offer.limit))
-	if width>0:screen.panel(page,Rect2(352,299,maxi(13,width),13),SEA,7)
+	if exclusive:
+		meta+="    ·    "+Gear.roles(item,stock)+"    ·    "+cost
+		effects=Gear.effects(page,Rect2(350,137,526,249),item,offer.roleId,screen.data.inventory)
+		effects.mouse_filter=MOUSE_FILTER_STOP
+		effects.tooltip_text=Gear.members_tip(item,offer.roleId,screen.data.inventory)
+	else:
+		var description:=UI.text(page,Rect2(352,130,514,80),item.description,18,INK,570)
+		description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		UI.text(page,Rect2(352,210,523,34),cost,17,MUTED,640)
+	UI.text(page,Rect2(352,96,520,31),meta,17,MUTED,660)
+	var stock_x:=37 if exclusive else 352
+	var stock_y:=326 if exclusive else 250
+	var stock_w:=284 if exclusive else 515
+	status=UI.text(page,Rect2(stock_x,stock_y,stock_w,40),"",19,SEA,800,CENTER if exclusive else HORIZONTAL_ALIGNMENT_LEFT)
+	screen.panel(page,Rect2(stock_x,stock_y+45,stock_w,13),Color("daeaf0"),7)
+	var width:=roundi(float(stock_w)*offer.remaining/maxi(1,offer.limit))
+	if width>0:screen.panel(page,Rect2(stock_x,stock_y+45,maxi(13,width),13),SEA,7)
 	status.text="%d of %d left worldwide"%[offer.remaining,offer.limit] if offer.remaining>0 else "Sold out worldwide"
 	if offer.remaining==0:status.add_theme_color_override("font_color",CORAL)
-	UI.block(page,Rect2(38,340,838,2),LIGHT)
-	UI.text(page,Rect2(43,353,205,34),"Offer price",16,MUTED,660)
-	UI.text(page,Rect2(43,384,210,50),screen.money(offer.priceCents),27,INK,820)
-	UI.text(page,Rect2(273,353,231,34),"Shared cash",16,MUTED,660)
-	UI.text(page,Rect2(273,384,245,50),screen.money(cash),27,INK,820)
-	buy=screen.button(page,Rect2(529,362,347,68),"Buy for "+screen.money(offer.priceCents),act,screen.LIME,INK,20)
+	var footer:=Control.new()
+	UI.place(page,footer,Rect2(0,68 if exclusive else 0,916,528))
+	footer.mouse_filter=MOUSE_FILTER_IGNORE
+	UI.block(footer,Rect2(38,340,838,2),LIGHT)
+	UI.text(footer,Rect2(43,353,205,34),"Offer price",16,MUTED,660)
+	UI.text(footer,Rect2(43,384,210,50),screen.money(offer.priceCents),27,INK,820)
+	UI.text(footer,Rect2(273,353,231,34),"Shared cash",16,MUTED,660)
+	UI.text(footer,Rect2(273,384,245,50),screen.money(cash),27,INK,820)
+	buy=screen.button(footer,Rect2(529,362,347,68),"Buy for "+screen.money(offer.priceCents),act,screen.LIME,INK,20)
 	buy.add_theme_stylebox_override("disabled",UI.box(LIGHT,Color.TRANSPARENT,32))
 	buy.add_theme_color_override("font_disabled_color",MUTED)
-	info=UI.text(page,Rect2(31,441,854,67),"One per account each day. Purchases use shared cash immediately.",18,MUTED,610,CENTER)
+	info=UI.text(footer,Rect2(31,441,854,67),"One per account each day. Purchases use shared cash immediately.",18,MUTED,610,CENTER)
 	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	if offer.purchased:
 		info.text="Purchased today. This account can buy again after the reset."

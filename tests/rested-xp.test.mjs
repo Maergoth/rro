@@ -52,12 +52,13 @@ function setup(t){
     assert.equal(final.completed,true);
     const after=balance();
     assert.equal(after.skill-before.skill,10);
-    return {base:after.role-before.role,personal:after.xp-before.xp,car:final.carBonus??0};
+    assert.equal(final.personalXp,after.xp-before.xp);
+    return {base:after.role-before.role,personal:final.personalXp,car:final.carBonus??0,duty:final.dutyBonus};
   }
   return {db,live,shift,id,account,open,hire,clockIn,exercise,balance,work};
 }
 
-test("a full level doubles only personal base XP until exhausted and car XP adds once",t=>{
+test("rested, duty and commute each apply to base XP without multiplying each other",t=>{
   const {db,id,clockIn,exercise,work,balance}=setup(t);
   db.prepare("INSERT INTO personal_vehicles(character_id,sku,selected) VALUES(?,'switchback-rally-hatch-00',1)").run(id);
   assert.equal(clockIn().carXp.percent,8);
@@ -66,10 +67,11 @@ test("a full level doubles only personal base XP until exhausted and car XP adds
   assert.deepEqual(balance(),before);
   let remaining=1000,earned=0,commute=0;
   for(let i=0;i<130 && remaining>0;i++){
-    const {base,personal,car}=work();
+    const {base,personal,car,duty}=work();
     assert.ok(base>=8 && base<=25);
     const extra=Math.min(base,remaining);
-    assert.equal(personal,base+extra+car);
+    assert.equal(duty,Math.floor((earned+base)/10)-Math.floor(earned/10));
+    assert.equal(personal,base+extra+car+duty);
     remaining-=extra;
     earned+=base;
     commute+=car;
@@ -78,10 +80,10 @@ test("a full level doubles only personal base XP until exhausted and car XP adds
   }
   assert.equal(remaining,0);
   assert.equal(commute,Math.floor(earned*8/100));
-  assert.equal(balance().xp,before.xp+earned+1000+commute);
+  assert.equal(balance().xp,before.xp+earned+1000+commute+Math.floor(earned/10));
   assert.equal(balance().level,1+Math.floor(balance().xp/1000));
   const after=work();
-  assert.equal(after.personal,after.base+after.car);
+  assert.equal(after.personal,after.base+after.car+after.duty);
   assert.equal(exercise().restedGranted,0);
 });
 
@@ -91,8 +93,9 @@ test("remaining XP and claim state stay private, survive a reconnect, refill lat
   const other=hire("Mira");
   live.join(other,shift,{kind:"employee",roleId:"cook"});
   exercise();
-  const {base,personal}=work();
-  assert.equal(personal,base*2);
+  const {base,personal,duty}=work();
+  assert.equal(duty,Math.floor(base/10));
+  assert.equal(personal,base*2+duty);
   const shared=live.snapshot(shift);
   const mine=live.view(shared,id),theirs=live.view(shared,other.characterId);
   assert.equal(mine.restedXp,1000-base);
@@ -112,9 +115,11 @@ test("remaining XP and claim state stay private, survive a reconnect, refill lat
   assert.equal(clockIn(next).snapshot.restedXp,1000-base);
   assert.equal(exercise(next).restedGranted,base);
   assert.equal(restedXp(db,id),1000);
+  assert.ok(db.prepare("SELECT 1 FROM duty_xp WHERE character_id=?").get(id));
   live.leave(account,next);
   startOver(db,reg,id,{confirm:"START OVER",generation:careerStatus(db,id).generation});
   assert.equal(restedXp(db,id),0);
+  assert.equal(db.prepare("SELECT 1 FROM duty_xp WHERE character_id=?").get(id),undefined);
   assert.equal(restedClaimed(db,id,shift),false);
   assert.equal(restedClaimed(db,id,next),false);
 });

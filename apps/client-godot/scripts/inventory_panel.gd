@@ -77,7 +77,7 @@ func build_interface() -> void:
 	catalog_heading.add_theme_color_override("font_color", Color("efbc54"))
 	catalog_box.add_child(catalog_heading)
 	var hint := Label.new()
-	hint.text = "Equipped tools take upkeep from completed task rewards. Consumables cost money only when purchased."
+	hint.text = "Owned gear has monthly upkeep. Equip two different Epic set pieces or one Legendary item for bonuses on the listed tasks."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_color_override("font_color", Color("8fa1a1"))
 	catalog_box.add_child(hint)
@@ -109,7 +109,7 @@ func render_role() -> void:
 	loadout_box.add_child(title)
 	var progress := role_level(selected_role_id)
 	var level := Label.new()
-	level.text = "Role level %d  ·  four persistent equipment slots" % progress
+	level.text = "Role level %d  ·  %d equipment slots" % [progress, catalog.get("roleSlots", {}).get(selected_role_id, []).size()]
 	level.add_theme_color_override("font_color", Color("80ceb2"))
 	loadout_box.add_child(level)
 	loadout_box.add_child(HSeparator.new())
@@ -123,7 +123,7 @@ func render_role() -> void:
 	loadout_box.add_child(mod_title)
 	if modifiers.is_empty():
 		var empty := Label.new()
-		empty.text = "No equipment bonuses yet."
+		empty.text = "See individual items for task bonuses."
 		empty.add_theme_color_override("font_color", Color("687b7d"))
 		loadout_box.add_child(empty)
 	else:
@@ -172,6 +172,9 @@ func add_loadout_slot(slot_id: String) -> void:
 	info.add_child(slot)
 	var item_name := Label.new()
 	item_name.text = str(item.get("name", "Empty slot"))
+	if item.get("edition"):
+		item_name.mouse_filter=Control.MOUSE_FILTER_PASS
+		item_name.tooltip_text=Gear.members_tip(item,selected_role_id,inventory_state)
 	item_name.add_theme_font_size_override("font_size", 17)
 	item_name.add_theme_color_override("font_color", Gear.tint(item,true) if not item.is_empty() else Color("687b7d"))
 	info.add_child(item_name)
@@ -228,6 +231,12 @@ func add_item_card(item: Dictionary) -> void:
 	stats_label.add_theme_font_size_override("font_size", 11)
 	stats_label.add_theme_color_override("font_color", Color("d5c58f"))
 	card.add_child(stats_label)
+	if item.get("edition"):
+		stats_label.text=Gear.bonus(item,selected_role_id)+"   ·   "+item.edition.slotLabel
+		var effects:=Gear.effects(card,Rect2(0,0,390,240),item,selected_role_id,inventory_state,true)
+		effects.custom_minimum_size=Vector2(390,240)
+		effects.mouse_filter=Control.MOUSE_FILTER_PASS
+		effects.tooltip_text=Gear.members_tip(item,selected_role_id,inventory_state)
 	var buttons := HBoxContainer.new()
 	card.add_child(buttons)
 	var buy := Button.new()

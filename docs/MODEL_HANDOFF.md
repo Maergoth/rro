@@ -61,13 +61,13 @@ The signup creator, standalone studio and 3D shift share the modular presenter. 
 | F001–F229 | 458 | Standard and alternate designs for every placeable furniture and equipment definition. Both designs use the same definition, price, footprint and stats. |
 | B001–B047 | 47 | Twelve floors, six wall finishes with solid, regular door, service door, window and arch versions, then five utilities. |
 | I001–I045 | 45 | 31 mounts and 14 freestanding consumables. Six base items belong to the personal shop and 39 belong to the restaurant closet. |
-| I046–I059 | 0 | Seven purple and seven orange editions reuse existing notebook, pen or shoe art. Resolve `artId` before loading a model. |
+| I046–I080 | 0 | Seven four-piece purple sets and seven standalone orange items reuse I002 shoes, I008 tin, I013 notebook and I016 pen. Resolve the model by `artId`. |
 | P001–P036 | 36 | World, service, course and event props. P015 represents a course. Individual recipes can reuse that model until they receive their own artwork. |
 | C001–C020 | 20 | Four staff appearances in each of five uniform silhouettes. Six palettes are applied at runtime. |
 | T001 | 1 | Kitchen tongs, a station prop excluded from purchasable inventory. |
 | P037–P079 and V001–V010 | 0 | Activity symbols, skill badges, seasonal images and 2D graphics remain in the image library. |
 
-The [444-entry directory](../artwork/directory.html) contains 377 base entries with dedicated 3D art, 14 limited editions that reuse art and 53 2D entries. Add 229 alternate furniture designs and T001 to the base models for 607 GLBs. The separate [supplier catalog](../artwork/3d/operations/index.json) has 264 families with six variants each. Run `node tools/three/families.mjs` after directory changes to regenerate [61 comparison groups](../artwork/3d/families.json), including 30 six-collection furniture families.
+The [465-entry directory](../artwork/directory.html) contains 377 base entries with dedicated 3D art, 35 limited editions that reuse art and 53 2D entries. Add 229 alternate furniture designs and T001 to the base models for 607 GLBs. The separate [supplier catalog](../artwork/3d/operations/index.json) has 264 families with six variants each. Run `node tools/three/families.mjs` after directory changes to regenerate [61 comparison groups](../artwork/3d/families.json), including 30 six-collection furniture families.
 
 Use `id` to join the relevant gameplay table. Use `key` for model lookup, for example `F001` and `F001-alt` both resolve to `table-two`. A placed object's unique identifier is separate. Store a validated visual variant with the placement. Missing values on old saves mean `standard`. Derive the art lookup locally. The server should never accept a file path or a cost supplied by the client. Map construction through the surface, wall style and opening type, or utility ID. See [catalog.mjs](../tools/three/catalog.mjs) for the exact ordering.
 
@@ -109,7 +109,7 @@ The seven-second studio loop is a pose reference. In the live room, test the wal
 
 The catalog rigs have 16 bones, including an apron joint, and five sampled actions named `Idle`, `Walk`, `Sit`, `Seated` and `Stand`. See [rig.py](../tools/three/rig.py) for their rest proportions. [motion.gd](../artwork/3d/motion.gd) binds equipment to hand targets and solves the arm links. [work.gd](../artwork/3d/work.gd) defines the station-local targets and timing. Try F133 and press A to cycle prep, plating and garnish. Test F027 for flipping, F034 for washing, F024 for entering an order and F005 for a bell. Check contacts at both extremes of the loop. The procedural station clips run in the studio.
 
-Resolve the two personal slots for the active role through `inventory-service.ts`. The [house closet](../apps/server/src/closet.ts) tracks one borrowed physical copy separately. Use the [equipment map](ART_INVENTORY.md#base-artwork-and-ownership) for source slots and the edition aliases. Test shoes with a notebook or pen and an appropriate borrowed tool. Verify returning a tool, leaving a shift and reconnecting. Consumables have no permanent attachment. Each wearable binds through `BoneAttachment3D` and the inverse global rest transform. Remove every linked part when replacing shoes or gloves.
+Resolve the active outfit through `inventory-service.ts`. Every duty can equip shoes, notebook, pen and keepsake. See the [edition map](ART_INVENTORY.md#limited-editions-i046i080) for source models. The [house closet](../apps/server/src/closet.ts) supplies one borrowed item separately. The wardrobe replaces footwear and attaches hand and torso props through `BoneAttachment3D`. The keepsake uses a scaled copy of the I008 mesh on the pelvis, adjusted for aprons. Its shop counterpart is consumable and stays off the rig. Test all four pieces together, change outfits, return borrowed equipment and reconnect. Remove obsolete attachments on each swap.
 
 ## Verification and delivery
 

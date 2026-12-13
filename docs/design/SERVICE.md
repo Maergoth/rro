@@ -54,11 +54,11 @@ Captain submits restaurant, start instant, duration, cadence, roster and preferr
 
 ## S06 | Form a crew and open | Career
 
-Form a crew and clock in. During prep the owner or Manager can reserve a one-hour shift for training once per restaurant per New York month.
+Pick a job at clock-in. Its tasks give 10% extra character XP. Carry fractions across shifts. Skill XP follows the action.
 
 **Roster** Share the crew code. Ready accepts a job and holds it for ten minutes. Two Server, Cook and Host slots each. One Manager, Owner, Dishwasher and Chef each. Two visitors. Titleholder owes the loan.
 
-**Clock** Book 1–24 hours on open dates. Prep takes the first five minutes at player houses. Reuse active shifts. NPCs cover vacancies. A second seat waits 15 seconds for tickets or 105 for table calls. Training keeps guests out. Costs continue.
+**Clock** Book 1–24 hours on open dates. Prep takes the first five minutes at player houses. Reuse active shifts. NPCs cover vacancies. A second seat waits 15 seconds for tickets or 105 for table calls. Once per month the owner or Manager can declare a one-hour training shift in prep. Guests stay out. Costs continue.
 
 **Check** Reject a held seat. Five workers earn separate payouts after opening.
 
@@ -86,7 +86,7 @@ Extend the live Manager priority game so a choice can move an idle NPC to an unc
 
 Give each guest ticket 75 seconds. Patient NPCs allow 90, time-sensitive 45 and high-touch 60. Menu-curious NPCs allow 55 for Server jobs only.
 
-**Transitions** Reserve a reachable table. Host seats, Server greets and mixes the drinks, then records the meal. Prep, grill and plate in 1–3 steps. Server delivers. The duo repeats from prep with grilled tomato. Finish checkback, dessert, payment and Host reset. Resolve extra requests before the review.
+**Transitions** Reserve a reachable table. Host seats, Server greets and mixes the drinks, then records the meal. Pull portions in expiry order. Slice missing ingredients. Grill and plate. Server delivers. The duo repeats from prep with grilled tomato. Finish checkback, dessert, payment and Host reset. Resolve extra requests before the review.
 
 **Menu** Owner or working Chef picks from three mains and five drinks at −$2, base or +$3. Weight affordable pairs by rating and demand. Roll 20% for enabled, affordable doubles with stock. Lock at seating. The [first purchase](../ACTIVITIES.md#order-kitchen-stock) arrives instantly. After that, count only uncommitted ready portions. Guests can leave for a rival.
 
@@ -168,7 +168,7 @@ Appearance → role → path → stats → skills → commute → gear → save 
 
 **Draft** Compare three ways to play a role. Dotted green outlines suggest two stats and one skill. Explain each stat’s benefit across roles. All duties use the same five stats. Start at 5 in every stat. Spend five points with + and −. Reset refunds the current page only. Pick a skill for its benefit. Another pick moves the point. Changing paths clears both allocations. Reopening the same path preserves them.
 
-**Equipment** Keep the draft local. Commit it and charge the shared wallet at checkout. Show personal slots for the most invested duty. Validate role, level, ownership and slot. Worn overshirt, denim, chinos and court shoes add 1 on controlled, risky, guest and house actions respectively. Pack accessories in a 4 × 3 bag to activate them.
+**Equipment** Keep the draft local. Commit it and charge the shared wallet at checkout. Show personal slots for the most invested duty. Validate role, level, ownership and slot. Wear two distinct pieces of a four-piece Epic set or one Legendary to enable both effects. Check the work performed across jobs. Cap the quality bonus at eight.
 
 **Check** Reject a towel purchase before training. Buy the $4,250 wagon and $30 towel. Expect $5,720 left. Packing the 2 × 2 towel adds 3 to house actions. Storing it removes the bonus. Both states incur upkeep.
 

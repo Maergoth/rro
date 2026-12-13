@@ -106,7 +106,7 @@ func _render() -> void:
 	elif error:
 		notice.text=error
 	elif no_stock and has_whole:
-		notice.text="The drawer is empty. Choose Portion meat to stock it before opening."
+		notice.text="The drawer is empty. Choose Prep ahead to portion meat before opening."
 	elif no_stock:
 		notice.text="Empty protein drawer. The owner or chef can order in Kitchen stock before opening."
 	elif eligible:

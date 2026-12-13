@@ -5,6 +5,7 @@ const LABELS={
 	"task.claim":"Taking ticket","task.action":"Working ticket","task.release":"Returning ticket",
 	"timer.wind":"Winding timer","timer.set":"Starting timer","timer.clear":"Clearing timer",
 	"kitchen.portion":"Stocking the drawer",
+	"kitchen.prep":"Stocking the prep counter",
 	"kitchen.start":"Starting grill","kitchen.leave":"Stepping away","kitchen.turn":"Turning food","kitchen.focus":"Switching cuts",
 	"task.perk":"Using skill","floor.check":"Checking station","manager.recover":"Sending offer",
 	"guest.challenge":"Placing order","guest.reorder":"Adding to order"
@@ -74,6 +75,7 @@ func receipt(id: String,result: Dictionary) -> void:
 	elif id.begins_with("task.claim-"):text="Ticket claimed"
 	elif id.begins_with("kitchen.start-"):text="Pan started"
 	elif id.begins_with("kitchen.portion-"):text="5 portions ready"
+	elif id.begins_with("kitchen.prep-"):text="%d portions ready"%result.portions
 	elif id.begins_with("task.release-"):text="Ticket returned"
 	caption(text)
 

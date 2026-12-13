@@ -6,12 +6,19 @@ const WHITE:=Color("eef6ff")
 var rows:=VBoxContainer.new()
 var previous:=-1
 
+static func reward(data: Dictionary) -> String:
+	var line:="+%d character XP"%data.get("personalXp",0)
+	if data.get("dutyBonus"):line+=" (includes +%d on duty)"%data.dutyBonus
+	if data.get("growth"):line+="   ·   +%d skill XP"%data.growth.amount
+	return line
+
 static func receipt(data: Dictionary) -> String:
 	var item: Dictionary=data.get("assessment",{})
-	if item.is_empty():return "%d / 100    ·    %s"%[data.score,str(data.outcome).capitalize()]
+	var gear:="   ·   Gear +%d"%data.edition if data.get("edition") else ""
+	if item.is_empty():return "%d / 100    ·    %s"%[data.score,str(data.outcome).capitalize()]+gear
 	var text:=str(item.action)
 	if item.get("match")!=null:text+=" %d%% match"%item["match"]
-	return text+"    ·    %s  %d%%"%[item.subject,item.average]
+	return text+"    ·    %s  %d%%"%[item.subject,item.average]+gear
 
 static func plates(item: Dictionary) -> String:
 	var pieces:=PackedStringArray()

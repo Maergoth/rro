@@ -45,6 +45,7 @@ var current_action: Button
 var hover_card: Panel
 var hover_source: Control
 var hover_id := ""
+var edition_panel: Panel
 
 func setup(host, initial: String) -> void:
 	guide = host
@@ -142,6 +143,7 @@ func show_section(kind: String) -> void:
 		layer.hide()
 		layer.queue_free()
 	layer = Control.new()
+	edition_panel=null
 	layer.mouse_filter = MOUSE_FILTER_IGNORE
 	UI.place(card, layer,Rect2(0, 0, 888, 826))
 	controls.clear()
@@ -183,7 +185,10 @@ func header(tag: String, title: String) -> void:
 func bag() -> void:
 	header("7   /   "+role_label(shop.role) if pending else role_label(shop.role),"Personal equipment")
 	var x := 36
-	for slot_id in ["top","legs"] + shop.stock.roleSlots[shop.role].filter(func(key):return shop.goods.any(func(product):return key in product.equipSlots)):
+	var slots: Array=["top","legs"] + shop.stock.roleSlots[shop.role].filter(func(key):return shop.goods.any(func(product):return key in product.equipSlots))
+	var width:=mini(195,floori(826./slots.size())-9)
+	var effects:={}
+	for slot_id in slots:
 		var outfit: bool=slot_id in ["top","legs"]
 		var shoes: bool=shop.goods.any(func(product):return product.category=="footwear" and slot_id in product.equipSlots)
 		var slot_name: String={"top":"Shirt","legs":"Trousers"}.get(slot_id,"Shoes" if shoes else "Pocket")
@@ -197,15 +202,31 @@ func bag() -> void:
 					for item in shop.goods:
 						if item.id == entry.itemId:equipped = item
 		var tab:="Clothing" if outfit else "Footwear" if shoes else "Pocket"
-		var tile := btn(layer, Rect2(x,119,195,113),"",open_gear.bind(tab),Color("e2f5ec") if equipped else ICE)
+		if equipped and not outfit:
+			tab=category(equipped)
+			slot_name=equipped.edition.slotLabel if equipped.get("edition") else "Shoes" if tab=="Footwear" else "Pocket"
+		var pick:=shop_pick.bind(equipped.id) if equipped.get("edition") else open_gear.bind(tab)
+		var tile := btn(layer, Rect2(x,119,width,113),"",pick,Color("e2f5ec") if equipped else ICE)
 		buttons[slot_id] = tile
-		text(tile,Rect2(5, 6, 185, 27),slot_name,15,MUTED,730,CENTER)
+		text(tile,Rect2(5,4,width-10,25),slot_name,15,MUTED,730,CENTER)
 		if equipped:
-			item_mark(tile, equipped, Rect2(75,32,45,45))
+			item_mark(tile,equipped,Rect2((width-44)*.5,28,44,44))
 			inspect_item(tile,equipped)
-		else:UI.mark(tile,"player" if outfit else "plus",79,36,37,SEA)
-		text(tile,Rect2(6,78,183,26),item_name(equipped) if equipped else "Basic" if outfit else "Equip",15,INK,720,CENTER)
-		x += 207
+			if equipped.get("edition"):
+				var edition: Dictionary=equipped.edition
+				var label: String=edition.setName if edition.setId else equipped.name
+				var progress:=Gear.progress(equipped,shop.role,shop.wallet)
+				effects[label]="%d / 4"%progress.count if edition.setId else "Active"
+		else:UI.mark(tile,"player" if outfit else "plus",(width-37)*.5,32,37,SEA)
+		var caption:=item_name(equipped) if equipped else "Basic" if outfit else "Equip"
+		var tint:=Gear.tint(equipped) if equipped.get("edition") else INK
+		var words:=caption.split(" ")
+		if words.size()>1 and UI.font(720).get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x>width-10:
+			var split:=ceili(words.size()*.5)
+			Gear._line(tile,Rect2(4,71,width-8,19)," ".join(words.slice(0,split)),14,tint,720,CENTER)
+			Gear._line(tile,Rect2(4,90,width-8,19)," ".join(words.slice(split)),14,tint,720,CENTER)
+		else:Gear._line(tile,Rect2(5,71,width-10,39),caption,14,tint,720,CENTER)
+		x += width+9
 	var used := 0
 	for key in state.equipped:
 		used += int(catalog[key].w) * int(catalog[key].h)
@@ -222,8 +243,17 @@ func bag() -> void:
 			if id.is_empty():hide_box(grid)
 			else:show_box(grid,catalog[id])
 		else:hide_box(grid))
-	var hint := text(layer,Rect2(40,548,331,63),"Drag to rearrange. Only items in the bag grant bonuses.",17,MUTED,600)
+	var hint := text(layer,Rect2(40,548,331,58),"Drag to rearrange. Pack accessories here to activate their bonuses.",17,MUTED,600)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if not effects.is_empty():
+		var i:=0
+		for title in effects:
+			var status: String=effects[title]
+			var color:=MUTED if status=="1 / 4" else SEA
+			if status!="Active":status+="   ·   Inactive" if status=="1 / 4" else "   ·   Active"
+			Gear._line(layer,Rect2(40,607+i*18,191,18),title,15,color,720)
+			Gear._line(layer,Rect2(236,607+i*18,130,18),status,15,color,750,HORIZONTAL_ALIGNMENT_RIGHT)
+			i+=1
 
 	text(layer,Rect2(402,245,453,43),"Your accessories",24,INK,820)
 	var scroll:=ScrollContainer.new()
@@ -334,7 +364,15 @@ func item_mark(parent: Control,item: Dictionary,area: Rect2) -> void:
 
 func shop_pick(id: String) -> void:
 	if locked():return
+	if section=="bag":department=""
 	selected_item=id
+	show_section("gear")
+
+func cycle_duty(direction: int) -> void:
+	if locked():return
+	var index:=posmod(shop.roles.selected+direction,shop.roles.item_count)
+	shop.roles.select(index)
+	shop.select_role(index)
 	show_section("gear")
 
 func equipment() -> void:
@@ -344,6 +382,13 @@ func equipment() -> void:
 	grid.hide()
 	grid.setup(accessories,state.carried,chosen,state.owned)
 	header("Personal   /   "+role_label(shop.role),"Shop")
+	if not pending and shop.goods.any(func(product):return product.get("edition")!=null):
+		for i in 2:
+			var side: String="left" if i==0 else "right"
+			var shift:=btn(layer,Rect2(152+59*i,54,49,49),"",cycle_duty.bind(-1 if i==0 else 1))
+			shift.tooltip_text="Previous duty" if i==0 else "Next duty"
+			UI.mark(shift,side,12,12,25,INK)
+			controls[side+"_duty"]=shift
 	if not pending and guide.inventory_entry:controls.save_gear=btn(layer,Rect2(305,54,225,49),"Save gear",finish,LIME,18)
 	var filters:=["All","Clothing","Footwear","Jewelry","Grooming","Accessories","Pocket"]
 	var x:=34
@@ -355,9 +400,13 @@ func equipment() -> void:
 		controls[key]=tab
 		x+=width+6
 	var items: Array=[]
+	var editions: Array=[]
 	for item in state.catalog+shop.goods:
 		if item.get("restaurantOnly",false):continue
-		if not department or category(item)==department:items.append(item)
+		if department and category(item)!=department:continue
+		if item.get("edition"):editions.append(item)
+		else:items.append(item)
+	items=editions+items
 	var scroll:=ScrollContainer.new()
 	UI.place(layer,scroll,Rect2(33,185,402,488))
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -382,7 +431,11 @@ func equipment() -> void:
 		var own: bool=item.id in state.owned or shop.owned(item.id)>0
 		var mark: String="Owned" if own else dollars(item.priceCents)
 		if item.id in state.equipped or item.id in shop.equipment() or (item.kind=="clothes" and base[item.field]==item.value):mark="Equipped"
-		text(b,Rect2(73,32,294,30),category(item)+"   ·   "+mark,15,MUTED)
+		var context:=category(item)
+		if item.get("edition"):
+			context=item.edition.slotLabel
+			if item.edition.setId:context+="   ·   %d/4"%Gear.progress(item,shop.role,shop.wallet).count
+		text(b,Rect2(73,32,294,30),context+"   ·   "+mark,15,MUTED)
 	# Keep the current selection in sight after a purchase or a keyboard pick.
 	if index*75<list_offset or index*75+68>list_offset+485:list_offset=maxi(0,index-2)*75
 	scroll.set_deferred("scroll_vertical",list_offset)
@@ -390,7 +443,15 @@ func equipment() -> void:
 	var item:=active_item
 	var personal: bool=catalog.has(selected_item)
 	var tile: Panel=guide.box(layer,Rect2(449,186,403,485),ICE,30)
-	if item.kind=="clothes":
+	if item.get("edition"):
+		item_mark(tile,item,Rect2(13,21,88,88))
+		text(tile,Rect2(112,12,277,28),Gear.grade(item)+"   ·   "+slot_for(item)+"   ·   "+roles_for(item),15,MUTED,750)
+		Gear._line(tile,Rect2(111,39,280,39),item_name(item),22,Gear.tint(item),840)
+		Gear._line(tile,Rect2(112,79,279,30),bonus(item),17,SEA,790)
+		edition_panel=Gear.effects(tile,Rect2(11,124,381,271),item,shop.role,shop.wallet)
+		edition_panel.mouse_filter=MOUSE_FILTER_STOP
+		edition_panel.tooltip_text=Gear.members_tip(item,shop.role,shop.wallet)
+	elif item.kind=="clothes":
 		preview=selected_item
 		edit.look[item.field]=int(item.value)
 		edit.dress()
@@ -408,12 +469,13 @@ func equipment() -> void:
 			edit.dress()
 			if selected_item in ["earring-single","earring-pair","nose-ring"]:guide.target=.94
 		item_mark(tile,item,Rect2(141,27,121,121))
-	text(tile,Rect2(12,164,379,38),item_name(item),21,Gear.tint(item) if not personal else INK,820,CENTER)
-	text(tile,Rect2(13,207,377,31),slot_for(item)+"   ·   "+roles_for(item),16,MUTED,700,CENTER)
-	var desc:=text(tile,Rect2(16,243,371,73),bonus(item),18,SEA,770,CENTER)
-	desc.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	var details:=text(tile,Rect2(18,310,367,82),item.get("description",gear_usage(item)),16,MUTED,600,CENTER)
-	details.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	if not item.get("edition"):
+		text(tile,Rect2(12,164,379,38),item_name(item),21,Gear.tint(item) if not personal else INK,820,CENTER)
+		text(tile,Rect2(13,207,377,31),slot_for(item)+"   ·   "+roles_for(item),16,MUTED,700,CENTER)
+		var desc:=text(tile,Rect2(16,243,371,73),bonus(item),18,SEA,770,CENTER)
+		desc.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		var details:=text(tile,Rect2(18,310,367,82),item.get("description",gear_usage(item)),16,MUTED,600,CENTER)
+		details.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	UI.block(tile,Rect2(36,404,331,1),Color("b6d5dc"))
 	text(tile,Rect2(12,415,379,52),dollars(item.monthlyCents)+" / month",18,INK,760,CENTER)
 	if personal:
@@ -426,8 +488,16 @@ func equipment() -> void:
 		return
 	gear_index=shop.goods.find_custom(func(row):return row.id==selected_item)
 	shop.show_item(gear_index)
+	if item.get("edition"):
+		inform("Previewing "+role_label(shop.role)+" gear. Save gear to apply changes.")
 	if shop.wear.visible:
-		controls.equip=btn(layer,Rect2(285,743,235,58),shop.wear.text,transact_gear.bind("unequip" if shop.worn else "equip"),GOLD,18)
+		var verb: String=shop.wear.text
+		if item.get("edition") and verb=="Replace":
+			for link in shop.wallet.loadouts:
+				if link.roleId==shop.role and link.slotId==shop.slot:
+					for other in shop.goods:
+						if other.id==link.itemId:verb+=" "+item_name(other)
+		controls.equip=btn(layer,Rect2(285,743,566 if item.lootOnly else 235,58),verb,transact_gear.bind("unequip" if shop.worn else "equip"),GOLD,18)
 		controls.equip.disabled=shop.wear.disabled
 	controls.buy=btn(layer,Rect2(534,743,317,58),shop.buy.text,transact_gear.bind("purchase"),LIME,19)
 	controls.buy.disabled=shop.buy.disabled or shop.wallet.get("clockedIn",false)
@@ -515,7 +585,8 @@ func show_box(source: Control, item: Dictionary) -> void:
 	style.shadow_offset=Vector2(0,7)
 	style.shadow_color=Color("06234170")
 	hover_card.add_theme_stylebox_override("panel",style)
-	UI.place(self,hover_card,Rect2(59,403,540,338))
+	var special: bool=item.get("edition")!=null
+	UI.place(self,hover_card,Rect2(59,258,540,483) if special else Rect2(59,403,540,338))
 	var name_text: String=item.get("name",item.get("label",""))
 	var quality: String=Gear.grade(item) if item.has("rarity") else "Personal"
 	var tint: Color=Gear.tint(item,true) if item.has("rarity") else PAPER
@@ -527,6 +598,11 @@ func show_box(source: Control, item: Dictionary) -> void:
 	else:icon(hover_card,item,Rect2(451,17,70,70))
 	UI.block(hover_card,Rect2(26,100,488,1),Color("786a53"))
 	text(hover_card,Rect2(26,110,485,40),bonus(item),21,Color("94efae"),780)
+	if special:
+		text(hover_card,Rect2(26,149,490,30),slot_for(item)+"    ·    "+roles_for(item)+"    ·    Level %d"%item.requiredRoleLevel,17,PAPER,660)
+		Gear.effects(hover_card,Rect2(24,187,492,236),item,shop.role,shop.wallet,true)
+		text(hover_card,Rect2(26,425,490,43),"Limited edition    ·    "+dollars(item.monthlyCents)+" / month",18,GOLD,780)
+		return
 	text(hover_card,Rect2(26,148,495,34),gear_usage(item),17,Color("cce5ff"),590)
 	text(hover_card,Rect2(26,192,490,35),"Slot     " + slot_for(item),18,PAPER)
 	text(hover_card,Rect2(26,228,490,35),"Roles   " + roles_for(item),18,PAPER)

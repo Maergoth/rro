@@ -1,5 +1,5 @@
 import type { ContentRegistry } from "./content.js";
-import type { Database, RoleDefinition, RoleEquipmentDefinition, RoleEquipmentTier } from "./types.js";
+import type { Database, EditionEffect, EditionWorkTag, RoleDefinition, RoleEquipmentDefinition, RoleEquipmentTier } from "./types.js";
 
 const bonus: Record<RoleEquipmentTier, number> = { basic: 8, professional: 10, specialist: 13, premium: 16 };
 
@@ -65,11 +65,131 @@ export function gearStats(item: RoleEquipmentDefinition, roles: ReadonlyMap<stri
 
 type Boost = { id: number; itemId: string; quantity: number };
 
+// A copy can appear in several saved outfits. Only the duty actually worn
+// contributes, and stale or incompatible rows never enable an effect.
+function wornGear(db:Database,reg:ContentRegistry,character:string,duty?:string){
+  const equipped=db.prepare(`SELECT l.role_id role,l.slot_id slot,l.item_id id
+    FROM character_role_loadouts l JOIN character_inventory i
+      ON i.character_id=l.character_id AND i.item_id=l.item_id AND i.quantity>0
+    WHERE l.character_id=? AND (? IS NULL OR l.role_id=?)`).all(character,duty??null,duty??null);
+  const outfits=new Map<string,Map<string,RoleEquipmentDefinition>>();
+  for(const row of equipped){
+    const role=String(row.role),slot=String(row.slot);
+    const item=reg.roleEquipmentById.get(String(row.id));
+    if(!item || item.restaurantOnly || item.kind!=="equipment" || !item.allowedRoleIds.includes(role) ||
+      !item.equipSlots.includes(slot) || !reg.content.roleEquipment.roleSlots[role]?.includes(slot))continue;
+    if(!outfits.has(role))outfits.set(role,new Map());
+    outfits.get(role)!.set(item.id,item);
+  }
+  return outfits;
+}
+
+// Generate character-specific previews without mutating shared content.
+export function editionPreview(db:Database,reg:ContentRegistry,character:string){
+  const worn=wornGear(db,reg,character);
+  return (item:RoleEquipmentDefinition):RoleEquipmentDefinition=>{
+    const edition=item.edition;
+    if(!edition)return item;
+    const equippedByRole:Record<string,number>={},activeByRole:Record<string,boolean>={},
+      specialtyActiveByRole:Record<string,boolean>={};
+    for(const role of item.allowedRoleIds){
+      const count=edition.members.filter(member=>worn.get(role)?.has(member.id)).length;
+      equippedByRole[role]=count;
+      activeByRole[role]=count>=edition.required;
+      specialtyActiveByRole[role]=count>=edition.required;
+    }
+    return {...item,edition:{...edition,equippedByRole,activeByRole,specialtyActiveByRole}};
+  };
+}
+
+type WorkStep = {
+  activityId:string;
+  first:boolean; final:boolean; controlled:boolean; success:boolean; guest:boolean;
+  rush:boolean; late:number; pressure:number; timing:number;
+};
+
+// Tags describe the actual activity. A plate can travel through the kitchen,
+// pass, dining room and dish pit. A worker covering any of them qualifies.
+const tagged:Record<EditionWorkTag,string>={
+  team:`manager-lineup-deployment manager-operations-board manager-seating-throttle
+    manager-labor-breaks manager-incident-command manager-coaching-intervention manager-close-control
+    chef-ticket-rail chef-call-acknowledgment chef-pickup-orchestration chef-kitchen-coaching
+    cook-pickup-sync cook-station-handoff server-course-conductor host-busser-escort-handoff`,
+  money:`owner-cash-runway owner-capital-portfolio owner-vendor-negotiation owner-purchase-authorization
+    owner-insurance-lease owner-site-expansion manager-comp-void-control manager-close-control
+    server-split-payment server-checkout-handoff chef-yield-order-guide`,
+  drinks:`server-contextual-greeting server-beverage-discovery server-pour-setup`,
+  cleaning:`dishwasher-intake-triage dishwasher-scrape-waste dishwasher-soil-treatment dishwasher-rack-geometry
+    dishwasher-cycle-cadence dishwasher-clean-inspection dishwasher-pit-priority dishwasher-clean-distribution
+    dishwasher-specialty-ware dishwasher-breakage-containment dishwasher-pit-close
+    host-busser-prebus-circuit host-busser-reset-sequence host-busser-spill-containment
+    host-busser-restroom-entry-standard host-busser-closing-room cook-clean-as-you-go manager-sanitation-walk`,
+  plates:`cook-plating-assembly chef-plate-inspection chef-pickup-orchestration
+    server-tray-route server-delivery-seat-match host-busser-prebus-circuit host-busser-stack-balance
+    host-busser-reset-sequence dishwasher-intake-triage dishwasher-soil-treatment dishwasher-rack-geometry
+    dishwasher-cycle-cadence dishwasher-clean-inspection dishwasher-clean-distribution dishwasher-specialty-ware`,
+  kitchen:`cook-product-rotation cook-mise-plan cook-knife-prep cook-batch-scaling cook-station-setup
+    cook-heat-control cook-doneness-read cook-allergy-lane cook-pickup-sync cook-plating-assembly
+    cook-clean-as-you-go cook-equipment-anomaly cook-station-handoff
+    chef-line-check chef-ticket-rail chef-call-acknowledgment chef-pickup-orchestration chef-plate-inspection
+    chef-taste-calibration chef-refire-recovery chef-availability-control chef-haccp-decision
+    chef-yield-order-guide chef-waste-review chef-kitchen-coaching
+    dishwasher-intake-triage dishwasher-scrape-waste dishwasher-soil-treatment dishwasher-rack-geometry
+    dishwasher-machine-setup dishwasher-cycle-cadence dishwasher-clean-inspection dishwasher-pit-priority
+    dishwasher-clean-distribution dishwasher-specialty-ware dishwasher-preventative-maintenance dishwasher-pit-close`,
+  heat:`cook-heat-control cook-doneness-read cook-pickup-sync chef-refire-recovery chef-pickup-orchestration`,
+  guests:`server-party-pre-read server-contextual-greeting server-menu-interview server-seat-order
+    server-allergy-confirmation server-delivery-seat-match server-two-bite-check server-attention-circuit
+    server-recovery-conversation server-dessert-check-read server-split-payment server-checkout-handoff
+    host-busser-arrival-dialogue host-busser-seating-graph host-busser-escort-handoff
+    manager-guest-recovery owner-community-hosting`,
+  tables:`host-busser-reservation-graph host-busser-seating-graph host-busser-escort-handoff
+    host-busser-table-combine host-busser-prebus-circuit host-busser-stack-balance
+    host-busser-reset-sequence host-busser-closing-room manager-seating-throttle`,
+};
+const tagsByTask=new Map<string,Set<EditionWorkTag>>();
+for(const tag of Object.keys(tagged) as EditionWorkTag[]){
+  for(const activity of tagged[tag].split(/\s+/)){
+    if(!tagsByTask.has(activity))tagsByTask.set(activity,new Set());
+    tagsByTask.get(activity)!.add(tag);
+  }
+}
+export function workTags(activityId:string){
+  return [...(tagsByTask.get(activityId)??[])];
+}
+
+export function editionBonus(db:Database,reg:ContentRegistry,character:string,duty:string,_taskRole:string,step:WorkStep){
+  const pieces=wornGear(db,reg,character,duty).get(duty);
+  if(!pieces)return 0;
+  const losses={late:Math.max(0,step.late),miss:Math.max(0,-step.timing)};
+  const check={...step,opening:step.first && step.controlled,house:!step.guest};
+  const apply=({trigger,amount}:EditionEffect)=>{
+    if(trigger==="late" || trigger==="miss"){
+      const recovery=Math.min(losses[trigger],amount);
+      losses[trigger]-=recovery;
+      return recovery;
+    }
+    if(trigger in tagged)return tagsByTask.get(step.activityId)?.has(trigger as EditionWorkTag)?amount:0;
+    return check[trigger as keyof typeof check]?amount:0;
+  };
+  const applied=new Set<string>();
+  let total=0;
+  for(const item of pieces.values()){
+    const edition=item.edition;
+    if(!edition)continue;
+    const key=edition.setId??item.id;
+    if(applied.has(key) || edition.members.filter(m=>pieces.has(m.id)).length<edition.required)continue;
+    applied.add(key);
+    total+=apply(edition.generalEffect);
+    total+=apply(edition.roleEffect);
+  }
+  return Math.min(8,total);
+}
+
 // Peek first. A rejected or rolled-back action must not spend a queued use.
-export function gearForAction(db: Database, registry: ContentRegistry, character: string, role: string, shift?: string) {
-  const worn = db.prepare("SELECT item_id AS itemId FROM character_role_loadouts WHERE character_id=? AND role_id=?")
-    .all(character, role) as Array<{ itemId: string }>;
-  const items=worn.filter(row=>!registry.roleEquipmentById.get(row.itemId)?.restaurantOnly);
+export function gearForAction(db: Database, registry: ContentRegistry, character: string, role: string, shift?: string, duty=role) {
+  const worn=wornGear(db,registry,character,duty).get(duty);
+  const items=Array.from(worn?.keys()??[],itemId=>({itemId}));
   const queued = db.prepare("SELECT id, item_id AS itemId, quantity FROM queued_gear WHERE character_id=? AND role_id=? ORDER BY id LIMIT 1")
     .get(character, role) as Boost | undefined;
   const boost=queued && !registry.roleEquipmentById.get(queued.itemId)?.restaurantOnly ? queued : undefined;

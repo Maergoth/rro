@@ -105,7 +105,7 @@ def check(y,s,w=524):
 
 def link(x,y,num,title):
     txt(x,y,"%02d"%num,"Bold",10,coral)
-    txt(x+26,y,title,"Text",11.8,ink,220)
+    txt(x+26,y,title,"Text",11.4,ink,220)
     c.linkRect("", "p"+str(num),(x,H-y-4,x+249,H-y+12),relative=0,thickness=0)
 
 def contract(y,entry):
@@ -179,11 +179,11 @@ appendix=["Career walkthrough","Active ability examples","Owner calendar","A day
     "Compete as a guest","Repeat orders and table calls","Read the kitchen","Check in person or step away",
     "Shared burners","Graphics and display","Who clicked first?","One wallet, separate workers",
     "Build from the lot","Learn the house menu","Shift and hourly offers","Limited editions",
-    "Compete for tips","Shop off the clock","Choose the local service window","Prep and training shifts","Read a cut and wind the timer","Order and select protein","Portion a whole cut"]
+    "Compete for tips","Shop off the clock","Choose the local service window","Prep and training shifts","Read a cut and wind the timer","Order and select protein","Portion a whole cut","Prep for the rush","Clock in and cover"]
 # Pages 55 and 56 continue the walkthrough.
 rect(44,534,524,1,sand)
 for i,title in enumerate(appendix):
-    link(44+(i%2)*270,547+(i//2)*14,54 if i==0 else i+56,title)
+    link(44+(i%2)*270,547+(i//2)*13,54 if i==0 else i+56,title)
 end(733)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
@@ -238,7 +238,7 @@ for start,role,items in plan:
     label=role["label"]
     page("Loadout    /    "+role["id"],label,"Role catalog",0)
     specific=[o for o in kits if not o.get("lootOnly") and o["allowedRoleIds"]==[role["id"]]]
-    shared=[o for o in kits if len(o["allowedRoleIds"])>1 and role["id"] in o["allowedRoleIds"]]
+    shared=[o for o in kits if not o.get("lootOnly") and len(o["allowedRoleIds"])>1 and role["id"] in o["allowedRoleIds"]]
     for column,branch in enumerate(role["branches"]):
         path=branch["label"]
         first=stat_labels[branch["statId"]]
@@ -247,7 +247,7 @@ for start,role,items in plan:
         txt(x,119,path,"Bold",12.3,green,168)
         txt(x,134,"Linked stat    "+first,"Bold",10.6,coral,168)
         txt(x,148,"Also useful    "+second,"Text",10.6,ink,168)
-    txt(44,165,"Fundamentals uses "+stat_labels[role["fundamentalStatId"]]+". Equipped items add gear rating. Stored gear still costs upkeep.","Text",10.8,muted,524)
+    txt(44,165,"Fundamentals uses "+stat_labels[role["fundamentalStatId"]]+". Stored gear still costs upkeep. See p. 75 for items shared by every duty.","Text",10.8,muted,524)
     y=178
     for item in specific+shared:
         rect(44,y,524,1,sand)
@@ -449,21 +449,34 @@ for title,shot,intro,parts,fixture in [
     end(check(y,fixture))
 
 page("Career systems","Limited editions","Playable",0)
-y=para(44,112,"All fourteen pieces can appear at level one. Purple grants 22 gear rating and orange grants 30. Match the duty and equip the item to activate its bonus.",524,12.4,"Bold",green)+17
-bounds=[52,138,220,381,479,518]
-widths=[80,74,154,93,34,47]
-y=row(y,["Duty","Grade","Item","Rating","Cost","Month"],bounds,widths,1)
+y=para(44,112,"Equip two different pieces of a purple set or wear one orange item. Each effect checks the work you perform, even when you cover another station.",524,12.4,"Bold",green)+17
+bounds=[52,120,277,433]
+widths=[60,147,148,126]
+y=row(y,["Grade","Set or item","General effect","Work bonus"],bounds,widths,1)
 exclusive=[item for item in kits if item.get("lootOnly")]
-assert len(exclusive)==14
-for i,item in enumerate(exclusive):
-    role=item["allowedRoleIds"][0]
-    label=next(r["label"] for r in roles if r["id"]==role)
-    stat,value=next(iter(item["roleStats"][role].items()))
-    grade=item["rarity"]
-    y=row(y,[label,grade.capitalize(),item["name"],stat.title()+" +"+str(value),"$%d"%(item["priceCents"]/100),"$%.2f"%(item["monthlyCents"]/100)],bounds,widths,2 if (i//2)%2 else 0)
-    rect(128,y-19,4,12,"#80489E" if grade=="purple" else "#CB5D10",1)
-y=para(44,y+17,"Keep purple and orange gear out of regular sales. A worker can roll an item they already own. Display the copy count. Check the inventory ceiling. Prorate each copy’s list-price upkeep by time owned.",524,11.7)+14
-end(check(y,"Offer a Cook the $27 Hot Streak Sneakers. Check for +30 Luck rating while equipped and $0.54 monthly upkeep even when stored. The shop must reject a direct purchase."))
+groups={}
+for item in exclusive:
+    groups.setdefault(item["edition"].get("setId") or item["id"],[]).append(item)
+assert len(exclusive)==35 and len(groups)==14
+names={"rush":"Dinner rush","miss":"Recover a miss","final":"Finishing steps","house":"Non-table work",
+       "guest":"Table orders","drinks":"Drinks","cleaning":"Cleaning","opening":"Controlled starts",
+       "success":"Minigame success","heat":"Hot food timing","first":"Opening steps","late":"Recover lateness",
+       "guests":"Guest service","tables":"Seating and resets","plates":"Handling plates",
+       "kitchen":"Kitchen","team":"Team coordination","money":"Budget and bills"}
+def effect(data):
+    if data["trigger"]=="miss":return "Recover up to %d on a miss"%data["amount"]
+    if data["trigger"]=="late":return "Recover up to %d if late"%data["amount"]
+    return "+%d  "%data["amount"]+names[data["trigger"]]
+for i,items in enumerate(groups.values()):
+    item=items[0]
+    edition=item["edition"]
+    epic=item["rarity"]=="purple"
+    assert len(items)==(4 if epic else 1)
+    y=row(y,["Epic" if epic else "Legendary",edition.get("setName") or item["name"],
+        effect(edition["generalEffect"]),effect(edition["roleEffect"])],bounds,widths,2 if (i//2)%2 else 0)
+    rect(110,y-19,4,12,"#80489E" if epic else "#CB5D10",1)
+y=para(44,y+17,"Each purple piece adds 22 gear rating. Each orange item adds 30. The table lists quality bonuses. Apply each set once and cap the combined bonus at eight. Recovery can only restore quality actually lost. Stored spares still cost monthly upkeep.",524,11.7)+14
+end(check(y,"Wear Turbine Shoes to wash plates. Expect +4 for cleaning and +3 for handling plates. Deliver a plate to a table and expect only +3. Change the worker’s class and repeat."))
 for title,shot,intro,parts,fixture in [
     ("Compete for tips","career-loot-spare","Servers compete for the highest tip total. Claiming a ticket alone earns nothing. The worker who performed the most service steps wins the table.",[
     ("Settle the table","Count human steps on completed Server tickets. Break ties by total step score, then earliest service. Pay one tip on departure. Walkouts, NPCs and the visitor’s own account receive nothing."),
@@ -471,7 +484,7 @@ for title,shot,intro,parts,fixture in [
     ("Read the example","At least half the steps on Server duty selects tip scoring. Each whole dollar gives one point up to 100. The example shows $98.50 in tips, a 3% Legendary roll and a second pair of Orbit Shoes. Extra tips still pay cash.")],
     "For two guests at demand 86, $8 in extras and four stars each for food and service, charge a $60.92 check. Credit the winning server $9.14 once."),
     ("Shop off the clock","career-world-shop","Open Shop to buy ordinary work gear. Open World shop to compete for a limited daily item. Both use shared account cash.",[
-    ("One world, one supply","At New York midnight rotate to a new item. Alternate 10 Epic or 3 Legendary copies for the entire world. Cycle through every role and grade over 14 dates. Show time and remaining units."),
+    ("One world, one supply","At New York midnight rotate to a new item. Offer 10 Epic or 3 Legendary copies worldwide. Cycle through all 35 pieces over 35 dates. Every fifth offer is Legendary. Show time and remaining units."),
     ("One per account","Verify offer ID, stock, shift status, wallet and account limit in the purchase transaction. Credit the selected character. A character switch cannot bypass the limit. Leave a worker’s hourly offers intact."),
     ("Confirm the purchase","Refresh the quote when availability changes. A successful receipt opens Work gear. A duplicate adds one spare. The regular shop cannot grant the daily item. The next date uses a fresh supply.")],
     "Five accounts try to buy the last three Legendary copies. Exactly three succeed. Retry a winning receipt after sellout. Verify one debit and one item for that account.")]:
@@ -539,11 +552,29 @@ y=para(44,111,"A $14 strip loin replaces $17.50 of ready steaks. The crew saves 
 y=photo("career-portion-result",44,y,524,295)+15
 for name,detail in [
     ("Buy for the crew you have","A ground beef roll costs $5, a strip loin $14 and a tenderloin $22. Each makes five portions. Keep ready stock for the rush. Only prepared pieces count toward new orders after the opening purchase."),
-    ("Make four swipes","During prep or service, choose Portion meat beside Closet. Any employee can cover. Swipe across each guide in either direction. The fourth valid swipe spends one package, fills the drawer and awards 10 Mise en Place XP."),
-    ("Read the five widths","An early cut makes the first piece thinner and leaves more for its neighbor. Fit all four boundaries together, keeping the total width fixed. Even cuts give the grill cook a consistent rhythm. Thin cuts can catch up a late order.")]:
+    ("Make four swipes","During prep or service, open Prep ahead and choose Portion meat. Any employee can cover. Swipe across each guide in either direction. The fourth valid swipe spends one package, fills the drawer and awards 10 Mise en Place XP."),
+    ("Read the five widths","An early cut makes the first piece thinner and leaves more for its neighbor. Fit all four boundaries together, keeping the total width fixed. Even cuts give the grill cook a consistent rhythm. Unused hand cuts expire after 90 real minutes.")]:
     txt(44,y,name,"Bold",12,green)
     y=para(44,y+6,detail,524,11.2)+15
 end(check(y,"Swipe at 176, 400, 600 and 812 on a 1,000-unit board. Expect 90% accuracy and widths of −12%, +12%, standard, +6% and −6%. Starting the thinnest steak leaves four other pieces."))
+for title,shot,intro,parts,fixture in [
+    ("Prep for the rush","career-portion-prepared","A $1 tomato pack yields up to five portions. Five ready portions cost $1.25. Cutting more than you can sell erases the saving.",[
+    ("Buy whole or ready","Order tomato, basil, onion and cheese under Kitchen stock. Open Prep ahead during prep or service. Swipe three guides. At 85 quality, stock five portions. At 65, stock four. A lower passing score yields three."),
+    ("Let the order pull stock","At each course and reorder, use the earliest expiring servings first. Slice only missing ingredients. A fully stocked order goes straight to cooking. Credit the ready price for paid ingredients once at settlement."),
+    ("Watch the next expiry","Unopened packs keep. After prep or scheduled delivery, basil lasts 20 real minutes, tomato 30, onion 45 and cheese 60. The clock continues offline. Count trim and expired servings as waste. Never bill the same purchase twice.")],
+    "Use one tomato and two basil portions for two steaks. Slice only tomato. Credit 40 cents to the first plate and 15 to the second. Reconnect and verify the trays stay empty."),
+    ("Clock in and cover","career-gear-cover","Your job decides the XP bonus. The task decides which equipment effects apply. A Host can earn a kitchen bonus by helping with prep.",[
+    ("Pick a job","Choose a duty at clock-in. Pay 10% extra character XP for matching work. Save fractional XP across shifts. Calculate this on base XP before commute, competition or rested XP. Skill XP stays with the activity."),
+    ("Equip a pair","Save two different On the Line pieces together. A successful prep minigame grants +3 quality for success and +2 for kitchen work. Wearing all four pieces triggers the pair once. A spare in the bag adds nothing."),
+    ("Cover another station","Tasting Flight helps at the pass, on tray delivery and in the dish pit. Each orange item has its own two effects. Check both independently on every action. Use the outfit worn for this shift.")],
+    "Give a Cook and a Host equally accurate prep work worth 10 base XP. Expect 11 character XP for the Cook and 10 for the Host. Both receive 10 Mise en Place XP and qualify for the same kitchen gear effects.")]:
+    page("Crew and kitchen",title,"Playable",0)
+    y=para(44,111,intro,524,12.4,"Bold",green)+10
+    y=photo(shot,44,y,524,295)+15
+    for name,detail in parts:
+        txt(44,y,name,"Bold",12,green)
+        y=para(44,y+6,detail,524,11.2)+15
+    end(check(y,fixture))
 assert not overflow,overflow
 count=c.getPageNumber()-1
 c.save()

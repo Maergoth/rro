@@ -1,6 +1,6 @@
 # Art inventory and binding map
 
-Start with the [browsable item directory](../artwork/directory.html) for 444 entries and the [model handoff](MODEL_HANDOFF.md) for Blender, Godot and animation. The [sprite list](../planning/SPRITE_LIST.md) and [art specification](SPRITE_SPEC.md) document the 2D reference set. Save gameplay IDs. Resolve model and icon keys from those IDs at display time.
+Start with the [browsable item directory](../artwork/directory.html) for 465 entries and the [model handoff](MODEL_HANDOFF.md) for Blender, Godot and animation. The [sprite list](../planning/SPRITE_LIST.md) and [art specification](SPRITE_SPEC.md) document the 2D reference set. Save gameplay IDs. Resolve model and icon keys from those IDs at display time.
 
 Source filenames refer to the [core pack](../packages/game-data/core/), [server](../apps/server/src/) or [Godot scripts](../apps/client-godot/scripts/). The [manifest](../packages/game-data/manifest.json) selects packs. Section numbers refer to the [game design document](GAME_DESIGN_DOCUMENT.md).
 
@@ -138,21 +138,23 @@ The table records source rig mounts and slot compatibility. Restaurant tools use
 | I044 | `host-sanitizer-caddy-refill` | consumable | — | — | Refill at caddy |
 | I045 | `host-guest-activity-pack` | consumable | — | — | Guest hand-off pack |
 
-### Limited editions I046–I059
+### Limited editions I046–I080
 
-Resolve each edition through [work-gear.ts](../apps/server/src/work-gear.ts). The purchase ID, price, role effect and monthly cost stay with the edition. Only the icon and mesh use the base ID. The standard off-duty shop carries green and blue items. Purple and orange editions come through qualifying shift offers or limited global stock.
+The 80 inventory entries use 45 source models and 35 limited editions. The regular personal shop sells six green or blue items. The restaurant closet holds the other 39 base items. Qualifying shift offers and the World shop supply the editions. Preserve each purchase ID, price and monthly upkeep. Resolve icons and meshes through [work-gear.ts](../apps/server/src/work-gear.ts).
 
-| Role | Purple edition | Orange edition |
-|---|---|---|
-| Manager | I046 Rush Hour Journal | I047 Lucky Laces |
-| Owner | I048 Carbon Copy Notebook | I049 Founder’s Oxfords |
-| Server | I050 Regular’s Lucky Pen | I051 Orbit Shoes |
-| Dishwasher | I052 High Tide Journal | I053 Turbine Shoes |
-| Chef | I054 Sampler’s Notebook | I055 Lucky Penny Loafers |
-| Cook | I056 Line Cook’s Sketchbook | I057 Hot Streak Sneakers |
-| Host / Busser | I058 Gilt Pocket Journal | I059 Cloudstep Shoes |
+| Collection | Purple notebook | Purple pen | Purple shoes | Purple keepsake | Orange standalone |
+|---|---|---|---|---|---|
+| Rush Hour | I046 | I060 | I061 | I062 | I047 Lucky Laces |
+| Carbon Copy | I048 | I063 | I064 | I065 | I049 Founder’s Oxfords |
+| The Regular | I066 | I050 | I067 | I068 | I051 Orbit Shoes |
+| High Tide | I052 | I069 | I070 | I071 | I053 Turbine Shoes |
+| Tasting Flight | I054 | I072 | I073 | I074 | I055 Lucky Penny Loafers |
+| On the Line | I056 | I075 | I076 | I077 | I057 Hot Streak Sneakers |
+| Gilt Welcome | I058 | I078 | I079 | I080 | I059 Cloudstep Shoes |
 
-I050 uses I016. The six other purple editions use I013. All seven orange editions use I002. Clear held props on return, interruption, swap or disconnect. Purchases and monthly upkeep are separate from action scoring.
+Use I013 for notebooks, I016 for pens, I002 for both shoe grades and I008 for keepsakes. The [wardrobe](../artwork/3d/outfit_gear.gd) mounts a scaled tin on the belt. The standalone I008 candy remains consumable. The 2D directory shows the tin’s icon. Check the belt in 3D.
+
+Any duty can wear each piece. Two distinct purple pieces from one set enable its two effects once. An orange item enables both of its own effects alone. A trigger checks the actual work, including coverage. Swapping gear or clocking out removes the associated attachments.
 
 ## 4. World, styles and season
 

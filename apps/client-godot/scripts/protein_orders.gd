@@ -14,6 +14,7 @@ const RIGHT := HORIZONTAL_ALIGNMENT_RIGHT
 const LIMIT := 500
 const CUTS := {"patty":"Burger patty", "steak":"Steak", "medallion":"Medallion"}
 const BINS := [-12,-6,0,6,12]
+const PANTRY := ["tomato","basil","onion","cheese"]
 
 var game
 var restaurant_id: String
@@ -24,11 +25,15 @@ var balance: Label
 var hint: Label
 var rows: Dictionary = {}
 var whole_rows: Dictionary = {}
+var packs: Dictionary = {}
+var trays: Dictionary = {}
 var ready_tab: Button
 var whole_tab: Button
+var ingredients_tab: Button
+var stock_heading: Label
 var middle: Label
 var heading: Label
-var buying_whole := false
+var active_tab := "ready"
 var savings: Label
 var deliveries: Panel
 var orders_title: Label
@@ -84,37 +89,53 @@ func setup(host,id: String,from_menu := false) -> void:
 	card = panel(self,Rect2(123,46,1354,808),WHITE,42)
 	UI.mark(card,"cart",44,37,46,SEA)
 	UI.text(card,Rect2(109,23,408,63),"Kitchen stock",39,INK,860,HORIZONTAL_ALIGNMENT_LEFT,true)
-	ready_tab = button(card,Rect2(42,83,195,44),"Ready portions",_tab.bind(false),17)
-	whole_tab = button(card,Rect2(245,83,189,44),"Whole cuts",_tab.bind(true),17)
-	hint = UI.text(card,Rect2(451,79,405,53),"Checking the walk-in…",16,MID,650)
+	ready_tab = button(card,Rect2(42,83,194,44),"Ready portions",_tab.bind("ready"),17)
+	whole_tab = button(card,Rect2(243,83,182,44),"Whole cuts",_tab.bind("whole"),17)
+	ingredients_tab = button(card,Rect2(432,83,170,44),"Ingredients",_tab.bind("ingredients"),17)
+	hint = UI.text(card,Rect2(618,78,241,54),"Checking the walk-in…",15,MID,650)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	balance = UI.text(card,Rect2(540,31,422,49),"",21,INK,780,RIGHT)
 	refresh = button(card,Rect2(984,31,133,49),"Refresh",_load_stock,18)
 	back = button(card,Rect2(1132,31,178,49),"Back to menu" if from_menu else "Done",close,18,INK,WHITE)
-	UI.text(card,Rect2(48,131,239,29),"CUT  /  MENU ITEM",15,MID,840)
+	stock_heading = UI.text(card,Rect2(48,131,260,29),"",15,MID,840)
 	middle = UI.text(card,Rect2(321,131,282,29),"",15,MID,840,CENTER)
 	heading = UI.text(card,Rect2(611,131,230,29),"",15,MID,840,CENTER)
 	for protein in CUTS:
 		_build_row(protein,false)
 		_build_row(protein,true)
+	for ingredient in PANTRY:_build_ingredient(ingredient)
 	_build_deliveries()
 	_build_checkout()
-	_tab(false)
+	_tab("ready")
 	_load_stock()
 
-func _tab(whole: bool) -> void:
-	buying_whole = whole
-	for tab in [ready_tab,whole_tab]:
-		var active: bool = (tab==whole_tab)==whole
+func _tab(choice: String) -> void:
+	active_tab = choice
+	var tabs := {"ready":ready_tab,"whole":whole_tab,"ingredients":ingredients_tab}
+	for key_name in tabs:
+		var tab: Button = tabs[key_name]
+		var active: bool = key_name==choice
 		UI.skin(tab,SEA if active else PALE,SEA if active else PALE,Color("008f97") if active else MINT,22)
 		for key in ["font_color","font_pressed_color","font_hover_color","font_focus_color"]:
 			tab.add_theme_color_override(key,WHITE if active else INK)
 	for protein in rows:
-		rows[protein].panel.visible = not whole
-		whole_rows[protein].panel.visible = whole
-	middle.text = "STOCK  /  SAVINGS" if whole else "PORTIONS BY THICKNESS"
-	heading.text = "ORDER WHOLE CUTS" if whole else "ORDER PORTIONS"
-	hint.text = "Slice each whole cut into 5 portions before grilling. Save 20% per portion." if whole else "Ready to grill. Buy at least 5 of one cut to get all five thicknesses."
+		rows[protein].panel.visible = choice=="ready"
+		whole_rows[protein].panel.visible = choice=="whole"
+	for row in trays.values():row.panel.visible = choice=="ingredients"
+	stock_heading.text = "PANTRY  /  ON HAND" if choice=="ingredients" else "CUT  /  MENU ITEM"
+	match choice:
+		"ready":
+			middle.text = "PORTIONS BY THICKNESS"
+			heading.text = "ORDER PORTIONS"
+			hint.text = "Sealed cuts keep. Order 5 of a cut for all five thicknesses."
+		"whole":
+			middle.text = "STOCK  /  SAVINGS"
+			heading.text = "ORDER WHOLE CUTS"
+			hint.text = "Hand-cut portions last 90 min.\nSealed portions keep."
+		"ingredients":
+			middle.text = "BULK PACK  ·  3–5 PORTIONS"
+			heading.text = "PREPPED  ·  PER PORTION"
+			hint.text = "Packs keep until sliced. Tray timers start on delivery."
 	if data.is_empty():hint.text = "Checking the walk-in…"
 	if stale:hint.text = "Stock unavailable. Refresh to reconnect."
 
@@ -134,6 +155,7 @@ func _build_row(protein: String, whole: bool) -> void:
 	var line := {"panel":row,"meal":meal,"rate":rate,"available":available,"name_label":name_label,
 		"price":0,"qty":0,"yield_count":1,"saving":0,"shortcuts":[]}
 	group[protein] = line
+	line.freshness = UI.text(row,Rect2(282,23,277,23),"",15,SEA,760,CENTER)
 	if whole:
 		var comparison := panel(row,Rect2(292,44,258,67),MINT,17)
 		line.portion_cost = UI.text(comparison,Rect2(2,4,254,30),"",18,INK,820,CENTER)
@@ -145,8 +167,34 @@ func _build_row(protein: String, whole: bool) -> void:
 			var label := "%+d%%"%level if level else "Std."
 			UI.text(cell,Rect2(0,2,49,26),label,14,MID,730,CENTER)
 			line.bins[level] = UI.text(cell,Rect2(0,24,49,34),"–",18,INK,840,CENTER)
-	line.minus = button(row,Rect2(581,16,44,44),"−",_add.bind(line,-1),24,WHITE)
-	line.plus = button(row,Rect2(742,16,44,44),"+",_add.bind(line,1),24,WHITE)
+	_quantity(row,line,581,16)
+	var increments := [2,5,10] if whole else [10,25,50]
+	for increment in increments:
+		line.shortcuts.append(button(row,Rect2(581+line.shortcuts.size()*70,71,65,35),"+%d"%increment,_add.bind(line,increment),16,Color("d3e9ef")))
+
+func _build_ingredient(id: String) -> void:
+	var row := panel(card,Rect2(42,164+trays.size()*99,808,92),Color("eff7fa"))
+	var icon := Produce.new()
+	icon.ingredient_id = id
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.process_mode = Node.PROCESS_MODE_DISABLED
+	UI.place(row,icon,Rect2(11,14,64,64))
+	var tray := {"panel":row,"price":0,"qty":0,"yield_count":1,"saving":0,"shortcuts":[]}
+	var bulk := {"price":0,"qty":0,"yield_count":5,"saving":0,"shortcuts":[]}
+	trays[id] = tray
+	packs[id] = bulk
+	tray.name_label = UI.text(row,Rect2(83,4,201,30),id.capitalize(),21,INK,830)
+	tray.available = UI.text(row,Rect2(83,33,207,26),"—",16,MID,660)
+	tray.freshness = UI.text(row,Rect2(83,59,210,25),"",15,SEA,760)
+	UI.block(row,Rect2(293,12,1,68),Color("c9e1e7"))
+	bulk.rate = UI.text(row,Rect2(303,4,234,33),"",17,SEA,760,CENTER)
+	tray.rate = UI.text(row,Rect2(562,4,245,33),"",17,INK,760,CENTER)
+	_quantity(row,bulk,318,37)
+	_quantity(row,tray,581,37)
+
+func _quantity(row: Panel,line: Dictionary,x: int,y: int) -> void:
+	line.minus = button(row,Rect2(x,y,44,44),"−",_add.bind(line,-1),24,WHITE)
+	line.plus = button(row,Rect2(x+161,y,44,44),"+",_add.bind(line,1),24,WHITE)
 	var count := LineEdit.new()
 	count.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	count.text = "0"
@@ -158,14 +206,11 @@ func _build_row(protein: String, whole: bool) -> void:
 	count.add_theme_color_override("caret_color",SEA)
 	count.add_theme_stylebox_override("normal",UI.box(WHITE,Color("bcdce4"),16))
 	count.add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,SEA,16,2))
-	UI.place(row,count,Rect2(632,16,103,44))
+	UI.place(row,count,Rect2(x+51,y,103,44))
 	line.count = count
 	count.text_changed.connect(_typed.bind(line))
 	count.focus_exited.connect(_commit.bind(line))
 	count.text_submitted.connect(func(_s):count.release_focus())
-	var increments := [2,5,10] if whole else [10,25,50]
-	for increment in increments:
-		line.shortcuts.append(button(row,Rect2(581+line.shortcuts.size()*70,71,65,35),"+%d"%increment,_add.bind(line,increment),16,Color("d3e9ef")))
 
 func _build_deliveries() -> void:
 	deliveries = panel(card,Rect2(42,572,808,200),Color("e3f6f1"),27)
@@ -176,8 +221,8 @@ func _build_deliveries() -> void:
 	index_label = UI.text(deliveries,Rect2(664,16,77,40),"",16,MID,760,CENTER)
 	following = button(deliveries,Rect2(743,16,40,40),"",_move.bind(1),17,WHITE)
 	UI.mark(following,"right",9,9,22,INK)
-	orders_body = UI.text(deliveries,Rect2(26,60,758,39),"",21,SEA,800)
-	orders_detail = UI.text(deliveries,Rect2(26,99,752,84),"",18,MID,610)
+	orders_body = UI.text(deliveries,Rect2(26,52,758,36),"",21,SEA,800)
+	orders_detail = UI.text(deliveries,Rect2(26,85,756,104),"",18,MID,610)
 	orders_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func _build_checkout() -> void:
@@ -193,7 +238,7 @@ func _build_checkout() -> void:
 	immediate = panel(box,Rect2(24,73,387,210),Color("d0f7e8"),22)
 	UI.mark(immediate,"check",18,18,34,SEA)
 	UI.text(immediate,Rect2(60,10,302,47),"Instant delivery",23,INK,850)
-	UI.text(immediate,Rect2(22,57,350,59),"Your first order arrives right away.\nThe restaurant pays only for the cuts.",17,INK,620)
+	UI.text(immediate,Rect2(22,57,350,59),"Your first order arrives right away.\nThe restaurant pays no delivery fee.",17,INK,620)
 	UI.block(immediate,Rect2(23,130,341,1),Color("9edace"))
 	UI.text(immediate,Rect2(22,137,351,27),"Future deliveries",16,SEA,780)
 	summary = UI.text(immediate,Rect2(22,165,352,32),"",15,INK,680)
@@ -243,7 +288,7 @@ func _show_stock(result: Dictionary) -> void:
 	data = result
 	epoch = int(data.serverTime)-Time.get_ticks_msec()
 	next_refresh = Time.get_ticks_msec()+15000
-	_tab(buying_whole)
+	_tab(active_tab)
 	var cash = data.treasuryCents
 	balance.text = "Restaurant funds    "+_money(int(cash)) if cash!=null else ""
 	if cash!=null:
@@ -279,7 +324,7 @@ func _show_stock(result: Dictionary) -> void:
 			quantities[int(lot.thickness)] = int(lot.portions)
 		for delivery in data.pending:
 			for lot in delivery.items:
-				if lot.protein!=item.protein:continue
+				if lot.get("protein")!=item.protein:continue
 				incoming += int(lot.get("portions",0))
 				whole_due += int(lot.get("whole",0))
 		whole.available.text = ("%d uncut"%uncut)+("   ·   %d due"%whole_due if whole_due else "")
@@ -297,6 +342,31 @@ func _show_stock(result: Dictionary) -> void:
 			cell.tooltip_text = "Standard thickness" if not level else "%d%% %s than standard"%[absi(level),"thinner" if level<0 else "thicker"]
 			if item.get("standardSeconds"):
 				cell.tooltip_text += "\nStandard medium cut    %.1f s"%item.standardSeconds
+	for item in data.get("ingredients",[]):
+		var bulk: Dictionary = packs[item.ingredient]
+		var tray: Dictionary = trays[item.ingredient]
+		tray.name_label.text = item.label
+		tray.price = int(item.unitCents)
+		bulk.price = int(item.wholeCents)
+		bulk.yield_count = int(item.yieldCount)
+		bulk.saving = tray.price*bulk.yield_count-bulk.price
+		var bulk_due := 0
+		var tray_due := 0
+		for delivery in data.pending:
+			for lot in delivery.items:
+				if lot.get("ingredient")!=item.ingredient:continue
+				bulk_due += int(lot.get("whole",0))
+				tray_due += int(lot.get("portions",0))
+		bulk.rate.text = _money(bulk.price)+"   ·   "+("%d due"%bulk_due if bulk_due else "Save up to 20%")
+		tray.rate.text = _money(tray.price)+"   ·   %d min"%item.lifeMinutes+("   ·   %d due"%tray_due if tray_due else "")
+		bulk.rate.tooltip_text = "Slice one pack into 3–%d portions. Accurate cuts save %s per pack."%[bulk.yield_count,_money(bulk.saving)]
+		tray.rate.tooltip_text = "Prepped trays skip slicing. Use within %d minutes of delivery."%item.lifeMinutes
+		for rate in [bulk.rate,tray.rate]:rate.mouse_filter = Control.MOUSE_FILTER_PASS
+	for bin in data.get("pantry",[]):
+		var tray: Dictionary = trays[bin.ingredient]
+		tray.available.text = "%d pack%s  ·  %d ready"%[bin.whole,"" if int(bin.whole)==1 else "s",bin.portions]
+		tray.available.add_theme_color_override("font_color",MID if int(bin.portions)+int(bin.whole)>0 else CORAL)
+	_refresh_freshness()
 	var terms := PackedStringArray()
 	for option in data.shipping:
 		var method: Dictionary = shipping[option.id]
@@ -312,6 +382,37 @@ func _show_stock(result: Dictionary) -> void:
 	_show_deliveries()
 	_update_totals()
 
+func _refresh_freshness() -> bool:
+	var expired := false
+	for bin in data.get("pantry",[])+data.get("meatDates",[]):
+		var is_meat: bool = bin.has("protein")
+		var color := MID
+		var caption := ""
+		var wasted := int(bin.wasted)
+		var waste := "%d wasted"%wasted if wasted else ""
+		if bin.get("expiresAt")!=null:
+			var seconds := maxi(0,ceili((int(bin.expiresAt)-epoch-Time.get_ticks_msec())/1000.))
+			expired = expired or seconds==0
+			var expiry := "%d expire%s in %d:%02d"%[bin.expiring,"s" if int(bin.expiring)==1 else "",floori(seconds/60.),seconds%60]
+			caption = expiry if seconds else "Checking freshness…"
+			if seconds and wasted:caption += "  ·  "+waste
+			color = SEA if seconds>300 else CORAL
+		elif wasted:
+			caption = waste
+			color = CORAL
+		elif not is_meat:
+			caption = "Slice a pack to use" if int(bin.whole) else "Out of stock"
+		var lines := [rows[bin.protein],whole_rows[bin.protein]] if is_meat else [trays[bin.ingredient]]
+		for line in lines:
+			if is_meat:line.available.position.y = 9 if caption.is_empty() else -2
+			var label: Label = line.freshness
+			label.text = caption
+			label.add_theme_color_override("font_color",color)
+			label.add_theme_font_size_override("font_size",13 if caption.length()>23 else 15)
+			label.tooltip_text = caption
+			label.mouse_filter = Control.MOUSE_FILTER_PASS
+	return expired
+
 func _move(amount: int) -> void:
 	page += amount
 	_show_deliveries()
@@ -324,10 +425,11 @@ func _show_deliveries() -> void:
 	previous.disabled = page==0
 	following.disabled = page>=total-1
 	index_label.text = "%d / %d"%[page+1,total]
+	orders_detail.add_theme_font_size_override("font_size",18)
 	if not total:
 		orders_title.text = "No deliveries in transit"
 		orders_body.text = "Stock your first service" if data.firstOrder else "Plan the next service"
-		orders_detail.text = "Mix ready portions and whole cuts in one order. Your quantities stay in the basket when you switch. Each whole cut counts as 5 of the 500 portions per order."
+		orders_detail.text = "Mix cuts and ingredients in one basket. Each whole cut or bulk pack counts as 5 of the 500 portions per order. Prepped ingredients skip slicing and start their freshness timer on delivery."
 		return
 	var order: Dictionary = data.pending[page]
 	var mins := maxi(0,ceili((int(order.dueAt)-epoch-Time.get_ticks_msec())/60000.))
@@ -336,12 +438,21 @@ func _show_deliveries() -> void:
 	orders_body.text = ("Arrives in "+eta if mins else "Arriving now")+"    ·    "+_money(order.totalCents)+" paid"
 	var cuts := PackedStringArray()
 	var whole := PackedStringArray()
+	var raw := PackedStringArray()
+	var prepped := PackedStringArray()
 	for item in order.items:
-		if item.has("whole"):whole.append("%s × %d"%[whole_rows[item.protein].name_label.text,item.whole])
+		if item.has("ingredient"):
+			var label: String = trays[item.ingredient].name_label.text
+			if item.has("whole"):raw.append("%s × %d"%[label,item.whole])
+			else:prepped.append("%s × %d"%[label,item.portions])
+		elif item.has("whole"):whole.append("%s × %d"%[whole_rows[item.protein].name_label.text,item.whole])
 		else:cuts.append("%s × %d"%[CUTS[item.protein],item.portions])
 	var lines := PackedStringArray()
 	if cuts:lines.append("Ready     "+"    ·    ".join(cuts))
 	if whole:lines.append("Whole    "+"    ·    ".join(whole))
+	if raw:lines.append("Packs      "+"    ·    ".join(raw))
+	if prepped:lines.append("Prepped    "+"    ·    ".join(prepped))
+	if lines.size()>3:orders_detail.add_theme_font_size_override("font_size",16)
 	orders_detail.text = "\n".join(lines)
 
 func _process(_delta: float) -> void:
@@ -350,7 +461,8 @@ func _process(_delta: float) -> void:
 	if now<next_tick:return
 	next_tick = now+1000
 	_show_deliveries()
-	if request.is_empty() and not loading and (now>=next_refresh or data.pending.any(func(order):return int(order.dueAt)<=epoch+now)):
+	var expired := _refresh_freshness()
+	if request.is_empty() and not loading and (expired or now>=next_refresh or data.pending.any(func(order):return int(order.dueAt)<=epoch+now)):
 		_load_stock()
 
 func _typed(text: String, entry: Dictionary) -> void:
@@ -378,7 +490,7 @@ func _add(entry: Dictionary, increment: int) -> void:
 	_update_totals()
 
 func _reset() -> void:
-	for line in rows.values()+whole_rows.values():
+	for line in rows.values()+whole_rows.values()+packs.values()+trays.values():
 		line.qty = 0
 		_commit(line)
 	last_notice = ""
@@ -394,18 +506,22 @@ func _message(text: String,warning := false) -> void:
 	note.add_theme_color_override("font_color",Color("ffd6a0") if warning else Color("cef6e9"))
 
 func _update_totals() -> void:
-	var ready_total := _total(rows)
-	var whole := _total(whole_rows)
-	ready_tab.text = "Ready portions"+("  ·  %d"%ready_total if ready_total else "")
-	whole_tab.text = "Whole cuts"+("  ·  %d"%whole if whole else "  ·  −20%")
+	var meats := _total(rows)
+	var uncut := _total(whole_rows)
+	var ingredients := _total(trays)+_total(packs)
+	var ready_total := meats+_total(trays)
+	var whole := uncut+_total(packs)
+	ready_tab.text = "Ready portions"+("  ·  %d"%meats if meats else "")
+	whole_tab.text = "Whole cuts"+("  ·  %d"%uncut if uncut else "  ·  −20%")
+	ingredients_tab.text = "Ingredients"+("  ·  %d"%ingredients if ingredients else "")
 	var count := ready_total
 	var saved := 0
-	for line in whole_rows.values():
+	for line in whole_rows.values()+packs.values():
 		count += line.qty*line.yield_count
 		saved += line.qty*line.saving
 	var sum := 0
 	var editing: bool = not busy and request.is_empty() and data.get("eligible",false)==true
-	for row in rows.values()+whole_rows.values():
+	for row in rows.values()+whole_rows.values()+packs.values()+trays.values():
 		sum += int(row.qty)*int(row.price)
 		row.count.editable = editing
 		row.minus.disabled = not editing or row.qty<=0
@@ -426,6 +542,7 @@ func _update_totals() -> void:
 	var left := int(data.treasuryCents)-total if data.get("treasuryCents")!=null else 0
 	units.text = "%d ready + %d whole"%[ready_total,whole] if whole else "%d ready portion%s"%[ready_total,"" if ready_total==1 else "s"]
 	savings.text = "%d portions after prep   ·   Save %s"%[count,_money(saved)] if whole else "Up to %d portions per order"%LIMIT
+	if _total(packs):savings.text = "Up to %d portions   ·   Save up to %s"%[count,_money(saved)]
 	food.text = _money(sum)
 	fee.text = "—" if not count else _money(shipping_cost) if shipping_cost else "Free"
 	due.text = _money(total)
@@ -442,6 +559,7 @@ func _update_totals() -> void:
 	elif left<0:_message("The restaurant needs %s more."%_money(-left),true)
 	elif last_notice:_message(last_notice)
 	elif not count:_message("Select quantities for your order.")
+	elif data.firstOrder and meats+uncut==0:_message("Include meat for opening day. Your next delivery takes at least an hour.",true)
 	else:_message("Paid from restaurant funds.\n"+("Delivery is immediate." if data.firstOrder else "Delivery in "+shipping[selected].eta.text+"."))
 
 func _buy() -> void:
@@ -451,6 +569,9 @@ func _buy() -> void:
 		for key in rows:
 			if rows[key].qty>0:items.append({"protein":key,"portions":rows[key].qty})
 			if whole_rows[key].qty>0:items.append({"protein":key,"whole":whole_rows[key].qty})
+		for key in PANTRY:
+			if packs[key].qty>0:items.append({"ingredient":key,"whole":packs[key].qty})
+			if trays[key].qty>0:items.append({"ingredient":key,"portions":trays[key].qty})
 		request = {"requestId":Crypto.new().generate_random_bytes(16).hex_encode(),"shipping":selected,"items":items,"firstOrder":data.firstOrder}
 	busy = true
 	_update_totals()
@@ -482,6 +603,17 @@ func close() -> void:
 	hide()
 	dismissed.emit()
 	queue_free()
+
+# Use the same art as the slicing board.
+class Produce:
+	extends "res://scripts/kitchen_games.gd"
+	var ingredient_id: String
+	func _draw() -> void:
+		var center := size*.5
+		draw_circle(center+Vector2(0,3),31,Color("d0e1e7"),true,-1,true)
+		draw_circle(center,31,Color.WHITE,true,-1,true)
+		draw_circle(center,27,Color("9acbd1"),false,1.5,true)
+		_ingredient(INGREDIENTS.find(ingredient_id.capitalize()),center,.39,-.14)
 
 # Draw the three cuts as raw stock, distinct from the finished menu plates.
 class Cut:

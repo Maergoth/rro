@@ -54,6 +54,9 @@ func run() -> void:
 	assert(shop.pay.disabled and shop.rows.patty.plus.disabled)
 	shop.whole_tab.pressed.emit()
 	assert(shop.whole_rows.patty.plus.disabled)
+	shop.ingredients_tab.pressed.emit()
+	assert(shop.trays.onion.plus.disabled and shop.packs.tomato.plus.disabled)
+	shop.whole_tab.pressed.emit()
 	shop.reset.pressed.emit()
 	shop.whole_rows.patty.count.text="100"
 	shop.whole_rows.patty.count.text_changed.emit("100")
@@ -63,6 +66,17 @@ func run() -> void:
 	shop.whole_rows.patty.count.text_changed.emit("101")
 	assert(shop.pay.disabled and shop.note.text.contains("500"))
 	shop.reset.pressed.emit()
+	shop.ingredients_tab.pressed.emit()
+	shop.packs.basil.count.text="99"
+	shop.packs.basil.count.text_changed.emit("99")
+	shop.trays.cheese.plus.pressed.emit()
+	assert(not shop.rows.patty.plus.disabled and shop.whole_rows.medallion.plus.disabled)
+	assert(shop.packs.onion.plus.disabled and not shop.trays.onion.plus.disabled)
+	shop.trays.onion.count.text="5"
+	shop.trays.onion.count.text_changed.emit("5")
+	assert(shop.pay.disabled and shop.note.text.contains("500"))
+	shop.reset.pressed.emit()
+	assert(shop.packs.basil.count.text=="0" and shop.trays.cheese.count.text=="0" and shop.pay.disabled)
 	shop.ready_tab.pressed.emit()
 	shop.rows.patty.shortcuts[2].pressed.emit()
 	shop.rows.steak.shortcuts[1].pressed.emit()
@@ -80,15 +94,50 @@ func run() -> void:
 	shop.whole_tab.pressed.emit()
 	shop.refresh.pressed.emit()
 	if not await ready_for(func():return not shop.loading,"refresh mixed basket"):return
-	assert(shop.whole_rows.patty.count.text=="2" and shop.due.text=="$251.00" and shop.buying_whole)
+	assert(shop.whole_rows.patty.count.text=="2" and shop.due.text=="$251.00" and shop.active_tab=="whole")
 	await shot("whole-first")
+	shop.ingredients_tab.pressed.emit()
+	assert(shop.trays.cheese.panel.visible and not shop.rows.steak.panel.visible)
+	for id in shop.PANTRY:
+		shop.packs[id].plus.pressed.emit()
+		var amount:=int({"tomato":8,"basil":3,"onion":4,"cheese":2}[id])
+		shop.trays[id].count.text=str(amount)
+		shop.trays[id].count.text_changed.emit(str(amount))
+	shop.packs.tomato.plus.pressed.emit()
+	shop.packs.onion.plus.pressed.emit()
+	assert(shop.due.text=="$262.35" and shop.savings.text.contains("152 portions") and shop.savings.text.contains("$13.20"))
+	shop.refresh.pressed.emit()
+	if not await ready_for(func():return not shop.loading,"refresh ingredients"):return
+	assert(shop.active_tab=="ingredients" and shop.trays.basil.count.text=="3")
+	await shot("ingredients-first")
 	shop.pay.pressed.emit()
 	if not await ready_for(func():return not shop.busy and not shop.data.firstOrder,"instant delivery"):return
-	assert(shop.data.stock.size()==15 and shop.data.pending.is_empty() and shop.data.treasuryCents==94900)
+	assert(shop.data.stock.size()==15 and shop.data.pending.is_empty() and shop.data.treasuryCents==93765)
 	assert(shop.data.wholeStock.size()==3 and shop.whole_rows.patty.available.text=="2 uncut")
 	assert(shop.whole_rows.steak.count.text=="0" and shop.rows.steak.count.text=="0")
+	assert(shop.data.pantry.size()==4 and shop.packs.onion.count.text=="0" and shop.trays.tomato.count.text=="0")
+	assert(shop.trays.tomato.available.text.contains("2 packs") and shop.trays.tomato.available.text.contains("8 ready"))
+	assert(shop.trays.basil.freshness.text.contains("3 expire in"))
+	assert(shop.trays.cheese.rate.text.contains("60 min"))
+	var old_epoch:int=shop.epoch
+	shop.epoch+=16*60000
+	assert(not shop._refresh_freshness())
+	assert(shop.trays.basil.freshness.get_theme_color("font_color")==shop.CORAL)
+	shop.epoch+=4*60000
+	assert(shop._refresh_freshness())
+	shop.epoch=old_epoch
+	assert(not shop._refresh_freshness())
+	var house:String=shop.restaurant_id
 	shop.back.pressed.emit()
-	if key=="stock":assert(game.career_view.controls.treasury.text.contains("$949.00"))
+	if key=="stock":assert(game.career_view.controls.treasury.text.contains("$937.65"))
+	game.career_view.open_team(house,"chef",key=="stock")
+	var room=game.career_view.team_room
+	assert(room.duty_bonus.text.contains("+10% character XP") and room.duty_bonus.text.contains("Chef"))
+	room.duty_buttons.cook.pressed.emit()
+	assert(room.duty_bonus.text.contains("Cook"))
+	await shot("duty")
+	room.duty_buttons.chef.pressed.emit()
+	room.close()
 	game.join_shift(OS.get_environment("RRO_TEST_SHIFT"),"employee","chef")
 	if not await ready_for(func():return is_instance_valid(game.current_task_panel),"clock in"):return
 	game.open_menu(game.current_restaurant_id)
@@ -110,10 +159,20 @@ func run() -> void:
 	shop.whole_rows.medallion.plus.pressed.emit()
 	assert(shop.due.text=="$127.50" and shop.fee.text=="$15.00")
 	await shot("whole")
+	shop.ingredients_tab.pressed.emit()
+	for id in shop.PANTRY:
+		shop.packs[id].plus.pressed.emit()
+		shop.trays[id].plus.pressed.emit()
+	assert(shop.due.text=="$133.25" and shop.savings.text.contains("54 portions"))
+	await shot("ingredients")
 	shop.pay.pressed.emit()
 	if not await ready_for(func():return shop.data.pending.size()==1,"express"):return
 	assert(shop.whole_rows.steak.available.text=="1 uncut   ·   2 due")
 	assert(shop.orders_detail.text.contains("Strip loin × 2") and shop.orders_detail.text.contains("Steak × 10"))
+	assert(shop.orders_detail.text.contains("Packs") and shop.orders_detail.text.contains("Prepped"))
+	assert(shop.orders_detail.text.count("Cheese × 1")==2)
+	assert(shop.packs.tomato.rate.text.contains("1 due") and shop.trays.basil.rate.text.contains("1 due"))
+	assert(shop.trays.tomato.available.text.contains("8 ready"))
 	shop.ready_tab.pressed.emit()
 	assert(shop.rows.steak.available.text=="25 in stock   ·   10 due")
 	shop.rows.patty.plus.pressed.emit()
@@ -124,9 +183,20 @@ func run() -> void:
 	assert(shop.orders_title.text=="Rush delivery")
 	shop.following.pressed.emit()
 	assert(shop.orders_title.text=="Express delivery")
+	game.realtime.send_command("kitchen.portion",game.current_shift_id,{
+		"protein":"patty","runId":"stock-patty-expiry","inputs":[[200,200,200],[400,400,400],[600,600,600],[800,800,800]]})
+	if not await ready_for(func():return game.latest_snapshot.get("wholeStock",[]).any(
+		func(lot):return lot.protein=="patty" and lot.units==1),"hand-cut patties"):return
+	shop.refresh.pressed.emit()
+	if not await ready_for(func():return not shop.loading,"refresh hand-cut expiry"):return
+	assert(shop.rows.patty.freshness.text.contains("5 expire in"))
+	assert(shop.rows.patty.freshness.text==shop.whole_rows.patty.freshness.text)
+	assert(shop.rows.steak.freshness.text.is_empty())
 	await shot("tracking")
 	shop.whole_tab.pressed.emit()
 	await shot("whole-tracking")
+	shop.ingredients_tab.pressed.emit()
+	await shot("ingredients-tracking")
 	shop.back.pressed.emit()
 	assert(menu._body()==draft and menu.card.visible)
 	menu.cancel.pressed.emit()

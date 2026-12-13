@@ -124,15 +124,17 @@ test("queued consumables follow the task role, survive rollback, and spend once 
   db.exec("DROP TRIGGER refuse_step");
   assert.equal(queued(), 2);
   const step = live.handleCommand(account, cover);
-  assert.deepEqual(step.gearStats, { intellect: 8, charisma: 8 });
-  assert.equal(step.attributeBonus, 1);
+  // The pen stays in the unused Server outfit. Only the queued mints
+  // follow this worker from Cook to a Server task.
+  assert.deepEqual(step.gearStats, { charisma: 8 });
+  assert.equal(step.attributeBonus, 0);
   assert.equal(queued(), 1);
   live.handleCommand(account, cover);
   assert.equal(queued(), 1);
   assert.deepEqual(live.handleCommand(account, command("server")).gearStats, step.gearStats);
   assert.equal(queued(), 0);
   const empty = live.handleCommand(account, command("server"));
-  assert.deepEqual(empty.gearStats, { intellect: 8 });
+  assert.deepEqual(empty.gearStats, {});
   assert.equal(empty.attributeBonus, 0);
   live.leave(account, shift.id);
   useInventoryItem(db, registry, account, mints);

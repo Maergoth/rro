@@ -91,6 +91,27 @@ export type RoleEquipmentKind = "equipment" | "consumable";
 export type RoleEquipmentTier = "basic" | "professional" | "specialist" | "premium";
 export type WorkRarity = "green" | "blue" | "purple" | "orange";
 
+export type EditionWorkTag = "team" | "money" | "drinks" | "cleaning" | "plates" |
+  "kitchen" | "heat" | "guests" | "tables";
+export type EditionTrigger = "first" | "final" | "opening" | "success" | "guest" |
+  "house" | "rush" | "late" | "miss" | EditionWorkTag;
+export type EditionEffect = {trigger:EditionTrigger,amount:number};
+export interface GearEdition {
+  roleId: string;
+  slotLabel: string;
+  setId: string | null;
+  setName: string | null;
+  required: 1 | 2;
+  members: Array<{id:string,name:string,slotLabel:string}>;
+  special: string;
+  specialty: string;
+  generalEffect: EditionEffect;
+  roleEffect: EditionEffect;
+  equippedByRole?: Record<string,number>;
+  activeByRole?: Record<string,boolean>;
+  specialtyActiveByRole?: Record<string,boolean>;
+}
+
 export interface RoleEquipmentSlotDefinition {
   id: string;
   label: string;
@@ -103,6 +124,7 @@ export interface RoleEquipmentDefinition {
   artId: string;
   rarity: WorkRarity;
   lootOnly: boolean;
+  edition?: GearEdition;
   name: string;
   description: string;
   iconId: string;
@@ -203,6 +225,8 @@ export interface Snapshot {
   canDeclareTraining?:boolean;
   proteinDrawer?:ReturnType<typeof import("./protein-stock.js").drawerStock>;
   wholeStock?:ReturnType<typeof import("./protein-stock.js").wholeStock>;
+  pantry?:Array<ReturnType<typeof import("./pantry.js").pantry>[number] & {board?:import("./visual-tasks.js").Challenge}>;
+  meatDates?:ReturnType<typeof import("./pantry.js").meatDates>;
   eggTimer?:ReturnType<typeof import("./egg-timer.js").kitchenTimer>;
   rewardProgress?:ReturnType<typeof import("./shift-loot.js").rewardProgress>;
   kitchen: import("./burners.js").KitchenStatus;

@@ -12,8 +12,8 @@ test("V1 content compiles to the production baseline", () => {
   assert.equal(registry.content.activities.length, 89);
   assert.equal(registry.content.furniture.length, 229);
   assert.equal(registry.content.roleEquipment.items.filter(item=>!item.lootOnly).length, 45);
-  assert.equal(registry.content.roleEquipment.items.filter(item=>item.lootOnly).length, 14);
-  assert.equal(registry.manifest.counts.roleEquipment, 59);
+  assert.equal(registry.content.roleEquipment.items.filter(item=>item.lootOnly).length, 35);
+  assert.equal(registry.manifest.counts.roleEquipment, 80);
   assert.ok(registry.content.construction.surfaces.length >= 12);
   assert.ok(registry.content.events.length >= 1);
   for (const role of baseRoles) {

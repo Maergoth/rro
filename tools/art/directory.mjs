@@ -55,14 +55,27 @@ for(const [index,i] of compileWorkItems(items,editions).entries()){
     Upkeep:money(itemMonthlyCents(i.priceCents))+" / month each",
     Type:consumable?"Consumable":"Equipment",
     ...(i.restaurantOnly?{Loan:"One item per worker"}:consumable?{"Stack limit":i.stackLimit}:
-      {Slot:[...new Set(i.equipSlots.map(x=>slots.find(s=>s.id===x).label))].join(", ")}),
+      {Slot:i.edition?.slotLabel??[...new Set(i.equipSlots.map(x=>slots.find(s=>s.id===x).label))].join(", ")}),
   },[consumable?"Next action bonus":"Equipped bonus"]:Object.fromEntries(Object.entries(bonuses).map(([role,stats])=>{
     const [stat,value]=Object.entries(stats)[0];
     return [words(role),"+"+value+" "+words(stat)];
   }))};
-  if(!consumable)assert.ok(characters.every(c=>c.gear.some(g=>g.id===i.artId)),i.id);
+  if(i.edition){
+    const e=i.edition;
+    fields[e.setName??"Standalone edition"]={
+      Activate:e.required===1?"Equip this item":"Equip any two different pieces",
+      Special:e.special,Specialty:e.specialty,
+      ...(e.setName?{Pieces:e.members.map(m=>m.name).join(", ")}:{}),
+      Limit:"Up to +8 quality per action across all active editions"
+    };
+  }
+  // The legacy 2D atlas only has a still for this tin. Its live model clips
+  // to the worker's belt using the wardrobe rig.
+  const belt=i.edition?.slotLabel==="Keepsake";
+  if(!consumable && !belt)assert.ok(characters.every(c=>c.gear.some(g=>g.id===i.artId)),i.id);
   add({code:code("I",index+1),id:i.id,artId:i.artId,name:i.name,kind:"Inventory",group,price:i.priceCents,tier:words(i.restaurantOnly?i.qualityTier:i.rarity),
-    tag:words(i.category),roles:i.allowedRoleIds,img:i.icon,wear:!consumable,note:i.description,fields,keys:[i.iconId,...i.tags,...i.equipSlots].join(" ")});
+    tag:words(i.category),roles:i.allowedRoleIds,img:i.icon,wear:!consumable&&!belt,...(belt?{mount:"Pelvis"}:{}),
+    note:i.description,fields,keys:[i.iconId,i.edition?.setName,...i.tags,...i.equipSlots].join(" ")});
 }
 function material(r,wall=false){
   const pct=v=>(v>0?"+":"")+v+"%";

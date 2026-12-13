@@ -10,8 +10,15 @@ const entries = window.DIRECTORY.rows.filter(r => /^[FIBC]/.test(r.code) ||
   (r.code.startsWith("P") && Number(r.code.slice(1)) <= 36));
 // Limited editions reuse an existing wearable mesh and are checked as aliases.
 const rows = entries.filter(r => !r.artId || r.artId===r.id);
-for(const entry of entries.filter(r=>r.artId && r.artId!==r.id))
-  assert.ok(rows.some(r=>r.id===entry.artId && r.wear && r.img===entry.img),entry.id);
+for(const entry of entries.filter(r=>r.artId && r.artId!==r.id)){
+  const source=rows.find(r=>r.id===entry.artId && r.img===entry.img);
+  assert.ok(source,entry.id);
+  if(entry.mount==="Pelvis"){
+    assert.equal(source.code,"I008");
+    assert.equal(source.id,"manager-morale-candy-tin");
+    assert.equal(entry.fields.Inventory.Slot,"Keepsake");
+  }else assert.ok(source.wear,entry.id);
+}
 const root = "artwork/3d/models";
 const read = f => JSON.parse(readFileSync(f, "utf8"));
 const {models, fps, cellsToMetres, palettes} = read(join(root, "catalog.json"));

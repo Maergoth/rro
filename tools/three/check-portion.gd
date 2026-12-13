@@ -85,6 +85,18 @@ func uncut() -> int:
 		if lot.protein=="steak":total+=int(lot.units)
 	return total
 
+func cut_vegetable(view,guide: int) -> void:
+	var points: Array=view._game.sequence
+	var a: Vector2=view.get_global_transform()*view.unpack_point(points[guide*2])
+	var b: Vector2=view.get_global_transform()*view.unpack_point(points[guide*2+1])
+	motion(a,a,false)
+	press(a,true)
+	for i in range(1,11):
+		motion(a.lerp(b,(i-1)/10.),a.lerp(b,i/10.),true)
+		await process_frame
+	press(b,false)
+	await process_frame
+
 func steaks() -> Dictionary:
 	var stock:={}
 	for lot in screen.latest_snapshot.get("proteinDrawer",[]):
@@ -120,6 +132,21 @@ func run() -> void:
 	await click(screen.portion_button)
 	if not await expect(func():return is_instance_valid(screen.portion_board),"opening the prep board"):return
 	var board=screen.portion_board
+	await click(board.veg_tab)
+	var pantry=board.pantry
+	await click(pantry.tiles.tomato)
+	if not pantry.visible or pantry.selected!="tomato":
+		fail("Select tomatoes on the ingredients tab")
+		return
+	for i in 3:
+		await cut_vegetable(pantry.board,i)
+		if i==0:await shot("ingredients")
+	if not await expect(func():return pantry.receipt and pantry.lots.tomato.portions==5,"filling the tomato tray"):return
+	if pantry.receipt.dutyBonus!=1 or pantry.receipt.personalXp!=11 or pantry.lots.tomato.whole!=3:
+		fail("Matching work should earn 10% more character XP and use one pack")
+		return
+	await shot("prepared")
+	await click(board.meat_tab)
 	await click(board.choices.steak)
 	await click(board.surface)
 	if board.cuts.size()!=0 or not portion_receipt.is_empty():

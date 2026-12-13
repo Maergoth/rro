@@ -1,7 +1,8 @@
 import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
 import { assertOffClock, clockedIn } from "./style-shop.js";
-import { isRestaurantTool, personalRoleSlots } from "./work-gear.js";
+import { isRestaurantTool, personalRoleSlots, personalSlot } from "./work-gear.js";
+import { editionPreview } from "./gear-stats.js";
 import { ApiError, type AuthenticatedAccount, type Database, type RoleEquipmentDefinition } from "./types.js";
 
 const MAX_PURCHASE_QUANTITY = 99;
@@ -105,13 +106,14 @@ export function getInventoryCatalog(db: Database, registry: ContentRegistry, acc
   const items = catalog.items.filter(item => !item.restaurantOnly && (!item.lootOnly || quantities.has(item.id)));
   const roleSlots = personalRoleSlots(catalog.roleSlots, items);
   const visible = new Set(Object.values(roleSlots).flat());
+  const preview = editionPreview(db,registry,account.characterId);
   return {
     schemaVersion: catalog.schemaVersion,
-    slots: catalog.slots.filter(slot=>visible.has(slot.id)),
+    slots: catalog.slots.filter(slot=>visible.has(slot.id)).map(personalSlot),
     roleSlots,
     roleProgress,
     items: items.map((item) => ({
-      ...item,
+      ...preview(item),
       ownedQuantity: quantities.get(item.id) ?? 0,
       eligibleRoleIds: item.allowedRoleIds.filter((roleId) => (levels.get(roleId) ?? 0) >= item.requiredRoleLevel),
     })),

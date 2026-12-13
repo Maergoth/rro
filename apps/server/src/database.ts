@@ -719,6 +719,32 @@ CREATE TABLE IF NOT EXISTS protein_whole_lots (
   whole_cents INTEGER NOT NULL CHECK (whole_cents >= 0)
 );
 CREATE INDEX IF NOT EXISTS protein_whole_stock ON protein_whole_lots(restaurant_id,protein);
+CREATE TABLE IF NOT EXISTS ingredient_lots (
+  id INTEGER PRIMARY KEY,
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  order_id TEXT REFERENCES protein_orders(id) ON DELETE CASCADE,
+  ingredient TEXT NOT NULL CHECK (ingredient IN ('tomato','basil','onion','cheese')),
+  quantity INTEGER NOT NULL CHECK (quantity > 0),
+  expires_at INTEGER,
+  unit_cents INTEGER NOT NULL CHECK (unit_cents >= 0)
+);
+CREATE INDEX IF NOT EXISTS ingredient_stock ON ingredient_lots(restaurant_id,ingredient,expires_at);
+CREATE TABLE IF NOT EXISTS ingredient_prep_runs (
+  id TEXT PRIMARY KEY,
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id),
+  ingredient TEXT NOT NULL,
+  result_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS prep_waste (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  item TEXT NOT NULL,
+  portions INTEGER NOT NULL,
+  cost_cents INTEGER NOT NULL,
+  PRIMARY KEY (restaurant_id,item)
+);
 CREATE TABLE IF NOT EXISTS protein_prep_runs (
   id TEXT PRIMARY KEY,
   restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
@@ -731,7 +757,8 @@ CREATE TABLE IF NOT EXISTS protein_prep_runs (
 CREATE TABLE IF NOT EXISTS npc_protein_deliveries (
   restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
   day INTEGER NOT NULL,
-  whole_seeded INTEGER NOT NULL DEFAULT 0
+  whole_seeded INTEGER NOT NULL DEFAULT 0,
+  ingredients_seeded INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS restaurant_menus (
@@ -784,6 +811,11 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
 );
 
 ${RESTED_SCHEMA}
+CREATE TABLE IF NOT EXISTS duty_xp (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  tenths INTEGER NOT NULL CHECK(tenths BETWEEN 0 AND 9)
+);
+
 CREATE TABLE IF NOT EXISTS training_rewards (
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
@@ -993,6 +1025,10 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   db.exec("CREATE INDEX IF NOT EXISTS practice_by_table ON practice_drills(training_id)");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('npc_protein_deliveries') WHERE name='whole_seeded'").get())
     db.exec("ALTER TABLE npc_protein_deliveries ADD COLUMN whole_seeded INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('npc_protein_deliveries') WHERE name='ingredients_seeded'").get())
+    db.exec("ALTER TABLE npc_protein_deliveries ADD COLUMN ingredients_seeded INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('protein_lots') WHERE name='expires_at'").get())
+    db.exec("ALTER TABLE protein_lots ADD COLUMN expires_at INTEGER");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='pricing'").get())
     db.exec("ALTER TABLE restaurant_menus ADD COLUMN pricing TEXT NOT NULL DEFAULT 'standard'");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='price_delta'").get())
