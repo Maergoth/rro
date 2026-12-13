@@ -1,6 +1,6 @@
 # When a table goes wrong
 
-**Design goal.** Make the crew choose between saving an unhappy table, helping the next one and protecting the treasury. Keep the existing five review dimensions, role stats and Mastery. A visitor can add pressure under [S11–12](SERVICE.md#s11--purchase-a-rival-challenge--career). Only the server writes reviews.
+**Design goal.** Make the crew choose between saving an unhappy table, helping the next one and protecting the treasury. Keep the existing five review dimensions, role stats and learned perks. A visitor can add pressure under [S11–12](SERVICE.md#s11--purchase-a-rival-challenge--career). Only the server writes reviews.
 
 ## What the evidence supports
 

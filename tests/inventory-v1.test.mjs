@@ -159,8 +159,8 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
     const initial = getInventoryState(db, auth.account);
     assert.equal(initial.cashCents, 1_000_000);
     train(db, registry, auth.account.characterId, {
-      starter: true, points: 5, strengths: ["memory", "empathy"],
-      skills: ["server-fundamental-1", "server-fundamental-2", "server-timing-1", "server-timing-2", "server-sales-1"],
+      starter: true, points: 1, strengths: ["memory", "empathy", "coordination", "composure", "stamina"],
+      skills: ["server-timing-1"],
     },"test61"); // Fixed SUV lot for this receipt test.
     buyStartingCar(db, registry, auth.account.characterId, { sku: "highpass-trail-suv-00" });
 

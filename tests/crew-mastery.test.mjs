@@ -19,7 +19,7 @@ import {serviceWindow} from "../dist/server/guest-experience.js";
 const reg=loadContent(),regionId="us-mid-atlantic";
 function starter(role){
   const skills=reg.roleById.get(role).skills;
-  return {starter:true,points:5,skills:[0,1,4,5,12].map(i=>skills[i].id),strengths:["memory","empathy"]};
+  return {starter:true,points:1,skills:[skills[4].id],strengths:Object.keys(reg.roleById.get(role).attributeWeights)};
 }
 function member(db,n){
   const username="friend"+n;
@@ -209,22 +209,46 @@ test("all actions have a primary, 14 active examples and 196 passives across 28 
   assert.equal(nodes.flatMap(n=>n.perks).length,210);
   assert.equal(Object.values(abilities).flat().length,14);
   const choice=starter("server");
-  assert.throws(()=>train(db,reg,id,{...choice,strengths:["palate","palate"]}),/different/);
+  assert.throws(()=>train(db,reg,id,{...choice,strengths:["palate","palate"]}),/five stat points/);
   assert.equal(training(db,reg,id).starter,true);
   train(db,reg,id,choice);
-  assert.throws(()=>train(db,reg,id,choice),/action points/);
+  assert.throws(()=>train(db,reg,id,choice),/earned skill points/);
   assert.equal(training(db,reg,id).classLabel,"Server · Drinks");
   const cook=()=>training(db,reg,id).roles.find(r=>r.id==="cook");
-  const before=cook().cover;
+  const before=cook();
+  assert.equal(before.score,0);
+  assert.equal(before.cover,18);
+  assert.ok(!("mastery" in before));
   for(let i=0;i<30;i++)earn(db,id,"cook-heat-control",true);
   const pick=(node,perk,level)=>specialize(db,reg,id,{node,perk,level});
   assert.throws(()=>pick("server/timing","floater",0),/points/);
   for(let i=0;i<3;i++)pick("cook/stations","steady-heat",i);
   assert.throws(()=>pick("cook/stations","steady-heat",3),/rank/);
   for(let i=0;i<3;i++)pick("cook/stations","hot-pass",i);
-  assert(cook().cover<before);
-  assert.equal(training(db,reg,id).classLabel,"Cook · Station Mastery");
+  assert.deepEqual(cook(),{...before,spent:6,branch:"Station Timing"});
+  assert.equal(training(db,reg,id).classLabel,"Cook · Station Timing");
   assert.throws(()=>startOver(db,reg,id,{confirm:"START OVER",generation:1}),/shift/);
+});
+
+test("each 100 XP awards a point only in the tree practiced, with overflow preserved", t=>{
+  const {db,id}=room(t);
+  train(db,reg,id,starter("manager"));
+  const node=key=>skillWeb(db,reg,id).find(n=>n.key===key);
+  const drinks="server/timing", other="server/sales";
+  const spend=(key,perk)=>specialize(db,reg,id,{node:key,perk,level:0});
+  for(let i=0;i<9;i++)earn(db,id,"server-pour-setup",false);
+  assert.equal(node(drinks).points,0);
+  assert.throws(()=>spend(drinks,"floater"),/points/);
+  const award=earn(db,id,"server-beverage-discovery",true);
+  assert.deepEqual(award,{node:drinks,amount:20,xp:110,rank:1,points:1,rankUp:true});
+  assert.equal(node(other).xp,0);
+  assert.throws(()=>spend(other,node(other).perks[0].id),/points/);
+  assert.throws(()=>spend(drinks,"steady-heat"),/linked/);
+  spend(drinks,"floater");
+  assert.equal(node(drinks).xp,110);
+  assert.equal(node(drinks).points,0);
+  assert.equal(node(drinks).perks.find(p=>p.id==="floater").level,1);
+  assert.throws(()=>spend(drinks,"drink-forgiveness"),/points/);
 });
 
 test("all six other duties have two working limited-use examples driven by the same paths",t=>{

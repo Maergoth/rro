@@ -1,4 +1,5 @@
 import {creatorPatch} from "./creator.js";
+import {STARTER_SKILL_POINTS} from "./database.js";
 import {requireStartingCar} from "./starting-car.js";
 import {itemMonthlyCents} from "./ratings.js";
 import {ApiError, type Database} from "./types.js";
@@ -44,7 +45,7 @@ export function migrateStyles(db:Database):void {
   if (!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('style_shop_v1','1')").run().changes) return;
   db.exec(`INSERT INTO style_profiles(character_id,role_id,pending)
     SELECT c.id,c.active_role_id,0 FROM characters c
-    WHERE c.xp>0 OR c.skill_points<>5 OR EXISTS(SELECT 1 FROM starting_builds WHERE character_id=c.id)
+    WHERE c.xp>0 OR c.skill_points<>${STARTER_SKILL_POINTS} OR EXISTS(SELECT 1 FROM starting_builds WHERE character_id=c.id)
     OR EXISTS(SELECT 1 FROM skill_unlocks WHERE character_id=c.id)`);
   const insert=db.prepare("INSERT INTO style_items(character_id,item_id,price_cents,slot,x,y) VALUES(?,?,0,?,?,?)");
   for (const row of db.prepare("SELECT id,creator_json FROM characters WHERE creator_json IS NOT NULL").all()) {

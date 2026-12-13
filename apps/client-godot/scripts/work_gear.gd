@@ -33,7 +33,7 @@ static func bonus(item: Dictionary,role_id: String) -> String:
 	var boosts: Dictionary=item.roleStats[role_id]
 	var key: String=boosts.keys()[0]
 	var stat: String="Mechanical Sense" if key=="mechanical" else key.capitalize()
-	return "+%d %s   ·   %s" % [boosts[key],stat,role(role_id)]
+	return "+%d %s rating   ·   %s" % [boosts[key],stat,role(role_id)]
 
 static func icon(parent: Control,item: Dictionary,rect: Rect2) -> TextureRect:
 	var path: String="res://assets/items/"+item.iconId.replace(".","-")+".png"

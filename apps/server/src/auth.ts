@@ -1,7 +1,8 @@
-import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { BASE_ATTRIBUTE } from "./attributes.js";
 import type { IncomingMessage } from "node:http";
 import type { ContentRegistry } from "./content.js";
-import { newId, transaction } from "./database.js";
+import { newId, STARTER_SKILL_POINTS, transaction } from "./database.js";
 import { ApiError, type AuthenticatedAccount, type Database } from "./types.js";
 
 import {worldDate} from "./calendar.js";
@@ -66,16 +67,12 @@ export function addCharacter(db:Database, registry:ContentRegistry, account:Pick
     const wallet=db.prepare("SELECT cash_cents FROM account_wallets WHERE account_id=?").get(accountId);
     if(!wallet)throw new ApiError(404,"Account wallet not found.");
     db.prepare(`INSERT INTO characters
-      (id, account_id, name, primary_color, secondary_color, cash_cents, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .run(characterId, accountId, name, registry.content.appearance.defaultPrimary, registry.content.appearance.defaultSecondary, wallet.cash_cents!, now);
+      (id, account_id, name, primary_color, secondary_color, cash_cents, skill_points, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(characterId, accountId, name, registry.content.appearance.defaultPrimary, registry.content.appearance.defaultSecondary, wallet.cash_cents!, STARTER_SKILL_POINTS, now);
     db.prepare("INSERT INTO careers(character_id,period) VALUES(?,?)").run(characterId,worldDate(now).period);
-    const attributes = [...registry.content.attributes].sort(() => randomInt(-1, 2));
-    const insertAttribute = db.prepare("INSERT INTO character_attributes (character_id, attribute_id, value, potential) VALUES (?, ?, ?, 100)");
-    attributes.forEach((attribute: any, index) => {
-      const value = index < 2 ? randomInt(72, 87) : index >= attributes.length - 2 ? randomInt(28, 46) : randomInt(44, 69);
-      insertAttribute.run(characterId, attribute.id, value);
-    });
+    const insertAttribute = db.prepare("INSERT INTO character_attributes (character_id, attribute_id, value) VALUES (?, ?, ?)");
+    for (const attribute of registry.content.attributes) insertAttribute.run(characterId, String(attribute.id), BASE_ATTRIBUTE);
     const insertProgress = db.prepare("INSERT INTO role_progress (character_id, role_id) VALUES (?, ?)");
     for (const role of registry.content.roles) insertProgress.run(characterId, role.id);
     return {id:accountId,username:account.username,displayName:name,characterId};

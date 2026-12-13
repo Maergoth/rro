@@ -6,6 +6,7 @@ import { createDatabase } from "../dist/server/database.js";
 import { LiveService } from "../dist/server/live-service.js";
 import { purchaseInventoryItem, equipInventoryItem, unequipInventoryItem, useInventoryItem, getInventoryState, grantShiftLoot } from "../dist/server/inventory-service.js";
 import { careerStatus, startOver } from "../dist/server/career.js";
+import { train } from "../dist/server/training.js";
 import { randomUUID } from "node:crypto";
 
 function fixture() {
@@ -67,8 +68,10 @@ test("wearing a pen improves the weighted score only while equipped and leaves t
   const { registry, db, live, account, shift } = fixture();
   t.after(() => { live.stop(); db.close(); });
   const pen = { itemId: "server-click-pen", roleId: "server", slotId: "server-order" };
+  const skills = registry.roleById.get("server").skills;
+  train(db, registry, account.characterId, { starter: true, points: 1,
+    strengths: ["memory", "coordination", "coordination", "coordination", "coordination"], skills: [skills[4].id] });
   purchaseInventoryItem(db, registry, account, pen);
-  db.prepare("UPDATE character_attributes SET value=51 WHERE character_id=?").run(account.characterId);
   const { snapshot } = live.join(account, shift.id, { kind: "employee", roleId: "server" });
   const taskId = snapshot.tasks.find(task => task.ownerRoleId === "server").id;
   const step = () => {
@@ -81,13 +84,19 @@ test("wearing a pen improves the weighted score only while equipped and leaves t
   unequipInventoryItem(db, registry, account, pen);
   const stored = step();
   assert.deepEqual(worn.gearStats, { memory: 8 });
-  // 51 weighted fit rounds to -1. The pen adds 8 × .25 = 2 fit, rounding the bonus to 0.
-  assert.equal(bare.attributeBonus, -1);
-  assert.equal(worn.attributeBonus, 0);
+  // One Memory and four Coordination points contribute 5.25. The pen adds
+  // 0.4 before the single final round, so +5 becomes +6 while equipped.
+  assert.equal(bare.attributeBonus, 5);
+  assert.equal(worn.attributeBonus, 6);
+  assert.equal(stored.attributeBonus, 5);
+  for (const result of [bare, worn, stored]) {
+    assert.equal(result.score, 87 + result.attributeBonus + result.furnitureModifier + result.accessoryBonus
+      + result.proficiency - result.rolePenalty - result.pressure);
+  }
   assert.equal(worn.score, bare.score + 1);
   assert.equal(stored.score, bare.score);
   assert.deepEqual(stored.gearStats, {});
-  assert.equal(db.prepare("SELECT value FROM character_attributes WHERE character_id=? AND attribute_id='memory'").get(account.characterId).value, 51);
+  assert.equal(db.prepare("SELECT value FROM character_attributes WHERE character_id=? AND attribute_id='memory'").get(account.characterId).value, 6);
 });
 
 test("queued consumables follow the task role, survive rollback, and spend once per successful action", t => {
@@ -95,7 +104,6 @@ test("queued consumables follow the task role, survive rollback, and spend once 
   t.after(() => { live.stop(); db.close(); });
   const mints = { itemId: "server-palate-mints", roleId: "server" };
   const pen = { itemId: "server-click-pen", roleId: "server", slotId: "server-order" };
-  db.prepare("UPDATE character_attributes SET value=50 WHERE character_id=?").run(account.characterId);
   purchaseInventoryItem(db, registry, account, pen);
   equipInventoryItem(db, registry, account, pen);
   purchaseInventoryItem(db, registry, account, { ...mints, quantity: 3 });
@@ -115,7 +123,7 @@ test("queued consumables follow the task role, survive rollback, and spend once 
   assert.equal(queued(), 2);
   const step = live.handleCommand(account, cover);
   assert.deepEqual(step.gearStats, { memory: 8, empathy: 8 });
-  assert.equal(step.attributeBonus, 0);
+  assert.equal(step.attributeBonus, 1);
   assert.equal(queued(), 1);
   live.handleCommand(account, cover);
   assert.equal(queued(), 1);
@@ -123,7 +131,7 @@ test("queued consumables follow the task role, survive rollback, and spend once 
   assert.equal(queued(), 0);
   const empty = live.handleCommand(account, command("server"));
   assert.deepEqual(empty.gearStats, { memory: 8 });
-  assert.equal(empty.attributeBonus, -1);
+  assert.equal(empty.attributeBonus, 0);
   live.leave(account, shift.id);
   useInventoryItem(db, registry, account, mints);
   assert.equal(queued(), 1);

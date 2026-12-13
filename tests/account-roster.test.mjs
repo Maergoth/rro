@@ -21,8 +21,8 @@ import {WebSocket} from "ws";
 
 const reg=loadContent();
 const credentials={username:"account_roster",password:"TestCrew1904!",email:"crew@example.invalid",displayName:"Finley"};
-const starter={starter:true,points:5,strengths:["memory","empathy"],
-  skills:["cook-fundamental-1","server-fundamental-1","server-fundamental-2","cook-fundamental-2","owner-fundamental-1"]};
+const starter={starter:true,points:1,strengths:["coordination","coordination","composure","stamina","palate"],
+  skills:["cook-fundamental-1"]};
 const creator={head:2,hair:6,tone:2,beard:0,top:0,apron:2,legs:0,shoes:0,
   primary:"333333",secondary:"222222",hair_primary:"abcdef",hair_secondary:"123456",broad:true,earrings:false,towel:false};
 function money(db,account,amount) {

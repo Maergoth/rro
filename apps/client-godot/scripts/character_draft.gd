@@ -19,14 +19,13 @@ func start_new() -> void:
 	training.classLabel="Rookie"
 	for role in training.roles:
 		role.spent=0
-		role.level=1
-		role.mastery=0
+		role.branch=""
 	var levels: Array=[]
 	for role in profile.roleProgress:levels.append({"roleId":role.roleId,"level":1})
 	wallet={"cashCents":profile.cashCents,"activeRoleId":"host-busser","ownedItems":[],"loadouts":[],"queuedBoosts":[]}
 	var styles: Dictionary=profile.styleShop
 	styles.merge({"roleId":"host-busser","pending":false,"owned":[],"equipped":[],"carried":[]},true)
-	profile={"name":"","activeRoleId":"host-busser","unlockedSkills":[],"skillPoints":5,"training":training,
+	profile={"name":"","activeRoleId":"host-busser","unlockedSkills":[],"skillPoints":1,"training":training,
 		"appearance":{"creator":null,"accessories":[],"hairStyle":"short","primaryColor":"#2f684f","secondaryColor":"#d6a84b"},
 		"cashCents":wallet.cashCents,"firstCars":profile.newCharacterCars,"startingCar":{"pending":false},
 		"styleShop":styles,"roleProgress":levels,"personalUpkeep":{"items":[],"totalCents":0}}
@@ -69,14 +68,7 @@ func next_role(look: Dictionary) -> void:
 
 func select_skills(view) -> void:
 	order.training={"starter":true,"points":profile.skillPoints,"skills":view.choices.duplicate(),"strengths":view.strengths.duplicate()}
-	var count: Dictionary={}
-	for key in view.choices:
-		var skill: Dictionary=view.skills[key]
-		var role: String=skill.effect.roleId
-		count[role]=count.get(role,0)+int(skill.cost)
-	var lead: String=count.keys()[0]
-	for key in count:
-		if count[key]>count[lead]:lead=key
+	var lead: String=view.skills[view.choices[0]].effect.roleId
 	profile.activeRoleId=lead
 	profile.styleShop.roleId=lead
 	profile.styleShop.pending=true

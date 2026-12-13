@@ -22,18 +22,14 @@ for(const [role,branches] of Object.entries(groups))for(const [branch,list] of O
 }
 export const DRINKS="server/timing",BEVERAGE="server-beverage-discovery";
 export const primaryLabel=(role:string,branch:string,title:string)=>role+"/"+branch===DRINKS?"Drinks":title;
-export const EFFECTS:Record<string,string>={
-  perception:"Reduce lateness by 1",stress:"Reduce lateness by 2",recovery:"Reduce a timing miss by 2",
-  safety:"Reduce a timing miss by 2",speed:"Add 1 to a controlled action",capacity:"Add 2 to a risk action",
-  handoff:"Reduce cross-duty cost by 1","cross-training":"Reduce cross-duty cost by 3",capstone:"Add 1 to every action"
-};
 const drinks=[
   {id:"drink-forgiveness",label:"Drink Forgiveness",effect:"Skip the drink ticket. The table gets its drinks with the mains, with no delay penalty. One use per rank per shift."},
   {id:"floater",label:"Floater",effect:"Upgrade every drink at this table to alcohol. Serve the drinks and finish the visit for $4 extra per guest. One use per rank per shift."}
 ];
 export function ranks(db:Database,id:string){
   const result=new Map<string,number>();
-  for(const r of db.prepare("SELECT skill_id FROM skill_unlocks WHERE character_id=?").all(id))result.set(String(r.skill_id),1);
+  for(const r of db.prepare("SELECT skill_id,ranks FROM skill_unlocks WHERE character_id=?").all(id))
+    result.set(String(r.skill_id),Number(r.ranks));
   for(const r of db.prepare("SELECT perk,ranks FROM action_perks WHERE character_id=?").all(id))
     result.set(String(r.perk),(result.get(String(r.perk))??0)+Number(r.ranks));
   return result;
@@ -45,18 +41,17 @@ export function skillWeb(db:Database,reg:ContentRegistry,id:string){
     const key=role.id+"/"+branch.id,label=primaryLabel(role.id,branch.id,branch.label);
     const xp=Number(log.get(key)?.xp??0),rank=Math.floor(xp/100),points=rank-Number(log.get(key)?.spent??0);
     const actions=role.activityIds.filter(a=>actionNode.get(a)===key).map(a=>reg.activityById.get(a)?.label);
-    const hints:Record<string,string>={
-      "server-recovery-1":" Spot calls up to 20 seconds earlier per rank.",
-      "cook-stations-1":" Sense Cook deadlines and doneness.",
-      "cook-stations-4":" Sense Cook deadlines and doneness.",
-      "chef-expo-1":" Sense Chef deadlines sooner."
-    };
-    const skills=role.skills.filter(s=>s.branch===branch.id).map(s=>({id:s.id,label:s.label,
-      effect:EFFECTS[s.effect.type]+" per rank on "+(role.id==="owner"?"business":role.label)+" tasks."+(hints[s.id]??"")}));
+    const skills=role.skills.filter(s=>s.branch===branch.id).map(s=>{
+      const rank=learned.get(s.id)??0;
+      const text=s.rankDescriptions?.[Math.min(rank,2)] ?? s.description;
+      const hint=s.id==="cook-stations-4"?" Also improves pan sensing, up to rank 3.":"";
+      const prefix=s.rankDescriptions ? (rank===3?"At max rank. ":"Rank "+(rank+1)+" · ") : "Per rank · ";
+      return {id:s.id,label:s.label,effect:prefix+text+hint};
+    });
     skills.unshift(...(abilities[key]??[]));
     const perks=skills.map((s,i)=>{
       const parent=i>=2?skills[i-2]!:null;
-      return {...s,active:(abilities[key]??[]).some(p=>p.id===s.id),level:learned.get(s.id)??0,requires:parent?.label??"",available:!parent||!!learned.get(parent.id)};
+      return {...s,active:(abilities[key]??[]).some(p=>p.id===s.id),level:learned.get(s.id)??0,requires:parent?.label??"",available:learned.has(s.id)||!parent||learned.has(parent.id)};
     });
     return {key,role:role.id,label,actions,ids:role.activityIds.filter(a=>actionNode.get(a)===key),xp,rank,points,perks};
   }));

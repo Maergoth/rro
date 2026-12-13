@@ -13,8 +13,8 @@ import {purchaseInventoryItem} from "../dist/server/inventory-service.js";
 const registry=loadContent();
 const look={head:13,hair:23,tone:6,broad:true,beard:2,primary:"985512",secondary:"ffffff",
   hair_primary:"4b2818",hair_secondary:"66330a",top:0,apron:2,legs:0,shoes:0,earrings:false,towel:false};
-const starter={starter:true,points:5,strengths:["memory","empathy"],
-  skills:["cook-fundamental-1","server-fundamental-1","server-fundamental-2","cook-fundamental-2","owner-fundamental-1"]};
+const starter={starter:true,points:1,strengths:["coordination","coordination","composure","stamina","palate"],
+  skills:["cook-fundamental-1"]};
 const car={walk:true};
 
 async function fixture(t) {
@@ -75,7 +75,7 @@ test("training assigns the first strongest role, spending persists and clothing 
   const trained=await request("character/starting-car",{sku:offer.sku});
   assert.equal(trained.cashCents,initial.cashCents-offer.priceCents);
   assert.equal(trained.personalUpkeep.totalCents,offer.monthlyCents);
-  assert.equal(trained.training.classLabel,"All-rounder");
+  assert.equal(trained.training.classLabel,"Cook");
   assert.equal(trained.styleShop.roleId,"cook");
   assert.equal(trained.activeRoleId,"cook");
   assert.equal(trained.styleShop.pending,true);

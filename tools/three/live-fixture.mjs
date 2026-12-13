@@ -19,8 +19,8 @@ try {
   const shift=live.listShifts()[0];
   const {account}=signup(db,content,{username:"service_art",displayName:"Lucia",email:"studio@test.invalid",password:randomUUID()+"A9!"});
   train(db,content,account.characterId,{
-    starter:true,points:5,strengths:["memory","empathy"],
-    skills:["server-fundamental-1","server-fundamental-2","server-timing-1","server-timing-2","server-sales-1"]
+    starter:true,points:1,strengths:["memory","empathy","coordination","composure","stamina"],
+    skills:["server-timing-1"]
   });
   buyStartingCar(db,content,account.characterId,{walk:true});
   const r=db.prepare("SELECT id,region_id FROM restaurants WHERE id=(SELECT restaurant_id FROM service_shifts WHERE id=?)").get(shift.id);

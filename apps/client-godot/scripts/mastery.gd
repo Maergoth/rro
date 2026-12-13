@@ -98,7 +98,7 @@ func render() -> void:
 	base=ui.panel(self,Rect2(56,43,1488,812),WHITE,46,true)
 	base.mouse_filter=Control.MOUSE_FILTER_STOP
 	ui.label(base,Rect2(44,21,476,58),"Skill tree",37,BLUE,900)
-	ui.label(base,Rect2(272,23,887,58),"Earn 1 skill point for every 100 XP on a branch.",20,MID,660)
+	ui.label(base,Rect2(272,23,887,58),"Every 100 XP in a skill earns 1 point to spend in that tree.",20,MID,660)
 	practice=ui.button(base,Rect2(1169,24,209,53),"Practice",practice_role,GOLD,BLUE,19)
 	ui.button(base,Rect2(1396,24,53,53),"",ui.game.load_bootstrap,PALE,BLUE,16,"close")
 	var roles: Array=ui.data.character.training.roles
@@ -176,7 +176,7 @@ func earning_guide(panel: Panel,node: Dictionary) -> void:
 		ui.panel(panel,Rect2(35,207+i*32,8,8),MINT,4)
 		ui.label(panel,Rect2(58,193+i*32,451,34),node.actions[i],17,MINT,670)
 	Atlas.block(panel,Rect2(32,370,482,1),Color("386078"))
-	paragraph(panel,389,66,"Select a skill, then spend skill points to learn it or improve its rank.",GOLD)
+	paragraph(panel,389,66,"Earn %d more XP here for 1 skill point. Spend it in this tree to learn or improve a skill."%[100-int(node.xp)%100],GOLD)
 
 func skill_details(panel: Panel,node: Dictionary,perk: Dictionary) -> void:
 	var kind: String="Active" if perk.active else "Passive"

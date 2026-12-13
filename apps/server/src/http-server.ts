@@ -1,4 +1,5 @@
 import { generatePlots } from "./plots.js";
+import { characterAttributes, roleFit } from "./attributes.js";
 import { depart } from "./parking.js";
 import { garage, supplier } from "./supplier.js";
 import { creatorPatch } from "./creator.js";
@@ -83,9 +84,9 @@ function roster(db:Database,registry:ContentRegistry,account:AuthenticatedAccoun
 
 function characterPayload(db: Database, registry: ContentRegistry, account: AuthenticatedAccount): Record<string, unknown> {
   const character = db.prepare("SELECT * FROM characters WHERE id = ?").get(account.characterId) as any;
-  const attributes = db.prepare("SELECT attribute_id AS attributeId, value, potential FROM character_attributes WHERE character_id = ? ORDER BY attribute_id").all(account.characterId);
+  const attributes = characterAttributes(db, account.characterId);
   const roleProgress = db.prepare("SELECT role_id AS roleId, level, xp, tasks_completed AS tasksCompleted, failures_recovered AS failuresRecovered FROM role_progress WHERE character_id = ? ORDER BY role_id").all(account.characterId);
-  const skills = db.prepare("SELECT role_id AS roleId, skill_id AS skillId, unlocked_at AS unlockedAt FROM skill_unlocks WHERE character_id = ? ORDER BY unlocked_at").all(account.characterId);
+  const skills = db.prepare("SELECT role_id AS roleId, skill_id AS skillId, ranks, unlocked_at AS unlockedAt FROM skill_unlocks WHERE character_id = ? ORDER BY unlocked_at").all(account.characterId);
   const chooseTeam=!!db.prepare("SELECT 1 FROM starting_builds s LEFT JOIN career_paths p ON s.character_id=p.character_id WHERE s.character_id=? AND p.character_id IS NULL").get(account.characterId);
   const shop=styleShop(db,account.characterId,character.active_role_id,chooseTeam);
   return {
@@ -112,16 +113,8 @@ function characterPayload(db: Database, registry: ContentRegistry, account: Auth
     chooseTeam,
     web:skillWeb(db,registry,account.characterId),
     personalUpkeep:personalUpkeep(db,registry,account.characterId),
-    recommendedRoles: registry.content.roles.filter((role) => role.kind === "base").map((role) => {
-      let score = 0;
-      let total = 0;
-      for (const attribute of attributes as any[]) {
-        const weight = role.attributeWeights[attribute.attributeId] ?? 0;
-        score += attribute.value * weight;
-        total += weight;
-      }
-      return { roleId: role.id, fit: total ? Math.round(score / total) : 50 };
-    }).sort((a, b) => b.fit - a.fit),
+    recommendedRoles: registry.content.roles.filter(role => role.kind === "base")
+      .map(role => ({ roleId: role.id, fit: roleFit(role, attributes) })).sort((a, b) => b.fit - a.fit),
   };
 }
 
@@ -144,28 +137,6 @@ function updateAppearance(db: Database, registry: ContentRegistry, account: Auth
   db.prepare("UPDATE characters SET outfit = ?, primary_color = ?, secondary_color = ?, skin_tone = ?, hair_style = ?, hair_color = ?, creator_json = ? WHERE id = ?")
     .run(outfit, primary, secondary, skinTone, hairStyle, hairColor, record, account.characterId);
   return characterPayload(db, registry, account);
-}
-
-function unlockSkill(db: Database, registry: ContentRegistry, account: AuthenticatedAccount, body: Record<string, unknown>): Record<string, unknown> {
-  const roleId = String(body.roleId ?? "");
-  const skillId = String(body.skillId ?? "");
-  const role = registry.roleById.get(roleId);
-  const skill = role?.skills.find((entry) => entry.id === skillId);
-  if (!role || !skill) throw new ApiError(404, "Skill node not found for that role.");
-  if (db.prepare("SELECT 1 FROM skill_unlocks WHERE character_id = ? AND skill_id = ?").get(account.characterId, skillId)) throw new ApiError(409, "That skill is already unlocked.");
-  if (skill.requires && !db.prepare("SELECT 1 FROM skill_unlocks WHERE character_id = ? AND skill_id = ?").get(account.characterId, skill.requires)) throw new ApiError(409, "Unlock the prerequisite first.");
-  const character = db.prepare("SELECT skill_points FROM characters WHERE id = ?").get(account.characterId) as any;
-  if (character.skill_points < skill.cost) throw new ApiError(409, "You do not have enough skill points.");
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    db.prepare("UPDATE characters SET skill_points = skill_points - ? WHERE id = ?").run(skill.cost, account.characterId);
-    db.prepare("INSERT INTO skill_unlocks (character_id, role_id, skill_id, unlocked_at) VALUES (?, ?, ?, ?)").run(account.characterId, roleId, skillId, Date.now());
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
-  return { roleId, skillId, remainingSkillPoints: character.skill_points - skill.cost };
 }
 
 export function createHttpServer(db: Database, registry: ContentRegistry, live: LiveService, localControl?: { token: string; shutdown: () => void },
@@ -265,8 +236,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "POST" && url.pathname === "/v1/restaurant/supplier") return send(res, 200, supplier(db,registry,account,await readBody(req)));
       if (method === "PATCH" && url.pathname === "/v1/character/appearance") return send(res, 200, updateAppearance(db, registry, account, await readBody(req)));
       if (method === "POST" && url.pathname === "/v1/character/skills/unlock") {
-        if(training(db,registry,account.characterId).starter)throw new ApiError(409,"Finish your starting build before training.");
-        return send(res, 200, unlockSkill(db, registry, account, await readBody(req)));
+        throw new ApiError(409,"Choose starting skills during character creation. Spend earned points in their own tree.");
       }
       if (method === "GET" && url.pathname === "/v1/character/inventory") return send(res, 200, getInventoryState(db, account));
       if (method === "GET" && url.pathname === "/v1/character/inventory/catalog") return send(res, 200, getInventoryCatalog(db, registry, account));

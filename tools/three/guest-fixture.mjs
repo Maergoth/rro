@@ -38,8 +38,8 @@ async function visit(quantity, regular = false) {
     const { account: worker } = create("Reese");
     const id = guest.characterId;
     train(db, registry, id, {
-      starter: true, points: 5, strengths: ["palate", "composure"],
-      skills: ["chef-fundamental-1", "chef-fundamental-2", "chef-cuisine-1", "chef-cuisine-2", "chef-expo-1"],
+      starter: true, points: 1, strengths: ["palate", "palate", "composure", "organization", "memory"],
+      skills: ["chef-expo-1"],
     });
     buyStartingCar(db, registry, id, {walk:true});
     db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(id);

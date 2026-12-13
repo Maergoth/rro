@@ -24,8 +24,8 @@ try {
   const {account,sessionToken}=signup(db,reg,{
     username:"fixture_menu",displayName:"Reese",email:"reese@example.invalid",password:randomUUID()+"Z9!"});
   const id=account.characterId;
-  train(db,reg,id,{starter:true,points:5,strengths:["palate","composure"],
-    skills:["chef-fundamental-1","chef-fundamental-2","chef-cuisine-1","chef-cuisine-2","chef-expo-1"]});
+  train(db,reg,id,{starter:true,points:1,strengths:["palate","palate","composure","organization","memory"],
+    skills:["chef-expo-1"]});
   buyStartingCar(db,reg,id,{walk:true});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(id);
   db.prepare("INSERT INTO career_paths VALUES(?,?)").run(id,"solo");

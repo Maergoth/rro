@@ -16,7 +16,7 @@ import {startCommute,commuteBonus} from "./commute-xp.js";
 import {earnShiftLoot,rollShiftLoot,rewardProgress} from "./shift-loot.js";
 import {payServerTip} from "./server-tips.js";
 import { recoverService, recoveryStatus } from "./service-recovery.js";
-import { challengeKind, judgeStep, visualChallenge } from "./visual-tasks.js";
+import { challengeKind, judgeStep, visualChallenge, visualPerks } from "./visual-tasks.js";
 import { accessoryScore } from "./style-shop.js";
 import {activeEvents as eventsAt,worldDate,midnight,adjustedDemand} from "./calendar.js";
 import { catchUp,isOpen } from "./operations.js";
@@ -48,6 +48,7 @@ export const GUEST_SEATS=2;
 import {ROLE_SLOT_COUNTS,onTeam,reserved} from "./crew.js";
 export {ROLE_SLOT_COUNTS} from "./crew.js";
 import {training} from "./training.js";
+import {attributeBonus as scoreAttributes, characterAttributes} from "./attributes.js";
 import {earn,activate,resolvePerk,uses,salesBonuses,actionNode,BEVERAGE} from "./mastery.js";
 
 const PARTY_CHAIN = [
@@ -809,12 +810,10 @@ export class LiveService extends EventEmitter {
     if(!state.presences.some(p=>p.characterId===characterId && p.kind==="employee"))return state;
     state.rewardProgress=rewardProgress(this.db,String(state.shift.id),characterId);
     const roles=training(this.db,this.registry,characterId).roles;
-    const visualResist=roles.filter(r=>r.spent>0).length;
     for(const t of state.tasks) {
       if((t.context as any).panActive || (t.claimedByCharacterId && t.claimedByCharacterId!==characterId))continue;
       const activity=this.registry.activityById.get(String(t.activityId));
-      const visualMastery=roles.find(r=>r.id===t.ownerRoleId)?.mastery??0;
-      const context={...(t.context as object),visualMastery,visualResist};
+      const context={...(t.context as object),...visualPerks(roles.find(r=>r.id===t.ownerRoleId))};
       t.steps=activity?.phases.map((phase,phase_index)=>{
         if (t.challengeKind==="sear" && phase_index!==t.phaseIndex) return null;
         const task={id:t.id,activity_id:t.activityId,owner_role_id:t.ownerRoleId,phase_index} as Parameters<typeof visualChallenge>[0];
@@ -916,10 +915,25 @@ export class LiveService extends EventEmitter {
     };
   }
 
+  private ticketContext(row: any): Record<string, unknown> {
+    const context = json<Record<string, unknown>>(row.context_json, {});
+    // A pre-update save may already have a worker on the clock. Restore
+    // their own perks without restarting the step or inheriting old bonuses.
+    if (context.visualMastery !== undefined || context.visualResist !== undefined) {
+      delete context.visualMastery;
+      delete context.visualResist;
+      if (row.claimed_by_character_id && context.visual) {
+        const roles=training(this.db,this.registry,row.claimed_by_character_id).roles;
+        Object.assign(context,visualPerks(roles.find(r=>r.id===row.owner_role_id)));
+      }
+    }
+    return context;
+  }
+
   private publicTask(row: any): Record<string, unknown> {
     const activity = this.registry.activityById.get(row.activity_id);
-    const stored = json<Record<string, unknown>>(row.context_json, {});
-    const { visualMastery, visualSenseRank, visualStartedAt, visualResist, ...context } = stored;
+    const stored = this.ticketContext(row);
+    const { visualSenseRank, visualStartedAt, visualSafety, visualPourMs, visualScrubMs, ...context } = stored;
     return {
       id: row.id,
       partyId: row.party_id,
@@ -1002,7 +1016,8 @@ export class LiveService extends EventEmitter {
     return !!this.db.prepare(`UPDATE service_tasks SET claimed_by_character_id=NULL, state='open', updated_at=?,
       context_json=json_remove(context_json,'$.claimedRoleId','$.offRole','$.rolePenalty',
         '$.panAt','$.panAttended','$.burner','$.burnerObjectId','$.burnerPosition','$.panLabel',
-        '$.visualSenseRank','$.visualMastery','$.visualResist','$.visualStartedAt')
+        '$.visualSenseRank','$.visualMastery','$.visualResist','$.visualStartedAt',
+        '$.visualSafety','$.visualPourMs','$.visualScrubMs')
       WHERE service_shift_id=? AND claimed_by_character_id=? AND state='claimed' AND (? IS NULL OR id=?)`)
       .run(Date.now(),shiftId,characterId,taskId,taskId).changes;
   }
@@ -1013,7 +1028,7 @@ export class LiveService extends EventEmitter {
     const task = this.db.prepare("SELECT * FROM service_tasks WHERE id = ? AND service_shift_id = ? AND state IN ('open','claimed')").get(String(payload.taskId ?? ""), shiftId) as any;
     if (!task) throw new ApiError(404, "Available task not found.");
     if (task.claimed_by_character_id && task.claimed_by_character_id !== account.characterId) throw new ApiError(409, "A coworker already owns this task.");
-    const stored = json<Record<string, unknown>>(task.context_json, {});
+    const stored = this.ticketContext(task);
     if (stored.panAt!=null) throw new ApiError(409,"This pan is already cooking.");
     if (stored.reorderStage==="call" && !stored.answeredAt &&
         !tableCue(stored,account.characterId,ranks(this.db,account.characterId),inputAt))
@@ -1031,10 +1046,9 @@ export class LiveService extends EventEmitter {
     const context: Record<string, unknown> = { ...stored, offRole, claimedRoleId: current.role_id, rolePenalty };
     if (payload.visual === true && typeof stored.visualStartedAt !== "number") {
       context.visual = true;
-      context.visualMastery = ability?.mastery ?? 0;
       if (task.owner_role_id==="cook" || task.owner_role_id==="chef")
         context.visualSenseRank = kitchenRank(ranks(this.db,account.characterId),task.owner_role_id);
-      context.visualResist = roles.filter(role => role.spent > 0).length;
+      Object.assign(context,visualPerks(ability));
       context.visualStartedAt = Math.max(inputAt,task.created_at,current.joined_at);
     }
     this.rounds.cancel(shiftId,account.characterId,true);
@@ -1077,7 +1091,7 @@ export class LiveService extends EventEmitter {
     const task = this.db.prepare("SELECT * FROM service_tasks WHERE id = ? AND service_shift_id = ? AND state IN ('open','claimed')").get(String(payload.taskId ?? ""), shiftId) as any;
     if (!task) throw new ApiError(404, "Available task not found.");
     if (task.claimed_by_character_id && task.claimed_by_character_id !== account.characterId) throw new ApiError(409, "A coworker owns this task.");
-    const context = json<Record<string, unknown>>(task.context_json, {});
+    const context = this.ticketContext(task);
     const visual = context.visual === true;
     const now=Math.max(inputAt,Number(context.visualStartedAt??0),Number(context.panAt??0),Number(task.created_at));
     const attended=context.panAttended===true;
@@ -1118,13 +1132,14 @@ export class LiveService extends EventEmitter {
     if (actionIndex < 0) throw new ApiError(400, "Choose one of the current phase actions.");
     const step = failure ? {success:false,modifier:-88,softened:false,outcome:failure}
       : visual ? judgeStep(visualChallenge(task, context), payload.inputs,
-      now - Number(context.visualStartedAt), Number(context.visualResist)) : null;
+      now - Number(context.visualStartedAt), Number(context.visualSafety ?? 0)) : null;
     if (visual) context.visualStartedAt = now;
     const offRole = current.role_id !== task.owner_role_id;
     const ability=training(this.db,this.registry,account.characterId).roles.find(r=>r.id===task.owner_role_id);
     const rolePenalty=offRole?(ability?.cover??18):0;
     const gear = gearForAction(this.db, this.registry, account.characterId, task.owner_role_id);
-    const attributeBonus = this.attributeBonus(account.characterId, task.owner_role_id, gear.stats);
+    const taskRole = this.registry.roleById.get(task.owner_role_id);
+    const attributeBonus = taskRole ? scoreAttributes(taskRole, characterAttributes(this.db, account.characterId), gear.stats) : 0;
     const taskShift = activeShift(this.db, shiftId);
     const furnitureEffects = getFurnitureEffects(this.db, this.registry, taskShift.restaurant_id);
     const furnitureModifier = furnitureTaskModifier(furnitureEffects, task.owner_role_id);
@@ -1145,11 +1160,14 @@ export class LiveService extends EventEmitter {
     const marker=1-Math.abs(2*((now-band.start)%band.period)/band.period-1);
     const gap=Math.abs(marker-band.center);
     const timing=step?.modifier ?? (this.timedService && actionIndex===0 ? (gap<=band.radius?8:-Math.min(58,Math.round(22+(gap-band.radius)*86))) : 0);
+    const finalPhase = task.phase_index + 1 >= activity.phases.length;
     const proficiency=ability?ability.score+(actionIndex===0?ability.controlled:ability.risk)
+      +(task.phase_index===0?ability.opener:0)+(finalPhase?ability.finish:0)+(step?.success?ability.correct:0)
       +Math.min(latePenalty,ability.late)+Math.min(Math.max(0,-timing),ability.miss+(context.ability==="steady-heat"?22:0)):0;
     const accessoryBonus=accessoryScore(this.db,account.characterId,!!task.party_id,actionIndex===0);
     const pressure=kitchenPenalty(this.db,shiftId,task.owner_role_id);
-    const score = failure ? 5 : Math.max(5, Math.min(100, (actionIndex === 0 ? 88 : 43) + timing + attributeBonus + furnitureModifier + accessoryBonus
+    // The previous neutral stat adjustment of −1 is in the action base now.
+    const score = failure ? 5 : Math.max(5, Math.min(100, (actionIndex === 0 ? 87 : 42) + timing + attributeBonus + furnitureModifier + accessoryBonus
       + proficiency - latePenalty - rolePenalty - pressure));
     const history = json<any[]>(task.history_json, []);
     history.push({
@@ -1175,7 +1193,6 @@ export class LiveService extends EventEmitter {
         mitigated: rivalryAction.mitigated,
       } : null,
     });
-    const finalPhase = task.phase_index + 1 >= activity.phases.length;
     let growth:ReturnType<typeof earn>|undefined;
     let carBonus=0;
     if (finalPhase && activeRivalry) {
@@ -1450,21 +1467,6 @@ export class LiveService extends EventEmitter {
       },
       message: `${quantity} × ${selected.challenge.label} added to the crew’s queue with ${selected.dimension.label.toLowerCase()} pressure.`,
     };
-  }
-
-  private attributeBonus(characterId: string, roleId: string, gear: Record<string, number>): number {
-    const role = this.registry.roleById.get(roleId);
-    if (!role) return 0;
-    const rows = this.db.prepare("SELECT attribute_id, value FROM character_attributes WHERE character_id = ?").all(characterId) as any[];
-    let weighted = 0;
-    let total = 0;
-    for (const row of rows) {
-      const weight = role.attributeWeights[row.attribute_id] ?? 0;
-      weighted += (row.value + (gear[row.attribute_id] ?? 0)) * weight;
-      total += weight;
-    }
-    // Normalize -0 so live responses and serialized command replays agree.
-    return total ? Math.round((weighted / total - 55) / 5) || 0 : 0;
   }
 
   private finishTask(task: any, activity: any, characterId: string | null, score: number, risky: boolean, at=Date.now()): number {

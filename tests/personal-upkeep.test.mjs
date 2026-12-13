@@ -19,8 +19,8 @@ import {train} from "../dist/server/training.js";
 
 const reg=loadContent();
 const car={sku:"switchback-rally-hatch-00"};
-const starter={starter:true,points:5,strengths:["memory","empathy"],
-  skills:["cook-fundamental-1","server-fundamental-1","server-fundamental-2","cook-fundamental-2","owner-fundamental-1"]};
+const starter={starter:true,points:1,strengths:["coordination","coordination","composure","stamina","palate"],
+  skills:["cook-fundamental-1"]};
 
 function fixture(t,file=false) {
   t.mock.timers.enable({apis:["Date"],now:Date.parse("2027-01-31T17:00:00Z")});

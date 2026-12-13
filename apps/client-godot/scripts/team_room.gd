@@ -214,9 +214,9 @@ func choose_duty(x: int,y: int,desk: bool) -> void:
 	duty_buttons.clear()
 	for r in roles:
 		if r.id=="owner" and not desk:continue
-		var text: String=r.label+"     ·     Lv %d     ·     Mastery %d / 16"%[r.level,r.mastery]
+		var text: String=r.label+("     ·     "+str(r.branch) if r.branch else "")
 		var b=ui.button(roster,Rect2(x+10,y+3+i*64,588,55),text,choose.bind(r.id),TEAL if r.id==role else PALE,BLUE,18)
-		b.tooltip_text="Business is a shift duty. It gives no financial permissions." if r.id=="owner" else "Score modifier %+d. Cover penalty %d."%[r.score,r.cover]
+		b.tooltip_text="Business is a shift duty. It gives no financial permissions." if r.id=="owner" else "Take this duty to avoid losing %d points when doing its tasks."%r.cover
 		duty_buttons[r.id]=b
 		i+=1
 

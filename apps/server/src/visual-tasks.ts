@@ -55,6 +55,16 @@ export interface Challenge {
   recipe?: NonNullable<ReturnType<typeof ticketRecipe>>;
 }
 
+// Claim, preview and practice all take the same subset of the ticket role's
+// learned effects. The old global visualResist field is deliberately unused.
+export function visualPerks(role?: { resist: number; pourMs: number; scrubMs: number }) {
+  return {
+    visualSafety: role?.resist ?? 0,
+    visualPourMs: role?.pourMs ?? 0,
+    visualScrubMs: role?.scrubMs ?? 0,
+  };
+}
+
 function ticketRecipe(context: Record<string, unknown>, phase: number) {
   const dish=mains.find(d=>d.id===context.menuId);
   if (!dish) return;
@@ -75,16 +85,15 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   const seed = (hash.readUInt32LE(0) + phase * 7919) % 1_000_000;
   let variant = (hash[4]! + phase) % 3;
   const recipe = ticketRecipe(context,phase);
-  const mastery = Number(context.visualMastery ?? 0);
   const rival = isRivalryMetadata(context.rivalry) && context.rivalry.status === "active" ? context.rivalry : null;
   const rank = rival ? RIVALRY_INTENSITIES[rival.intensity].rank : 0;
   const price = Number(context.orderCents ?? 0);
   const tier = price >= 1800 ? 2 : price >= 800 ? 1 : 0;
-  const timeLimitMs = rival || tier ? Math.max(3500, 11000 - 2000 * rank - 750 * tier + 100 * mastery) : 0;
+  const timeLimitMs = rival || tier ? Math.max(3500, 11000 - 2000 * rank - 750 * tier) : 0;
   let target = (hash[5]! + phase) % 3;
   let sequence: number[] = [];
-  let tolerance = mastery;
-  let assist = mastery ? `Miss penalty reduced by ${mastery}` : "Exact match";
+  let tolerance = 0;
+  let assist = "Exact match";
   if (kind === "pour" || kind === "sear") {
     target = 950 + (hash.readUInt16LE(6) + phase * 397) % 1151;
     if (recipe) {
@@ -94,9 +103,9 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
       target=kind==="pour" ? (recipe.ml+[0,-30,30][phase]!)*5
         : mains[recipe.mainIndex]!.sear+[0,-70,70][phase]!;
     }
-    const extra = Math.round(7.5 * mastery);
-    tolerance = 230 + extra - (rival?.dimension === "precision" ? 20 * rank : 0) - 15 * tier;
-    assist = kind === "sear" ? "Watch the crust as it browns" : `Hold window ±${tolerance} ms${extra ? " (+" + extra + " ms)" : ""}`;
+    tolerance = 230 - (rival?.dimension === "precision" ? 20 * rank : 0) - 15 * tier;
+    if (kind === "pour") tolerance += Number(context.visualPourMs ?? 0);
+    assist = kind === "sear" ? "Watch the crust as it browns" : `Hold window ±${tolerance} ms`;
   } else if (["scrub", "spill", "tray", "prep", "reset", "dispatch"].includes(kind)) {
     const order = [0, 1, 2, 3, 4];
     for (let i = 4; i > 0; i--) {
@@ -113,11 +122,11 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
     }
     target = sequence[0]!;
     if (kind === "scrub" || kind === "spill") {
-      tolerance = 5600 + mastery * 150;
+      tolerance = 5600 + Number(context.visualScrubMs ?? 0);
       assist = `Scrub within ${(tolerance / 1000).toFixed(2)} s`;
     }
   }
-  const chance = Number(context.visualResist ?? 0);
+  const chance = Number(context.visualSafety ?? 0);
   const timer = timeLimitMs ? ` · ${timeLimitMs / 1000}s per step` : "";
   assist = titles[task.owner_role_id] + timer + " · " + assist + (chance ? ` · ${chance}% chance to halve a miss` : "");
   const senses = kind === "sear" ? {senseRank:Number(context.visualSenseRank ?? 0), senseRoll:hash.readUInt32LE(16+4*phase) % 100} : {};
@@ -167,7 +176,6 @@ export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number
     if(recipe && kind==="inspect")outcome=`Check plate ${target+1} for the substitution`;
   }
   if (!penalty) return { success: true, modifier: 8, softened: false, outcome };
-  if (!hold && kind !== "scrub" && kind !== "spill") penalty -= tolerance;
   const softened = resist > 0 && randomInt(100) < resist;
   if (softened) outcome += " · penalty halved";
   return { success: false, modifier: -(softened ? Math.ceil(penalty / 2) : penalty), softened, outcome };

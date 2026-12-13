@@ -160,9 +160,9 @@ test("repeat orders use one call at a time, original prices and no rivalry caps 
   assert.deepEqual(orderTotals(db, shiftId), { sales: 0, supplies: 5280 });
 });
 
-test("Listen First reveals a call earlier without leaking it to another employee or bypassing claim checks", t => {
+test("Read the Table reveals a call earlier without leaking it to another employee or bypassing claim checks", t => {
   const { db, live, shiftId, partyId, server, cook, guest, order, greet, call, claim, senseRoll } = table(t);
-  db.prepare("INSERT INTO skill_unlocks VALUES (?, 'server', 'server-recovery-1', ?)").run(server.characterId, Date.now());
+  db.prepare("INSERT INTO skill_unlocks(character_id,role_id,skill_id,unlocked_at) VALUES (?, 'server', 'server-recovery-1', ?)").run(server.characterId, Date.now());
   greet();
   const { taskId } = call("house");
   senseRoll(taskId, 10);

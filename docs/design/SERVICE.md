@@ -98,9 +98,9 @@ Start activity or Start cover → play three steps of one game → receive a tic
 
 **Input** Of 17 games, pour and sear use holds. Tray, prep, reset, scrub, spill and dispatch need ordered taps. Seat, order, rack, inspect, staff, invoice, budget, trash and maintenance take one pick. A correct step adds 8. A slow scrub or mop costs 10. See docs/ACTIVITIES.md for misses.
 
-**Formula** Start at 88 controlled or 43 risky. Add the game result, mastery minus 8, skills, room, clothing, bag and round((weighted mean after gear − 55) / 5). Subtract cover and S28 kitchen pressure. Late party steps lose 2 per full second up to 30. House steps lose 3 per full five seconds up to 28. Apply training relief and clamp to 5–100.
+**Formula** Start at 87 controlled or 42 risky. Add the game result, skills, room, clothing, bag and the ticket’s stat bonus. Average 5 × (stat − 5) + gear rating / 5 using the ticket’s five weights. Round once, halves up. Subtract cover and S28 kitchen pressure. Late party steps lose 2 per full second up to 30. House steps lose 3 per full five seconds up to 28. Apply training relief and clamp to 5–100.
 
-**Check** Isolate an on-time controlled hit with mastery 5, mean 63.25 and an overshirt. Expect 88 + 8 − 3 + 2 + 1 = 96. Remove the shirt for 95. A repeated phase cannot advance twice.
+**Check** Give a Server Memory 6, Stamina 9, Steady Pour, a basic pen and an overshirt. Isolate one correct controlled pour. Expect 87 + 8 + 4 + 1 = 100. Remove the shirt for 99, then the pen for 98. A repeated step cannot advance twice.
 
 ## S11 | Purchase a rival challenge | Career
 
@@ -110,7 +110,7 @@ A visiting worker modifies an untouched ticket for their party or requests extra
 
 **Limits** Same region, different employer. Special and tasting must be on that table's menu. Reject self-targeting, stacking, started tasks and insufficient funds. Limit two per visit, three per party and eight per shift. Wait 45 seconds between purchases. An enabled pair of new specials or tastings uses two slots in one purchase. Regular reorders use no slots. Apply S33 before charging.
 
-**Check** Two simultaneous Focused split checks target one fresh task. At most one succeeds for $19. Timing pressure cuts 40 seconds to 24. Mastery 5 allows 6.75 seconds per step. Buying changes neither score nor patience directly.
+**Check** Two simultaneous Focused split checks target one fresh task. At most one succeeds for $19. Timing pressure cuts 40 seconds to 24. Allow 6.25 seconds per step. Buying changes neither score nor patience directly.
 
 ## S12 | Resolve defense | Career
 
@@ -166,7 +166,7 @@ Resolve actual service, unattended service or a closed day for each property.
 
 Appearance → role → preset → stats → skills → commute → gear → save → crew.
 
-**Draft** Start with basic casual clothes and 24 free hair choices. No shop during creation. Show work descriptions before stats. Each role has three branch presets. Edit two strengths at 75, leaving six attributes at 50. On Skills, use Other roles to mix trees. Share five skill points. Show three nodes per branch because the fourth costs six in total.
+**Draft** Start each stat at 5. Every path names two primary stats and suggests +3 and +2. Move the five points freely up to 10 per stat. Rack Flow gives Stamina 8 and Organization 7, turning 80 into 87 on a Dishwasher step. Keep the matching skill or move one skill point by selecting another row. Each duty has four choices. Selecting Deep Scrub allows 6.0 seconds per plate.
 
 **Equipment** Keep the draft local. Commit it and charge the shared wallet at checkout. Open four work slots for the most invested duty. Validate role, level, ownership and slot. Worn overshirt, denim, chinos and court shoes add 1 on controlled, risky, guest and house actions respectively. Pack accessories in a 4 × 3 bag to activate them.
 
@@ -178,7 +178,7 @@ A completed ticket pays the worker and advances its own primary skill.
 
 **Rewards** XP = max(8, round(quality / 4)) plus defense XP. Pay 150 + 3 × quality cents plus defense bonuses less kit upkeep. Add 20 action XP at a table or 10 on house work. Each 100 XP grants one skill point to spend on that primary alone.
 
-**Skills** The role with most skill points names the class. A tie gives All-rounder. Every duty is playable. Mastery grows with role level and skill points invested, up to 16. Each of 28 primaries has two paths. Perks cap at rank three. Each active rank grants one use per shift.
+**Skills** The role with most skill points names the class. A tie gives All-rounder. Every duty is playable. Role levels unlock equipment. A safety rank gives a 1% chance to halve a miss on its duty. Spend earned points on the matching starter passive or linked perks. Both cap at rank three. Each active rank grants one use per shift.
 
 **Check** Five table drink orders earn 100 Drinks XP. Spend the skill point on Floater. Upgrade three drinks and complete the visit for $12 extra. Retry the command and verify one receipt.
 
@@ -228,7 +228,7 @@ Select an item → compare effects, charge unit and net gain before buying.
 
 **Interpretation** Form and Function range from 0 to 10. A site gains 6% arrival factor per Form point above 5. Each Function point above 5 adds 2.5% to the access factor and removes 7.5% from wear. Vehicles and floors use their own mappings. Upkeep states its unit.
 
-**Personal gear** Basic, professional, specialist and premium work items add 8, 10, 13 and 16 to one weighted stat respectively. Use one queued consumable per matching action. Monthly upkeep is 2% per owned garment, accessory and work item and 1% per personal car at list price. Round per unit to cents. Task wear and trip costs apply separately.
+**Personal gear** Basic, professional, specialist and premium tools grant 8, 10, 13 and 16 gear rating respectively. Purple and orange grant 22 and 30. Use one queued consumable per matching action. Monthly upkeep is 2% per owned garment, accessory and work item and 1% per personal car at list price. Round per unit to cents. Task wear and trip costs apply separately.
 
 **Check** Compare sites at (5,5) and (7,8). The second multiplies weight by 1.12 × 1.075 = 1.204 and uses a 0.775 wear multiplier, other inputs fixed.
 

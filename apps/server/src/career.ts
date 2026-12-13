@@ -1,5 +1,5 @@
-import { randomInt } from "node:crypto";
-import { newId,transaction } from "./database.js";
+import { BASE_ATTRIBUTE } from "./attributes.js";
+import { newId,STARTER_SKILL_POINTS,transaction } from "./database.js";
 import { worldDate } from "./calendar.js";
 import {personalCosts,settlePersonal} from "./personal-upkeep.js";
 import {rollShiftLoot} from "./shift-loot.js";
@@ -60,13 +60,11 @@ function restart(db:Database,reg:ContentRegistry,id:string,now:number,scratch:bo
     for(const table of ["career_paths","action_progress","action_perks","starting_builds","style_profiles","style_items","personal_vehicles","personal_trips","character_inventory","character_role_loadouts","skill_unlocks","employment_applications"]){
       db.prepare("DELETE FROM "+table+" WHERE character_id=?").run(id);
     }
-    db.prepare(`UPDATE characters SET xp=0,level=1,skill_points=5,reputation=50,home_region_id=NULL,home_country_id='us',
+    db.prepare(`UPDATE characters SET xp=0,level=1,skill_points=?,reputation=50,home_region_id=NULL,home_country_id='us',
       primary_color=?,secondary_color=?,skin_tone='#b9825c',hair_style='short',hair_color='#30231d',outfit='classic',creator_json=NULL WHERE id=?`)
-      .run(reg.content.appearance.defaultPrimary,reg.content.appearance.defaultSecondary,id);
+      .run(STARTER_SKILL_POINTS,reg.content.appearance.defaultPrimary,reg.content.appearance.defaultSecondary,id);
     db.prepare("UPDATE role_progress SET level=1,xp=0,tasks_completed=0,failures_recovered=0 WHERE character_id=?").run(id);
-    const attrs=db.prepare("SELECT attribute_id FROM character_attributes WHERE character_id=? ORDER BY random()").all(id);
-    attrs.forEach((a,i)=>db.prepare("UPDATE character_attributes SET value=?,potential=100 WHERE character_id=? AND attribute_id=?")
-      .run(i<2?randomInt(72,87):i>=attrs.length-2?randomInt(28,46):randomInt(44,68),id,a.attribute_id!));
+    db.prepare("UPDATE character_attributes SET value=?,potential=100 WHERE character_id=?").run(BASE_ATTRIBUTE,id);
   }
   const notice=scratch?"":house
     ? "Your restaurant closed after 12 months without funds. Your next loan costs 1 percentage point more per year."

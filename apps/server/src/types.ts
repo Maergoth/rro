@@ -19,6 +19,7 @@ export interface SkillDefinition {
   cost: number;
   requires: string | null;
   description: string;
+  rankDescriptions?: string[];
   effect: SkillEffect;
 }
 

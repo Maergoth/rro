@@ -17,7 +17,7 @@ The release tool never renames source into a fake executable. Tagged GitHub rele
 2. Extract the game-client ZIP to a separate folder.
 3. Double-click **Rush and Revenue Launcher.hta**.
 4. Confirm that the local world indicator is online, then select **Play**.
-5. Sign up to create a randomized character or log into an existing local account.
+5. Sign up to create a character or log into an existing local account.
 6. Use **Leave shift** before changing restaurants or roles. Closing the client does not stop or erase the server world.
 
 The launcher can start a co-located server package for development convenience, but the supported player release keeps game and server in separate extracted folders and starts the server explicitly.
@@ -34,7 +34,7 @@ The launcher can start a co-located server package for development convenience, 
 - three-phase work interactions rendered through 12 minigame grammars;
 - emergent incidents, visible spills, satisfaction/patience, sanitation, failure, and recovery;
 - paid local-rival guest requests with manual live-task, difficulty-dimension and intensity selection, visible counterplay and server caps;
-- randomized aptitudes, calculated role fit, seven independent 28-node skill trees;
+- five stat points, a live scoring preview and seven independent 28-node skill trees.
 - a persistent personal shop/inventory with 45 role-specific tools and consumables, four equipment slots per role, stable icons and session-to-session loadouts;
 - outfit silhouette plus primary and secondary color customization;
 - restaurant founding and a persistent modular design studio;
@@ -65,8 +65,8 @@ Right click is handled only inside the restaurant canvas. It does not open an un
 
 ## First-session path
 
-1. Create an account. The character receives two stronger aptitudes, two weaker aptitudes, and mixed middle values.
-2. Open **Character** to review role fit and choose outfit colors. Fit is advice, never a class lock.
+1. Create an account. Choose a look, then select a starting role and review its scoring example.
+2. Pick a preset. On **Stats**, the primary stats start at 8 and 7, the others at 5. Reassign any of the five points, up to 10 in a single stat. On **Skills**, accept the suggested passive or pick another to move the one skill point. **Other roles** lets you pick a skill from another duty.
 3. Open **Globe**, choose a country and region, then inspect local restaurants and resources.
 4. Apply for a selected role or enter a live shift immediately where a public duty is available.
 5. Claim work marked for your role. Off-role work remains possible but is visibly labeled and carries a small performance penalty.
@@ -98,7 +98,7 @@ The server supplies the phase, permitted actions, deadlines, context, ownership,
 
 ## Character and role progression
 
-All seven base roles progress separately: Manager, Owner, Server, Dishwasher, Chef, Cook, and Host/Busser. Each has 28 data-driven nodes with prerequisites and costs. Random starting stats make some roles easier at first but do not prevent mastery in any role. Each role also owns a four-slot persistent loadout and at least nine equipment/consumable choices; prices buy situational tradeoffs rather than a single linear best item.
+Manager, Owner, Server, Dishwasher, Chef, Cook and Host/Busser each have 28 skill nodes with prerequisites and costs. Finishing tickets earns XP on the corresponding path. Every 100 XP awards one skill point for that path. Spend it on a matching perk or raise the starting passive up to rank three. Role levels unlock gear. Each role has a persistent four-slot loadout.
 
 The current data/runtime can resolve inherited subclass definitions. Production subclass animation, matchmaking, equipment, authoring, balance, and migration support are V2 tasks—not a claim that all subclasses already ship.
 

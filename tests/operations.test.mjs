@@ -46,8 +46,8 @@ test("appearance survives login, rejects unowned items and never changes the sta
   assert.deepEqual(before.character.appearance.creator,look);
   assert.deepEqual(before.inventory.ownedItems,[]);
   const training=await call("character/train","POST",{
-    starter:true,points:5,strengths:["memory","empathy"],
-    skills:["server-fundamental-1","server-fundamental-2","server-timing-1","server-timing-2","server-sales-1"]
+    starter:true,points:1,strengths:["memory","empathy","coordination","composure","stamina"],
+    skills:["server-timing-1"]
   });
   assert.equal(training.status,200);
   assert.equal((await call("character/inventory/purchase","POST",item)).status,409);

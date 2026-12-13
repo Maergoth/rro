@@ -6,16 +6,49 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const CORE = resolve(ROOT, "packages/game-data/core");
 const roles = JSON.parse(readFileSync(resolve(CORE, "roles.json"), "utf8"));
 
-const effectCycle = [
-  ["perception", 8, "Shows earlier and clearer role cues."],
-  ["speed", 6, "Reduces execution and transition time without skipping decisions."],
-  ["recovery", 10, "Improves recovery quality after a partial failure."],
-  ["capacity", 1, "Adds one safe concurrent state slot for matching tasks."],
-  ["safety", 8, "Raises the safe quality floor for matching work."],
-  ["handoff", 10, "Improves structured callouts and crew handoffs."],
-  ["stress", 12, "Reduces stress gained while this branch is under pressure."],
-  ["capstone", 1, "Unlocks the branch's signature active technique."],
-];
+// Each duty starts with four different, playable passives. Names and effects
+// stay attached to the original IDs so earlier careers keep their purchases.
+const roots = {
+  manager:      ["opener","correct","cross-training","safety"],
+  owner:        ["correct","opener","finish","recovery"],
+  server:       ["safety","pour","correct","table-cue"],
+  dishwasher:   ["safety","opener","scrub","finish"],
+  chef:         ["recovery","correct","chef-cue","cross-training"],
+  cook:         ["opener","cook-cue","correct","finish"],
+  "host-busser":["safety","opener","finish","cross-training"],
+};
+
+const effects = {
+  opener: [2, n=>"Add "+2*n+" to the score of the first step of each task."],
+  finish: [2, n=>"Add "+2*n+" to the score of the last step of each task."],
+  correct: [1, n=>"Add "+n+" to the score of each correct minigame step."],
+  pour: [40, n=>"Release up to "+40*n+" ms earlier or later and still hit the pour."],
+  scrub: [400, n=>"Get "+(0.4*n).toFixed(1)+" extra seconds to scrub each plate or spill."],
+  "table-cue": [20, n=>"Spot a table asking for service up to "+20*n+" seconds sooner."],
+  "chef-cue": [6, n=>"Get a warning up to "+6*n+" seconds before a Chef ticket is due."],
+  "cook-cue": [6, n=>"Sense browning and get a warning up to "+6*n+" seconds before a Cook ticket is due."],
+  speed: [1, n=>"Add "+n+" to the score of each careful action, even on a miss."],
+  recovery: [2, n=>"Recover up to "+2*n+" score points when you miss a minigame step."],
+  capacity: [2, n=>"Add "+2*n+" to the score of a risky action."],
+  safety: [2, n=>"Recover up to "+2*n+" points on a miss, with a "+n+"% chance to halve the loss."],
+  handoff: [1, n=>"Lose "+n+" fewer points per step when filling in for this role."],
+  "cross-training": [3, n=>"Lose "+3*n+" fewer points per step when filling in for this role."],
+  stress: [2, n=>"If you finish a step after its deadline, recover up to "+2*n+" lost points."],
+  capstone: [1, n=>"Add "+n+" to the score of every step in this role."],
+};
+const effectCycle = [null,"speed","recovery","capacity","safety","handoff","stress","capstone"];
+
+function effectFor(role, branch, index) {
+  const rootIndex = branch ? role.branches.indexOf(branch)+1 : 0;
+  const type = index===0 ? roots[role.id][rootIndex] :
+    branch ? effectCycle[index] : [null,"handoff","cross-training","handoff"][index];
+  const [value,describe]=effects[type];
+  return {
+    description: describe(1),
+    ...(index===0 ? {rankDescriptions:[1,2,3].map(describe)} : {}),
+    effect: {type,value,roleId:role.id,...(branch?{branchId:branch.id}:{})}
+  };
+}
 
 const branchNames = {
   manager: {
@@ -29,22 +62,22 @@ const branchNames = {
     expansion: ["Site Read", "Lease Sense", "Opening Runway", "Second Set of Keys", "Regional Buyer", "Delegated Standards", "Multi-Unit View", "Hospitality Group"],
   },
   server: {
-    timing: ["Section Setup", "Seat Memory", "Silent Cues", "Route Chain", "Tray Geometry", "Pace Read", "Invisible Service", "Dining Captain"],
+    timing: ["Steady Pour", "Seat Memory", "Silent Cues", "Route Chain", "Tray Geometry", "Pace Read", "Invisible Service", "Dining Captain"],
     sales: ["Menu Map", "Modifier Fluency", "Ingredient Recall", "Value Match", "Pairing Sense", "Allergy Confirmation", "Confident Guide", "Menu Steward"],
-    recovery: ["Listen First", "Name the Issue", "Authority Read", "Measured Remedy", "Own the Fix", "Follow Through", "Lasting Recovery", "House Favorite"],
+    recovery: ["Read the Table", "Name the Issue", "Authority Read", "Measured Remedy", "Own the Fix", "Follow Through", "Lasting Recovery", "House Favorite"],
   },
   dishwasher: {
     flow: ["Intake Order", "Rack Geometry", "Spray Paths", "Cycle Chain", "Shortage Sight", "Landing Zone", "Pit Rhythm", "Endless Rack"],
-    chemistry: ["Test Strip", "Material Care", "Soil Read", "Temperature Window", "Batch Recall", "Root-Cause Wash", "Sanitation Rescue", "Clean Certainty"],
+    chemistry: ["Deep Scrub", "Material Care", "Soil Read", "Temperature Window", "Batch Recall", "Root-Cause Wash", "Sanitation Rescue", "Clean Certainty"],
     reliability: ["Safe Hands", "Breakage Guard", "Machine Ear", "Preventative Pull", "Utility Runner", "Deep-Close Habit", "Unshakeable", "Pit Anchor"],
   },
   chef: {
     cuisine: ["Spec Memory", "Taste Baseline", "Yield Eye", "Portion Truth", "Ingredient Voice", "Menu Cost Sense", "Recipe Authority", "House Cuisine"],
-    expo: ["Rail Order", "All-Day Count", "Call and Answer", "Hold Control", "Pickup Window", "Refire Command", "Whole-Rail Sight", "Perfect Pass"],
+    expo: ["Ticket Watch", "All-Day Count", "Call and Answer", "Hold Control", "Pickup Window", "Refire Command", "Whole-Rail Sight", "Perfect Pass"],
     leadership: ["Line Check", "Precise Call", "Calm Refire", "Safety Culture", "Coach the Cause", "Station Trust", "Brigade Tempo", "Kitchen Standard"],
   },
   cook: {
-    stations: ["Station Setup", "Heat Zones", "Pan Memory", "Doneness Read", "Rest Window", "Modifier Lane", "Station Rescue", "Station Master"],
+    stations: ["Pan Sense", "Heat Zones", "Pan Memory", "Doneness Read", "Rest Window", "Modifier Lane", "Station Rescue", "Station Master"],
     mise: ["Sharp Start", "Prep Dependencies", "Batch Scale", "Par Sense", "FIFO Hands", "Yield Discipline", "Perfect Readiness", "Mise Complete"],
     tempo: ["Call Back", "Pickup Sense", "Safe Acceleration", "Hold Recovery", "Multi-Process", "Second Wind", "Rush Clarity", "Unbroken Tempo"],
   },
@@ -72,15 +105,13 @@ const progression = roles.filter((role) => role.kind === "base").map((role) => {
     if (!labels || labels.length !== 8) throw new Error(`Missing eight-node path for ${role.id}/${branch.id}`);
     let previousId = null;
     branches[branch.id] = labels.map((label, index) => {
-      const [type, value, description] = effectCycle[index];
       const id = `${role.id}-${branch.id}-${index + 1}`;
       const node = {
         id,
         label,
         cost: index < 2 ? 1 : index < 6 ? 2 : 3,
         requires: previousId,
-        description,
-        effect: { type, value, roleId: role.id, branchId: branch.id },
+        ...effectFor(role, branch, index),
       };
       previousId = id;
       return node;
@@ -93,8 +124,7 @@ const progression = roles.filter((role) => role.kind === "base").map((role) => {
       label,
       cost: index < 2 ? 1 : 2,
       requires: index ? `${role.id}-fundamental-${index}` : null,
-      description: ["Clarifies owned work and its world cues.", "Improves structured crew communication.", "Reduces ordinary off-role penalties by 3%.", "Improves join-in-progress and clock-out handoffs."][index],
-      effect: { type: ["perception", "handoff", "cross-training", "handoff"][index], value: [5, 8, 3, 12][index], roleId: role.id },
+      ...effectFor(role, null, index),
     })),
     branches,
   };

@@ -1,6 +1,6 @@
 # From opening checks to the last rack
 
-**Design goal.** Let five friends follow one table through the restaurant. A player who finishes a ticket should see who can act next and what is still waiting. Keep the seven roles, [17 games](../ACTIVITIES.md) and [five weighted stats plus Mastery per role](../CAREER.md#draft-a-starting-build). **Career** marks implemented rules. **Build** marks recommendations.
+**Design goal.** Let five friends follow one table through the restaurant. A player who finishes a ticket should see who can act next and what is still waiting. Keep the seven roles, [17 games](../ACTIVITIES.md) and [five weighted stats per role](../CAREER.md#draft-a-starting-build). **Career** marks implemented rules. **Build** marks recommendations.
 
 ## What happens in a restaurant
 

@@ -31,7 +31,7 @@ Up to four point lights use pendant positions where available, with overhead lig
 
 1. Open **Play.cmd** and select **Play** on the title screen. A fresh profile opens at character creation. A returning player selects a character or creates another. Repeat on this PC for another local profile in this world. Each active window has its own profile. The next window takes the first available slot. Closing the last window stops the process. The world and profiles persist in `data/career.sqlite`.
 2. **Appearance** previews one category at a time on the live model at 150% head scale. Choose from two builds, 14 skin tones, 20 numbered faces and 24 free hair choices. Hair and casual clothes each have primary and secondary colors. Lock fields to preserve them during randomization. Use **Undo** or edit a row in **Review**. Enter the name on Review. Shopping follows skills. **Back to title** lets you discard unfinished changes or keep editing.
-3. **Starting role** shows seven kinds of work. Pick one before seeing stats. Choose one of its three presets, edit two strengths on **Stats**, then spend the five shared skill points on **Skills**. **Other roles** lets a player mix trees. Keep the choices in the draft until gear selection ends. See [starting builds](#draft-a-starting-build).
+3. **Starting role** shows seven kinds of work. Choose a role and read its scoring example. A preset suggests two primary stats and one skill. On **Stats**, move the five stat points as you like. On **Skills**, keep the suggested skill or move the one skill point to a different choice. These edits stay in the draft until checkout. See [starting builds](#draft-a-starting-build).
 4. **Choose your commute** compares six randomly selected cars. **Walk** keeps all your cash at any balance. After choosing a commute, **Starting gear** opens for the duty with the largest investment. Compare the effects and monthly costs of work gear, casual clothing and accessories. Confirm the draft here before choosing a crew, even if you buy nothing. See [personal equipment](#choose-a-car-and-gear).
 5. One person selects **Create crew**, picks a home region, then clicks the invite code to copy it. The other four choose **Join crew** and enter it. Pick the same home region for local work and regular visits. A solo starter can use **Group up** at home later. Joining keeps each person's wallet, vehicle and gear separate.
 6. On **World**, choose a region and open **Explore** or **District map**. Select a building to compare its staff and guest draw. The leader can select a vacant home address and use **Explore this site** to buy a property. A furnished rural site costs at most $3,194 down. A financed purchase takes 20% rounded up to a cent. Only the owner signs for the balance. Confirm the address, then check opening days. A vacant plot needs a room before service.
@@ -101,25 +101,41 @@ These are scored choices. A Manager selecting a coworker earns a phase score. Ac
 
 ## Draft a starting build
 
-Start with the work a player wants to do. Show a short description of each duty before displaying any stats. Selecting a duty opens its three branch presets. Each preset supplies an editable draft with two strengths and five skill points already allocated. Choosing Business does not buy a property.
+Each duty offers three presets. Every stat starts at 5. The two primary stats below are listed in the order the preset spends your five stat points. The first gets +3 and starts at **8**. The second gets +2 and starts at **7**. The preset also spends your one starting skill point on its matching passive.
 
-| Duty | Preset names | Five weighted stats, in percent |
-| --- | --- | --- |
-| Host / Busser | Doorcraft, Dining Room, Service Support | Empathy 30, Organization 25, Memory 20, Composure 15, Stamina 10 |
-| Server | Drinks, Menu Fluency, Service Recovery | Empathy 25, Memory 25, Coordination 20, Composure 20, Stamina 10 |
-| Cook | Station Mastery, Mise en Place, Rush Tempo | Coordination 30, Composure 20, Stamina 20, Palate 20, Organization 10 |
-| Dishwasher | Rack Flow, Chemistry, Reliability | Stamina 30, Organization 20, Coordination 20, Mechanical Sense 20, Composure 10 |
-| Chef | Cuisine, Expo, Kitchen Leadership | Palate 25, Composure 25, Organization 20, Memory 15, Empathy 15 |
-| Manager | Flow Control, People Ops, Compliance | Organization 30, Composure 25, Empathy 20, Memory 15, Stamina 10 |
-| Business | Hospitality, Capital, Expansion | Organization 30, Memory 20, Composure 20, Empathy 15, Mechanical Sense 15 |
+| Duty | First preset | Second preset | Third preset |
+| --- | --- | --- | --- |
+| Host / Busser | **Doorcraft** · Empathy / Memory | **Dining Room** · Organization / Stamina | **Service Support** · Empathy / Composure |
+| Server | **Drinks** · Memory / Empathy | **Menu Fluency** · Memory / Coordination | **Service Recovery** · Empathy / Composure |
+| Cook | **Station Timing** · Coordination / Composure | **Mise en Place** · Organization / Palate | **Rush Tempo** · Stamina / Coordination |
+| Dishwasher | **Rack Flow** · Stamina / Organization | **Chemistry** · Coordination / Mechanical Sense | **Reliability** · Composure / Stamina |
+| Chef | **Cuisine** · Palate / Organization | **Expo** · Composure / Memory | **Kitchen Leadership** · Empathy / Organization |
+| Manager | **Flow Control** · Organization / Composure | **People Ops** · Empathy / Memory | **Compliance** · Composure / Stamina |
+| Business | **Hospitality** · Empathy / Organization | **Capital** · Memory / Composure | **Expansion** · Organization / Mechanical Sense |
 
-Read the preset names left to right. The [training screen](../apps/client-godot/scripts/training.gd) defines the two strengths for each preset. It allocates skill points across Fundamentals and branches one, two and three in that order. The first preset uses 2 / 2 / 1 / 0, the second uses 1 / 0 / 4 / 0 and the third uses 1 / 1 / 1 / 2. Selecting a different preset replaces the draft. Reselecting the current one keeps edits.
+The [training screen](../apps/client-godot/scripts/training.gd) keeps your draft if you select the same preset again. Selecting a different preset replaces your draft. You can work any duty later. Choosing Business leaves property ownership open.
 
-1. **Stats** shows the chosen duty's five weighted stats plus mastery. Pick two strengths from the five. Selecting a third replaces the oldest. The two strengths start at 75 and the remaining six character attributes start at 50. Role level and skill investment determine mastery.
-2. **Skills** shows Fundamentals and the three branches. Show only the first three nodes per branch. Their costs are 1, 1 and 2 skill points. Reaching the fourth would cost six in total. Removing a prerequisite removes its dependent selections. Keep choices when switching trees with **Other roles**. All trees draw from the same five skill points. **Clear skills** refunds the draft. **Restore preset** reloads its skill selections without changing the two strengths.
-3. **Next → First car** keeps both strengths and all skill IDs in the local draft. Check prerequisites again at final checkout. Reject duplicates, missing prerequisites, a stale budget or a total other than five. A rejection spends nothing. The duty with the most skill points becomes the starting duty. On a tie the first selected tied duty opens in the shop and the class reads All-rounder. Any available duty remains playable.
+1. **Stats** shows the duty’s five stats. Each point raises a stat by 1. Take points back with **−** and spend them with **+**. Spread them among the five stats or bring one to 10. Hover or focus a stat to preview the effect and see where else it applies. The Dishwasher’s Rack Flow preset gives Stamina 8 and Organization 7. The preview turns an 80 into an 87 on a Dishwasher step before gear and skills. On a Cook ticket the same stats give +4 before the separate cover penalty. Scrub time stays the same.
+2. **Skills** shows four choices, Fundamentals and one passive for each named path. The matching path starts selected. Selecting another row moves your one point. You can choose Fundamentals or switch duties with **Other roles**. **Restore preset** puts the point back into the suggested skill. Your stat allocation stays intact. The duty receiving the point determines your initial class and opens first in the gear shop.
+3. **Next → First car** keeps the five stat points and one skill choice in the local draft. The creator limits edits to the five stats of the chosen duty. At checkout, verify five points in valid stats and exactly one eligible starting passive. Reject invalid totals, later perks and stale drafts without charging the player.
 
-For a mixed build, select the first two Cook fundamentals, the first two Server fundamentals and the first Business fundamental. Expect two skill points in Cook, two in Server and one in Business. The gear screen starts on Cook. The player can still clock in as a Dishwasher.
+**Try the difference.** Start with Drinks. Steady Pour gives 40 ms more tolerance on either side of the target. Finish five table drink tickets to earn 100 Drinks XP. Spend the resulting Drinks point on Steady Pour for rank two and 80 ms. At 200 Drinks XP, spend the second earned point for rank three and 120 ms. Spending either point on a linked perk leaves Steady Pour at its current rank. XP earned on other skills cannot buy a Drinks rank.
+
+### What the starting skills do
+
+The three preset columns follow the [primary stats table](#draft-a-starting-build) above. Fundamentals is always an alternative to the preset choice. Values are per passive rank, up to three. The effect applies to that duty’s tickets, including when a teammate covers them. A cue gives information while the player is busy. It leaves the ticket deadline unchanged.
+
+| Duty | Fundamentals | First preset | Second preset | Third preset |
+| --- | --- | --- | --- | --- |
+| Host / Busser | Door Book · soften a miss | Warm Arrival · +2 on the first step | Table Graph · +2 on the final step | Room Scan · reduce the cover penalty by 3 |
+| Server | Server Book · soften a miss | Steady Pour · ±40 ms more tolerance | Menu Map · +1 per correct step | Read the Table · spot calls up to 20 seconds sooner |
+| Cook | Cook's Mise · +2 on the first step | Pan Sense · sense browning and get up to 6 seconds of ticket warning | Sharp Start · +1 per correct step | Call Back · +2 on the final step |
+| Dishwasher | Pit Safety · soften a miss | Intake Order · +2 on the first step | Deep Scrub · 0.4 seconds longer per plate or spill | Safe Hands · +2 on the final step |
+| Chef | Chef's Book · restore up to 2 on a miss | Spec Memory · +1 per correct step | Ticket Watch · up to 6 seconds of ticket warning | Line Check · reduce the cover penalty by 3 |
+| Manager | Manager's Notebook · +2 on the first step | Preflight · +1 per correct step | Five-Minute Huddle · reduce the cover penalty by 3 | HACCP Eyes · soften a miss |
+| Business | Owner's Ledger · +1 per correct step | House Welcome · +2 on the first step | Cash Position · +2 on the final step | Site Read · restore up to 2 on a miss |
+
+**Soften a miss** restores up to two lost points and gives a 1% chance to halve the penalty per rank. The worker still records a miss. See [scoring and earned skill points](#character-growth) for the order of operations.
 
 ## Choose a car and gear
 
@@ -146,7 +162,7 @@ At the first clock-in of each shift, record the selected personal car. Each Form
 
 The gear step allows three independent choices.
 
-**Work gear.** The [catalog](../packages/game-data/core/role-equipment.json) has 45 shop items and 14 limited editions. Each duty has four primary slots. Check ownership, eligible duty, required level and slot. Read the item's `roleStats` for the duty performing the action, including when covering another station. A shared tool can affect a different stat on another duty. Basic items are green (+8). Blue items are professional (+10), specialist (+13) or premium (+16).
+**Work gear.** The [catalog](../packages/game-data/core/role-equipment.json) has 45 shop items and 14 limited editions. Each duty has four primary slots. Check ownership, eligible duty, required level and slot. Use `roleStats` for the duty that owns the ticket, including on cover. Gear rating contributes to the score while equipped and leaves the permanent stat unchanged. A shared tool can improve a different rating on another duty. Basic items are green (+8). Blue items are professional (+10), specialist (+13) or premium (+16).
 
 ### Shift loot
 
@@ -178,9 +194,9 @@ Open **Shop** at home or the gear shop before taking a duty. After onboarding, t
 
 Use `GET /v1/character/world-shop` for the live quote and `POST /v1/character/world-shop` with `{id}` for a purchase. Replaying a receipt cannot consume a second unit. Verify with `node --test tests/loot-table.test.mjs tests/shift-loot.test.mjs tests/server-tips.test.mjs tests/world-shop.test.mjs`. In a disposable world, `node tools/three/career.mjs --test --loot --render` advances attendance by an hour and verifies the two cards. Use `node tools/three/menu-fixture.mjs --gear --render` to check the shops.
 
-**Limited editions.** Earn a purple or orange purchase opportunity through shift performance or buy a remaining copy in the timed world shop. Each role has one of each at level 1. Buying adds a single item to that worker's inventory. Equip it through the usual slot. Unequipping removes the stat bonus but keeps ownership and monthly costs. Prices below are list prices.
+**Limited editions.** Earn a purple or orange purchase opportunity through shift performance or buy a remaining copy in the timed world shop. Each role has one of each at level 1. Buying adds a single item to that worker's inventory. Equip it through the usual slot. Unequipping removes its gear rating but keeps ownership and monthly costs. Prices below are list prices.
 
-| Duty | Purple (+22) | Orange (+30) |
+| Duty | Purple (+22 rating) | Orange (+30 rating) |
 | --- | --- | --- |
 | Manager | Rush Board · Organization · $36 | Clear Channel Radio · Composure · $142 |
 | Owner | Carbon Copy Ledger · Memory · $54 | Forecast Tablet · Organization · $185 |
@@ -220,19 +236,31 @@ Pack the towel, notebook, pair, nose ring and coin. All 12 cells are occupied. F
 | --- | --- |
 | Primary action | [The action map](../apps/server/src/mastery.ts) assigns each of 89 activity IDs to exactly one of 28 primaries. Seven duties each have four primaries. The Skills screen lists the qualifying activities below the selected node. |
 | Credit | Finish a human ticket at a table for 20 action XP. House work gives 10. Partial steps, NPC actions, duplicate requests and deferred tickets give zero. The completing player earns the rank. |
-| Rank | Rank equals floor of total action XP divided by 100. Every rank gives one skill point on that primary alone. Surplus XP carries. Five completed table drink orders earn one Drinks skill point. Four drink orders plus two house pour setups also work. |
-| Specialize | Select either path from the action. Spend one skill point from that primary per specialization rank, to rank three. Learn at least one rank of the previous node on that path to go deeper. Starter choices count as learned ranks. The seven trees contain 196 passive nodes and 14 active examples. Starting skill points cannot purchase the active examples. |
+| Skill rank | Each 100 XP earned on that skill grants one rank and one skill point for that skill alone. Surplus XP carries. The starter point buys one passive rank and grants zero XP. Four table drink orders and two house pour setups earn 100 Drinks XP. Work on other skills leaves that total unchanged. |
+| Specialize | Spend one earned skill point to raise the starting passive or buy a linked perk in the same skill. Each passive or active perk caps at three ranks, including the starting rank. A linked perk needs at least one rank in its prerequisite. The seven trees contain 196 passive nodes and 14 active examples. During creation, choose one of four starting passives from any duty. |
 | Class label | The role with most skill points invested wins. A tie for the lead gives All-rounder. Within the winning role a unique leading specialization supplies the subtitle. Fundamentals have no subtitle. Changing duty never changes the label by itself. |
 | Live XP | Each completed live ticket also gives ordinary XP of at least 8, normally rounded quality divided by four, plus defense bonuses. The task's role levels every 500 XP to 50. Character levels every 1,000 XP to 100. Ordinary XP does not buy unrelated perks. |
 | Personal pay | Gross cents equal 150 plus three times rounded quality plus any defense bonus. Replacement upkeep on equipped items is deducted from pay. The company treasury is separate. |
 
-Compute the ticket's weighted mean after adding equipped work gear and one queued use to the matching stats. The attribute score is `round((mean − 55) / 5)`. Round once, with exact halves toward positive infinity. For a Server with Memory and Coordination at 75 and everything else at 50, the mean is 61.25 for +1. A basic pen adds 8 Memory and raises the mean to 63.25 for +2. Gear leaves permanent base stats unchanged.
+### Stat weights by duty
 
-For S skill points invested and role level L, mastery is `min(16, min(6,L-1) + min(6,S) + floor(S/6))`. Mastery for the ticket's duty widens the pour and grill windows, gives more time to scrub or mop, or reduces penalties for incorrect matches. Each role with invested skill points adds one percentage point to the chance of halving a miss penalty.
+| Duty | Five weighted stats, in percent |
+| --- | --- |
+| Host / Busser | Empathy 30, Organization 25, Memory 20, Composure 15, Stamina 10 |
+| Server | Empathy 25, Memory 25, Coordination 20, Composure 20, Stamina 10 |
+| Cook | Coordination 30, Composure 20, Stamina 20, Palate 20, Organization 10 |
+| Dishwasher | Stamina 30, Organization 20, Coordination 20, Mechanical Sense 20, Composure 10 |
+| Chef | Palate 25, Composure 25, Organization 20, Memory 15, Empathy 15 |
+| Manager | Organization 30, Composure 25, Empathy 20, Memory 15, Stamina 10 |
+| Business | Organization 30, Memory 20, Composure 20, Empathy 15, Mechanical Sense 15 |
 
-Start at 88 for Controlled or 43 for Risky. A correct step adds 8, except that a correct but slow scrub or mop costs 10. A miss costs points according to the [game's scoring rules](../apps/server/src/visual-tasks.ts). Add mastery minus eight, then one per capstone rank. A controlled action gets one extra per speed rank. A risky action gets two per capacity rank. Perception and stress offset one and two late points respectively. Safety and recovery each offset two points of a negative game result per rank. Mitigation stops at the size of the penalty.
+**Stat bonus.** Use the ticket’s five weights. For each stat, combine its value with the gear rating from equipped items and the next queued use. Compute `round(sum(weight × (5 × (value − 5) + rating / 5)) / sum(weight))`. Round once, with exact halves toward positive infinity. A Server who spends one point in Memory and four in Stamina starts at Memory 6 and Stamina 9. The bonus of 3.25 rounds to +3. A pen worth +8 Memory rating raises it to 3.65 for +4. Unequipping it leaves Memory at 6.
 
-Add the attribute score, qualifying clothing and bag bonuses and furniture support. Subtract any kitchen backlog penalty and the cost of covering another duty, `max(0,18 - mastery - handoff ranks - 3 × cross-training ranks)`. For each step submitted after the ticket deadline, party work loses two points per full second up to 30. House work loses three per full five seconds up to 28. Apply skill mitigation and clamp to 5–100. See [training](../apps/server/src/training.ts), [gear stats](../apps/server/src/gear-stats.ts) and [phase scoring](../apps/server/src/live-service.ts).
+**Practice and perks.** Role levels unlock equipment. Each safety rank gives a 1% chance to halve a miss penalty on that duty’s tickets. Two Dishwasher safety ranks give 2% on a rack step and no protection on a Server step. The server rolls once per miss.
+
+Start at 87 for Controlled or 42 for Risky. A correct step adds 8, except that a correct but slow scrub or mop costs 10. A miss costs points according to the [game's scoring rules](../apps/server/src/visual-tasks.ts). Add one per capstone rank. A controlled action gets one extra per speed rank. A risky action gets two per capacity rank. Each stress rank restores up to two points lost to lateness. A starting passive leaves late penalties unchanged. Safety and recovery each offset two points of a negative game result per rank. Mitigation stops at the size of the penalty.
+
+Add the attribute score, qualifying clothing and bag bonuses and furniture support. Subtract any kitchen backlog penalty and the cost of covering another duty, `max(0,18 - handoff ranks - 3 × cross-training ranks)`. For each step submitted after the ticket deadline, party work loses two points per full second up to 30. House work loses three per full five seconds up to 28. Apply skill mitigation and clamp to 5–100. See [training](../apps/server/src/training.ts), [gear stats](../apps/server/src/gear-stats.ts) and [phase scoring](../apps/server/src/live-service.ts).
 
 ## Choose which order to save
 
@@ -262,7 +290,7 @@ The default has all three dishes, all three drinks and no doubles. Draw one drin
 
 **Order more.** During a visit choose **Order more → dish → quantity → Call server**. After the greeting and before payment, you can order again once your previous delivery arrives. The wallet pays $8 per extra House plate or special and $25 per tasting. Doubles must be offered. A guest can order without qualifying for a challenge. One pair of dishes counts as one call. See [server checks and kitchen cues](ACTIVITIES.md#notice-a-table-and-take-a-repeat-order).
 
-**Take a call.** Learn Listen First to notice glances before a table waves. Any worker who spots the table can start the activity or cover. Click a table, or walk with WASD and press **F** nearby, even when no request is visible. Reaching the table for a check or claiming a spotted request stops the two-minute wait. A check leaves the ticket open for the team. The order has its own intake, cooking, inspection and delivery. The original order can continue in parallel. Payment waits for the extra delivery.
+**Take a call.** Learn Read the Table to notice glances before a table waves. Any worker who spots the table can start the activity or cover. Click a table, or walk with WASD and press **F** nearby, even when no request is visible. Reaching the table for a check or claiming a spotted request stops the two-minute wait. A check leaves the ticket open for the team. The order has its own intake, cooking, inspection and delivery. The original order can continue in parallel. Payment waits for the extra delivery.
 
 **Visitor spending.** A visitor can put pressure on an untouched ticket or order extra work under [S11–12](design/SERVICE.md#s11--purchase-a-rival-challenge--career). Base requests cost $5 for allergy protocol, $8 for the Chef’s special, $12 for a split, $18 for pacing and $25 for tasting. Light, Focused and Expert cost 1, 1.6 and 2.4 times base, rounded to the nearest $0.50. Only the visitor pays the markup. Timing pressure shortens the ticket by 8, 16 or 24 seconds respectively. Leave at least five seconds without extending an earlier deadline. The purchase itself changes neither score nor patience. Adding a request to an already priced plate combines their base amounts for the timer, sale and supply cost. The visitor pays for the added request at their selected intensity. A released visual ticket is already in progress and cannot take a modifier. Under **Challenge**, two new specials or two tastings can use both slots in one purchase when doubles are enabled. Both tickets have separate stakes. Two Expert tastings cost $120. Separate purchases need 45 seconds between them.
 
@@ -270,9 +298,9 @@ The default has all three dishes, all three drinks and no doubles. Draw one drin
 
 **Juggle pans.** On a six-burner range, four pans for one cook leave two for the rest of the crew. Every cook and anyone covering the station draws from this pool. A second working range adds its own burners. See the [shared kitchen](../artwork/review/career-pan-shared.png) for open slots and names. Start each pan on a separate ticket. **Step away** or Esc keeps the same heat, ownership and deadline. A trained cook can sense specific pans while doing other work. Returning to the stove always works even if the skill check failed. A burn costs the step, scores 5/100 and can lose a paid sale. Clocking out abandons hot pans with the same penalty. The other pans keep their original timing. See [live searing](ACTIVITIES.md#read-kitchen-timing).
 
-**Step timer.** A priced order from $8 to under $18 is tier 1. At $18 and above it is tier 2. Use the base price to determine the tier. Other orders are tier 0. On a special NPC order start with 11 seconds per step. On a visitor challenge use 9, 7 or 5 for Light, Focused or Expert. Subtract 0.75 seconds per tier, add 0.1 seconds per point of Mastery and allow at least 3.5 seconds. Exceeding that limit counts as a miss. Holds lose 15 ms of tolerance per tier. Precision challenges remove an additional 20 ms per intensity rank.
+**Step timer.** A priced order from $8 to under $18 is tier 1. At $18 and above it is tier 2. Use the base price to determine the tier. Other orders are tier 0. On a special NPC order start with 11 seconds per step. On a visitor challenge use 9, 7 or 5 for Light, Focused or Expert. Subtract 0.75 seconds per tier and allow at least 3.5 seconds. Exceeding that limit counts as a miss. Holds lose 15 ms of tolerance per tier. Each Steady Pour rank adds 40 ms per side on pours. Precision challenges remove an additional 20 ms per intensity rank.
 
-**Example.** A visitor spends $19 on a Focused split. A Server with Mastery 5 has 6.75 seconds per step. Complete it with three controlled, correct, on-time steps averaging 76. The worker earns an extra $3.25 and 22 XP for defending. The house owes $9.60 in supplies and earns $12 on departure. Miss one step at that same mean and the house still owes $9.60, earns nothing extra and loses five points in the affected review dimension. The defense bonus and sale have separate conditions.
+**Example.** A visitor spends $19 on a Focused split. The Server has 6.25 seconds per step. Complete it with three controlled, correct, on-time steps averaging 76. The worker earns an extra $3.25 and 22 XP for defending. The house owes $9.60 in supplies and earns $12 on departure. Miss one step at that same mean and the house still owes $9.60, earns nothing extra and loses five points in the affected review dimension. The defense bonus and sale have separate conditions.
 
 ## Earn reviews and recover a table
 
@@ -300,7 +328,7 @@ Choose an ability from the ticket preview before the first step. Each rank permi
 | --- | --- | --- |
 | Server · Drinks | **Drink Forgiveness** moves an untouched drink order to the mains. Menu work can start now. The deferred task gives no false completion, XP or guest penalty. | **Floater** upgrades the table's drinks to alcohol. Finish the drinks and the visit for $4 extra per guest. |
 | Host / Busser · Fundamentals | **Warm Welcome** adds 6 satisfaction on a completed arrival. | **Honest Wait** adds 25 patience, capped at 125. |
-| Cook · Station Mastery | **Steady Heat** removes up to 22 points from each miss on this ticket. | **Hot Pass** gives the next plate inspection 20 extra seconds. |
+| Cook · Station Timing | **Steady Heat** removes up to 22 points from each miss on this ticket. | **Hot Pass** gives the next plate inspection 20 extra seconds. |
 | Chef · Cuisine | **Final Touch** adds 5 satisfaction for the table. | **Signature Plate** adds $3 per guest once the party leaves. |
 | Dishwasher · Rack Flow | **Deep Rinse** restores 5 sanitation, capped at 100. | **Water Saver** cuts shift costs by $20. |
 | Manager · Flow Control | **Rally** adds 15 seconds to unclaimed house work. | **Read the Room** adds 3 satisfaction at each occupied table. |
@@ -358,6 +386,6 @@ Use the [shared settlement formula](../apps/server/src/settlement.ts) for staffe
 | Schedule | `PUT /v1/restaurants/:id/schedule` takes today, week and the complete date override map. Read the current day from the server. Only current and future dates are editable. |
 | Extend | Add a mapping in `groups` and a paired entry in `abilities` in mastery.ts. Implement immediate checks in activate, completion in resolvePerk and financial changes in salesBonuses. Preserve identifiers and stored ranks. Update the UI hint and a test with both valid and rejected calls. |
 
-Run `npm run build:server`, then `node --test tests/*.test.mjs`. The crew mastery tests connect five clients over HTTP and WebSockets and test all seven perk pairs. The starting car, style shop, inventory and personal upkeep tests cover payment, ownership, scoring and calendar boundaries. [Roster tests](../tests/region-roster.test.mjs) check stable names, hires and privacy. [Visual ticket tests](../tests/visual-tasks.test.mjs) check all 89 mappings, handoffs, input limits and assistance.
+Run `npm run build:server`, then `node --test tests/*.test.mjs`. The crew progression tests connect five clients over HTTP and WebSockets and test all seven perk pairs. The starting car, style shop, inventory and personal upkeep tests cover payment, ownership, scoring and calendar boundaries. [Roster tests](../tests/region-roster.test.mjs) check stable names, hires and privacy. [Visual ticket tests](../tests/visual-tasks.test.mjs) check all 89 mappings, handoffs, input limits and assistance.
 
 Run `node tools/three/career.mjs --test --render` with a staged and imported Godot project. It uses an isolated database and preferences. Review appearance, training, car, equipment, crew, district, schedule and ticket captures in `run/models`. Add `--graphics` to test live rendering and persistence or `--graphics --4k` to test 4K output and pointer alignment. For the six menu stations, run `node tools/three/menu-fixture.mjs --render` with `GODOT` pointing to the executable. This test edits the restaurant menu, checks the pictured items, exercises all six drills and verifies that the worker received no pay or XP. The additional mechanics in [the drills](design/DRILLS.md), recurring invitations, automatic reconnection and large-scale hosting remain future work.

@@ -7,6 +7,7 @@ import { createDatabase } from "../dist/server/database.js";
 import { LiveService } from "../dist/server/live-service.js";
 import { challengeKind, judgeStep, visualChallenge } from "../dist/server/visual-tasks.js";
 import { panReading } from "../dist/server/pans.js";
+import { practice } from "../dist/server/practice.js";
 
 const registry = loadContent();
 const answer = c => c.sequence.length ? c.sequence : [c.target];
@@ -42,15 +43,17 @@ test("all activities have a consistent visual game and three distinct server-gen
         assert.equal(judgeStep(c, [c.target+c.tolerance+1], 3000, 0).success, false);
         reject(400, () => judgeStep(c, [5001], 8000, 0));
       } else if (["tray","prep","dispatch","scrub","spill","reset"].includes(expected)) {
+        assert.equal(c.tolerance, ["scrub","spill"].includes(expected) ? 5600 : 0);
         assert.ok((["scrub","spill","reset"].includes(expected) ? [4,5] : [3]).includes(c.sequence.length));
         assert.equal(new Set(c.sequence).size, c.sequence.length);
         assert.ok(c.sequence.every(index => Number.isInteger(index) && index >= 0 && index <= 4));
         assert.equal(judgeStep(c, c.sequence.map(() => 0), 3000, 0).success, false);
         reject(400, () => judgeStep(c, c.sequence.map(() => 5), 3000, 0));
       } else {
+        assert.equal(c.tolerance, 0);
         assert.equal(c.sequence.length, 0);
         assert.ok([0,1,2].includes(c.target));
-        assert.equal(judgeStep(c, [(c.target + 1) % 3], 3000, 0).success, false);
+        assert.equal(judgeStep(c, [(c.target + 1) % 3], 3000, 0).modifier, -40);
         reject(400, () => judgeStep(c, [3], 3000, 0));
       }
       assert.equal(judgeStep(c, answer(c), 3000, 0).modifier, 8);
@@ -67,9 +70,9 @@ test("every paid game times all steps without changing the reward for the same c
   for (const activity of registry.content.activities) {
     for (const phase_index of [0, 1, 2]) {
       const task = { id: activity.id, activity_id: activity.id, owner_role_id: activity.roleId, phase_index };
-      const ordinary = visualChallenge(task, { visualMastery: 2 });
-      for (const [level, limit] of [["light", 9200], ["focused", 7200], ["expert", 5200]]) {
-        const challenge = visualChallenge(task, { visualMastery: 2, rivalry: rival(level) });
+      const ordinary = visualChallenge(task, {});
+      for (const [level, limit] of [["light", 9000], ["focused", 7000], ["expert", 5000]]) {
+        const challenge = visualChallenge(task, { rivalry: rival(level) });
         assert.equal(challenge.timeLimitMs, limit);
         assert.match(challenge.assist, /per step/);
         const inputs = answer(ordinary);
@@ -97,9 +100,9 @@ test("order prices tighten NPC and rival timers and narrow only hold accuracy", 
       const paid = visualChallenge(task, { orderCents, rivalry: rival() });
       assert.equal(paid.timeLimitMs, 5000 - 750 * tier);
       assert.equal(paid.tolerance, npc.tolerance - (hold ? 60 : 0));
-      const trained = visualChallenge(task, { orderCents, visualMastery: 16, rivalry: rival("focused", "timing-window") });
-      assert.equal(trained.timeLimitMs, 8600 - 750 * tier);
-      assert.equal(trained.tolerance, visualChallenge(task, { orderCents, visualMastery: 16 }).tolerance);
+      const timed = visualChallenge(task, { orderCents, rivalry: rival("focused", "timing-window") });
+      assert.equal(timed.timeLimitMs, 7000 - 750 * tier);
+      assert.equal(timed.tolerance, npc.tolerance);
     }
   }
 });
@@ -124,6 +127,11 @@ function crew(t, timed = true) {
   const read = id => live.snapshot(shift.id).tasks.find(task => task.id === id);
   const claim = (taskId, who) => send("task.claim", { taskId, visual: true }, who);
   return { db, live, shift, hire, worker, send, ticket, read, claim };
+}
+
+function learn(db, worker, role, skill, ranks = 1) {
+  db.prepare("INSERT INTO skill_unlocks(character_id,role_id,skill_id,unlocked_at,ranks) VALUES(?,?,?,?,?)")
+    .run(worker.characterId, role, role+"-"+skill, Date.now(), ranks);
 }
 
 test("the server judges expensive orders by its clock and starts a fresh timer on the next step", t => {
@@ -252,32 +260,140 @@ test("using a perk before Start reserves the ticket and the same worker can star
   send("kitchen.start", { taskId, phase: 0 });
   const miss = send("kitchen.turn", { taskId, phase: 0 });
   assert.equal(miss.success, false);
-  assert.equal(miss.proficiency, -8 + 22);
+  assert.equal(miss.proficiency, 22);
 });
 
-test("training assists its own role, cross-role training softens misses and rivals shrink the target", t => {
+test("levels and unrelated skills leave challenge windows and miss chances unchanged", t => {
   const { worker, db, ticket, claim, send } = crew(t);
-  const taskId = ticket("cook-heat-control");
-  const raw = claim(taskId).challenge;
-  send("task.release", { taskId });
-  for (const role of ["cook","server","manager"]) {
-    db.prepare("INSERT INTO skill_unlocks VALUES(?,?,?,?)").run(worker.characterId, role, role+"-fundamental-1", Date.now());
+  const ids = ["cook-heat-control","server-pour-setup","server-menu-interview","dishwasher-soil-treatment"].map(ticket);
+  for (const id of ids) {
+    db.prepare("UPDATE service_tasks SET context_json=? WHERE id=?").run(JSON.stringify({ orderCents: 1200 }), id);
   }
-  const assisted = claim(taskId).challenge;
-  assert.ok(assisted.tolerance > raw.tolerance);
-  assert.match(assisted.assist, /3%/);
-  const miss = judgeStep(assisted, [0], 2500, 0);
-  const softened = judgeStep(assisted, [0], 2500, 100);
+  const challenges = () => ids.map(taskId => {
+    const { challenge } = claim(taskId);
+    send("task.release", { taskId });
+    return challenge;
+  });
+  const baseline = challenges();
+  db.prepare("UPDATE role_progress SET level=50 WHERE character_id=?").run(worker.characterId);
+  assert.deepEqual(challenges(), baseline);
+  learn(db, worker, "cook", "fundamental-1");
+  learn(db, worker, "server", "sales-1");
+  learn(db, worker, "dishwasher", "flow-1");
+  assert.deepEqual(challenges(), baseline);
+});
+
+test("pour and scrub ranks follow the worker from preview to practice to a live handoff", t => {
+  const { db, worker, live, shift, hire, ticket, claim, read, send } = crew(t);
+  const other = hire("Rowan", "server");
+  learn(db, worker, "server", "timing-1", 2);
+  learn(db, worker, "dishwasher", "chemistry-1", 3);
+  const preview = (id, person) => live.view(live.snapshot(shift.id), person.characterId).tasks.find(t => t.id === id);
+  for (const [kind,roleId,activity,base,extra] of [
+    ["pour","server","pour-setup",230,80],
+    ["scrub","dishwasher","soil-treatment",5600,1200],
+    ["spill","dishwasher","breakage-containment",5600,1200],
+  ]) {
+    const pour = kind === "pour";
+    const drill = { kind, roleId };
+    const { example, started, challenge } = practice(db, registry, worker.characterId, drill);
+    const inputsAt = (c, offset) => pour ? [c.target+c.tolerance+offset] : c.sequence;
+    assert.equal(challenge.tolerance, base+extra);
+    t.mock.timers.tick(pour ? 3000 : challenge.tolerance);
+    const check = offset => practice(db, registry, worker.characterId, {
+      ...drill, example, started:started-offset, inputs:inputsAt(challenge,offset),
+    });
+    assert.equal(check(0).modifier, 8);
+    assert.ok(check(1).modifier < 0);
+
+    const taskId = ticket(roleId+"-"+activity);
+    if (pour) db.prepare("UPDATE service_tasks SET context_json=? WHERE id=?")
+      .run(JSON.stringify({ orderCents: 1800, rivalry:rival() }),taskId);
+    const normal = pour ? base-60-30 : base;
+    const ready = preview(taskId,worker);
+    assert.ok(ready.steps.every(s => s.challenge.tolerance===normal+extra));
+    assert.equal(preview(taskId,other).steps[0].challenge.tolerance,normal);
+    const start = claim(taskId).challenge;
+    assert.deepEqual(start,ready.steps[0].challenge);
+    assert.equal(start.timeLimitMs, pour ? 3500 : 0);
+    assert.deepEqual(read(taskId).challenge,start);
+    t.mock.timers.tick(pour ? 3000 : start.tolerance);
+    assert.equal(send("task.action",{taskId,phase:0,inputs:inputsAt(start,0)}).challengeModifier,8);
+    send("task.release",{taskId});
+    const next = claim(taskId,other).challenge;
+    assert.equal(next.tolerance,normal);
+    assert.equal(next.target,ready.steps[1].challenge.target);
+    t.mock.timers.tick(pour ? 3000 : normal+1);
+    assert.ok(send("task.action",{taskId,phase:1,inputs:inputsAt(next,1)},other).challengeModifier<0);
+    send("task.release",{taskId},other);
+    assert.deepEqual(claim(taskId).challenge,ready.steps[2].challenge);
+    send("task.release",{taskId});
+  }
+});
+
+test("an older claimed ticket replaces global protection with actual perks without resetting the clock", t => {
+  const { db, worker, ticket, claim, read, send } = crew(t);
+  learn(db,worker,"server","timing-1");
+  const taskId = ticket("server-pour-setup");
+  const original = claim(taskId).challenge;
+  db.prepare("UPDATE service_tasks SET context_json=? WHERE id=?")
+    .run(JSON.stringify({visual:true,visualStartedAt:Date.now(),visualMastery:16,visualResist:100}),taskId);
+  t.mock.timers.tick(3000);
+  const current = read(taskId);
+  assert.deepEqual(current.challenge,original);
+  assert.equal(current.elapsedMs,3000);
+  assert.equal(current.challenge.tolerance,270);
+  assert.doesNotMatch(current.challenge.assist,/halve a miss/);
+  assert.equal(send("task.action",{taskId,phase:0,inputs:[0]}).softened,false);
+});
+
+test("opener, finish and correct apply per rank to the matching role and step", t => {
+  const { db, worker, ticket, read, send, claim } = crew(t);
+  learn(db,worker,"cook","fundamental-1",2);
+  learn(db,worker,"owner","capital-1",3);
+  learn(db,worker,"manager","flow-1",2);
+  for (const [activity,expected] of [
+    ["cook-product-rotation",[4,0,0]],
+    ["owner-cash-runway",[0,0,6]],
+    ["manager-close-control",[2,0,2]],
+    ["server-menu-interview",[0,0,0]],
+  ]) {
+    const taskId = ticket(activity);
+    claim(taskId);
+    for (const phase of [0,1,2]) {
+      const inputs = answer(read(taskId).challenge).slice();
+      if (phase===1) inputs[0]=(inputs[0]+1)%3;
+      const result = send("task.action",{taskId,phase,inputs});
+      assert.equal(result.success,phase!==1);
+      assert.equal(result.proficiency,expected[phase],activity+" step "+phase);
+    }
+  }
+});
+
+test("only safety ranks for the ticket's role can halve a miss, even when covering another duty", t => {
+  const { worker, db, ticket, claim, send } = crew(t); // On duty as Server
+  const safety = registry.roleById.get("cook").skills.find(skill => skill.id === "cook-mise-5");
+  assert.equal(safety.effect.type, "safety");
+  const cook = ticket("cook-heat-control");
+  const pour = ticket("server-pour-setup");
+  const inspect = taskId => {
+    const { challenge } = claim(taskId);
+    send("task.release", { taskId });
+    return challenge;
+  };
+  const raw = inspect(cook);
+  const ordinaryPour = inspect(pour);
+  for (const rank of [1,2,3]) {
+    db.prepare("INSERT INTO action_perks VALUES(?,?,?) ON CONFLICT(character_id,perk) DO UPDATE SET ranks=excluded.ranks")
+      .run(worker.characterId, safety.id, rank);
+    assert.deepEqual(inspect(cook), { ...raw, assist: raw.assist + ` · ${rank}% chance to halve a miss` });
+    assert.deepEqual(inspect(pour), ordinaryPour);
+  }
+  // Exercise both outcomes deterministically without rolling actual 1–3% odds.
+  const miss = judgeStep(raw, [0], 2500, 0);
+  const softened = judgeStep(raw, [0], 2500, 100);
   assert.equal(softened.softened, true);
-  assert.ok(softened.modifier > miss.modifier && softened.modifier < 0);
-  const rivalry = rival();
-  const task = { id: taskId, activity_id: "cook-heat-control", owner_role_id: "cook", phase_index: 0 };
-  assert.equal(visualChallenge(task, { rivalry }).tolerance, 170);
-  assert.equal(visualChallenge(task, { visualMastery: 16 }).tolerance, 350);
-  const opposed = visualChallenge(task, { visualMastery: 1, rivalry });
-  assert.equal(opposed.timeLimitMs, 5100);
-  assert.equal(opposed.target, assisted.target);
-  assert.ok(opposed.tolerance < assisted.tolerance);
+  assert.equal(softened.modifier, Math.floor(miss.modifier / 2));
 });
 
 test("sensing checks are per pan, stable on polling, and do not gate hands-on readings",()=>{

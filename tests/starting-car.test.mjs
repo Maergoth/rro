@@ -12,8 +12,8 @@ import {assertCanShop} from "../dist/server/style-shop.js";
 import {train} from "../dist/server/training.js";
 
 const registry=loadContent();
-const training={starter:true,points:5,strengths:["memory","empathy"],
-  skills:["cook-fundamental-1","server-fundamental-1","server-fundamental-2","cook-fundamental-2","owner-fundamental-1"]};
+const training={starter:true,points:1,strengths:["coordination","coordination","composure","stamina","palate"],
+  skills:["cook-fundamental-1"]};
 const signupBody={username:"garage_test",email:"cars@example.invalid",displayName:"Scout",password:"Restaurant2026!"};
 
 test("a starting transport choice follows training and selects a real personal vehicle when purchased",async t=>{

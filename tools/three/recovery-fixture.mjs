@@ -26,8 +26,8 @@ try {
     username:"recovery_test", displayName:"Ellis", email:"recovery@example.invalid", password:randomUUID()+"Z9!"
   });
   const worker = account.characterId;
-  train(db,registry,worker,{starter:true,points:5,strengths:["memory","empathy"],
-    skills:["manager-fundamental-1","manager-fundamental-2","manager-flow-1","manager-flow-2","manager-people-1"]});
+  train(db,registry,worker,{starter:true,points:1,strengths:["organization","composure","memory","empathy","stamina"],
+    skills:["manager-flow-1"]});
   buyStartingCar(db,registry,worker,{walk:true});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(worker);
   db.prepare("INSERT INTO career_paths VALUES(?,?)").run(worker,"solo");

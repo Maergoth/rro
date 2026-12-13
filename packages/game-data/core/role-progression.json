@@ -9,10 +9,15 @@
           "label": "Manager's Notebook",
           "cost": 1,
           "requires": null,
-          "description": "Clarifies owned work and its world cues.",
+          "description": "Add 2 to the score of the first step of each task.",
+          "rankDescriptions": [
+            "Add 2 to the score of the first step of each task.",
+            "Add 4 to the score of the first step of each task.",
+            "Add 6 to the score of the first step of each task."
+          ],
           "effect": {
-            "type": "perception",
-            "value": 5,
+            "type": "opener",
+            "value": 2,
             "roleId": "manager"
           }
         },
@@ -21,10 +26,10 @@
           "label": "Clear Delegation",
           "cost": 1,
           "requires": "manager-fundamental-1",
-          "description": "Improves structured crew communication.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 8,
+            "value": 1,
             "roleId": "manager"
           }
         },
@@ -33,7 +38,7 @@
           "label": "Cross-Role Literacy",
           "cost": 2,
           "requires": "manager-fundamental-2",
-          "description": "Reduces ordinary off-role penalties by 3%.",
+          "description": "Lose 3 fewer points per step when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -45,10 +50,10 @@
           "label": "Shift Handoff",
           "cost": 2,
           "requires": "manager-fundamental-3",
-          "description": "Improves join-in-progress and clock-out handoffs.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 12,
+            "value": 1,
             "roleId": "manager"
           }
         }
@@ -60,10 +65,15 @@
             "label": "Preflight",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Add 1 to the score of each correct minigame step.",
+            "rankDescriptions": [
+              "Add 1 to the score of each correct minigame step.",
+              "Add 2 to the score of each correct minigame step.",
+              "Add 3 to the score of each correct minigame step."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "correct",
+              "value": 1,
               "roleId": "manager",
               "branchId": "flow"
             }
@@ -73,10 +83,10 @@
             "label": "Live Read",
             "cost": 1,
             "requires": "manager-flow-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "manager",
               "branchId": "flow"
             }
@@ -86,10 +96,10 @@
             "label": "Queue Sense",
             "cost": 2,
             "requires": "manager-flow-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "manager",
               "branchId": "flow"
             }
@@ -99,10 +109,10 @@
             "label": "Seat Throttle",
             "cost": 2,
             "requires": "manager-flow-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "manager",
               "branchId": "flow"
             }
@@ -112,10 +122,10 @@
             "label": "Expedite",
             "cost": 2,
             "requires": "manager-flow-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "manager",
               "branchId": "flow"
             }
@@ -125,10 +135,10 @@
             "label": "Bottleneck Break",
             "cost": 2,
             "requires": "manager-flow-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "manager",
               "branchId": "flow"
             }
@@ -138,10 +148,10 @@
             "label": "Command Presence",
             "cost": 3,
             "requires": "manager-flow-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "manager",
               "branchId": "flow"
             }
@@ -151,7 +161,7 @@
             "label": "Service Conductor",
             "cost": 3,
             "requires": "manager-flow-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -166,10 +176,15 @@
             "label": "Five-Minute Huddle",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Lose 3 fewer points per step when filling in for this role.",
+            "rankDescriptions": [
+              "Lose 3 fewer points per step when filling in for this role.",
+              "Lose 6 fewer points per step when filling in for this role.",
+              "Lose 9 fewer points per step when filling in for this role."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "cross-training",
+              "value": 3,
               "roleId": "manager",
               "branchId": "people"
             }
@@ -179,10 +194,10 @@
             "label": "Read the Room",
             "cost": 1,
             "requires": "manager-people-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "manager",
               "branchId": "people"
             }
@@ -192,10 +207,10 @@
             "label": "Break Guard",
             "cost": 2,
             "requires": "manager-people-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "manager",
               "branchId": "people"
             }
@@ -205,10 +220,10 @@
             "label": "Calm Correction",
             "cost": 2,
             "requires": "manager-people-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "manager",
               "branchId": "people"
             }
@@ -218,10 +233,10 @@
             "label": "In the Moment",
             "cost": 2,
             "requires": "manager-people-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "manager",
               "branchId": "people"
             }
@@ -231,10 +246,10 @@
             "label": "Cross-Train Plan",
             "cost": 2,
             "requires": "manager-people-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "manager",
               "branchId": "people"
             }
@@ -244,10 +259,10 @@
             "label": "Retention Talk",
             "cost": 3,
             "requires": "manager-people-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "manager",
               "branchId": "people"
             }
@@ -257,7 +272,7 @@
             "label": "Crew Trust",
             "cost": 3,
             "requires": "manager-people-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -272,10 +287,15 @@
             "label": "HACCP Eyes",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "rankDescriptions": [
+              "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+              "Recover up to 4 points on a miss, with a 2% chance to halve the loss.",
+              "Recover up to 6 points on a miss, with a 3% chance to halve the loss."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "safety",
+              "value": 2,
               "roleId": "manager",
               "branchId": "compliance"
             }
@@ -285,10 +305,10 @@
             "label": "Log Discipline",
             "cost": 1,
             "requires": "manager-compliance-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "manager",
               "branchId": "compliance"
             }
@@ -298,10 +318,10 @@
             "label": "Root Cause",
             "cost": 2,
             "requires": "manager-compliance-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "manager",
               "branchId": "compliance"
             }
@@ -311,10 +331,10 @@
             "label": "Containment",
             "cost": 2,
             "requires": "manager-compliance-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "manager",
               "branchId": "compliance"
             }
@@ -324,10 +344,10 @@
             "label": "Clean Recovery",
             "cost": 2,
             "requires": "manager-compliance-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "manager",
               "branchId": "compliance"
             }
@@ -337,10 +357,10 @@
             "label": "Inspector Rapport",
             "cost": 2,
             "requires": "manager-compliance-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "manager",
               "branchId": "compliance"
             }
@@ -350,10 +370,10 @@
             "label": "Safety Culture",
             "cost": 3,
             "requires": "manager-compliance-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "manager",
               "branchId": "compliance"
             }
@@ -363,7 +383,7 @@
             "label": "Zero Surprise",
             "cost": 3,
             "requires": "manager-compliance-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -382,10 +402,15 @@
           "label": "Owner's Ledger",
           "cost": 1,
           "requires": null,
-          "description": "Clarifies owned work and its world cues.",
+          "description": "Add 1 to the score of each correct minigame step.",
+          "rankDescriptions": [
+            "Add 1 to the score of each correct minigame step.",
+            "Add 2 to the score of each correct minigame step.",
+            "Add 3 to the score of each correct minigame step."
+          ],
           "effect": {
-            "type": "perception",
-            "value": 5,
+            "type": "correct",
+            "value": 1,
             "roleId": "owner"
           }
         },
@@ -394,10 +419,10 @@
           "label": "House Standards",
           "cost": 1,
           "requires": "owner-fundamental-1",
-          "description": "Improves structured crew communication.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 8,
+            "value": 1,
             "roleId": "owner"
           }
         },
@@ -406,7 +431,7 @@
           "label": "Operator Network",
           "cost": 2,
           "requires": "owner-fundamental-2",
-          "description": "Reduces ordinary off-role penalties by 3%.",
+          "description": "Lose 3 fewer points per step when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -418,10 +443,10 @@
           "label": "Succession Notes",
           "cost": 2,
           "requires": "owner-fundamental-3",
-          "description": "Improves join-in-progress and clock-out handoffs.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 12,
+            "value": 1,
             "roleId": "owner"
           }
         }
@@ -433,10 +458,15 @@
             "label": "House Welcome",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Add 2 to the score of the first step of each task.",
+            "rankDescriptions": [
+              "Add 2 to the score of the first step of each task.",
+              "Add 4 to the score of the first step of each task.",
+              "Add 6 to the score of the first step of each task."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "opener",
+              "value": 2,
               "roleId": "owner",
               "branchId": "hospitality"
             }
@@ -446,10 +476,10 @@
             "label": "Regular Memory",
             "cost": 1,
             "requires": "owner-hospitality-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "owner",
               "branchId": "hospitality"
             }
@@ -459,10 +489,10 @@
             "label": "Community Table",
             "cost": 2,
             "requires": "owner-hospitality-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "owner",
               "branchId": "hospitality"
             }
@@ -472,10 +502,10 @@
             "label": "Recovery Reserve",
             "cost": 2,
             "requires": "owner-hospitality-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "owner",
               "branchId": "hospitality"
             }
@@ -485,10 +515,10 @@
             "label": "Brand Promise",
             "cost": 2,
             "requires": "owner-hospitality-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "owner",
               "branchId": "hospitality"
             }
@@ -498,10 +528,10 @@
             "label": "VIP Read",
             "cost": 2,
             "requires": "owner-hospitality-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "owner",
               "branchId": "hospitality"
             }
@@ -511,10 +541,10 @@
             "label": "Neighborhood Institution",
             "cost": 3,
             "requires": "owner-hospitality-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "owner",
               "branchId": "hospitality"
             }
@@ -524,7 +554,7 @@
             "label": "House Legacy",
             "cost": 3,
             "requires": "owner-hospitality-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -539,10 +569,15 @@
             "label": "Cash Position",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Add 2 to the score of the last step of each task.",
+            "rankDescriptions": [
+              "Add 2 to the score of the last step of each task.",
+              "Add 4 to the score of the last step of each task.",
+              "Add 6 to the score of the last step of each task."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "finish",
+              "value": 2,
               "roleId": "owner",
               "branchId": "capital"
             }
@@ -552,10 +587,10 @@
             "label": "Quote Compare",
             "cost": 1,
             "requires": "owner-capital-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "owner",
               "branchId": "capital"
             }
@@ -565,10 +600,10 @@
             "label": "Maintenance Reserve",
             "cost": 2,
             "requires": "owner-capital-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "owner",
               "branchId": "capital"
             }
@@ -578,10 +613,10 @@
             "label": "Vendor Terms",
             "cost": 2,
             "requires": "owner-capital-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "owner",
               "branchId": "capital"
             }
@@ -591,10 +626,10 @@
             "label": "Bridge Finance",
             "cost": 2,
             "requires": "owner-capital-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "owner",
               "branchId": "capital"
             }
@@ -604,10 +639,10 @@
             "label": "Portfolio Discipline",
             "cost": 2,
             "requires": "owner-capital-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "owner",
               "branchId": "capital"
             }
@@ -617,10 +652,10 @@
             "label": "Patient Capital",
             "cost": 3,
             "requires": "owner-capital-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "owner",
               "branchId": "capital"
             }
@@ -630,7 +665,7 @@
             "label": "Durable Operator",
             "cost": 3,
             "requires": "owner-capital-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -645,10 +680,15 @@
             "label": "Site Read",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "rankDescriptions": [
+              "Recover up to 2 score points when you miss a minigame step.",
+              "Recover up to 4 score points when you miss a minigame step.",
+              "Recover up to 6 score points when you miss a minigame step."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "recovery",
+              "value": 2,
               "roleId": "owner",
               "branchId": "expansion"
             }
@@ -658,10 +698,10 @@
             "label": "Lease Sense",
             "cost": 1,
             "requires": "owner-expansion-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "owner",
               "branchId": "expansion"
             }
@@ -671,10 +711,10 @@
             "label": "Opening Runway",
             "cost": 2,
             "requires": "owner-expansion-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "owner",
               "branchId": "expansion"
             }
@@ -684,10 +724,10 @@
             "label": "Second Set of Keys",
             "cost": 2,
             "requires": "owner-expansion-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "owner",
               "branchId": "expansion"
             }
@@ -697,10 +737,10 @@
             "label": "Regional Buyer",
             "cost": 2,
             "requires": "owner-expansion-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "owner",
               "branchId": "expansion"
             }
@@ -710,10 +750,10 @@
             "label": "Delegated Standards",
             "cost": 2,
             "requires": "owner-expansion-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "owner",
               "branchId": "expansion"
             }
@@ -723,10 +763,10 @@
             "label": "Multi-Unit View",
             "cost": 3,
             "requires": "owner-expansion-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "owner",
               "branchId": "expansion"
             }
@@ -736,7 +776,7 @@
             "label": "Hospitality Group",
             "cost": 3,
             "requires": "owner-expansion-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -755,10 +795,15 @@
           "label": "Server Book",
           "cost": 1,
           "requires": null,
-          "description": "Clarifies owned work and its world cues.",
+          "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+          "rankDescriptions": [
+            "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "Recover up to 4 points on a miss, with a 2% chance to halve the loss.",
+            "Recover up to 6 points on a miss, with a 3% chance to halve the loss."
+          ],
           "effect": {
-            "type": "perception",
-            "value": 5,
+            "type": "safety",
+            "value": 2,
             "roleId": "server"
           }
         },
@@ -767,10 +812,10 @@
           "label": "Section Voice",
           "cost": 1,
           "requires": "server-fundamental-1",
-          "description": "Improves structured crew communication.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 8,
+            "value": 1,
             "roleId": "server"
           }
         },
@@ -779,7 +824,7 @@
           "label": "Safe Carry",
           "cost": 2,
           "requires": "server-fundamental-2",
-          "description": "Reduces ordinary off-role penalties by 3%.",
+          "description": "Lose 3 fewer points per step when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -791,10 +836,10 @@
           "label": "Checkout Discipline",
           "cost": 2,
           "requires": "server-fundamental-3",
-          "description": "Improves join-in-progress and clock-out handoffs.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 12,
+            "value": 1,
             "roleId": "server"
           }
         }
@@ -803,13 +848,18 @@
         "timing": [
           {
             "id": "server-timing-1",
-            "label": "Section Setup",
+            "label": "Steady Pour",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Release up to 40 ms earlier or later and still hit the pour.",
+            "rankDescriptions": [
+              "Release up to 40 ms earlier or later and still hit the pour.",
+              "Release up to 80 ms earlier or later and still hit the pour.",
+              "Release up to 120 ms earlier or later and still hit the pour."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "pour",
+              "value": 40,
               "roleId": "server",
               "branchId": "timing"
             }
@@ -819,10 +869,10 @@
             "label": "Seat Memory",
             "cost": 1,
             "requires": "server-timing-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "server",
               "branchId": "timing"
             }
@@ -832,10 +882,10 @@
             "label": "Silent Cues",
             "cost": 2,
             "requires": "server-timing-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "server",
               "branchId": "timing"
             }
@@ -845,10 +895,10 @@
             "label": "Route Chain",
             "cost": 2,
             "requires": "server-timing-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "server",
               "branchId": "timing"
             }
@@ -858,10 +908,10 @@
             "label": "Tray Geometry",
             "cost": 2,
             "requires": "server-timing-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "server",
               "branchId": "timing"
             }
@@ -871,10 +921,10 @@
             "label": "Pace Read",
             "cost": 2,
             "requires": "server-timing-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "server",
               "branchId": "timing"
             }
@@ -884,10 +934,10 @@
             "label": "Invisible Service",
             "cost": 3,
             "requires": "server-timing-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "server",
               "branchId": "timing"
             }
@@ -897,7 +947,7 @@
             "label": "Dining Captain",
             "cost": 3,
             "requires": "server-timing-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -912,10 +962,15 @@
             "label": "Menu Map",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Add 1 to the score of each correct minigame step.",
+            "rankDescriptions": [
+              "Add 1 to the score of each correct minigame step.",
+              "Add 2 to the score of each correct minigame step.",
+              "Add 3 to the score of each correct minigame step."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "correct",
+              "value": 1,
               "roleId": "server",
               "branchId": "sales"
             }
@@ -925,10 +980,10 @@
             "label": "Modifier Fluency",
             "cost": 1,
             "requires": "server-sales-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "server",
               "branchId": "sales"
             }
@@ -938,10 +993,10 @@
             "label": "Ingredient Recall",
             "cost": 2,
             "requires": "server-sales-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "server",
               "branchId": "sales"
             }
@@ -951,10 +1006,10 @@
             "label": "Value Match",
             "cost": 2,
             "requires": "server-sales-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "server",
               "branchId": "sales"
             }
@@ -964,10 +1019,10 @@
             "label": "Pairing Sense",
             "cost": 2,
             "requires": "server-sales-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "server",
               "branchId": "sales"
             }
@@ -977,10 +1032,10 @@
             "label": "Allergy Confirmation",
             "cost": 2,
             "requires": "server-sales-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "server",
               "branchId": "sales"
             }
@@ -990,10 +1045,10 @@
             "label": "Confident Guide",
             "cost": 3,
             "requires": "server-sales-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "server",
               "branchId": "sales"
             }
@@ -1003,7 +1058,7 @@
             "label": "Menu Steward",
             "cost": 3,
             "requires": "server-sales-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1015,13 +1070,18 @@
         "recovery": [
           {
             "id": "server-recovery-1",
-            "label": "Listen First",
+            "label": "Read the Table",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Spot a table asking for service up to 20 seconds sooner.",
+            "rankDescriptions": [
+              "Spot a table asking for service up to 20 seconds sooner.",
+              "Spot a table asking for service up to 40 seconds sooner.",
+              "Spot a table asking for service up to 60 seconds sooner."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "table-cue",
+              "value": 20,
               "roleId": "server",
               "branchId": "recovery"
             }
@@ -1031,10 +1091,10 @@
             "label": "Name the Issue",
             "cost": 1,
             "requires": "server-recovery-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "server",
               "branchId": "recovery"
             }
@@ -1044,10 +1104,10 @@
             "label": "Authority Read",
             "cost": 2,
             "requires": "server-recovery-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "server",
               "branchId": "recovery"
             }
@@ -1057,10 +1117,10 @@
             "label": "Measured Remedy",
             "cost": 2,
             "requires": "server-recovery-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "server",
               "branchId": "recovery"
             }
@@ -1070,10 +1130,10 @@
             "label": "Own the Fix",
             "cost": 2,
             "requires": "server-recovery-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "server",
               "branchId": "recovery"
             }
@@ -1083,10 +1143,10 @@
             "label": "Follow Through",
             "cost": 2,
             "requires": "server-recovery-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "server",
               "branchId": "recovery"
             }
@@ -1096,10 +1156,10 @@
             "label": "Lasting Recovery",
             "cost": 3,
             "requires": "server-recovery-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "server",
               "branchId": "recovery"
             }
@@ -1109,7 +1169,7 @@
             "label": "House Favorite",
             "cost": 3,
             "requires": "server-recovery-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1128,10 +1188,15 @@
           "label": "Pit Safety",
           "cost": 1,
           "requires": null,
-          "description": "Clarifies owned work and its world cues.",
+          "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+          "rankDescriptions": [
+            "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "Recover up to 4 points on a miss, with a 2% chance to halve the loss.",
+            "Recover up to 6 points on a miss, with a 3% chance to halve the loss."
+          ],
           "effect": {
-            "type": "perception",
-            "value": 5,
+            "type": "safety",
+            "value": 2,
             "roleId": "dishwasher"
           }
         },
@@ -1140,10 +1205,10 @@
           "label": "Clean/Dry Divide",
           "cost": 1,
           "requires": "dishwasher-fundamental-1",
-          "description": "Improves structured crew communication.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 8,
+            "value": 1,
             "roleId": "dishwasher"
           }
         },
@@ -1152,7 +1217,7 @@
           "label": "Downstream Awareness",
           "cost": 2,
           "requires": "dishwasher-fundamental-2",
-          "description": "Reduces ordinary off-role penalties by 3%.",
+          "description": "Lose 3 fewer points per step when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -1164,10 +1229,10 @@
           "label": "Close Ready",
           "cost": 2,
           "requires": "dishwasher-fundamental-3",
-          "description": "Improves join-in-progress and clock-out handoffs.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 12,
+            "value": 1,
             "roleId": "dishwasher"
           }
         }
@@ -1179,10 +1244,15 @@
             "label": "Intake Order",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Add 2 to the score of the first step of each task.",
+            "rankDescriptions": [
+              "Add 2 to the score of the first step of each task.",
+              "Add 4 to the score of the first step of each task.",
+              "Add 6 to the score of the first step of each task."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "opener",
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "flow"
             }
@@ -1192,10 +1262,10 @@
             "label": "Rack Geometry",
             "cost": 1,
             "requires": "dishwasher-flow-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "dishwasher",
               "branchId": "flow"
             }
@@ -1205,10 +1275,10 @@
             "label": "Spray Paths",
             "cost": 2,
             "requires": "dishwasher-flow-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "flow"
             }
@@ -1218,10 +1288,10 @@
             "label": "Cycle Chain",
             "cost": 2,
             "requires": "dishwasher-flow-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "flow"
             }
@@ -1231,10 +1301,10 @@
             "label": "Shortage Sight",
             "cost": 2,
             "requires": "dishwasher-flow-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "flow"
             }
@@ -1244,10 +1314,10 @@
             "label": "Landing Zone",
             "cost": 2,
             "requires": "dishwasher-flow-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "dishwasher",
               "branchId": "flow"
             }
@@ -1257,10 +1327,10 @@
             "label": "Pit Rhythm",
             "cost": 3,
             "requires": "dishwasher-flow-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "flow"
             }
@@ -1270,7 +1340,7 @@
             "label": "Endless Rack",
             "cost": 3,
             "requires": "dishwasher-flow-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1282,13 +1352,18 @@
         "chemistry": [
           {
             "id": "dishwasher-chemistry-1",
-            "label": "Test Strip",
+            "label": "Deep Scrub",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Get 0.4 extra seconds to scrub each plate or spill.",
+            "rankDescriptions": [
+              "Get 0.4 extra seconds to scrub each plate or spill.",
+              "Get 0.8 extra seconds to scrub each plate or spill.",
+              "Get 1.2 extra seconds to scrub each plate or spill."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "scrub",
+              "value": 400,
               "roleId": "dishwasher",
               "branchId": "chemistry"
             }
@@ -1298,10 +1373,10 @@
             "label": "Material Care",
             "cost": 1,
             "requires": "dishwasher-chemistry-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "dishwasher",
               "branchId": "chemistry"
             }
@@ -1311,10 +1386,10 @@
             "label": "Soil Read",
             "cost": 2,
             "requires": "dishwasher-chemistry-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "chemistry"
             }
@@ -1324,10 +1399,10 @@
             "label": "Temperature Window",
             "cost": 2,
             "requires": "dishwasher-chemistry-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "chemistry"
             }
@@ -1337,10 +1412,10 @@
             "label": "Batch Recall",
             "cost": 2,
             "requires": "dishwasher-chemistry-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "chemistry"
             }
@@ -1350,10 +1425,10 @@
             "label": "Root-Cause Wash",
             "cost": 2,
             "requires": "dishwasher-chemistry-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "dishwasher",
               "branchId": "chemistry"
             }
@@ -1363,10 +1438,10 @@
             "label": "Sanitation Rescue",
             "cost": 3,
             "requires": "dishwasher-chemistry-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "chemistry"
             }
@@ -1376,7 +1451,7 @@
             "label": "Clean Certainty",
             "cost": 3,
             "requires": "dishwasher-chemistry-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1391,10 +1466,15 @@
             "label": "Safe Hands",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Add 2 to the score of the last step of each task.",
+            "rankDescriptions": [
+              "Add 2 to the score of the last step of each task.",
+              "Add 4 to the score of the last step of each task.",
+              "Add 6 to the score of the last step of each task."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "finish",
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "reliability"
             }
@@ -1404,10 +1484,10 @@
             "label": "Breakage Guard",
             "cost": 1,
             "requires": "dishwasher-reliability-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "dishwasher",
               "branchId": "reliability"
             }
@@ -1417,10 +1497,10 @@
             "label": "Machine Ear",
             "cost": 2,
             "requires": "dishwasher-reliability-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "reliability"
             }
@@ -1430,10 +1510,10 @@
             "label": "Preventative Pull",
             "cost": 2,
             "requires": "dishwasher-reliability-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "reliability"
             }
@@ -1443,10 +1523,10 @@
             "label": "Utility Runner",
             "cost": 2,
             "requires": "dishwasher-reliability-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "reliability"
             }
@@ -1456,10 +1536,10 @@
             "label": "Deep-Close Habit",
             "cost": 2,
             "requires": "dishwasher-reliability-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "dishwasher",
               "branchId": "reliability"
             }
@@ -1469,10 +1549,10 @@
             "label": "Unshakeable",
             "cost": 3,
             "requires": "dishwasher-reliability-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "dishwasher",
               "branchId": "reliability"
             }
@@ -1482,7 +1562,7 @@
             "label": "Pit Anchor",
             "cost": 3,
             "requires": "dishwasher-reliability-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1501,10 +1581,15 @@
           "label": "Chef's Book",
           "cost": 1,
           "requires": null,
-          "description": "Clarifies owned work and its world cues.",
+          "description": "Recover up to 2 score points when you miss a minigame step.",
+          "rankDescriptions": [
+            "Recover up to 2 score points when you miss a minigame step.",
+            "Recover up to 4 score points when you miss a minigame step.",
+            "Recover up to 6 score points when you miss a minigame step."
+          ],
           "effect": {
-            "type": "perception",
-            "value": 5,
+            "type": "recovery",
+            "value": 2,
             "roleId": "chef"
           }
         },
@@ -1513,10 +1598,10 @@
           "label": "Pass Voice",
           "cost": 1,
           "requires": "chef-fundamental-1",
-          "description": "Improves structured crew communication.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 8,
+            "value": 1,
             "roleId": "chef"
           }
         },
@@ -1525,7 +1610,7 @@
           "label": "Food-Safety Authority",
           "cost": 2,
           "requires": "chef-fundamental-2",
-          "description": "Reduces ordinary off-role penalties by 3%.",
+          "description": "Lose 3 fewer points per step when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -1537,10 +1622,10 @@
           "label": "Kitchen Handoff",
           "cost": 2,
           "requires": "chef-fundamental-3",
-          "description": "Improves join-in-progress and clock-out handoffs.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 12,
+            "value": 1,
             "roleId": "chef"
           }
         }
@@ -1552,10 +1637,15 @@
             "label": "Spec Memory",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Add 1 to the score of each correct minigame step.",
+            "rankDescriptions": [
+              "Add 1 to the score of each correct minigame step.",
+              "Add 2 to the score of each correct minigame step.",
+              "Add 3 to the score of each correct minigame step."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "correct",
+              "value": 1,
               "roleId": "chef",
               "branchId": "cuisine"
             }
@@ -1565,10 +1655,10 @@
             "label": "Taste Baseline",
             "cost": 1,
             "requires": "chef-cuisine-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "chef",
               "branchId": "cuisine"
             }
@@ -1578,10 +1668,10 @@
             "label": "Yield Eye",
             "cost": 2,
             "requires": "chef-cuisine-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "chef",
               "branchId": "cuisine"
             }
@@ -1591,10 +1681,10 @@
             "label": "Portion Truth",
             "cost": 2,
             "requires": "chef-cuisine-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "chef",
               "branchId": "cuisine"
             }
@@ -1604,10 +1694,10 @@
             "label": "Ingredient Voice",
             "cost": 2,
             "requires": "chef-cuisine-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "chef",
               "branchId": "cuisine"
             }
@@ -1617,10 +1707,10 @@
             "label": "Menu Cost Sense",
             "cost": 2,
             "requires": "chef-cuisine-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "chef",
               "branchId": "cuisine"
             }
@@ -1630,10 +1720,10 @@
             "label": "Recipe Authority",
             "cost": 3,
             "requires": "chef-cuisine-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "chef",
               "branchId": "cuisine"
             }
@@ -1643,7 +1733,7 @@
             "label": "House Cuisine",
             "cost": 3,
             "requires": "chef-cuisine-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1655,13 +1745,18 @@
         "expo": [
           {
             "id": "chef-expo-1",
-            "label": "Rail Order",
+            "label": "Ticket Watch",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Get a warning up to 6 seconds before a Chef ticket is due.",
+            "rankDescriptions": [
+              "Get a warning up to 6 seconds before a Chef ticket is due.",
+              "Get a warning up to 12 seconds before a Chef ticket is due.",
+              "Get a warning up to 18 seconds before a Chef ticket is due."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "chef-cue",
+              "value": 6,
               "roleId": "chef",
               "branchId": "expo"
             }
@@ -1671,10 +1766,10 @@
             "label": "All-Day Count",
             "cost": 1,
             "requires": "chef-expo-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "chef",
               "branchId": "expo"
             }
@@ -1684,10 +1779,10 @@
             "label": "Call and Answer",
             "cost": 2,
             "requires": "chef-expo-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "chef",
               "branchId": "expo"
             }
@@ -1697,10 +1792,10 @@
             "label": "Hold Control",
             "cost": 2,
             "requires": "chef-expo-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "chef",
               "branchId": "expo"
             }
@@ -1710,10 +1805,10 @@
             "label": "Pickup Window",
             "cost": 2,
             "requires": "chef-expo-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "chef",
               "branchId": "expo"
             }
@@ -1723,10 +1818,10 @@
             "label": "Refire Command",
             "cost": 2,
             "requires": "chef-expo-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "chef",
               "branchId": "expo"
             }
@@ -1736,10 +1831,10 @@
             "label": "Whole-Rail Sight",
             "cost": 3,
             "requires": "chef-expo-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "chef",
               "branchId": "expo"
             }
@@ -1749,7 +1844,7 @@
             "label": "Perfect Pass",
             "cost": 3,
             "requires": "chef-expo-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1764,10 +1859,15 @@
             "label": "Line Check",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Lose 3 fewer points per step when filling in for this role.",
+            "rankDescriptions": [
+              "Lose 3 fewer points per step when filling in for this role.",
+              "Lose 6 fewer points per step when filling in for this role.",
+              "Lose 9 fewer points per step when filling in for this role."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "cross-training",
+              "value": 3,
               "roleId": "chef",
               "branchId": "leadership"
             }
@@ -1777,10 +1877,10 @@
             "label": "Precise Call",
             "cost": 1,
             "requires": "chef-leadership-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "chef",
               "branchId": "leadership"
             }
@@ -1790,10 +1890,10 @@
             "label": "Calm Refire",
             "cost": 2,
             "requires": "chef-leadership-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "chef",
               "branchId": "leadership"
             }
@@ -1803,10 +1903,10 @@
             "label": "Safety Culture",
             "cost": 2,
             "requires": "chef-leadership-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "chef",
               "branchId": "leadership"
             }
@@ -1816,10 +1916,10 @@
             "label": "Coach the Cause",
             "cost": 2,
             "requires": "chef-leadership-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "chef",
               "branchId": "leadership"
             }
@@ -1829,10 +1929,10 @@
             "label": "Station Trust",
             "cost": 2,
             "requires": "chef-leadership-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "chef",
               "branchId": "leadership"
             }
@@ -1842,10 +1942,10 @@
             "label": "Brigade Tempo",
             "cost": 3,
             "requires": "chef-leadership-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "chef",
               "branchId": "leadership"
             }
@@ -1855,7 +1955,7 @@
             "label": "Kitchen Standard",
             "cost": 3,
             "requires": "chef-leadership-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1874,10 +1974,15 @@
           "label": "Cook's Mise",
           "cost": 1,
           "requires": null,
-          "description": "Clarifies owned work and its world cues.",
+          "description": "Add 2 to the score of the first step of each task.",
+          "rankDescriptions": [
+            "Add 2 to the score of the first step of each task.",
+            "Add 4 to the score of the first step of each task.",
+            "Add 6 to the score of the first step of each task."
+          ],
           "effect": {
-            "type": "perception",
-            "value": 5,
+            "type": "opener",
+            "value": 2,
             "roleId": "cook"
           }
         },
@@ -1886,10 +1991,10 @@
           "label": "Behind and Corner",
           "cost": 1,
           "requires": "cook-fundamental-1",
-          "description": "Improves structured crew communication.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 8,
+            "value": 1,
             "roleId": "cook"
           }
         },
@@ -1898,7 +2003,7 @@
           "label": "Clean as You Go",
           "cost": 2,
           "requires": "cook-fundamental-2",
-          "description": "Reduces ordinary off-role penalties by 3%.",
+          "description": "Lose 3 fewer points per step when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -1910,10 +2015,10 @@
           "label": "Station Handoff",
           "cost": 2,
           "requires": "cook-fundamental-3",
-          "description": "Improves join-in-progress and clock-out handoffs.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 12,
+            "value": 1,
             "roleId": "cook"
           }
         }
@@ -1922,13 +2027,18 @@
         "stations": [
           {
             "id": "cook-stations-1",
-            "label": "Station Setup",
+            "label": "Pan Sense",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Sense browning and get a warning up to 6 seconds before a Cook ticket is due.",
+            "rankDescriptions": [
+              "Sense browning and get a warning up to 6 seconds before a Cook ticket is due.",
+              "Sense browning and get a warning up to 12 seconds before a Cook ticket is due.",
+              "Sense browning and get a warning up to 18 seconds before a Cook ticket is due."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "cook-cue",
+              "value": 6,
               "roleId": "cook",
               "branchId": "stations"
             }
@@ -1938,10 +2048,10 @@
             "label": "Heat Zones",
             "cost": 1,
             "requires": "cook-stations-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "cook",
               "branchId": "stations"
             }
@@ -1951,10 +2061,10 @@
             "label": "Pan Memory",
             "cost": 2,
             "requires": "cook-stations-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "cook",
               "branchId": "stations"
             }
@@ -1964,10 +2074,10 @@
             "label": "Doneness Read",
             "cost": 2,
             "requires": "cook-stations-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "cook",
               "branchId": "stations"
             }
@@ -1977,10 +2087,10 @@
             "label": "Rest Window",
             "cost": 2,
             "requires": "cook-stations-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "cook",
               "branchId": "stations"
             }
@@ -1990,10 +2100,10 @@
             "label": "Modifier Lane",
             "cost": 2,
             "requires": "cook-stations-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "cook",
               "branchId": "stations"
             }
@@ -2003,10 +2113,10 @@
             "label": "Station Rescue",
             "cost": 3,
             "requires": "cook-stations-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "cook",
               "branchId": "stations"
             }
@@ -2016,7 +2126,7 @@
             "label": "Station Master",
             "cost": 3,
             "requires": "cook-stations-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -2031,10 +2141,15 @@
             "label": "Sharp Start",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Add 1 to the score of each correct minigame step.",
+            "rankDescriptions": [
+              "Add 1 to the score of each correct minigame step.",
+              "Add 2 to the score of each correct minigame step.",
+              "Add 3 to the score of each correct minigame step."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "correct",
+              "value": 1,
               "roleId": "cook",
               "branchId": "mise"
             }
@@ -2044,10 +2159,10 @@
             "label": "Prep Dependencies",
             "cost": 1,
             "requires": "cook-mise-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "cook",
               "branchId": "mise"
             }
@@ -2057,10 +2172,10 @@
             "label": "Batch Scale",
             "cost": 2,
             "requires": "cook-mise-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "cook",
               "branchId": "mise"
             }
@@ -2070,10 +2185,10 @@
             "label": "Par Sense",
             "cost": 2,
             "requires": "cook-mise-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "cook",
               "branchId": "mise"
             }
@@ -2083,10 +2198,10 @@
             "label": "FIFO Hands",
             "cost": 2,
             "requires": "cook-mise-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "cook",
               "branchId": "mise"
             }
@@ -2096,10 +2211,10 @@
             "label": "Yield Discipline",
             "cost": 2,
             "requires": "cook-mise-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "cook",
               "branchId": "mise"
             }
@@ -2109,10 +2224,10 @@
             "label": "Perfect Readiness",
             "cost": 3,
             "requires": "cook-mise-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "cook",
               "branchId": "mise"
             }
@@ -2122,7 +2237,7 @@
             "label": "Mise Complete",
             "cost": 3,
             "requires": "cook-mise-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -2137,10 +2252,15 @@
             "label": "Call Back",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Add 2 to the score of the last step of each task.",
+            "rankDescriptions": [
+              "Add 2 to the score of the last step of each task.",
+              "Add 4 to the score of the last step of each task.",
+              "Add 6 to the score of the last step of each task."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "finish",
+              "value": 2,
               "roleId": "cook",
               "branchId": "tempo"
             }
@@ -2150,10 +2270,10 @@
             "label": "Pickup Sense",
             "cost": 1,
             "requires": "cook-tempo-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "cook",
               "branchId": "tempo"
             }
@@ -2163,10 +2283,10 @@
             "label": "Safe Acceleration",
             "cost": 2,
             "requires": "cook-tempo-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "cook",
               "branchId": "tempo"
             }
@@ -2176,10 +2296,10 @@
             "label": "Hold Recovery",
             "cost": 2,
             "requires": "cook-tempo-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "cook",
               "branchId": "tempo"
             }
@@ -2189,10 +2309,10 @@
             "label": "Multi-Process",
             "cost": 2,
             "requires": "cook-tempo-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "cook",
               "branchId": "tempo"
             }
@@ -2202,10 +2322,10 @@
             "label": "Second Wind",
             "cost": 2,
             "requires": "cook-tempo-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "cook",
               "branchId": "tempo"
             }
@@ -2215,10 +2335,10 @@
             "label": "Rush Clarity",
             "cost": 3,
             "requires": "cook-tempo-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "cook",
               "branchId": "tempo"
             }
@@ -2228,7 +2348,7 @@
             "label": "Unbroken Tempo",
             "cost": 3,
             "requires": "cook-tempo-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -2247,10 +2367,15 @@
           "label": "Door Book",
           "cost": 1,
           "requires": null,
-          "description": "Clarifies owned work and its world cues.",
+          "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+          "rankDescriptions": [
+            "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "Recover up to 4 points on a miss, with a 2% chance to halve the loss.",
+            "Recover up to 6 points on a miss, with a 3% chance to halve the loss."
+          ],
           "effect": {
-            "type": "perception",
-            "value": 5,
+            "type": "safety",
+            "value": 2,
             "roleId": "host-busser"
           }
         },
@@ -2259,10 +2384,10 @@
           "label": "Room Voice",
           "cost": 1,
           "requires": "host-busser-fundamental-1",
-          "description": "Improves structured crew communication.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 8,
+            "value": 1,
             "roleId": "host-busser"
           }
         },
@@ -2271,7 +2396,7 @@
           "label": "Safe Bussing",
           "cost": 2,
           "requires": "host-busser-fundamental-2",
-          "description": "Reduces ordinary off-role penalties by 3%.",
+          "description": "Lose 3 fewer points per step when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -2283,10 +2408,10 @@
           "label": "Closing Circuit",
           "cost": 2,
           "requires": "host-busser-fundamental-3",
-          "description": "Improves join-in-progress and clock-out handoffs.",
+          "description": "Lose 1 fewer points per step when filling in for this role.",
           "effect": {
             "type": "handoff",
-            "value": 12,
+            "value": 1,
             "roleId": "host-busser"
           }
         }
@@ -2298,10 +2423,15 @@
             "label": "Warm Arrival",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Add 2 to the score of the first step of each task.",
+            "rankDescriptions": [
+              "Add 2 to the score of the first step of each task.",
+              "Add 4 to the score of the first step of each task.",
+              "Add 6 to the score of the first step of each task."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "opener",
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "door"
             }
@@ -2311,10 +2441,10 @@
             "label": "Quote Band",
             "cost": 1,
             "requires": "host-busser-door-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "host-busser",
               "branchId": "door"
             }
@@ -2324,10 +2454,10 @@
             "label": "Reservation Read",
             "cost": 2,
             "requires": "host-busser-door-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "door"
             }
@@ -2337,10 +2467,10 @@
             "label": "Expectation Reset",
             "cost": 2,
             "requires": "host-busser-door-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "door"
             }
@@ -2350,10 +2480,10 @@
             "label": "Fair Queue",
             "cost": 2,
             "requires": "host-busser-door-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "door"
             }
@@ -2363,10 +2493,10 @@
             "label": "Regular Welcome",
             "cost": 2,
             "requires": "host-busser-door-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "host-busser",
               "branchId": "door"
             }
@@ -2376,10 +2506,10 @@
             "label": "Door Authority",
             "cost": 3,
             "requires": "host-busser-door-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "door"
             }
@@ -2389,7 +2519,7 @@
             "label": "Maître d'",
             "cost": 3,
             "requires": "host-busser-door-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -2404,10 +2534,15 @@
             "label": "Table Graph",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Add 2 to the score of the last step of each task.",
+            "rankDescriptions": [
+              "Add 2 to the score of the last step of each task.",
+              "Add 4 to the score of the last step of each task.",
+              "Add 6 to the score of the last step of each task."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "finish",
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "room"
             }
@@ -2417,10 +2552,10 @@
             "label": "Section Balance",
             "cost": 1,
             "requires": "host-busser-room-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "host-busser",
               "branchId": "room"
             }
@@ -2430,10 +2565,10 @@
             "label": "Combination Sight",
             "cost": 2,
             "requires": "host-busser-room-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "room"
             }
@@ -2443,10 +2578,10 @@
             "label": "Accessible Route",
             "cost": 2,
             "requires": "host-busser-room-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "room"
             }
@@ -2456,10 +2591,10 @@
             "label": "Turn Forecast",
             "cost": 2,
             "requires": "host-busser-room-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "room"
             }
@@ -2469,10 +2604,10 @@
             "label": "Congestion Read",
             "cost": 2,
             "requires": "host-busser-room-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "host-busser",
               "branchId": "room"
             }
@@ -2482,10 +2617,10 @@
             "label": "Room Conductor",
             "cost": 3,
             "requires": "host-busser-room-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "room"
             }
@@ -2495,7 +2630,7 @@
             "label": "Perfect Floor",
             "cost": 3,
             "requires": "host-busser-room-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -2510,10 +2645,15 @@
             "label": "Room Scan",
             "cost": 1,
             "requires": null,
-            "description": "Shows earlier and clearer role cues.",
+            "description": "Lose 3 fewer points per step when filling in for this role.",
+            "rankDescriptions": [
+              "Lose 3 fewer points per step when filling in for this role.",
+              "Lose 6 fewer points per step when filling in for this role.",
+              "Lose 9 fewer points per step when filling in for this role."
+            ],
             "effect": {
-              "type": "perception",
-              "value": 8,
+              "type": "cross-training",
+              "value": 3,
               "roleId": "host-busser",
               "branchId": "support"
             }
@@ -2523,10 +2663,10 @@
             "label": "Pre-Bus Cue",
             "cost": 1,
             "requires": "host-busser-support-1",
-            "description": "Reduces execution and transition time without skipping decisions.",
+            "description": "Add 1 to the score of each careful action, even on a miss.",
             "effect": {
               "type": "speed",
-              "value": 6,
+              "value": 1,
               "roleId": "host-busser",
               "branchId": "support"
             }
@@ -2536,10 +2676,10 @@
             "label": "Stack Balance",
             "cost": 2,
             "requires": "host-busser-support-2",
-            "description": "Improves recovery quality after a partial failure.",
+            "description": "Recover up to 2 score points when you miss a minigame step.",
             "effect": {
               "type": "recovery",
-              "value": 10,
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "support"
             }
@@ -2549,10 +2689,10 @@
             "label": "Reset Chain",
             "cost": 2,
             "requires": "host-busser-support-3",
-            "description": "Adds one safe concurrent state slot for matching tasks.",
+            "description": "Add 2 to the score of a risky action.",
             "effect": {
               "type": "capacity",
-              "value": 1,
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "support"
             }
@@ -2562,10 +2702,10 @@
             "label": "Spill Response",
             "cost": 2,
             "requires": "host-busser-support-4",
-            "description": "Raises the safe quality floor for matching work.",
+            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
             "effect": {
               "type": "safety",
-              "value": 8,
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "support"
             }
@@ -2575,10 +2715,10 @@
             "label": "Silent Support",
             "cost": 2,
             "requires": "host-busser-support-5",
-            "description": "Improves structured callouts and crew handoffs.",
+            "description": "Lose 1 fewer points per step when filling in for this role.",
             "effect": {
               "type": "handoff",
-              "value": 10,
+              "value": 1,
               "roleId": "host-busser",
               "branchId": "support"
             }
@@ -2588,10 +2728,10 @@
             "label": "Turnover Captain",
             "cost": 3,
             "requires": "host-busser-support-6",
-            "description": "Reduces stress gained while this branch is under pressure.",
+            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
             "effect": {
               "type": "stress",
-              "value": 12,
+              "value": 2,
               "roleId": "host-busser",
               "branchId": "support"
             }
@@ -2601,7 +2741,7 @@
             "label": "Room Restored",
             "cost": 3,
             "requires": "host-busser-support-7",
-            "description": "Unlocks the branch's signature active technique.",
+            "description": "Add 1 to the score of every step in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,

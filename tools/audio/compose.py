@@ -128,11 +128,10 @@ def cue(name,secs,events,peak=.7):
         wave[offset:offset+len(clip)]+=clip*level
     write(name,wave,peak)
 for key,notes,voice,step in [
-    ("tap",[76],"guitar",.03),("back",[74,69],"guitar",.053),("page",[66,73],"keys",.047),
-    ("select",[71,78],"vibes",.068),("credit",[81,88,90],"vibes",.09),("complete",[62,66,69,76],"keys",.084),
+    ("credit",[81,88,90],"vibes",.09),("complete",[62,66,69,76],"keys",.084),
     ("miss",[59,53],"keys",.124),("door",[81,78],"vibes",.16),("alert",[74,74],"vibes",.145),
     ("rank",[69,73,76,81,85],"vibes",.085)]:
-    duration=.075 if key=="tap" else .17 if key in ["back","page","select"] else .55
+    duration=.55
     cue(key,len(notes)*step+duration,[(i*step,voice,n,duration,.75) for i,n in enumerate(notes)])
 for name,sec in {"chop":.145,"build":.28,"ceramic":.44,"glass":.51,"step":.16,"paper":.23,
                  "sponge":.34,"splash":.39,"sizzle":.86,"pour":1.68,"wrench":.25,"bin":.29}.items():
@@ -163,3 +162,17 @@ for name,sec in {"chop":.145,"build":.28,"ceramic":.44,"glass":.51,"step":.16,"p
             s[start:]+=np.sin(tau*(rng.uniform(360,1400)*a+6200*a*a))*np.exp(-90*a)*.34
         s*=np.sin(np.pi*t/sec)**.49
     write(name,s*envelope(t,.002,.06))
+
+# Repeated menu actions should never play a melody over the score. Use a
+# soft felt tap for choices and a short paper shuffle for navigation.
+for name,sec in (("tap",.065),("select",.085),("page",.145),("back",.125)):
+    t=tspan(sec)
+    if name in ("tap","select"):
+        s=noise(t,26 if name=="tap" else 18)*np.exp(-60*t)
+        s+=.45*noise(t,5)*np.exp(-190*t)
+        s*=envelope(t,.0007,.022)
+    else:
+        pos=t/sec
+        if name=="back":pos=1-pos
+        s=(.8*noise(t,20)+pos*noise(t,6))*pos*(1-pos)**2
+    write(name,s,.56 if name=="tap" else .42)

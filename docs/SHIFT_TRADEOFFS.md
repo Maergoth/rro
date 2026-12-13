@@ -140,7 +140,7 @@ newDelta = clamp(gear − fatiguePenalty − noisePressure, −6, 5)
 score = clamp(existingRawPhaseScore + newDelta, 5, 100)
 ```
 
-Use one final score clamp. `existingRawPhaseScore` is the current 88 controlled or 43 risky base, plus the existing attribute and furniture terms, less lateness, off-role and rivalry penalties. Furniture support remains capped at ±10. Round once per indicated step with the server’s `Math.round`. For an NPC use its existing base score, neutral equipment and measured local exposure. Without a known position omit local effects. Lock a phase snapshot on the server so retries do not reroll decisions.
+Use one final score clamp. `existingRawPhaseScore` is the current 87 controlled or 42 risky base, plus the existing attribute and furniture terms, less lateness, off-role and rivalry penalties. Furniture support remains capped at ±10. Round once per indicated step with the server’s `Math.round`. For an NPC use its existing base score, neutral equipment and measured local exposure. Without a known position omit local effects. Lock a phase snapshot on the server so retries do not reroll decisions.
 
 **Consumable pilot.** A $6.50 morale candy tin reduces nearby crew fatigue by 2 once within a three-cell walkable radius. A $7.75 activity pack restores 12 waiting-party patience once, capped at 100. Keep the catalog’s morale and family-happiness fields dormant until those states exist. One use spends one item, applies to one selected context and has a 300-second cooldown per recipient across donors. For future timed effects cap duration at 120 seconds and allow only one active use effect per recipient. Validate every target before charging. Reject invalid uses and duplicate IDs before consumption.
 

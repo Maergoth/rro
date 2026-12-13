@@ -71,7 +71,10 @@ test("release tooling preserves the clean V1 artifact boundary", () => {
   assert.match(rootReadme, /comprehensive design document/i);
   assert.match(gdd, /Document version 5\.1/);
   assert.match(gdd, /ACTIVITIES\.md#notice-a-table-and-take-a-repeat-order/);
-  assert.match(text("docs/ACTIVITIES.md"), /Listen First/);
+  const trees = JSON.parse(text("packages/game-data/core/role-progression.json")).roles;
+  const cue = trees.find(role=>role.roleId==="server").branches.recovery[0];
+  assert.equal(cue.id,"server-recovery-1");
+  assert.ok(text("docs/ACTIVITIES.md").includes(cue.label));
   assert.match(gdd, /design\/RESTAURANT_FLOW\.md/);
   assert.match(text("docs/design/SERVICE_RECOVERY.md"), /[Mm]anager/);
   assert.match(gdd, /design\/CAMPAIGN\.md/);

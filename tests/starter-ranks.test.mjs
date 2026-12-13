@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { signup, addCharacter } from "../dist/server/auth.js";
+import { startOver } from "../dist/server/career.js";
+import { loadContent } from "../dist/server/content.js";
+import { createDatabase } from "../dist/server/database.js";
+import { createHttpServer } from "../dist/server/http-server.js";
+import { LiveService } from "../dist/server/live-service.js";
+import { earn, ranks, skillWeb, specialize } from "../dist/server/mastery.js";
+import { train, training } from "../dist/server/training.js";
+
+const reg = loadContent();
+const credentials = { username:"starter_ranks", email:"ranks@example.invalid", displayName:"River", password:"Training123!" };
+const draft = (...skills) => ({starter:true, points:1, strengths:["memory","memory","coordination","empathy","stamina"], skills});
+const pour = "server-timing-1";
+const drinks = "server/timing";
+const points = (db,id) => db.prepare("SELECT skill_points FROM characters WHERE id=?").get(id).skill_points;
+
+test("one starter rank is free and the next two ranks cost points in the matching tree", t => {
+  const db = createDatabase(":memory:",reg);
+  t.after(() => db.close());
+  const id = signup(db,reg,credentials).account.characterId;
+  const node = () => skillWeb(db,reg,id).find(n => n.key === drinks);
+  const traits = () => training(db,reg,id).roles.find(r => r.id === "server");
+  const spend = level => specialize(db,reg,id,{node:drinks,perk:pour,level});
+  assert.equal(points(db,id),1);
+  assert.equal(train(db,reg,id,draft(pour)).classLabel,"Server · Drinks");
+  assert.equal(points(db,id),0);
+  assert.equal(traits().spent,1);
+  assert.equal(traits().pourMs,40);
+  assert.equal(node().perks.find(p => p.id===pour).level,1);
+  assert.ok(skillWeb(db,reg,id).every(n => n.xp===0 && n.points===0));
+  for(let i=0;i<10;i++) earn(db,id,"server-seat-order",false);
+  assert.throws(() => spend(1), /points/);
+  for(let i=0;i<30;i++) earn(db,id,"server-pour-setup",false);
+  spend(1);
+  assert.equal(traits().spent,2);
+  assert.equal(traits().pourMs,80);
+  assert.throws(() => spend(1), /rank/);
+  assert.equal(node().points,2);
+  spend(2);
+  assert.equal(ranks(db,id).get(pour),3);
+  assert.equal(traits().spent,3);
+  assert.equal(traits().pourMs,120);
+  assert.throws(() => spend(3), /rank/);
+  assert.equal(node().points,1);
+  assert.equal(skillWeb(db,reg,id).find(n => n.key==="server/sales").points,1);
+  startOver(db,reg,id,{confirm:"START OVER",generation:1});
+  assert.equal(points(db,id),1);
+  assert.equal(ranks(db,id).size,0);
+  assert.equal(node().xp,0);
+  assert.equal(training(db,reg,id).starter,true);
+});
+
+test("each duty offers four roots and creation accepts only one passive rank", t => {
+  const db = createDatabase(":memory:",reg);
+  t.after(() => db.close());
+  const account = signup(db,reg,credentials).account;
+  const id = account.characterId;
+  for(const role of reg.content.roles.filter(r => r.kind==="base")) {
+    for(const [i,skill] of role.skills.entries()) {
+      if([0,4,12,20].includes(i)) continue;
+      assert.throws(() => train(db,reg,id,draft(skill.id)), /first passive/);
+    }
+    for(const a of [0,4,12,20]) {
+      const alt = addCharacter(db,reg,account,role.id+" "+a);
+      const skill = role.skills[a].id;
+      const profile = train(db,reg,alt.characterId,draft(skill));
+      const traits = profile.roles.find(r => r.id===role.id);
+      assert.equal(traits.spent,1);
+      assert.equal(traits.branch==="",a===0);
+      assert.deepEqual(ranks(db,alt.characterId),new Map([[skill,1]]));
+    }
+  }
+  for(const skills of [[],[pour,pour],[pour,"cook-stations-1"],["floater"],["unknown"]])
+    assert.throws(() => train(db,reg,id,draft(...skills)), {status:400});
+  for(const old of [2,5]) assert.throws(() => train(db,reg,id,{...draft(pour),points:old}), {status:409});
+  assert.equal(points(db,id),1);
+  assert.equal(ranks(db,id).size,0);
+  assert.equal(training(db,reg,id).starter,true);
+  const profile = train(db,reg,id,draft("cook-fundamental-1"));
+  assert.equal(profile.classLabel,"Cook");
+  assert.equal(db.prepare("SELECT role_id FROM style_profiles WHERE character_id=?").get(id).role_id,"cook");
+  assert.deepEqual(profile.roles.filter(r=>r.spent).map(r=>r.spent),[1]);
+});
+
+test("older saves keep five purchased passives and earned ranks while unused budgets shrink to one", t => {
+  const dir = mkdtempSync(join(tmpdir(),"rro-starter-"));
+  const path = join(dir,"legacy.sqlite");
+  let db = createDatabase(path,reg);
+  t.after(() => { if(db.isOpen) db.close(); rmSync(dir,{recursive:true,force:true}); });
+  const account = signup(db,reg,credentials).account;
+  const veteran = account.characterId;
+  const rookie = addCharacter(db,reg,account,"Robin").characterId;
+  train(db,reg,veteran,draft(pour));
+  db.exec("ALTER TABLE skill_unlocks DROP COLUMN ranks; DELETE FROM application_meta WHERE key='single_starter_skill'");
+  for(const skill of ["server-fundamental-1","server-fundamental-2","server-timing-2","server-sales-1"])
+    db.prepare("INSERT INTO skill_unlocks(character_id,role_id,skill_id,unlocked_at) VALUES(?,'server',?,?)").run(veteran,skill,Date.now());
+  db.prepare("INSERT INTO action_progress VALUES(?,?,210,1)").run(veteran,drinks);
+  db.prepare("INSERT INTO action_perks VALUES(?,?,1)").run(veteran,pour);
+  db.prepare("UPDATE characters SET skill_points=5 WHERE id=?").run(rookie);
+  for(let pass=0;pass<2;pass++) {
+    db.close();
+    db = createDatabase(path,reg);
+    assert.equal(points(db,veteran),0);
+    assert.equal(ranks(db,veteran).size,5);
+    assert.equal(ranks(db,veteran).get(pour),2);
+    assert.equal(training(db,reg,veteran).roles.find(r => r.id==="server").spent,6);
+    assert.equal(skillWeb(db,reg,veteran).find(n=>n.key===drinks).points,1);
+    assert.equal(points(db,rookie),1);
+    assert.equal(training(db,reg,rookie).starter,true);
+  }
+  train(db,reg,rookie,draft(pour));
+  assert.equal(ranks(db,rookie).get(pour),1);
+});
+
+test("two-point saves preserve stacked starter ranks and previous stat choices", t => {
+  const dir=mkdtempSync(join(tmpdir(),"rro-two-point-"));
+  const path=join(dir,"previous.sqlite");
+  let db=createDatabase(path,reg);
+  t.after(() => { if(db.isOpen) db.close(); rmSync(dir,{recursive:true,force:true}); });
+  const {account}=signup(db,reg,credentials);
+  const id=account.characterId;
+  const rookie=addCharacter(db,reg,account,"Robin").characterId;
+  train(db,reg,id,draft(pour));
+  db.exec("DELETE FROM application_meta WHERE key='single_starter_skill'; INSERT INTO application_meta VALUES('starter_ranks','1')");
+  db.prepare("UPDATE characters SET skill_points=2 WHERE id=?").run(rookie);
+  db.prepare("UPDATE skill_unlocks SET ranks=2 WHERE character_id=?").run(id);
+  db.prepare("UPDATE character_attributes SET value=5+(attribute_id IN ('memory','empathy')) WHERE character_id=?").run(id);
+  db.close();
+  db=createDatabase(path,reg);
+  assert.equal(points(db,rookie),1);
+  assert.equal(training(db,reg,rookie).starter,true);
+  assert.equal(points(db,id),0);
+  assert.equal(ranks(db,id).get(pour),2);
+  assert.equal(training(db,reg,id).roles.find(r=>r.id==="server").spent,2);
+  assert.equal(db.prepare("SELECT SUM(value-5) AS total FROM character_attributes WHERE character_id=?").get(id).total,2);
+  for(let i=0;i<10;i++) earn(db,id,"server-pour-setup",false);
+  specialize(db,reg,id,{node:drinks,perk:pour,level:2});
+  assert.equal(ranks(db,id).get(pour),3);
+});
+
+test("the retired unlock route cannot bypass either budget, and bootstrap returns the starter rank", async t => {
+  const db=createDatabase(":memory:",reg), live=new LiveService(db,reg,1,1);
+  const {account,sessionToken}=signup(db,reg,credentials);
+  const server=createHttpServer(db,reg,live);
+  t.after(() => { server.close();live.stop();db.close(); });
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  const request = async (path,body) => fetch("http://127.0.0.1:"+server.address().port+"/v1/"+path,{
+    method:body?"POST":"GET", headers:{authorization:"Bearer "+sessionToken,"content-type":"application/json"},body:JSON.stringify(body)
+  });
+  const unlock = () => request("character/skills/unlock",{roleId:"server",skillId:pour});
+  assert.equal((await unlock()).status,409);
+  assert.equal(points(db,account.characterId),1);
+  assert.equal((await request("character/train",draft(pour))).status,200);
+  assert.equal((await unlock()).status,409);
+  const {character}=await (await request("bootstrap")).json();
+  assert.equal(character.skillPoints,0);
+  assert.deepEqual(character.unlockedSkills.map(s=>[s.skillId,s.ranks]),[[pour,1]]);
+  assert.equal(character.attributes.find(a=>a.attributeId==="memory").value,7);
+  assert.equal(character.attributes.reduce((total,a)=>total+a.value-5,0),5);
+});

@@ -2,41 +2,41 @@
   {
     "id": "composure",
     "label": "Composure",
-    "description": "Maintains timing and decision quality under pressure."
+    "description": "Score bonus only. Timers still run at the same speed under pressure."
   },
   {
     "id": "coordination",
     "label": "Coordination",
-    "description": "Improves physical sequencing, routing, and parallel work."
+    "description": "Score bonus only. You still have to hit the same targets in order."
   },
   {
     "id": "palate",
     "label": "Palate",
-    "description": "Reads doneness, seasoning, aroma, and product quality."
+    "description": "Score bonus only. Reading a pan early takes a skill."
   },
   {
     "id": "stamina",
     "label": "Stamina",
-    "description": "Sustains throughput across long, repetitive work."
+    "description": "Score bonus only. There is no fatigue meter or extra work time."
   },
   {
     "id": "memory",
     "label": "Memory",
-    "description": "Retains orders, calls, reservations, labels, and procedures."
+    "description": "Score bonus only. You still have to remember the order yourself."
   },
   {
     "id": "empathy",
     "label": "Empathy",
-    "description": "Reads guests and coworkers and improves recovery choices."
+    "description": "Score bonus only. A separate skill helps you spot waiting guests."
   },
   {
     "id": "organization",
     "label": "Organization",
-    "description": "Controls mise en place, records, schedules, and queues."
+    "description": "Score bonus only. You still sort items and decide what to do next."
   },
   {
     "id": "mechanical",
     "label": "Mechanical Sense",
-    "description": "Understands equipment, racks, repairs, and physical systems."
+    "description": "Score bonus only. You still handle repairs yourself."
   }
 ]

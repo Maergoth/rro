@@ -99,8 +99,12 @@ Back to title leaves setup. Confirm to discard unfinished edits or cancel to sta
 Sound has separate levels for music and effects. F8 toggles game audio.
 Play opens Your characters on a returning account. Discord is unavailable.
 Follow each appearance step. Lock favorites before Randomize, or undo a change.
-Review the look, choose a role and a preset. Edit two strengths under Stats.
-Spend five skill points on Skills. Pick one of six cars or Walk for free.
+Review your look, choose a role and try the scoring example. Pick a preset.
+Every stat starts at 5. Presets suggest +3 and +2 for two primary stats.
+On Stats, move your five points freely. A single stat can reach 10.
+On Skills, keep the suggested passive or move your one point by picking
+another row. Other roles offers four choices per duty.
+Pick one of six cars or Walk for free.
 Newer cars cost less to maintain. Each point of Form or Function adds 1%
 personal XP during the first hour of a shift. Gear and clothes are optional.
 Choose Create character on Starting gear to save and pay for the entire draft.
@@ -120,9 +124,11 @@ the preview. Esc cancels. Click furniture to move, sell or repair it.
 Choose Floors to drag a rectangle or Walls to draw along the grid.
 Focus restaurant zooms in. Middle-drag pans. Q and E rotate. Home resets.
 Group up holds a ready seat for ten minutes. Only the owner signs for the loan.
-Each worker can cover a new duty. Five table orders grant 100 XP on that path.
-Every 100 XP earns one skill point on that path. Spend it in Skills.
+You can cover any duty. Five table drink tickets earn 100 Drinks XP.
+Steady Pour gives 40 ms more tolerance per rank. Deep Scrub adds 0.4 seconds.
 Try Skills > a role > Practice for a sample without XP or pay.
+Each 100 XP earned in a skill gives one point for that skill alone.
+Spend it to raise a starter passive or learn a linked perk, up to rank 3.
 Training at your workplace lets you rehearse a meal and a drink before work.
 Try order, prep, grill, inspection, pour or tray. No costs, XP or pay.
 Hours are whole hours of real time. Click or Tab to preview a ticket.
@@ -154,8 +160,8 @@ Turn now scores the sear. Step away or Esc keeps food cooking at the same heat.
 The whole crew shares the installed burners. If a six-burner range is full,
 someone must finish a pan before a seventh can start. Visit Kitchen to inspect
 and turn individual pans. Burnt or abandoned pans cost the step.
-Listen First helps spot calls. Station Setup and Doneness Read help a Cook
-judge the crust. Rail Order warns a Chef when kitchen tickets are nearly due.
+Read the Table helps spot calls. Pan Sense and Doneness Read help a Cook
+judge the crust. Ticket Watch warns a Chef when kitchen tickets are nearly due.
 Visitors can also buy challenges. If doubles are allowed they can use both
 slots for two specials or two tastings. Reviews are automatic.
 Managers can choose Guest care and preview an offer before authorizing it.

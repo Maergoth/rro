@@ -8,6 +8,9 @@ import { DatabaseSync } from "node:sqlite";
 import type { ContentRegistry } from "./content.js";
 import type { Database } from "./types.js";
 
+export const STARTER_SKILL_POINTS = 1;
+export const STARTER_STAT_POINTS = 5;
+
 const CHARACTER_COLUMNS = `
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -16,7 +19,7 @@ const CHARACTER_COLUMNS = `
   xp INTEGER NOT NULL DEFAULT 0,
   cash_cents INTEGER NOT NULL DEFAULT 1000000,
   reputation INTEGER NOT NULL DEFAULT 50,
-  skill_points INTEGER NOT NULL DEFAULT 5,
+  skill_points INTEGER NOT NULL DEFAULT ${STARTER_SKILL_POINTS},
   home_country_id TEXT NOT NULL DEFAULT 'us',
   home_region_id TEXT,
   active_role_id TEXT NOT NULL DEFAULT 'host-busser',
@@ -214,6 +217,7 @@ CREATE TABLE IF NOT EXISTS skill_unlocks (
   role_id TEXT NOT NULL,
   skill_id TEXT NOT NULL,
   unlocked_at INTEGER NOT NULL,
+  ranks INTEGER NOT NULL DEFAULT 1 CHECK (ranks BETWEEN 1 AND 3),
   PRIMARY KEY(character_id, skill_id)
 );
 
@@ -782,6 +786,27 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   const current = db.prepare("SELECT value FROM application_meta WHERE key = 'schema_version'").get() as { value?: string } | undefined;
   if (current && current.value !== "1") throw new Error(`This server only supports the clean V1 database schema; found ${current.value}.`);
   migrateRoster(db);
+  transaction(db, () => {
+    // Old unlocks were single ranks. Keep earned tree points and finished
+    // builds intact, and shrink only the unused starting budget.
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('skill_unlocks') WHERE name='ranks'").get())
+      db.exec("ALTER TABLE skill_unlocks ADD COLUMN ranks INTEGER NOT NULL DEFAULT 1 CHECK (ranks BETWEEN 1 AND 3)");
+    if (db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('single_starter_skill','1')").run().changes) {
+      db.prepare(`UPDATE characters SET skill_points=? WHERE xp=0 AND skill_points IN (2,5)
+        AND NOT EXISTS (SELECT 1 FROM starting_builds WHERE character_id=characters.id)
+        AND NOT EXISTS (SELECT 1 FROM skill_unlocks WHERE character_id=characters.id)
+        AND NOT EXISTS (SELECT 1 FROM action_perks WHERE character_id=characters.id)`).run(STARTER_SKILL_POINTS);
+    }
+  });
+  transaction(db, () => {
+    // A previous starter had exactly two 75s and otherwise 50s. An unfinished
+    // draft had random values that could include an incidental 75.
+    if (!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('compact_attributes','1')").run().changes) return;
+    db.exec(`UPDATE character_attributes AS a SET value=CASE WHEN a.value=75 AND saved.picked THEN 6 ELSE 5 END
+      FROM (SELECT character_id, sum(value=75)=2 AND sum(value NOT IN (50,75))=0 AS picked
+        FROM character_attributes GROUP BY character_id) AS saved
+      WHERE a.character_id=saved.character_id`);
+  });
   db.prepare("INSERT OR IGNORE INTO application_meta (key, value) VALUES ('schema_version', '1')").run();
   db.prepare("INSERT OR REPLACE INTO application_meta (key, value) VALUES ('content_hash', ?)").run(registry.manifest.contentHash);
   // Existing saves start with the current month. No retroactive penalties.

@@ -229,20 +229,30 @@ for country in world:
 assert i==13 and sum(len(r["restaurants"]) for a in world for r in a["regions"])==130
 y=para(44,y+16,"Example    /    A Mid-Atlantic service opens three NPCs beside one crew. With equal weight, each expects 18.75 of 75 guests over a full window. Integer parties and time remaining change actual receipts.",524,12,"Bold",green)+14
 end(check(y,"Verify 130 NPCs and 520 free addresses. A new player claims one free address. Seed occupancy was 20%. NPC count remains 130."))
+# The order in the career guide gives the preset's +3 and +2 allocations.
+primary_stats={name:(first,second) for name,first,second in
+               re.findall(r"\*\*([^*|\n]+)\*\* · ([^|/\n]+) / ([^|/\n]+) \|",doc("CAREER"))}
+assert len(primary_stats)==21
 for start,role,items in plan:
     assert c.getPageNumber()==start
     label=role["label"]
     page("Loadout    /    "+role["id"],label,"Role catalog",0)
     specific=[o for o in kits if not o.get("lootOnly") and o["allowedRoleIds"]==[role["id"]]]
     shared=[o for o in kits if len(o["allowedRoleIds"])>1 and role["id"] in o["allowedRoleIds"]]
-    y=para(44,114,"Branches    /    "+"    •    ".join(("Drinks" if role["id"]=="server" and v["id"]=="timing" else v["label"]) for v in role["branches"]),524,12.4,"Bold",green)+10
-    y=para(44,y,"Match a role, level and slot. Equipped gear improves the listed stat. A queued consumable affects the next matching action. Monthly upkeep applies to each personal item owned.",524,11.6)+14
+    for column,branch in enumerate(role["branches"]):
+        path="Drinks" if role["id"]=="server" and branch["id"]=="timing" else branch["label"]
+        first,second=primary_stats[path]
+        x=44+column*176
+        txt(x,125,path,"Bold",12.3,green,168)
+        txt(x,142,f"+3 {first}   /   +2 {second}","Text",10.8,ink,168)
+    txt(44,165,"Gear rating applies while equipped. A queued item affects the next matching step. Owned gear costs upkeep.","Text",10.8,muted,524)
+    y=178
     for item in specific+shared:
         rect(44,y,524,1,sand)
         txt(44,y+14,item["name"],"Bold",11.6,ink,266)
         txt(323,y+14,"LV %d   /   $%.2f   /   %s"%(item["requiredRoleLevel"],item["priceCents"]/100,("SHARED" if item in shared else item["kind"].upper())),"Bold",9.7,coral,242)
         mods=item["roleStats"][role["id"]]
-        values="      ".join(re.sub(r"([A-Z])",r" \1",key).capitalize()+" "+("%+g"%value) for key,value in mods.items())
+        values="      ".join(re.sub(r"([A-Z])",r" \1",key).capitalize()+" rating "+("%+g"%value) for key,value in mods.items())
         txt(44,y+29,values+"     /     $%.2f per month"%(item["monthlyCents"]/100),"Text",10.6,muted,524)
         y+=38
     if len(items)%2:y=case(y+12,items[-1],role)
@@ -258,8 +268,8 @@ for start,role,items in plan:
 assert len(seen)==len(lookup)==89 and sum(len(items) for _,_,items in plan)==47
 assert c.getPageNumber()==50+len(briefs)
 for title,shot,intro,parts,fixture in [
-    ("Create a worker","career-stat","A new account has $10,000. Choose a look, then pick one of seven roles and a preset. Stats and Skills are separate screens.",[
-    ("Appearance and training","Lock favorites before randomizing. Choose two strengths at 75 on Stats. Focus a tile to inspect its effect. On Skills, edit the five suggested skill points. Highest investment sets the class label."),
+    ("Create a worker","career-dish-stats","A new account has $10,000. Choose a look and a role. Review the scoring example and pick a preset. Edit Stats and Skills separately.",[
+    ("Stats and skills","Start each stat at 5. Each preset names two primary stats and suggests +3 and +2. Move any of the five points. Keep the matching skill or select another to move your one skill point."),
     ("Personal purchases","Walk or choose one of six cars. Pay only on final save. Compare upkeep and roles. Use four work slots per duty and a shared 4 × 3 bag. Casual clothes work across roles.")],
     "Discard the draft at Starting gear. Verify no charge. Create a Cook, save at checkout and take a Server seat."),
     ("Open with four friends","career-path","Use a single world. The leader creates a crew and sends a code. Friends join with independent wallets, appearances and training.",[
@@ -267,9 +277,9 @@ for title,shot,intro,parts,fixture in [
     ("Open and clock in","The owner opens a shift for one or more hours. Five workers can play five different duties with five NPC seats. A teammate covering Business cannot change ownership, the calendar or the loan.")],
     "Run tests/crew-mastery.test.mjs. Observe five independent WebSocket sessions, five payouts and one property."),
     ("Earn and specialize","career-drinks","Each of the 89 activities trains one of 28 primaries. Finish a table ticket for 20 XP or a house task for 10. NPC work earns no personal XP.",[
-    ("Spend skill points","Every 100 XP earns a rank and a skill point on that primary. Spend it on a linked specialization. Each perk caps at three ranks. The first rank opens the next node."),
-    ("Flex into another role","Ties give All-rounder. Practice lets you try one step for free without XP or pay. Covering another role costs up to 18 score per step. Training can reduce this to zero.")],
-    "Deliver drinks five times. Spend the new skill point on Drinks. A second purchase without another rank must fail.")]:
+    ("Spend skill points","Every 100 XP in a skill earns one rank and one point for that skill alone. Raise its starting passive or learn a linked perk. Each perk caps at three ranks including the starter rank."),
+    ("Flex into another role","The duty where you invest the most points names your class. A tie gives All-rounder. Practice pays no money or XP. Training can reduce the 18-point penalty per step for covering another duty.")],
+    "Start with Steady Pour for 40 ms more tolerance. Spend the points earned at 100 and 200 Drinks XP on it to reach 80 ms and 120 ms respectively.")]:
     page("Career walkthrough",title,"Playable",0)
     y=para(44,111,intro,524,12.4,"Bold",green)+12
     y=photo(shot,44,y,524,295)+20
@@ -280,8 +290,9 @@ for title,shot,intro,parts,fixture in [
 page("Action ranks","One pair per duty","Playable",0)
 y=para(44,112,"Choose an active perk before the first step on a matching ticket. Each rank buys one use per shift. A protected request, another worker’s claim or an exhausted charge must reject before spending.",524,12.1,"Bold",green)+16
 # The printable and in-repo catalogs share the exact same trigger and effect descriptions.
-for line in doc("CAREER").splitlines():
-    if not line.startswith("| ") or " · " not in line or "**" not in line:continue
+ability_table=doc("CAREER").split("| Duty and primary | First path | Second path |",1)[1].strip().split("\n\n",1)[0].splitlines()[1:]
+assert len(ability_table)==len(roles)
+for line in ability_table:
     role,left,right=[p.strip() for p in line.strip("|").split("|")]
     txt(44,y+10,role,"Bold",12,coral)
     bottom=max(para(44,y+18,left,251,11.2),para(317,y+18,right,251,11.2))
@@ -343,11 +354,11 @@ for title,shot,intro,parts,fixture in [
     ("One offer per party","Preview an apology, a complimentary dish or a partial comp. Restore up to half of one net loss, rounded down. Confirm before debiting the treasury. The offer never restores a lost sale.")],
     "A 3.0 review drops 4.00 to 3.85. A 5.0 raises 4.00 to 4.05. One $30 comp can erase the $26.31 operating surplus in the worked 36-cover example."),
     ("Compete as a guest","career-pair","Pick a request, intensity and target. If doubles are enabled, spend both slots on two new specials or tastings. Staff earn each sale separately.",[
-    ("Test of execution","Base windows are 9, 7 and 5 seconds for Light, Focused and Expert. Subtract 0.75 seconds at $8 or 1.5 at $18. Add 0.1 seconds per Mastery. Price uses the base order, excluding the visitor’s markup. The minimum is 3.5 seconds."),
+    ("Test of execution","Base windows are 9, 7 and 5 seconds for Light, Focused and Expert. Subtract 0.75 seconds at $8 or 1.5 at $18. Price uses the base order, excluding the visitor’s markup. The minimum is 3.5 seconds."),
     ("Review at checkout","Wait for all additional requests. Start all five dimensions at the mean of completed ticket scores divided by 20, bounded to 1–4.8. Add the party’s evidence. A successful defense pays the worker separately.")],
-    "Two Expert tastings cost $120. A Chef at Mastery 5 gets four seconds per step. The house can earn $50 on $40 of supplies. The $70 markup adds no review penalty."),
+    "Two Expert tastings cost $120. The Chef gets 3.5 seconds per step. The house can earn $50 on $40 of supplies. The $70 markup adds no review penalty."),
     ("Repeat orders and table calls","career-reorder","The guest can order another round after the greeting. Each delivery reopens ordering until the check. High-touch NPCs ask for a second helping after their first meal.",[
-    ("Who notices first?","Each worker rolls 1–100 once per call. Reveal the call when seconds waiting plus 20 per Listen First rank reaches the roll. A glance becomes a search for service at 40 seconds, a wave at 80 and an overdue call at 120."),
+    ("Who notices first?","Each worker rolls 1–100 once per call. Reveal the call when seconds waiting plus 20 per Read the Table rank reaches the roll. A glance becomes a search for service at 40 seconds, a wave at 80 and an overdue call at 120."),
     ("Who answers?","Any worker can cover. A visit to the table or an explicit claim stops the wait. The kitchen gets one job per plate. Inspect once, then deliver. Payment waits for delivery. The guest pays $8 per extra House plate or special, $25 per tasting.")],
     "Answer at 122.9 seconds and finish intake cleanly. Record a four-point service loss. A handoff cannot reset the wait. A clean plate can still sell.")]:
     page("Service economics",title,"Career",0)
@@ -361,13 +372,13 @@ page("Service timing","Read the kitchen","Career",0)
 y=para(44,111,"A new Cook judges the dish against a sample. Training helps the worker notice a change as it happens. Everyone faces the same target for a given plate.",524,12.4,"Bold",green)+14
 for label,shot,info in [
     ("Learning the station","career-pan-start","Select Start pan. The crust darkens as the cut cooks. Tap it or press F for a quick reading. Choose Turn now when the crust matches the plate on the right."),
-    ("Recognizing doneness","career-pan-cue","Station Setup and Doneness Read combine up to rank three. Notice chances are 0%, 45%, 75% and 100%. Each rank gives one second of lead on a normal plate. A cue identifies the pan and table.")]:
+    ("Recognizing doneness","career-pan-cue","Pan Sense and Doneness Read combine up to rank three. Notice chances are 0%, 45%, 75% and 100%. Each rank gives one second of lead on a normal plate. A cue identifies the pan and table.")]:
     txt(44,y+12,label,"Bold",12.3,green)
     photo(shot,44,y+24,302,146)
     para(362,y+26,info,206,11.4)
     y+=185
 txt(44,y+12,"Watching the queue","Bold",12.3,green)
-y=para(44,y+23,"Cook training or the Chef’s Rail Order can warn of a ticket deadline. Allow six seconds per rank minus a fixed offset under five seconds. At rank zero, show no warning. The timer for a paid challenge step is separate from food readiness.",524,11.6)+17
+y=para(44,y+23,"Cook training or the Chef’s Ticket Watch can warn of a ticket deadline. Allow six seconds per rank minus a fixed offset under five seconds. At rank zero, show no warning. The timer for a paid challenge step is separate from food readiness.",524,11.6)+17
 end(check(y,"Hand off a ticket before the pan starts. Preserve the target and apply the new worker’s skills. Once a pan heats, stepping away keeps its original clock and sensing roll."))
 page("Service timing","Check in person or step away","Career",0)
 y=para(44,111,"A worker can always go and look. Training saves the walk when an early cue reaches them at another station.",524,12.4,"Bold",green)+14
@@ -407,7 +418,7 @@ for title,shot,intro,parts,fixture in [
     ("Keep moving","Send collision with the room. Sample controls at 60 Hz and bundle runs of the same direction. Apply the same collision and speed limits on the host. Replay only movement after the last confirmed frame.")],
     "A clicks at 120 ms, B at 165 ms. B’s packet arrives first. A wins. B wins a second ticket at 260 ms ahead of A at 290 ms. A late replay grants no second payout."),
     ("One wallet, separate workers","career-characters","Give a fresh account $10,000. On return, choose a worker or start a new one with the remaining account balance.",[
-    ("Confirm once","Choose a name, look, role, two strengths, five skill points, commute and gear locally. Save the whole draft from Starting gear. A failed validation or cancelled checkout leaves the previous roster and wallet intact."),
+    ("Confirm once","Choose a name, look, role, five stat points, one skill point, commute and gear locally. Save the whole draft from Starting gear. A failed validation or cancelled checkout leaves the previous roster and wallet intact."),
     ("Choose a commute","Draw six offers with two at $4,500 or less. Walking costs nothing. Newer cars cost less to maintain. Lock in 1% personal XP per Form and Function point for the first real hour from clock-in. Rejoining cannot restart it."),
     ("Switch workers","Keep skills, car, jobs and equipment per character. Credit pay and charge all personal upkeep to the account. Prevent switches during service. A restart on a multi-character account preserves the wallet.")],
     "Spend $1,800 on the first character’s car. Start a second character with $8,200, then choose Walk. The first character still owns the car and both see $8,200."),
@@ -435,10 +446,10 @@ for title,shot,intro,parts,fixture in [
     end(check(y,fixture))
 
 page("Career systems","Limited editions","Playable",0)
-y=para(44,112,"All fourteen pieces can appear at level one. Purple grants 22 points and orange grants 30. Match the duty and equip the item to activate its bonus.",524,12.4,"Bold",green)+17
+y=para(44,112,"All fourteen pieces can appear at level one. Purple grants 22 gear rating and orange grants 30. Match the duty and equip the item to activate its bonus.",524,12.4,"Bold",green)+17
 bounds=[52,138,220,381,479,518]
 widths=[80,74,154,93,34,47]
-y=row(y,["Duty","Grade","Item","Stat","Cost","Month"],bounds,widths,1)
+y=row(y,["Duty","Grade","Item","Rating","Cost","Month"],bounds,widths,1)
 exclusive=[item for item in kits if item.get("lootOnly")]
 assert len(exclusive)==14
 for i,item in enumerate(exclusive):
@@ -449,7 +460,7 @@ for i,item in enumerate(exclusive):
     y=row(y,[label,grade.capitalize(),item["name"],("Mech. sense" if stat=="mechanical" else stat.title())+" +"+str(value),"$%d"%(item["priceCents"]/100),"$%.2f"%(item["monthlyCents"]/100)],bounds,widths,2 if (i//2)%2 else 0)
     rect(128,y-19,4,12,"#80489E" if grade=="purple" else "#CB5D10",1)
 y=para(44,y+17,"Keep purple and orange gear out of regular sales. A worker can roll an item they already own. Display the copy count. Check the inventory ceiling and apply upkeep per unit at the full listed price.",524,11.7)+14
-end(check(y,"Offer a Cook the $27 Pulse Timer. Check for +30 Composure while equipped and $0.54 monthly upkeep even when stored. The shop must reject a direct purchase."))
+end(check(y,"Offer a Cook the $27 Pulse Timer. Check for +30 Composure rating while equipped and $0.54 monthly upkeep even when stored. The shop must reject a direct purchase."))
 for title,shot,intro,parts,fixture in [
     ("Compete for tips","career-loot-spare","Servers compete for the highest tip total. Claiming a ticket alone earns nothing. The worker who performed the most service steps wins the table.",[
     ("Settle the table","Count human steps on completed Server tickets. Break ties by total step score, then earliest service. Pay one tip on departure. Walkouts, NPCs and the visitor’s own account receive nothing."),

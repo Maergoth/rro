@@ -480,8 +480,8 @@
     "branches": [
       {
         "id": "stations",
-        "label": "Station Mastery",
-        "description": "Own heat, timing, and parallel ticket work."
+        "label": "Station Timing",
+        "description": "Keep several pans cooking and turn each one before it burns."
       },
       {
         "id": "mise",

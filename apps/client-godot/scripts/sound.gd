@@ -90,6 +90,8 @@ func _process(delta: float) -> void:
 func play_effect(key: String) -> void:
 	if settings.muted or not settings.effects or not library.has(key):return
 	var now:=Time.get_ticks_msec()
+	# A creator choice can also call celebrate() on release. Keep one click.
+	if key=="select" and now-last_fx.get("tap",-1000)<150:return
 	var interval:=265 if key=="step" else 600 if key=="alert" else 50 if key in ["tap","chop","sponge","ceramic"] else 115
 	if now-last_fx.get(key,-1000)<interval:return
 	last_fx[key]=now

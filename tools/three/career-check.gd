@@ -179,6 +179,10 @@ func run() -> void:
 	guide.go_to(guide.REVIEW)
 	guide.forward()
 	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.training_view),"fresh training"):return
+	if "--render" in OS.get_cmdline_user_args():
+		# Keep the creator reference sheets at design resolution on smaller desktops.
+		root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+		root.content_scale_size=Vector2i(1600,900)
 	await shot("career-direction")
 	var train=game.career_view.training_view
 	if train.role_id!="" or train.stat_buttons or train.nodes or train.save:quit(1);return
@@ -186,9 +190,23 @@ func run() -> void:
 		train.role_buttons[role].pressed.emit()
 		for i in 3:
 			train.preset_buttons[i].pressed.emit()
-			if train.remaining()!=0 or train.strengths.size()!=2 or train.stat_buttons.size()!=6 or not train.nodes.is_empty():quit(1);return
+			if train.remaining()!=0 or train.strengths.size()!=5 or train.stat_buttons.size()!=5 or not train.nodes.is_empty():quit(1);return
 			for stat in train.strengths:
 				if not train.stat_buttons.has(stat):push_error("Unexpected stat on "+role);quit(1);return
+			for key in train.stat_buttons:
+				if train.stat_value(key)!=5+train.strengths.count(key):quit(1);return
+				train.stat_buttons[key].mouse_entered.emit()
+				if train.stat_limit.text.is_empty() or train.stat_change.text.is_empty():quit(1);return
+			if train.choices.size()!=1 or train.stat_score(train.strengths)<1:quit(1);return
+			if train.stat_value(train.primary_stats[0])!=8 or train.stat_value(train.primary_stats[1])!=7:quit(1);return
+			if train.skills[train.choices[0]].branch!=train.roles_by_id[role].branches[i].id:quit(1);return
+			if role=="dishwasher" and i==0:
+				train.refunds.organization.grab_focus()
+				if train.stat_score(train.strengths)!=7 or "87" not in train.sample_score.text:quit(1);return
+				await shot("career-dish-stats")
+			train.next.pressed.emit()
+			if train.nodes.size()!=4 or train.remaining()!=0 or train.save.disabled:quit(1);return
+			if role=="dishwasher" and i==1:await shot("career-dish-skills")
 			var applied: Array=[]
 			for key in train.choices:
 				if train.skills[key].requires and train.skills[key].requires not in applied:quit(1);return
@@ -200,27 +218,36 @@ func run() -> void:
 	await shot("career-presets")
 	train.preset_buttons[0].pressed.emit()
 	await shot("career-stats")
-	train.stat_buttons.coordination.grab_focus()
+	train.refunds.coordination.grab_focus()
 	await shot("career-stat")
-	if not is_instance_valid(train.hover_card):quit(1);return
-	train.stat_buttons.coordination.release_focus()
+	if train.last_stat!="coordination" or train.stat_score(train.strengths)!=7:quit(1);return
+	train.refunds.coordination.pressed.emit()
+	if not train.next.disabled or train.stat_value("coordination")!=7:quit(1);return
 	train.stat_buttons.stamina.pressed.emit()
-	if not "stamina" in train.strengths:quit(1);return
+	if train.next.disabled or train.stat_score(train.strengths)!=6:quit(1);return
+	train.set_stats(false)
+	if not train.next.disabled or train.stat_score(train.strengths)!=0:quit(1);return
+	for i in 5:train.stat_buttons.coordination.pressed.emit()
+	if train.stat_value("coordination")!=10 or not train.stat_buttons.coordination.disabled or train.next.disabled:quit(1);return
+	train.set_stats(true)
+	if train.stat_value("coordination")!=8 or train.stat_value("composure")!=7:quit(1);return
 	train.next.pressed.emit()
-	if train.stat_buttons or train.nodes.size()!=12:quit(1);return
+	if train.stat_buttons or train.nodes.size()!=4:quit(1);return
 	await shot("career-training")
+	train.nodes["cook-fundamental-1"].pressed.emit()
+	if train.remaining()!=0 or train.choices.size()!=1 or train.preview()!="Cook":quit(1);return
 	train.nodes["cook-stations-1"].pressed.emit()
-	if train.remaining()!=2 or not train.save.disabled:quit(1);return
-	train.nodes["cook-stations-2"].pressed.emit()
-	if train.remaining()!=2:quit(1);return
+	if train.choices.count("cook-stations-1")!=1 or train.preview()!="Cook · Station Timing":quit(1);return
 	train.change_page("mix")
 	train.role_buttons.server.pressed.emit()
 	train.nodes["server-timing-1"].pressed.emit()
-	train.nodes["server-timing-2"].pressed.emit()
-	if train.remaining()!=0:quit(1);return
-	train.reset()
-	train.nodes["cook-stations-2"].grab_focus()
+	train.nodes["server-timing-1"].pressed.emit()
+	if train.remaining()!=0 or train.preview()!="Server · Drinks" or train.save.disabled:quit(1);return
 	await shot("career-skill-info")
+	train.nodes["server-sales-1"].pressed.emit()
+	if train.choices.size()!=1 or train.preview()!="Server · Menu Fluency":quit(1);return
+	train.reset()
+	if train.preview()!="Cook · Station Timing":quit(1);return
 	train.save.pressed.emit()
 	if not await check(func():return is_instance_valid(game.car_picker),"first car"):return
 	var first_pick:=0
@@ -453,14 +480,16 @@ func run() -> void:
 	game.request_leave_shift()
 	if not await check(func():return game.current_shift_id=="","departure"):return
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("done"),"earnings"):return
-	if "--loot" in OS.get_cmdline_user_args() and "--render" in OS.get_cmdline_user_args():
-		root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
-		root.content_scale_size=Vector2i(1600,900)
 	await shot("career-recap")
 	if not await check_loot(worked):quit(1);return
 	print("Title, options, resume, creator locks, wheel, 21 presets, separate stats and skills, starter car, inventory, clothes, item cards, upkeep, crew selection, globe, property, schedule, crew seat, map, employee roster, preview, explicit start, release, visual play and payout passed.")
-	game.free()
-	await create_timer(.2).timeout
+	# Finish the last shop transition before disposing the viewport and wait
+	# for the dummy mixer to release its playing streams before engine shutdown.
+	await create_timer(.4).timeout
+	for stream in game.sound.decks+game.sound.voices:stream.stop()
+	await process_frame
+	game.queue_free()
+	await create_timer(.5).timeout
 	quit(0)
 
 func check_loot(worked: String) -> bool:
