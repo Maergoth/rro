@@ -1,3 +1,4 @@
+import {syncSites} from "./opponents.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -275,6 +276,25 @@ CREATE TABLE IF NOT EXISTS service_shifts (
   version INTEGER NOT NULL DEFAULT 1
 );
 
+CREATE TABLE IF NOT EXISTS district_sites (
+  restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
+  region_id TEXT NOT NULL REFERENCES regions(id),
+  cell INTEGER NOT NULL CHECK(cell>=0),
+  UNIQUE(region_id,cell)
+);
+CREATE TRIGGER IF NOT EXISTS release_district_cell AFTER UPDATE OF status ON restaurants
+WHEN NEW.status <> 'active' BEGIN DELETE FROM district_sites WHERE restaurant_id=NEW.id; END;
+CREATE TABLE IF NOT EXISTS rival_attempts (
+  shift_id TEXT PRIMARY KEY REFERENCES service_shifts(id) ON DELETE CASCADE,
+  house_id TEXT NOT NULL REFERENCES restaurants(id),
+  rival_id TEXT NOT NULL REFERENCES restaurants(id),
+  threshold INTEGER NOT NULL,
+  needed INTEGER NOT NULL,
+  won INTEGER CHECK (won IN (0,1))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS rival_first_win ON rival_attempts(house_id,rival_id) WHERE won=1;
+CREATE INDEX IF NOT EXISTS rival_history ON rival_attempts(house_id);
+
 CREATE TABLE IF NOT EXISTS employment_applications (
   id TEXT PRIMARY KEY,
   restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
@@ -480,6 +500,7 @@ function seedWorld(db: Database, registry: ContentRegistry): void {
       insertCountry.run(country.id, country.name, country.code, country.flag, country.x, country.y);
       for (const region of country.regions as any[]) {
         insertRegion.run(region.id, country.id, region.name, region.capacity, region.demand, region.costIndex, JSON.stringify(region.resources));
+        db.prepare("UPDATE regions SET capacity=MAX(capacity,?) WHERE id=?").run(region.capacity,region.id);
         for (const restaurant of region.restaurants as any[]) {
           insertRestaurant.run(
             restaurant.id,
@@ -497,6 +518,7 @@ function seedWorld(db: Database, registry: ContentRegistry): void {
         }
       }
     }
+    syncSites(db);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

@@ -3,6 +3,11 @@ extends Control
 # project.godot's 1600x900 logical canvas. The host owns all gameplay state.
 
 const UI = preload("res://scripts/atlas_ui.gd")
+const District = preload("res://scripts/district.gd")
+var district: District
+var toggle: Button
+var local_entry: Dictionary = {}
+var local_plan: Dictionary = {}
 const SKY = preload("res://assets/atlas/sky.gdshader")
 const COUNTRY_NAMES = {"us":"USA","ca":"Canada","mx":"Mexico","gb":"UK","fr":"France","jp":"Japan"}
 
@@ -70,8 +75,8 @@ func build(data: Array, selected: String, profile: String, back: Callable, shop:
 	UI.mark(exit_btn,"exit",18,12,22,UI.DIM)
 	status = UI.text(self,Rect2(44,760,802,30),"",16,Color("ffa885"),700,HORIZONTAL_ALIGNMENT_CENTER)
 	if not report:
-		UI.mark(self,"mouse",44,113,23,UI.DIM)
-		UI.text(self,Rect2(76,108,348,32),"Drag to rotate   ·   Scroll to zoom",16,UI.DIM)
+		UI.text(self,Rect2(44,106,282,28),"Gray areas are locked",16,UI.DIM)
+		globe.tooltip_text = "Drag to rotate, scroll to zoom"
 		var controls := [
 			["plus","Zoom in",globe.magnify.bind(1.25)],
 			["minus","Zoom out",globe.magnify.bind(0.8)],
@@ -85,7 +90,7 @@ func build(data: Array, selected: String, profile: String, back: Callable, shop:
 		var start := 42.0
 		for code in WorldGlobe.ORDER:
 			var entry := lookup(code)
-			if entry.is_empty():continue
+			if entry.is_empty() or entry.regions.is_empty():continue
 			var w := 114 if code in ["us","gb"] else 137
 			var tab := UI.button(self,Rect2(start,799,w,60),"",browse.bind(entry))
 			tab.tooltip_text = entry.name
@@ -93,10 +98,37 @@ func build(data: Array, selected: String, profile: String, back: Callable, shop:
 			UI.text(tab,Rect2(59,7,w-62,46),COUNTRY_NAMES[code],17,UI.PAPER,700)
 			tabs[code] = tab
 			start += w+8
+		district = District.new()
+		district.hide()
+		UI.place(self,district,Rect2(0,85,900,703))
+		if not lobby:district.http = get_parent().api
+		toggle = UI.button(self,Rect2(666,106,190,46),"District map",toggle_map)
+		toggle.tooltip_text = "Inspect restaurant locations in the selected region"
 	if not selected.is_empty():
 		locate(selected)
 	elif not countries.is_empty():
-		browse(lookup("us") if not lookup("us").is_empty() else countries[0])
+		for code in WorldGlobe.ORDER:
+			if tabs.has(code):
+				browse(lookup(code))
+				break
+
+func show_district(entry: Dictionary,plan: Dictionary = {}) -> void:
+	if not is_instance_valid(district):return
+	var changed := local_entry!=entry or local_plan!=plan
+	local_entry = entry
+	local_plan = plan
+	district.placing = plan.get("canPlace",false)
+	if district.visible and (changed or district.data.is_empty() or district.data.id!=entry.id):
+		district.update(local_entry,int(plan.get("site",-1)),plan.get("nearby",[]))
+
+func toggle_map() -> void:
+	if local_entry.is_empty():return
+	district.visible = not district.visible
+	globe.visible = not district.visible
+	toggle.text = "World map" if district.visible else "District map"
+	if district.visible:
+		district.interval = 0.0
+		district.update(local_entry,int(local_plan.get("site",-1)),local_plan.get("nearby",[]))
 
 func lookup(id: String) -> Dictionary:
 	for item in countries:
@@ -121,7 +153,7 @@ func browse(entry: Dictionary) -> void:
 			UI.skin(tab,Color("40352c"),UI.GOLD,Color("4d4135"))
 			tab.get_child(1).add_theme_color_override("font_color",UI.GOLD)
 		else:
-			UI.skin(tab,Color("132334ff"),UI.RULE,Color("273c50"))
+			UI.skin(tab,UI.CLEAR,UI.CLEAR,Color("273c50"))
 			tab.get_child(1).add_theme_color_override("font_color",UI.PAPER)
 	pick_country.emit(country)
 
@@ -147,6 +179,7 @@ func _career_country(entry: Dictionary) -> void:
 
 func _career_select(entry: Dictionary) -> void:
 	career_region = entry
+	show_district(entry)
 	globe.region_id = entry.id
 	globe.queue_redraw()
 	var prior := side.get_node_or_null("Details")

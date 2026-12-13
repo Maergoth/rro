@@ -13,6 +13,11 @@ var venues: Array=[]
 var cards:=HBoxContainer.new()
 var district:=HBoxContainer.new()
 var region:=OptionButton.new()
+const District=preload("res://scripts/district.gd")
+var site_button:=Button.new()
+var site_index:=-1
+var site_region: Dictionary={}
+var http
 var concept:=OptionButton.new()
 var style:=OptionButton.new()
 var title_field:=LineEdit.new()
@@ -121,6 +126,11 @@ func prepare(bootstrap: Dictionary) -> void:
 			if entry.id==session.character.get("homeRegionId"):region.select(region.item_count-1)
 	if not region.item_count:region.add_item("No available licenses");region.disabled=true
 	fields.add_child(region)
+	fields.add_child(site_button)
+	site_button.custom_minimum_size.x=155
+	site_button.pressed.connect(open_district)
+	region.item_selected.connect(select_region)
+	select_region(region.selected)
 	finance.text="Finance 80%"
 	finance.toggled.connect(func(_on):consent.button_pressed=false;quote())
 	fields.add_child(finance)
@@ -139,6 +149,41 @@ func prepare(bootstrap: Dictionary) -> void:
 	buy.pressed.connect(submit)
 	close.add_child(buy)
 	title_field.text_changed.connect(func(_v):quote())
+
+func select_region(index: int) -> void:
+	if region.disabled:return
+	for country in session.world.countries:
+		for entry in country.regions:
+			if entry.id==region.get_item_metadata(index):
+				site_region=entry
+				set_address(District.first_free(entry))
+
+func set_address(cell: int) -> void:
+	site_index=cell
+	site_button.text="Map   ·   "+District.address(cell)
+	consent.button_pressed=false
+	quote()
+
+func open_district() -> void:
+	if site_region.is_empty():return
+	var modal:=Window.new()
+	modal.title="Choose a district address"
+	modal.exclusive=true
+	modal.transient=true
+	modal.content_scale_size=Vector2i(900,703)
+	modal.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	modal.size=Vector2i(900,703)
+	modal.close_requested.connect(modal.queue_free)
+	add_child(modal)
+	var board:=District.new()
+	modal.add_child(board)
+	board.size=Vector2(900,703)
+	board.http=http
+	board.update(site_region,site_index,[],true)
+	board.selected.connect(func(cell: int):
+		set_address(cell)
+		modal.queue_free())
+	modal.popup_centered_clamped(Vector2i(900,703),.94)
 
 func area(key: String) -> void:
 	selected_area=key
@@ -178,9 +223,9 @@ func quote() -> void:
 	summary.text="Wallet $%.2f    ·    Due now $%.2f    ·    Owner debt $%.2f    ·    Opening treasury $8,000\n"%[wallet/100.,down/100.,(price-down)/100.]
 	summary.text+="No interest. Up to $250 comes from available treasury each shift." if finance.button_pressed else "Clear obstacles individually as you build. The purchase price excludes clearing."
 	buy.text="Purchase and build" if wallet>=down else "Insufficient personal cash"
-	buy.disabled=not consent.button_pressed or wallet<down or region.disabled or title_field.text.strip_edges().length()<3
+	buy.disabled=not consent.button_pressed or wallet<down or region.disabled or site_index<0 or title_field.text.strip_edges().length()<3
 
 func submit() -> void:
 	if buy.disabled:return
 	buy.disabled=true
-	purchase.emit({"name":title_field.text,"concept":concept.get_item_text(concept.selected),"style":style.get_item_text(style.selected),"regionId":region.get_item_metadata(region.selected),"ownerOptIn":true,"plotId":current.id,"finance":finance.button_pressed})
+	purchase.emit({"name":title_field.text,"concept":concept.get_item_text(concept.selected),"style":style.get_item_text(style.selected),"regionId":region.get_item_metadata(region.selected),"site":site_index,"ownerOptIn":true,"plotId":current.id,"finance":finance.button_pressed})

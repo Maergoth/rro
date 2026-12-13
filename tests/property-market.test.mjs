@@ -154,6 +154,17 @@ test("crew, visiting players and two restaurants compete for finite regional arr
   assert(live.crewBoard(a,first.id).roles.some(r=>r.team.includes("waiter") && !r.working.length));
   live.join(server,y.id,{kind:"guest",partySize:2});
   const before=wallet(server);
+  const challenge=()=>live.handleCommand(server,{id:"restricted",type:"guest.challenge",shiftId:y.id,payload:{challenge:"allergy-declaration"}});
+  for(const house of [first,second]){
+    assert.throws(challenge,/three local NPC/);
+    assert.equal(wallet(server),before);
+    // Seed three prior clears without using up this wave's regional demand.
+    for(const {id} of db.prepare("SELECT id FROM restaurants WHERE region_id=? AND is_npc=1 ORDER BY id LIMIT 3").all(regionId)){
+      const shift=house.id+id;
+      db.prepare("INSERT INTO service_shifts(id,restaurant_id,state,opened_at,closes_at,closed_at) VALUES(?,?,'closed',1,2,2)").run(shift,house.id);
+      db.prepare("INSERT INTO rival_attempts VALUES(?,?,?,70,3,1)").run(shift,house.id,id);
+    }
+  }
   live.handleCommand(server,{id:"guest-order",type:"guest.challenge",shiftId:y.id,payload:{challenge:"allergy-declaration"}});
   assert(wallet(server)<before);
   assert.equal(debt(db,first.id),0);
@@ -184,4 +195,48 @@ test("crew, visiting players and two restaurants compete for finite regional arr
   assert.equal(new LiveService(db,reg,10,5).allocateCustomers(regionId,2),null);
   assert.equal(regionalMarket(db,reg,regionId,market().resetsAt).remaining,budget);
   assert.equal(live.listRestaurants(regionId).find(r=>r.id===first.id).market.remaining,0);
+});
+
+test("simultaneous HTTP purchases publish one site to both clients without exposing either wallet",async t=>{
+  const {db,live,member,wallet}=fixture(t);
+  const accounts=[member("north"),member("south")];
+  const server=createHttpServer(db,reg,live);
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  try{
+    const url="http://127.0.0.1:"+server.address().port+"/v1/";
+    const headers=p=>({authorization:"Bearer "+p.sessionToken,"content-type":"application/json"});
+    const read=async p=>{
+      const response=await fetch(url+"world",{headers:headers(p)});
+      assert.equal(response.status,200);
+      const world=await response.json();
+      return world.countries.flatMap(c=>c.regions).find(r=>r.id===regionId);
+    };
+    const site=69;
+    const snapshots=await Promise.all(accounts.map(read));
+    assert.deepEqual(snapshots[0].sites,snapshots[1].sites);
+    assert(!snapshots[0].sites.some(h=>h.cell===site));
+    const offers=accounts.map(p=>generatePlots(p.account.characterId)[2]);
+    const requests=await Promise.all(accounts.map((p,i)=>fetch(url+"restaurants",{
+      method:"POST",headers:headers(p),body:JSON.stringify({
+        regionId,site,name:i?"South House":"North House",plotId:offers[i].id,finance:true,ownerOptIn:true
+      })
+    })));
+    assert.deepEqual(requests.map(r=>r.status).sort(),[201,409]);
+    const winner=requests.findIndex(r=>r.status===201),loser=1-winner;
+    const receipt=await requests[winner].json();
+    assert.equal(wallet(accounts[loser].account),3500000);
+    assert.equal(wallet(accounts[winner].account),3500000-Math.ceil(offers[winner].priceCents/5));
+    assert.equal(debt(db,receipt.id),offers[winner].priceCents-Math.ceil(offers[winner].priceCents/5));
+    for(const client of accounts){
+      const region=await read(client);
+      assert.equal(region.restaurantCount,snapshots[0].restaurantCount+1);
+      const entries=region.sites.filter(h=>h.cell===site);
+      assert.equal(entries.length,1);
+      assert.equal(entries[0].id,receipt.id);
+      assert.deepEqual(Object.keys(entries[0]).sort(),["cell","concept","id","name","npc","rating","serving"]);
+    }
+    const denied=await fetch(url+"restaurants/"+receipt.id+"/crew",{headers:headers(accounts[loser])});
+    assert.equal(denied.status,403);
+  } finally {server.close();}
 });

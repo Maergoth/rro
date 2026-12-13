@@ -2,6 +2,8 @@
 
 ## Continuous Role Gameplay, Minigame Catalog, and Open-Shift Design
 
+This reference preserves the earlier role catalog. Use the [gameplay contracts](design/SERVICE.md) and [activity cases](design/DRILLS.md) for current rules, scope and acceptance checks.
+
 **Planning baseline:** 1.1  
 **Date:** 2026-07-31  
 **Status:** Companion specification to `PRODUCTION_READINESS_AND_ROADMAP.md`

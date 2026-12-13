@@ -26,6 +26,7 @@ const HUBS = {
 	"jp-kansai":[135.5,34.69,-1,1]
 }
 var countries: Array = []
+var enabled_mask := 0
 var selected_id := ""
 var region_id := ""
 var hover_id := ""
@@ -93,6 +94,11 @@ func _resize_view() -> void:
 
 func set_countries(value: Array) -> void:
 	countries = value
+	enabled_mask = 0
+	for country in countries:
+		var i := ORDER.find(country.id)
+		if i>=0 and not country.regions.is_empty():enabled_mask |= 1<<i
+	_refresh()
 
 func show_country(code: String, district := "", snap := false) -> void:
 	if not VIEWS.has(code):return
@@ -121,6 +127,7 @@ func _refresh() -> void:
 	if not is_instance_valid(planet) or _radius() < 1.0:return
 	rotation_basis = Basis(Vector3.RIGHT,deg_to_rad(angles.y))*Basis(Vector3.UP,-deg_to_rad(angles.x))
 	planet.basis = rotation_basis
+	earth_material.set_shader_parameter("markets",float(enabled_mask))
 	camera.size = size.y/_radius()
 	earth_material.set_shader_parameter("selected",float(ORDER.find(selected_id)+1))
 	earth_material.set_shader_parameter("hovered",float(ORDER.find(hover_id)+1))
@@ -159,7 +166,7 @@ func country_at(point: Vector2) -> String:
 	var x := wrapi(floori((0.5+atan2(globe_point.x,globe_point.z)/TAU)*surface_ids.get_width()),0,surface_ids.get_width())
 	var y := clampi(floori((0.5-asin(clampf(globe_point.y,-1,1))/PI)*surface_ids.get_height()),0,surface_ids.get_height()-1)
 	var index := roundi(surface_ids.get_pixel(x,y).b*255.0/32.0)-1
-	return ORDER[index] if index>=0 and index<ORDER.size() else ""
+	return ORDER[index] if index>=0 and index<ORDER.size() and enabled_mask & (1<<index) else ""
 
 func region_at(point: Vector2) -> String:
 	for key in labels:

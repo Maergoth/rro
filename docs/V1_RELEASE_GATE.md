@@ -14,7 +14,7 @@ This gate prevents “source exists” from being confused with “production ga
 | TypeScript server build | Pass | Strict `tsc`; declarations/source maps emitted | Keep Node 24 matrix green |
 | Authentication | Pass (local alpha) | scrypt signup/login, digested tokens, expiry, logout, protected endpoints | Email verification, recovery, MFA, breach and security review for production |
 | V1 database | Pass (local alpha) | 30+ normalized tables, foreign keys, WAL, prepared statements, persistent character inventory/loadouts and audit events | Forward migrations, backups, restore drills, retention, corruption repair |
-| World seed | Pass | 6 countries, 13 regions, 115 capacity, 23 NPC houses; validator asserts 20% | World-design and cultural review before public launch |
+| World seed | Pass | 6 countries, 13 regions, 650 addresses, 130 NPCs, tested 20% initial occupancy | Load-test regional subscriptions and contested placements before public launch |
 | Seasonal content | Pass | Pack manifest, dated event, active demand/resource modifiers, temporary furniture | Live schedule/rollback/entitlement tooling |
 | Shared shifts | Pass | Public discovery, employee/guest join, duty slots, NPC handoff, authoritative snapshot | Multi-machine concurrency, reconnect, prediction and large soak |
 | Role workload | Pass (breadth baseline) | 7 roles, 196 skills, 89 activities, four lanes, three phases per activity | Expert-authentic depth, more activity variants, balance and certification |

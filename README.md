@@ -1,8 +1,8 @@
 # Rush & Revenue Online
 
-**Get the same crew together, take a station and run a dinner service.** The host's promise becomes the server's ticket, the cook's deadline and the chef's pickup. Another restaurant's employee can visit as a paying guest, choose a harder challenge and try to hurt the house's review. If the team recovers, that visit can earn extra credit. Reviews, the room, sanitation and the property decide how many people walk in next. Every open restaurant in the region competes for the same finite crowd.
+**Claim an address in a shared world. Bring a small crew to each shift.** Every restaurant in a region competes for the same finite crowd. Your address determines the first NPC opponents you face. Each service has ten working seats across seven roles, plus two visitors. A paid visit can raise another crew's difficulty and put its next review at risk.
 
-**[Read the 100-page design book](output/pdf/RRO-Game-Design.pdf)** · [31 system stories](docs/design/SERVICE.md) · [47 crew drills](docs/design/DRILLS.md) · [Alpha contracts and next work](docs/OPERATIONS.md)
+**[Gameplay implementation guide](docs/GAME_DESIGN_DOCUMENT.md)** · [Design book](output/pdf/RRO-Game-Design.pdf) · [34 system contracts](docs/design/SERVICE.md) · [47 acceptance cases](docs/design/DRILLS.md) · [Run the builds](docs/OPERATIONS.md)
 
 ## Play Dinner Rush
 
@@ -10,7 +10,13 @@ On Windows, extract the source, install Node 24+ and Godot 4.4.1 and open **[Pla
 
 ![Dinner Rush market, duties and ready check](artwork/review/alpha-lobby.png)
 
-**Explore the 3D Earth.** Drag to rotate, scroll to zoom and right-click to recenter. Click a playable country on the globe or use its flag. This previews its regions. The captain changes the shared market by clicking a map label or a row. Switching regions clears the crew’s ready checks. The **i** button opens the shift goals and the ready count opens the roster.
+**Choose the market.** Drag to rotate, scroll to zoom and right-click to recenter. Colored countries are playable. Gray land is locked. A flag previews a country's regions. Click a pin or row to move the crew and clear ready checks. The **i** button opens the goals and the ready count opens the roster.
+
+**Open District map.** Inspect a building to see its name, rating and service status. Gold marks the three nearby NPCs. Blue marks other NPCs. Mint marks player sites. Click any empty address as captain before the first shift in a region. Changing it resets everyone's ready checks. Starting locks that address for retries. In **Try ownership**, use **Map** to choose your own address before buying a parcel.
+
+![Mid-Atlantic district with three nearby opponents](artwork/review/atlas-district.png)
+
+**Beat the neighbors.** Each new district starts with 7–14 NPCs. Finish a reviewed party and meet the human ticket quota at 70, 75 and 80 quality against three distinct opponents. Further rivals require 85. In career, three wins unlock sending and receiving paid challenges. Normal visits and competition for guests begin immediately. The private alpha lets a friend play a rival guest from round one.
 
 1. Pick a country and region. Check demand, cost and competition. **Customize & shop** edits the worker. Try **Server** first. Solo players get NPC coverage. For another local client, open **[Join alpha.cmd](Join%20alpha.cmd)** on this PC while the lobby is open. Take a second duty or **Rival guest**.
 2. Everyone chooses **Ready up**. The captain starts the three-minute shift. Use **Tab** or click to choose a ticket. **Space** claims it. Press **Space** inside the marked band for each of three timed stages. Click a risk action to take a lower-scoring shortcut. Work on the numbered tables to advance a review. House tasks alone cannot settle a party.
@@ -159,7 +165,7 @@ The server, Windows controls, content packs, comprehensive design document and 2
 
 | Area | V1 source baseline |
 |---|---|
-| World | Native tactical globe; 6 countries, 13 regions, 115 licenses, 23 seeded NPC restaurants; exactly 20% initial occupancy |
+| World | 3D globe, 6 countries, 13 regional boards and 650 addresses with 130 named NPC restaurants at 20% starting occupancy |
 | Persistence | New V1 SQLite schema; accounts, sessions, characters, attributes, role progress, personal inventory/loadouts/audits, restaurants, layouts, live shifts, tasks, incidents, reviews, and ledgers |
 | Multiplayer | Authenticated WebSocket snapshots/commands, shared live shifts, public employee/guest entry, NPC vacancy coverage, duty handoff, recorded command IDs |
 | Roles | Manager, Owner, Server, Dishwasher, Chef, Cook, Host/Busser; 28 skills each (196 total) and independent progression |

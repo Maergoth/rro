@@ -48,7 +48,7 @@ There is no command that accepts a final player score. A work item is created by
 1. The server loads `config/server.v1.json` and all enabled packs from `packages/game-data/manifest.json`.
 2. The content compiler resolves role inheritance, validates the base-role workload, and calculates a SHA-256 content hash.
 3. SQLite opens with foreign-key enforcement and WAL. A brand-new V1 world is seeded if absent.
-4. World seeding creates 6 countries, 13 regions, 115 restaurant licenses, and exactly 23 NPC restaurants (20%).
+4. Seed six countries, 13 regions and 130 NPC restaurants across 650 addresses (20%). A persistent restaurant owns a unique region and cell pair in `district_sites`. A shift references one house, ten working seats and at most one `rival_attempts` row. See [S01, S29 and S32–34](design/SERVICE.md) for the boundary between the shared map and private shifts.
 5. With `autoOpenNpcShifts`, one public NPC-covered shift opens in each region.
 6. The HTTP and WebSocket interfaces listen on loopback by default.
 7. Active shifts tick at `tickRate` and publish authoritative snapshots at `snapshotRate`.

@@ -75,6 +75,18 @@ func test_market(game: Demo) -> void:
 	ui.finance.button_pressed=true
 	ui.consent.button_pressed=true
 	if ui.buy.disabled:fail("Unable to purchase");return
+	ui.site_button.pressed.emit()
+	await process_frame
+	var dialog=ui.get_child(-1)
+	var locations=dialog.get_child(0)
+	if not dialog.visible or not locations.buying:fail("Location picker unavailable");return
+	locations.tiles[69].pressed.emit()
+	await process_frame
+	if locations.chosen!=69 or locations.opponents.size()!=3:fail("No address preview");return
+	locations.owner_choice.pressed.emit()
+	await process_frame
+	if ui.site_index!=69 or not ui.buy.disabled:fail("Address must reset consent");return
+	ui.consent.button_pressed=true
 	var borrowed:int=ui.current.priceCents-ceili(ui.current.priceCents/5.)
 	var count:int=ui.current.obstacles.size()
 	await shot("market")
@@ -105,6 +117,9 @@ func test_market(game: Demo) -> void:
 	while board.busy and Time.get_ticks_msec()<deadline:await process_frame
 	if board.grid.get_child_count()<33 or not board.grid.get_child(8).text.contains("River"):fail("Crew or rival missing");return
 	await shot("crew")
+	if not board.goal.visible or board.position.y+board.size.y>root.get_visible_rect().size.y:
+		fail("Crew goal or back button out of view")
+		return
 	board.hide()
 	print("9 plots, affirmative consent, financing, paid clearing, first room, opening service and crew board passed")
 	game.realtime.close()

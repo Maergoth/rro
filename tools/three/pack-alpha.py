@@ -61,6 +61,9 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
 
 Extract the entire Dinner Rush folder to a writable location.
 Open Play alpha.cmd. Keep its console open until service ends.
+Gray land is unavailable. Select District map, then click an empty address.
+The captain sets the starting site. The first shift locks it for that region.
+Gold numbers show nearby NPC rivals. Aim for 70, 75, 80, then 85 quality.
 The first launch imports artwork. Drag the globe, scroll to zoom, right-click to recenter.
 Select a country by land or flag. Click a label or region row to set the crew market.
 Choose Server, Ready up, then Start service. The info button explains the goals.

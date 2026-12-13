@@ -7,6 +7,7 @@ const GREY=Color("abc4bd")
 var grid:=GridContainer.new()
 var heading:=Label.new()
 var caption:=Label.new()
+var goal:=Label.new()
 var timer:=Timer.new()
 var endpoint: String
 var http
@@ -30,6 +31,11 @@ func open_board(api,id: String) -> void:
 	heading.add_theme_font_size_override("font_size",21)
 	box.add_child(heading)
 	box.add_child(caption)
+	goal.add_theme_color_override("font_color",GOLD)
+	goal.clip_text=true
+	goal.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	goal.hide()
+	box.add_child(goal)
 	var scroll:=ScrollContainer.new()
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	box.add_child(scroll)
@@ -75,6 +81,14 @@ func display(data: Dictionary) -> void:
 		ch.queue_free()
 	heading.text="%s    ·    %s"%[data.name,"Now serving" if data.open else "Between shifts"]
 	caption.text="%d of %d regional guests left    ·    %d seated here this wave    ·    Resets in %d:%02d"%[data.remaining,data.budget,data.covers,floori(data.seconds/60.),int(data.seconds)%60]
+	var progress: Dictionary=data.challenge
+	var last=progress.record
+	goal.visible=last!=null
+	if last!=null:
+		var match_label: String="Beat" if last.won==null else ("Cleared" if last.won else "Missed")
+		var gate: String="%d of 3 wins to unlock paid challenges"%progress.wins if progress.protected else "Paid challenges unlocked"
+		goal.text="%s %s   ·   %d jobs, %d+ quality, 1 review   ·   %s"%[match_label,last.name,last.needed,last.quality,gate]
+		goal.tooltip_text=goal.text
 	row(["Duty","Regular team","On shift"],MINT)
 	for r in data.roles:
 		var players: String=", ".join(r.working)

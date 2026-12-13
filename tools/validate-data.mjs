@@ -31,6 +31,12 @@ const regions = world.flatMap((country) => country.regions);
 const restaurants = regions.flatMap((region) => region.restaurants);
 const capacity = regions.reduce((sum, region) => sum + region.capacity, 0);
 assert.equal(restaurants.length / capacity, 0.2, "Fresh-world NPC occupancy must be exactly 20%.");
+assert.equal(restaurants.length,130);
+assert.equal(new Set(restaurants.map(r=>r.name)).size,restaurants.length,"Every rival has a distinct name.");
+for (const region of regions) {
+  assert.ok(region.restaurants.length>=7 && region.restaurants.length<=14);
+  assert.equal(region.restaurants.length*5,region.capacity);
+}
 assert.equal(rules.simulation.timeScale, 4);
 assert.equal(rules.simulation.restaurantDayRealMinutes, 240);
 assert.equal(rules.simulation.recommendedSessionMinutes, 60);

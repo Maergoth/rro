@@ -31,6 +31,8 @@ class Game:
 	var objective: Label
 	var market_title: Label
 	var market_info: Label
+	var opponent: Label
+	var goals: Label
 	var market_flag: UI.Flag
 	var roster: Button
 	var roster_list: Label
@@ -155,23 +157,23 @@ class Game:
 		screen = "lobby"
 		open_atlas()
 		var side := atlas.side
-		UI.text(side,Rect2(44,19,400,66),"Dinner Rush",47,UI.PAPER,700,HORIZONTAL_ALIGNMENT_LEFT,true)
+		UI.text(side,Rect2(44,19,400,66),"Dinner Rush",43,UI.PAPER,700,HORIZONTAL_ALIGNMENT_LEFT,true)
 		UI.mark(side,"clock",510,41,22,UI.GOLD)
 		UI.text(side,Rect2(541,31,72,42),"3 min",19,UI.GOLD,700)
 		var rules := UI.button(side,Rect2(611,30,44,44),"",open_guide.bind(false))
 		UI.skin(rules,UI.CLEAR,UI.CLEAR,UI.TILE)
 		UI.mark(rules,"info",10,10,24,UI.DIM)
 		rules.tooltip_text = "How to play"
-		UI.block(side,Rect2(45,100,610,1),UI.RULE)
-		market_flag = UI.flag(side,"us",46,127,33)
-		market_title = UI.text(side,Rect2(93,114,295,45),"",25,UI.PAPER,700)
-		market_info = UI.text(side,Rect2(378,115,276,44),"",17,UI.MINT,600,HORIZONTAL_ALIGNMENT_RIGHT)
-		for col in [["REGION",66,230],["DEMAND",302,125],["COST",429,102],["RIVALS",541,96]]:
-			UI.text(side,Rect2(col[1],164,col[2],26),col[0],13,UI.DIM,720,HORIZONTAL_ALIGNMENT_LEFT if col[0]=="REGION" else HORIZONTAL_ALIGNMENT_CENTER,false,2)
+		market_flag = UI.flag(side,"us",46,101,33)
+		market_title = UI.text(side,Rect2(93,88,295,45),"",23,UI.PAPER,680)
+		market_info = UI.text(side,Rect2(378,89,276,44),"",17,UI.MINT,600,HORIZONTAL_ALIGNMENT_RIGHT)
+		for col in [["REGION",66,230],["DEMAND",302,125],["COST",429,102],["NPCs",541,96]]:
+			UI.text(side,Rect2(col[1],134,col[2],26),col[0],13,UI.DIM,720,HORIZONTAL_ALIGNMENT_LEFT if col[0]=="REGION" else HORIZONTAL_ALIGNMENT_CENTER,false,2)
 		regions = Control.new()
-		UI.place(side,regions,Rect2(45,197,610,147))
+		UI.place(side,regions,Rect2(45,167,610,147))
+		opponent = UI.text(side,Rect2(46,314,610,34),"",17,UI.GOLD,670)
 		UI.block(side,Rect2(45,356,610,1),UI.RULE)
-		UI.text(side,Rect2(45,367,360,53),"Choose your role",25,UI.PAPER,720)
+		UI.text(side,Rect2(45,367,360,53),"Role",25,UI.PAPER,720)
 		roster = UI.button(side,Rect2(433,372,222,42),"",open_guide.bind(true),17)
 		UI.skin(roster,UI.CLEAR,UI.CLEAR,UI.TILE)
 		UI.mark(roster,"crew",8,9,24,UI.MINT)
@@ -187,12 +189,13 @@ class Game:
 			btn.tooltip_text = ROLES[role][1]
 			role_buttons[role] = btn
 			i += 1
-		objective = UI.text(side,Rect2(46,674,607,36),"",17,UI.DIM,500)
+		goals = UI.text(side,Rect2(46,674,607,36),"",17,UI.DIM,580)
 		confirm = UI.button(side,Rect2(45,724,610,62),"Ready up",func():poll("ready",{"ready":not state.ready}),21)
 		start = UI.button(side,Rect2(267,724,388,62),"Start service",func():poll("start"),21)
 		UI.primary(start)
 		atlas.pick_country.connect(pick_country)
 		atlas.pick_region.connect(select_market)
+		atlas.district.selected.connect(func(cell: int):poll("site",{"region":state.region,"site":cell}))
 		pick_country(atlas.country)
 		print("Crew lobby ready")
 
@@ -218,12 +221,11 @@ class Game:
 			b.disabled = not state.captain
 			b.tooltip_text = "Higher demand attracts guests. Lower costs help your margin. Rivals compete for the same diners."
 			UI.text(b,Rect2(20,0,222,45),entry.name,18,UI.PAPER,680)
-			for col in [[entry.demand,257,125],[entry.costIndex,384,102],[entry.restaurantCount,496,96]]:
+			var count: int = entry.sites.filter(func(h):return h.npc).size()
+			for col in [[entry.demand,257,125],[entry.costIndex,384,102],[count,496,96]]:
 				UI.text(b,Rect2(col[1],0,col[2],45),str(int(col[0])),18,UI.PAPER,600,HORIZONTAL_ALIGNMENT_CENTER)
 			region_buttons[entry.id] = b
 			i += 1
-		if i==2:
-			UI.text(regions,Rect2(20,102,570,42),"Higher demand brings diners. Lower costs improve margins.",16,UI.DIM)
 		update_lobby()
 
 	func update_lobby() -> void:
@@ -259,8 +261,19 @@ class Game:
 			b.get_child(1).add_theme_color_override("font_color",tint if b.disabled or chosen else UI.PAPER)
 			b.get_child(2).add_theme_color_override("font_color",tint)
 			UI.skin(b,Color("41372c") if chosen else UI.TILE,UI.GOLD if chosen else UI.RULE,Color("4c4131") if chosen else Color("253d53"))
-		objective.text = ROLES[state.role][1]+".   ·   NPCs cover open roles."
-		if preview:objective.text = "Current shift in %s. You’re previewing %s."%[district_name,atlas.country.name]
+		var focus: Dictionary = atlas.country.regions[0]
+		for r in atlas.country.regions:
+			if r.id==state.region:focus=r
+		if not preview:focus.sites=state.sites
+		atlas.show_district(focus,{} if preview else state.plan)
+		var target: Dictionary = state.plan.target if state.plan.target else {}
+		if preview:
+			opponent.text = "Preview only    ·    Crew stays in "+district_name
+		elif target:
+			opponent.text = "Rival   %s    ·    %d+ quality    ·    %d / %d cleared"%[target.name,target.quality,state.plan.wins,state.plan.total]
+		else:opponent.text = "All local rivals beaten"
+		goals.text = "Shift goal    ·    3 tickets per worker    /    70+ quality    /    1 review"
+		if state.role=="guest":goals.text="Land one paid request before your party leaves."
 		confirm.text = "Undo ready" if state.ready else ("Ready up in "+district_name if preview else "Ready up")
 		confirm.size.x = 206 if state.ready else 610
 		if state.ready:UI.skin(confirm,UI.TILE,UI.RULE,Color("31465a"))
@@ -332,7 +345,8 @@ class Game:
 
 	func live_progress() -> void:
 		var s: Dictionary=state.score
-		objective.text="%d/%d jobs   ·   %d/70 quality   ·   %d reviews   ·   %.1f%% draw   ·   %d regional guests left"%[s.jobs,s.needed,s.quality,s.reviews,state.draw,state.remaining]
+		var rival_goal: int = state.challenge.record.quality if state.challenge.record else 70
+		objective.text="%d/%d jobs   ·   Quality %d   ·   Rival %d+   ·   %d reviews   ·   %.1f%% draw   ·   %d guests left"%[s.jobs,s.needed,s.quality,rival_goal,s.reviews,state.draw,state.remaining]
 		if state.role=="guest":objective.text="%d landed   ·   %d defended    /    Spent $%.2f"%[s.landed,s.defended,-state.earnings/100.]
 
 	func request_leave_shift() -> void:
@@ -357,8 +371,16 @@ class Game:
 		var msg: Array[String] = []
 		if score.jobs<score.needed:msg.append("Complete %d more tickets."%(score.needed-score.jobs))
 		if score.quality<70:msg.append("Aim for the center to reach 70 quality.")
-		if score.reviews==0:msg.append("Finish one party through reset.")
-		var feedback := " ".join(msg) if msg and not visiting else "Review the results with your crew."
+		if score.reviews==0:msg.append("Finish a table through cleanup to earn a review.")
+		var feedback := " ".join(msg)
+		if visiting:
+			feedback = "Your request lowered a party's score." if won else "Try another request on an untouched ticket next round."
+		elif won:
+			feedback = "All shift goals met."
+			if state.challenge.record and not state.challenge.record.won:
+				feedback += " Raise quality to %d to beat %s."%[state.challenge.record.quality,state.challenge.record.name]
+			elif state.plan.target:
+				feedback += " Next up, %s at %d+ quality."%[state.plan.target.name,state.plan.target.quality]
 		var note := UI.text(side,Rect2(45,169,610,80),feedback,19,UI.MINT if won else UI.GOLD)
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var rows := [
@@ -373,7 +395,12 @@ class Game:
 			UI.block(side,Rect2(45,y,610,1),UI.RULE)
 			UI.text(side,Rect2(46,y,300,60),rows[i][0],19,UI.DIM)
 			UI.text(side,Rect2(345,y,310,60),str(rows[i][1]),20,UI.MINT if i==5 else UI.PAPER,700,HORIZONTAL_ALIGNMENT_RIGHT)
-		var detail := UI.text(side,Rect2(46,637,608,64),"Your crew and balances carry over. Regional arrivals reset every five minutes.",17,UI.DIM)
+		var summary := "Regional arrivals reset every five minutes."
+		if state.challenge.record and not visiting:
+			var result: Dictionary = state.challenge.record
+			var outcome := "Beaten" if result.won else "Rematch"
+			summary = "%s   ·   %s   ·   %d / %d rivals beaten"%[result.name,outcome,state.challenge.wins,state.plan.total]
+		var detail := UI.text(side,Rect2(46,637,608,64),summary,17,UI.DIM)
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		retry = UI.button(side,Rect2(45,724,610,62),"Return crew to lobby" if state.captain else "Waiting for the captain",func():poll("retry"),21)
 		UI.primary(retry)
@@ -478,7 +505,7 @@ func run_match() -> void:
 			await process_frame
 	if not await until(func():return game.screen=="results"):return
 	print("Full round result ",game.state.score,"  Guest ",guest,"  Cash ",game.state.earnings)
-	var passed: bool=game.state.score.won and game.state.score.defended+game.state.score.landed==1 and (game.state.earnings<0 if guest else game.state.earnings>0)
+	var passed: bool=game.state.score.won and game.state.challenge.wins==1 and game.state.challenge.record.won==1 and game.state.score.defended+game.state.score.landed==1 and (game.state.earnings<0 if guest else game.state.earnings>0)
 	game.free()
 	await process_frame
 	quit(0 if passed else 1)
@@ -496,6 +523,30 @@ func check_atlas() -> void:
 	var land := {"us":[-100,38],"ca":[-111,55],"mx":[-102,21],"gb":[-2,52],"fr":[3,47],"jp":[138,36]}
 	var n := 0
 	await shot("atlas-start")
+	var locked := globe.project(-55,-10)
+	if locked.z<=0 or globe.country_at(Vector2(locked.x,locked.y))!="":
+		push_error("Unavailable land should not be selectable")
+		quit(1)
+		return
+	click_at(game.atlas.toggle.get_global_rect().get_center())
+	await shot("atlas-district")
+	var board = game.atlas.district
+	if not board.placing:
+		push_error("Expected the captain to have a choice of starting sites")
+		quit(1)
+		return
+	if not board.visible or board.tiles.size()!=int(board.data.capacity) or board.opponents.size()!=3:
+		push_error("District did not display all locations and three local opponents")
+		quit(1)
+		return
+	click_at(board.tiles[69].get_global_rect().get_center())
+	if not await until(func():return game.state.plan.site==69 and board.chosen==69):return
+	if board.opponents!=[58,66,38]:
+		push_error("Wrong rivals for J7")
+		quit(1)
+		return
+	click_at(game.atlas.toggle.get_global_rect().get_center())
+	await process_frame
 	for key in land:
 		var tab: Button = game.atlas.tabs[key]
 		click_at(tab.get_global_rect().get_center())
@@ -554,7 +605,7 @@ func check_atlas() -> void:
 	await shot("atlas-jobs")
 	game.show_region_select()
 	await shot("atlas-home")
-	print("Checked ",n," market labels via mouse, six country codes, far side, zoom, drag, reset, career screens")
+	print("Checked ",n," region labels via mouse, locked land, J7 placement, 3 rivals, six country codes, far side, zoom, drag, reset and career screens")
 	game.free()
 	await process_frame
 	quit(0 if n==13 else 1)

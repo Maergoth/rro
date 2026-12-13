@@ -21,7 +21,9 @@ func request_json(path: String, method: int, payload: Dictionary, callback: Call
 			if parsed is Dictionary and parsed.has("error"):
 				message = str(parsed.error.get("message", message))
 			request_failed.emit(message)
-		callback.call(ok, parsed, response_code)
+		# Closing a window while a map refresh is in flight releases its callback.
+		if callback.is_valid():
+			callback.call(ok, parsed, response_code)
 		request.queue_free()
 	)
 	var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])

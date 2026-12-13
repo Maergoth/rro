@@ -40,6 +40,9 @@ test("lobby enforces role reservations, all-ready start, a single close and inde
   assert.equal(x.shift,call(crew).shift);
   assert.equal(call(host,"start").shift,x.shift);
   assert.equal(x.score.needed,6);
+  assert.equal(x.plan.nearby.length,3);
+  assert.equal(x.plan.target.quality,70);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM service_shifts WHERE state='open'").get().n,4);
   live.join(host,x.shift,{kind:"employee",roleId:"chef"});
   live.join(crew,x.shift,{kind:"employee",roleId:"cook"});
   assert.throws(()=>call(crew,"finish"),/captain/);
@@ -99,4 +102,37 @@ test("a visiting player's extra split cannot skip the meal and precise work wins
   live.tick();
   assert.equal(call(host).phase,"results");
   assert.equal(call(crew).score.won,true);
+  const report=call(host).challenge;
+  assert.equal(report.wins,1);
+  assert.equal(report.record.won,1);
+  const next=call(host,"retry").plan;
+  assert.equal(next.target.quality,75);
+  assert.notEqual(next.target.name,report.record.name);
+});
+
+test("a captain previews different neighborhoods, resets the crew and commits the chosen address on first start",t=>{
+  const {host,crew,call,ready,live}=session(t);
+  const region="us-mid-atlantic",site=69;
+  const original=call(host).plan;
+  assert.equal(original.canPlace,true);
+  assert.equal(call(crew).plan.canPlace,false);
+  ready(crew);
+  assert.throws(()=>call(crew,"site",{region,site}),/captain/);
+  assert.throws(()=>call(host,"site",{region,site:1}),/unavailable/);
+  assert.throws(()=>call(host,"site",{region:"fr-idf",site}),/locked/);
+  assert.equal(call(crew).ready,true);
+  const preview=call(host,"site",{region,site}).plan;
+  assert.notEqual(preview.target.id,original.target.id);
+  assert.equal(call(crew).ready,false);
+  assert.equal(call(crew).plan.site,site);
+  ready(host);ready(crew);
+  const match=call(host,"start");
+  assert.equal(match.challenge.record.name,preview.target.name);
+  assert.equal(match.plan.site,site);
+  call(host,"finish");
+  live.tick();
+  const retry=call(host,"retry");
+  assert.equal(retry.plan.canPlace,false);
+  assert.equal(retry.sites.find(h=>!h.npc).cell,site);
+  assert.throws(()=>call(host,"site",{region,site:0}),/locked/);
 });

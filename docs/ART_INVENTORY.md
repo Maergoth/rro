@@ -160,9 +160,9 @@ The two footwear choices compete for one slot within each role. Gauntlets compet
 | `jp` | Japan | `jp-kanto` | Kantō | 10 | 2 |
 | `jp` | Japan | `jp-kansai` | Kansai | 8 | 1 |
 
-### All 23 seed restaurants
+### Seed restaurants
 
-Six countries and 13 regions hold 115 licenses at launch. The seed fills 20%. Share five proposed exterior markers `map-{heritage,modern,diner,natural,industrial}`. Keep names, capacity and concept labels dynamic.
+The [world data](../packages/game-data/core/world.json) assigns 130 NPC restaurants to 650 addresses in 13 regions. The current district view draws shared building symbols. Five proposed exterior markers use `map-{heritage,modern,diner,natural,industrial}`. Bind each name, style and concept by restaurant ID.
 
 | Region | House ID | Name | Concept | Style |
 |---|---|---|---|---|
@@ -170,25 +170,132 @@ Six countries and 13 regions hold 115 licenses at launch. The seed fills 20%. Sh
 | `us-mid-atlantic` | `rr-common-table` | Common Table | Modern American | Modern |
 | `us-mid-atlantic` | `rr-night-owl` | Night Owl Noodles | Late-Night Noodles | Diner |
 | `us-mid-atlantic` | `rr-harbor-light` | Harbor Light Grill | Coastal Grill | Natural |
+| `us-mid-atlantic` | `rr-us-mid-atlantic-01` | Brass Finch | Breakfast Counter | Diner |
+| `us-mid-atlantic` | `rr-us-mid-atlantic-02` | Penn Station Grill | Seafood House | Natural |
+| `us-mid-atlantic` | `rr-us-mid-atlantic-03` | Heron Pier | Lunch Bar | Industrial |
+| `us-mid-atlantic` | `rr-us-mid-atlantic-04` | Broad Street Rye | Neighborhood Bistro | Heritage |
+| `us-mid-atlantic` | `rr-us-mid-atlantic-05` | The Canal Lock | Tasting Room | Modern |
+| `us-mid-atlantic` | `rr-us-mid-atlantic-06` | Foxglove Kitchen | Bakery Café | Natural |
+| `us-mid-atlantic` | `rr-us-mid-atlantic-07` | South Ferry | Breakfast Counter | Diner |
+| `us-mid-atlantic` | `rr-us-mid-atlantic-08` | Crab & Cask | Seafood House | Natural |
+| `us-mid-atlantic` | `rr-us-mid-atlantic-09` | Magnolia Steps | Lunch Bar | Industrial |
+| `us-mid-atlantic` | `rr-us-mid-atlantic-10` | Pennant House | Neighborhood Bistro | Heritage |
 | `us-pacific-northwest` | `rr-evergreen` | Evergreen Cafe | Seasonal Cafe | Natural |
 | `us-pacific-northwest` | `rr-cascade` | Cascade Supper Club | Supper Club | Heritage |
+| `us-pacific-northwest` | `rr-us-pacific-northwest-01` | Fern & Alder | Seafood House | Natural |
+| `us-pacific-northwest` | `rr-us-pacific-northwest-02` | Steel Bridge Café | Lunch Bar | Industrial |
+| `us-pacific-northwest` | `rr-us-pacific-northwest-03` | Cedar Pot | Neighborhood Bistro | Heritage |
+| `us-pacific-northwest` | `rr-us-pacific-northwest-04` | The Chinook | Tasting Room | Modern |
+| `us-pacific-northwest` | `rr-us-pacific-northwest-05` | Blue Spruce | Bakery Café | Natural |
+| `us-pacific-northwest` | `rr-us-pacific-northwest-06` | Pearl District Pies | Breakfast Counter | Diner |
+| `us-pacific-northwest` | `rr-us-pacific-northwest-07` | Cloudbreak | Seafood House | Natural |
+| `us-pacific-northwest` | `rr-us-pacific-northwest-08` | The Rain Line | Lunch Bar | Industrial |
 | `us-gulf-coast` | `rr-cypress` | Cypress & Salt | Gulf Kitchen | Heritage |
 | `us-gulf-coast` | `rr-pelican` | The Copper Pelican | Seafood House | Diner |
+| `us-gulf-coast` | `rr-us-gulf-coast-01` | Pelican Wharf | Lunch Bar | Industrial |
+| `us-gulf-coast` | `rr-us-gulf-coast-02` | Cypress Quay | Neighborhood Bistro | Heritage |
+| `us-gulf-coast` | `rr-us-gulf-coast-03` | Bayou Red | Tasting Room | Modern |
+| `us-gulf-coast` | `rr-us-gulf-coast-04` | The Night Boat | Bakery Café | Natural |
+| `us-gulf-coast` | `rr-us-gulf-coast-05` | Port Mercy | Breakfast Counter | Diner |
+| `us-gulf-coast` | `rr-us-gulf-coast-06` | Key Lime Club | Seafood House | Natural |
+| `us-gulf-coast` | `rr-us-gulf-coast-07` | Oyster Ladder | Lunch Bar | Industrial |
 | `ca-great-lakes` | `rr-junction` | Junction House | Gastropub | Industrial |
 | `ca-great-lakes` | `rr-sugar-maple` | Sugar Maple | Brunch Room | Natural |
+| `ca-great-lakes` | `rr-ca-great-lakes-01` | Niagara Hall | Neighborhood Bistro | Heritage |
+| `ca-great-lakes` | `rr-ca-great-lakes-02` | Blue Canoe | Tasting Room | Modern |
+| `ca-great-lakes` | `rr-ca-great-lakes-03` | Canal Street Bakes | Bakery Café | Natural |
+| `ca-great-lakes` | `rr-ca-great-lakes-04` | The Loons | Breakfast Counter | Diner |
+| `ca-great-lakes` | `rr-ca-great-lakes-05` | Maple Crossing | Seafood House | Natural |
+| `ca-great-lakes` | `rr-ca-great-lakes-06` | Copper Oar | Lunch Bar | Industrial |
 | `ca-british-columbia` | `rr-tidepine` | Tide & Pine | Pacific Kitchen | Natural |
+| `ca-british-columbia` | `rr-ca-british-columbia-01` | Burrard Bay | Tasting Room | Modern |
+| `ca-british-columbia` | `rr-ca-british-columbia-02` | Pacific Fir | Bakery Café | Natural |
+| `ca-british-columbia` | `rr-ca-british-columbia-03` | The Floatplane | Breakfast Counter | Diner |
+| `ca-british-columbia` | `rr-ca-british-columbia-04` | Sooke Smokehouse | Seafood House | Natural |
+| `ca-british-columbia` | `rr-ca-british-columbia-05` | Grouse Lookout | Lunch Bar | Industrial |
+| `ca-british-columbia` | `rr-ca-british-columbia-06` | Cedar Steam | Neighborhood Bistro | Heritage |
 | `mx-central` | `rr-comal` | Casa Comal | Regional Cocina | Heritage |
 | `mx-central` | `rr-luciernaga` | Luciérnaga | Night Market | Diner |
+| `mx-central` | `rr-mx-central-01` | El Mirador | Bakery Café | Natural |
+| `mx-central` | `rr-mx-central-02` | Casa Cobre | Breakfast Counter | Diner |
+| `mx-central` | `rr-mx-central-03` | Maíz de Oro | Seafood House | Natural |
+| `mx-central` | `rr-mx-central-04` | Flor del Valle | Lunch Bar | Industrial |
+| `mx-central` | `rr-mx-central-05` | La Estación | Neighborhood Bistro | Heritage |
+| `mx-central` | `rr-mx-central-06` | Los Cantaritos | Tasting Room | Modern |
+| `mx-central` | `rr-mx-central-07` | Patio de Pino | Bakery Café | Natural |
+| `mx-central` | `rr-mx-central-08` | La Plaza Chica | Breakfast Counter | Diner |
+| `mx-central` | `rr-mx-central-09` | El Comal Rojo | Seafood House | Natural |
+| `mx-central` | `rr-mx-central-10` | Agua Clara | Lunch Bar | Industrial |
 | `mx-yucatan` | `rr-ceiba` | La Ceiba | Coastal Cocina | Natural |
+| `mx-yucatan` | `rr-mx-yucatan-01` | Ceiba Azul | Breakfast Counter | Diner |
+| `mx-yucatan` | `rr-mx-yucatan-02` | Casa Coral | Seafood House | Natural |
+| `mx-yucatan` | `rr-mx-yucatan-03` | El Faro | Lunch Bar | Industrial |
+| `mx-yucatan` | `rr-mx-yucatan-04` | Brisa de Sal | Neighborhood Bistro | Heritage |
+| `mx-yucatan` | `rr-mx-yucatan-05` | Cenote Verde | Tasting Room | Modern |
+| `mx-yucatan` | `rr-mx-yucatan-06` | Sol de Lima | Bakery Café | Natural |
+| `mx-yucatan` | `rr-mx-yucatan-07` | Puerto Naranja | Breakfast Counter | Diner |
 | `gb-london` | `rr-larder` | The Green Larder | Modern British | Heritage |
 | `gb-london` | `rr-platform` | Platform Nine | All-Day Dining | Industrial |
+| `gb-london` | `rr-gb-london-01` | Night Bus | Seafood House | Natural |
+| `gb-london` | `rr-gb-london-02` | Blackfriars Bakehouse | Lunch Bar | Industrial |
+| `gb-london` | `rr-gb-london-03` | The Crooked Bell | Neighborhood Bistro | Heritage |
+| `gb-london` | `rr-gb-london-04` | Regent Arcade | Tasting Room | Modern |
+| `gb-london` | `rr-gb-london-05` | Lion & Hare | Bakery Café | Natural |
+| `gb-london` | `rr-gb-london-06` | Little Bow | Breakfast Counter | Diner |
+| `gb-london` | `rr-gb-london-07` | Thames Table | Seafood House | Natural |
+| `gb-london` | `rr-gb-london-08` | Penny Lane Pies | Lunch Bar | Industrial |
+| `gb-london` | `rr-gb-london-09` | Crown & Oat | Neighborhood Bistro | Heritage |
+| `gb-london` | `rr-gb-london-10` | The Saffron Fox | Tasting Room | Modern |
+| `gb-london` | `rr-gb-london-11` | Rookery Yard | Bakery Café | Natural |
+| `gb-london` | `rr-gb-london-12` | Southbank Slices | Breakfast Counter | Diner |
 | `gb-northwest` | `rr-loom` | The Loom Room | Neighborhood Dining | Industrial |
+| `gb-northwest` | `rr-gb-northwest-01` | The Ship Canal | Lunch Bar | Industrial |
+| `gb-northwest` | `rr-gb-northwest-02` | Cotton Exchange | Neighborhood Bistro | Heritage |
+| `gb-northwest` | `rr-gb-northwest-03` | Northern Quarter | Tasting Room | Modern |
+| `gb-northwest` | `rr-gb-northwest-04` | The Red Mill | Bakery Café | Natural |
+| `gb-northwest` | `rr-gb-northwest-05` | Ancoats Oven | Breakfast Counter | Diner |
+| `gb-northwest` | `rr-gb-northwest-06` | Canal Basin | Seafood House | Natural |
 | `fr-idf` | `rr-petit-service` | Petit Service | Contemporary Bistro | Modern |
 | `fr-idf` | `rr-quatre` | Quatre Saisons | Market Dining | Heritage |
+| `fr-idf` | `rr-fr-idf-01` | Café des Lilas | Neighborhood Bistro | Heritage |
+| `fr-idf` | `rr-fr-idf-02` | Chez Henri | Tasting Room | Modern |
+| `fr-idf` | `rr-fr-idf-03` | Rue des Pommes | Bakery Café | Natural |
+| `fr-idf` | `rr-fr-idf-04` | Le Petit Pont | Breakfast Counter | Diner |
+| `fr-idf` | `rr-fr-idf-05` | Maison Noisette | Seafood House | Natural |
+| `fr-idf` | `rr-fr-idf-06` | La Verrière | Lunch Bar | Industrial |
+| `fr-idf` | `rr-fr-idf-07` | Tour de Sel | Neighborhood Bistro | Heritage |
+| `fr-idf` | `rr-fr-idf-08` | Les Halles Vertes | Tasting Room | Modern |
+| `fr-idf` | `rr-fr-idf-09` | Au Chat Blanc | Bakery Café | Natural |
+| `fr-idf` | `rr-fr-idf-10` | Le Moulin Bleu | Breakfast Counter | Diner |
 | `fr-provence` | `rr-soleil` | Maison Soleil | Provençal Kitchen | Natural |
+| `fr-provence` | `rr-fr-provence-01` | Le Petit Port | Tasting Room | Modern |
+| `fr-provence` | `rr-fr-provence-02` | Chez Manon | Bakery Café | Natural |
+| `fr-provence` | `rr-fr-provence-03` | La Pinède | Breakfast Counter | Diner |
+| `fr-provence` | `rr-fr-provence-04` | Le Marché du Sud | Seafood House | Natural |
+| `fr-provence` | `rr-fr-provence-05` | Maison Romarin | Lunch Bar | Industrial |
+| `fr-provence` | `rr-fr-provence-06` | Calanque Bleue | Neighborhood Bistro | Heritage |
+| `fr-provence` | `rr-fr-provence-07` | Le Citron | Tasting Room | Modern |
 | `jp-kanto` | `rr-yoru` | Yoru Shokudō | Late-Night Shokudō | Diner |
 | `jp-kanto` | `rr-sora` | Sora Counter | Seasonal Counter | Modern |
+| `jp-kanto` | `rr-jp-kanto-01` | Ueno Kitchen | Bakery Café | Natural |
+| `jp-kanto` | `rr-jp-kanto-02` | Kanda Station | Breakfast Counter | Diner |
+| `jp-kanto` | `rr-jp-kanto-03` | Sakura Terrace | Seafood House | Natural |
+| `jp-kanto` | `rr-jp-kanto-04` | Asakusa Lantern | Lunch Bar | Industrial |
+| `jp-kanto` | `rr-jp-kanto-05` | Hikari Bento | Neighborhood Bistro | Heritage |
+| `jp-kanto` | `rr-jp-kanto-06` | Kawasaki Grill | Tasting Room | Modern |
+| `jp-kanto` | `rr-jp-kanto-07` | Akane Counter | Bakery Café | Natural |
+| `jp-kanto` | `rr-jp-kanto-08` | Yuzu Garden | Breakfast Counter | Diner |
+| `jp-kanto` | `rr-jp-kanto-09` | Sumida House | Seafood House | Natural |
+| `jp-kanto` | `rr-jp-kanto-10` | Shonan Bay | Lunch Bar | Industrial |
+| `jp-kanto` | `rr-jp-kanto-11` | Chiba Street | Neighborhood Bistro | Heritage |
+| `jp-kanto` | `rr-jp-kanto-12` | The Ninth Platform | Tasting Room | Modern |
 | `jp-kansai` | `rr-noren` | Noren Alley | Small Plates | Heritage |
+| `jp-kansai` | `rr-jp-kansai-01` | Naniwa Table | Breakfast Counter | Diner |
+| `jp-kansai` | `rr-jp-kansai-02` | Kobe Harbor | Seafood House | Natural |
+| `jp-kansai` | `rr-jp-kansai-03` | Momo Alley | Lunch Bar | Industrial |
+| `jp-kansai` | `rr-jp-kansai-04` | Uji Green | Neighborhood Bistro | Heritage |
+| `jp-kansai` | `rr-jp-kansai-05` | The Dotonbori | Tasting Room | Modern |
+| `jp-kansai` | `rr-jp-kansai-06` | Nara Oak | Bakery Café | Natural |
 
 `concepts-styles.json` provides six founding choices `Neighborhood Bistro`, `All-Day Cafe`, `Modern Diner`, `Seasonal Kitchen`, `Noodle House`, `Coastal Grill`. Neighborhood Bistro and Coastal Grill overlap the seed list, giving 27 distinct concepts. Founding styles are `Heritage`, `Modern`, `Diner`, `Natural`, `Industrial`. Contemporary occurs in furniture too. `world-rules.json` adds 12 first and 12 last name parts for NPC businesses.
 

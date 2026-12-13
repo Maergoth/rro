@@ -69,8 +69,17 @@ test("release tooling preserves the clean V1 artifact boundary", () => {
   assert.match(release, /planning\/next-steps\.json/);
   assert.match(release, /if \(existsSync\(gameExe\)\)/);
   assert.match(rootReadme, /comprehensive design document/i);
-  assert.match(gdd, /Document version:\*\* 2\.0/);
-  assert.match(gdd, /exactly 115 regional license slots: 20% world occupancy/i);
+  assert.match(gdd, /Document version 3\.0/);
+  assert.match(gdd, /130 NPC restaurants across 650 addresses/i);
+  assert.match(gdd, /20% initial occupancy/i);
+  assert.match(gdd, /10 working seats/);
+  const systems = text("docs/design/SERVICE.md");
+  const drills = text("docs/design/DRILLS.md");
+  assert.equal(systems.match(/^## S\d+ \|/gm).length, 34);
+  assert.equal(systems.match(/^\*\*Check\*\*/gm).length, 34);
+  assert.equal(drills.match(/^### [A-Z]+\d+ \|/gm).length, 47);
+  assert.equal(drills.match(/^\*\*Check\*\*/gm).length, 47);
+  assert.equal(new Set([...drills.matchAll(/^- `([a-z0-9-]+)`/gm)].map(m=>m[1])).size, 89);
 });
 
 test("generated V2 backlog is deterministic and assignable", () => {

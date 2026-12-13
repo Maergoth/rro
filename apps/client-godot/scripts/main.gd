@@ -10,6 +10,7 @@ var current_shift_id := ""
 var current_restaurant_id := ""
 var current_role_id := ""
 var presence_kind := ""
+var guest_restriction := ""
 var latest_snapshot: Dictionary = {}
 var current_floor: RestaurantFloor
 var current_task_panel: TaskPanel
@@ -471,6 +472,7 @@ func join_shift(shift_id: String, kind: String, role_id: String) -> void:
 	shift_tasks_completed = 0
 	api.post_json("/v1/shifts/%s/join" % shift_id, {"kind": kind, "roleId": role_id, "partySize": 2}, func(ok: bool, data: Dictionary, _code: int) -> void:
 		if not ok: return
+		guest_restriction = data.get("guestRestriction","")
 		current_shift_id = shift_id; current_restaurant_id = str(data.get("restaurantId", "")); presence_kind = kind; current_role_id = str(data.get("roleId", role_id)); latest_snapshot = data.get("snapshot", {})
 		realtime.connect_world(api.server_url, api.session_token); realtime.subscribe(shift_id); show_shift()
 	)
@@ -504,7 +506,11 @@ func show_shift() -> void:
 
 func make_guest_panel() -> VBoxContainer:
 	var box := VBoxContainer.new(); var title := Label.new(); title.text = "GUEST INFLUENCE"; title.add_theme_font_size_override("font_size", 20); title.add_theme_color_override("font_color", Color("efbc54")); box.add_child(title)
-	var copy := Label.new(); copy.text = "Spend earned money during a real local visit. Choose one of your party's untouched service minigames, then add visible difficulty with staff counterplay—never hidden sabotage."; copy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; box.add_child(copy)
+	var copy := Label.new()
+	copy.text = guest_restriction if guest_restriction else "Raise the difficulty of an untouched task or add a request to your table. The crew can earn a bonus for beating it."
+	copy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(copy)
+	if guest_restriction:return box
 	var challenge_option := OptionButton.new()
 	var challenges := [["allergy-declaration", "$5  ·  allergy protocol"], ["special-request", "$8  ·  off-menu preference"], ["split-check", "$12  ·  complex split"], ["impatient-pace", "$18  ·  accelerated pacing"], ["tasting-menu", "$25  ·  chef-guided tasting"]]
 	for option in challenges:
@@ -543,11 +549,21 @@ func make_guest_panel() -> VBoxContainer:
 	box.add_child(intensity_option)
 
 	var apply := Button.new()
-	apply.text = "Spend cash and apply challenge"
+	var quote_challenge := func(_choice: int):
+		var dollars: int = [5,8,12,18,25][challenge_option.selected]
+		var rate: float = [1.0,1.6,2.4][intensity_option.selected]
+		apply.text = "Spend $%.2f on challenge"%(roundf(dollars*rate*2.0)/2.0)
+	challenge_option.item_selected.connect(quote_challenge)
+	intensity_option.item_selected.connect(quote_challenge)
+	quote_challenge.call(0)
 	apply.custom_minimum_size.y = 48
 	apply.pressed.connect(send_guest_challenge.bind(challenge_option, target_option, dimension_option, intensity_option))
 	box.add_child(apply)
-	var evidence := Label.new(); evidence.text = "Live party satisfaction and patience are visible on the floor. Your eventual review is generated from recorded food, service, cleanliness, value, and ambience evidence."; evidence.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; evidence.add_theme_color_override("font_color", Color("8fa1a1")); box.add_child(evidence)
+	var evidence := Label.new()
+	evidence.text = "Your party’s satisfaction and patience affect its review."
+	evidence.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	evidence.add_theme_color_override("font_color", Color("8fa1a1"))
+	box.add_child(evidence)
 	return box
 
 func send_guest_challenge(challenge_option: OptionButton, target_option: OptionButton, dimension_option: OptionButton, intensity_option: OptionButton) -> void:
@@ -669,6 +685,7 @@ var property_market
 func show_found_restaurant() -> void:
 	var root:=make_shell("Become an owner")
 	property_market=preload("res://scripts/property_market.gd").new()
+	property_market.http=api
 	property_market.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	root.add_child(property_market)
 	property_market.prepare(bootstrap)

@@ -1,3 +1,4 @@
+import { placeHouse } from "./opponents.js";
 import { buildRate, debt, property, purchaseSpec } from "./plots.js";
 import { frontage } from "./supplier.js";
 import { bayOptions, checkBuilding, changeLot, changeMount, lotProps, lotSize, parking } from "./parking.js";
@@ -250,6 +251,7 @@ export function foundRestaurant(db: Database, registry: ContentRegistry, account
       (id, region_id, owner_character_id, name, concept, style, rating, sanitation, treasury_cents, build_width, build_height, generation, is_npc, opened_at)
       VALUES (?, ?, ?, ?, ?, ?, 3.5, 100, 800000, ?, ?, 1, 0, ?)`)
       .run(id, regionId, account.characterId, name, concept, style, plot.building[0]!,plot.building[1]!,now);
+    placeHouse(db,id,regionId,body.site);
     db.prepare("INSERT INTO restaurant_plots VALUES(?,?,?)").run(id,JSON.stringify(plot),borrowed);
     db.prepare("UPDATE characters SET active_role_id='owner' WHERE id=?").run(account.characterId);
     ensureLayout(db,registry,id,true);

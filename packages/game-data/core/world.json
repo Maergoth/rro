@@ -10,7 +10,7 @@
       {
         "id": "us-mid-atlantic",
         "name": "Mid-Atlantic",
-        "capacity": 12,
+        "capacity": 70,
         "demand": 86,
         "costIndex": 72,
         "resources": {
@@ -60,13 +60,113 @@
             "sanitation": 91,
             "dailyCovers": 192,
             "turnover": 73
+          },
+          {
+            "id": "rr-us-mid-atlantic-01",
+            "name": "Brass Finch",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 2.9,
+            "sanitation": 69,
+            "dailyCovers": 75,
+            "turnover": 42
+          },
+          {
+            "id": "rr-us-mid-atlantic-02",
+            "name": "Penn Station Grill",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 3.6,
+            "sanitation": 76,
+            "dailyCovers": 96,
+            "turnover": 49
+          },
+          {
+            "id": "rr-us-mid-atlantic-03",
+            "name": "Heron Pier",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 4.3,
+            "sanitation": 83,
+            "dailyCovers": 117,
+            "turnover": 56
+          },
+          {
+            "id": "rr-us-mid-atlantic-04",
+            "name": "Broad Street Rye",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 3.2,
+            "sanitation": 90,
+            "dailyCovers": 138,
+            "turnover": 63
+          },
+          {
+            "id": "rr-us-mid-atlantic-05",
+            "name": "The Canal Lock",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 3.9,
+            "sanitation": 97,
+            "dailyCovers": 159,
+            "turnover": 70
+          },
+          {
+            "id": "rr-us-mid-atlantic-06",
+            "name": "Foxglove Kitchen",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 4.6,
+            "sanitation": 73,
+            "dailyCovers": 180,
+            "turnover": 77
+          },
+          {
+            "id": "rr-us-mid-atlantic-07",
+            "name": "South Ferry",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 3.5,
+            "sanitation": 80,
+            "dailyCovers": 75,
+            "turnover": 84
+          },
+          {
+            "id": "rr-us-mid-atlantic-08",
+            "name": "Crab & Cask",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 4.2,
+            "sanitation": 87,
+            "dailyCovers": 96,
+            "turnover": 42
+          },
+          {
+            "id": "rr-us-mid-atlantic-09",
+            "name": "Magnolia Steps",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 3.1,
+            "sanitation": 94,
+            "dailyCovers": 117,
+            "turnover": 49
+          },
+          {
+            "id": "rr-us-mid-atlantic-10",
+            "name": "Pennant House",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 3.8,
+            "sanitation": 70,
+            "dailyCovers": 138,
+            "turnover": 56
           }
         ]
       },
       {
         "id": "us-pacific-northwest",
         "name": "Pacific Northwest",
-        "capacity": 8,
+        "capacity": 50,
         "demand": 71,
         "costIndex": 81,
         "resources": {
@@ -96,13 +196,93 @@
             "sanitation": 95,
             "dailyCovers": 154,
             "turnover": 68
+          },
+          {
+            "id": "rr-us-pacific-northwest-01",
+            "name": "Fern & Alder",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 3.2,
+            "sanitation": 80,
+            "dailyCovers": 88,
+            "turnover": 47
+          },
+          {
+            "id": "rr-us-pacific-northwest-02",
+            "name": "Steel Bridge Café",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 3.9,
+            "sanitation": 87,
+            "dailyCovers": 109,
+            "turnover": 54
+          },
+          {
+            "id": "rr-us-pacific-northwest-03",
+            "name": "Cedar Pot",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 4.6,
+            "sanitation": 94,
+            "dailyCovers": 130,
+            "turnover": 61
+          },
+          {
+            "id": "rr-us-pacific-northwest-04",
+            "name": "The Chinook",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 3.5,
+            "sanitation": 70,
+            "dailyCovers": 151,
+            "turnover": 68
+          },
+          {
+            "id": "rr-us-pacific-northwest-05",
+            "name": "Blue Spruce",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 4.2,
+            "sanitation": 77,
+            "dailyCovers": 172,
+            "turnover": 75
+          },
+          {
+            "id": "rr-us-pacific-northwest-06",
+            "name": "Pearl District Pies",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 3.1,
+            "sanitation": 84,
+            "dailyCovers": 193,
+            "turnover": 82
+          },
+          {
+            "id": "rr-us-pacific-northwest-07",
+            "name": "Cloudbreak",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 3.8,
+            "sanitation": 91,
+            "dailyCovers": 88,
+            "turnover": 89
+          },
+          {
+            "id": "rr-us-pacific-northwest-08",
+            "name": "The Rain Line",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 4.5,
+            "sanitation": 98,
+            "dailyCovers": 109,
+            "turnover": 47
           }
         ]
       },
       {
         "id": "us-gulf-coast",
         "name": "Gulf Coast",
-        "capacity": 9,
+        "capacity": 45,
         "demand": 79,
         "costIndex": 61,
         "resources": {
@@ -132,6 +312,76 @@
             "sanitation": 81,
             "dailyCovers": 229,
             "turnover": 83
+          },
+          {
+            "id": "rr-us-gulf-coast-01",
+            "name": "Pelican Wharf",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 3.5,
+            "sanitation": 91,
+            "dailyCovers": 101,
+            "turnover": 52
+          },
+          {
+            "id": "rr-us-gulf-coast-02",
+            "name": "Cypress Quay",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 4.2,
+            "sanitation": 98,
+            "dailyCovers": 122,
+            "turnover": 59
+          },
+          {
+            "id": "rr-us-gulf-coast-03",
+            "name": "Bayou Red",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 3.1,
+            "sanitation": 74,
+            "dailyCovers": 143,
+            "turnover": 66
+          },
+          {
+            "id": "rr-us-gulf-coast-04",
+            "name": "The Night Boat",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 3.8,
+            "sanitation": 81,
+            "dailyCovers": 164,
+            "turnover": 73
+          },
+          {
+            "id": "rr-us-gulf-coast-05",
+            "name": "Port Mercy",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 4.5,
+            "sanitation": 88,
+            "dailyCovers": 185,
+            "turnover": 80
+          },
+          {
+            "id": "rr-us-gulf-coast-06",
+            "name": "Key Lime Club",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 3.4,
+            "sanitation": 95,
+            "dailyCovers": 80,
+            "turnover": 87
+          },
+          {
+            "id": "rr-us-gulf-coast-07",
+            "name": "Oyster Ladder",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 4.1,
+            "sanitation": 71,
+            "dailyCovers": 101,
+            "turnover": 45
           }
         ]
       }
@@ -148,7 +398,7 @@
       {
         "id": "ca-great-lakes",
         "name": "Great Lakes",
-        "capacity": 8,
+        "capacity": 40,
         "demand": 68,
         "costIndex": 74,
         "resources": {
@@ -178,13 +428,73 @@
             "sanitation": 96,
             "dailyCovers": 176,
             "turnover": 81
+          },
+          {
+            "id": "rr-ca-great-lakes-01",
+            "name": "Niagara Hall",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 3.8,
+            "sanitation": 71,
+            "dailyCovers": 114,
+            "turnover": 57
+          },
+          {
+            "id": "rr-ca-great-lakes-02",
+            "name": "Blue Canoe",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 4.5,
+            "sanitation": 78,
+            "dailyCovers": 135,
+            "turnover": 64
+          },
+          {
+            "id": "rr-ca-great-lakes-03",
+            "name": "Canal Street Bakes",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 3.4,
+            "sanitation": 85,
+            "dailyCovers": 156,
+            "turnover": 71
+          },
+          {
+            "id": "rr-ca-great-lakes-04",
+            "name": "The Loons",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 4.1,
+            "sanitation": 92,
+            "dailyCovers": 177,
+            "turnover": 78
+          },
+          {
+            "id": "rr-ca-great-lakes-05",
+            "name": "Maple Crossing",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 3,
+            "sanitation": 99,
+            "dailyCovers": 198,
+            "turnover": 85
+          },
+          {
+            "id": "rr-ca-great-lakes-06",
+            "name": "Copper Oar",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 3.7,
+            "sanitation": 75,
+            "dailyCovers": 93,
+            "turnover": 43
           }
         ]
       },
       {
         "id": "ca-british-columbia",
         "name": "British Columbia",
-        "capacity": 7,
+        "capacity": 35,
         "demand": 72,
         "costIndex": 83,
         "resources": {
@@ -204,6 +514,66 @@
             "sanitation": 97,
             "dailyCovers": 151,
             "turnover": 66
+          },
+          {
+            "id": "rr-ca-british-columbia-01",
+            "name": "Burrard Bay",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 4.1,
+            "sanitation": 82,
+            "dailyCovers": 127,
+            "turnover": 62
+          },
+          {
+            "id": "rr-ca-british-columbia-02",
+            "name": "Pacific Fir",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 3,
+            "sanitation": 89,
+            "dailyCovers": 148,
+            "turnover": 69
+          },
+          {
+            "id": "rr-ca-british-columbia-03",
+            "name": "The Floatplane",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 3.7,
+            "sanitation": 96,
+            "dailyCovers": 169,
+            "turnover": 76
+          },
+          {
+            "id": "rr-ca-british-columbia-04",
+            "name": "Sooke Smokehouse",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 4.4,
+            "sanitation": 72,
+            "dailyCovers": 190,
+            "turnover": 83
+          },
+          {
+            "id": "rr-ca-british-columbia-05",
+            "name": "Grouse Lookout",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 3.3,
+            "sanitation": 79,
+            "dailyCovers": 85,
+            "turnover": 90
+          },
+          {
+            "id": "rr-ca-british-columbia-06",
+            "name": "Cedar Steam",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 4,
+            "sanitation": 86,
+            "dailyCovers": 106,
+            "turnover": 48
           }
         ]
       }
@@ -220,7 +590,7 @@
       {
         "id": "mx-central",
         "name": "Central Highlands",
-        "capacity": 9,
+        "capacity": 60,
         "demand": 91,
         "costIndex": 48,
         "resources": {
@@ -250,13 +620,113 @@
             "sanitation": 86,
             "dailyCovers": 301,
             "turnover": 91
+          },
+          {
+            "id": "rr-mx-central-01",
+            "name": "El Mirador",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 4.4,
+            "sanitation": 93,
+            "dailyCovers": 140,
+            "turnover": 67
+          },
+          {
+            "id": "rr-mx-central-02",
+            "name": "Casa Cobre",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 3.3,
+            "sanitation": 69,
+            "dailyCovers": 161,
+            "turnover": 74
+          },
+          {
+            "id": "rr-mx-central-03",
+            "name": "Maíz de Oro",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 4,
+            "sanitation": 76,
+            "dailyCovers": 182,
+            "turnover": 81
+          },
+          {
+            "id": "rr-mx-central-04",
+            "name": "Flor del Valle",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 2.9,
+            "sanitation": 83,
+            "dailyCovers": 77,
+            "turnover": 88
+          },
+          {
+            "id": "rr-mx-central-05",
+            "name": "La Estación",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 3.6,
+            "sanitation": 90,
+            "dailyCovers": 98,
+            "turnover": 46
+          },
+          {
+            "id": "rr-mx-central-06",
+            "name": "Los Cantaritos",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 4.3,
+            "sanitation": 97,
+            "dailyCovers": 119,
+            "turnover": 53
+          },
+          {
+            "id": "rr-mx-central-07",
+            "name": "Patio de Pino",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 3.2,
+            "sanitation": 73,
+            "dailyCovers": 140,
+            "turnover": 60
+          },
+          {
+            "id": "rr-mx-central-08",
+            "name": "La Plaza Chica",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 3.9,
+            "sanitation": 80,
+            "dailyCovers": 161,
+            "turnover": 67
+          },
+          {
+            "id": "rr-mx-central-09",
+            "name": "El Comal Rojo",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 4.6,
+            "sanitation": 87,
+            "dailyCovers": 182,
+            "turnover": 74
+          },
+          {
+            "id": "rr-mx-central-10",
+            "name": "Agua Clara",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 3.5,
+            "sanitation": 94,
+            "dailyCovers": 77,
+            "turnover": 81
           }
         ]
       },
       {
         "id": "mx-yucatan",
         "name": "Yucatán Coast",
-        "capacity": 7,
+        "capacity": 40,
         "demand": 76,
         "costIndex": 52,
         "resources": {
@@ -276,6 +746,76 @@
             "sanitation": 88,
             "dailyCovers": 223,
             "turnover": 79
+          },
+          {
+            "id": "rr-mx-yucatan-01",
+            "name": "Ceiba Azul",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 2.9,
+            "sanitation": 73,
+            "dailyCovers": 153,
+            "turnover": 72
+          },
+          {
+            "id": "rr-mx-yucatan-02",
+            "name": "Casa Coral",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 3.6,
+            "sanitation": 80,
+            "dailyCovers": 174,
+            "turnover": 79
+          },
+          {
+            "id": "rr-mx-yucatan-03",
+            "name": "El Faro",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 4.3,
+            "sanitation": 87,
+            "dailyCovers": 195,
+            "turnover": 86
+          },
+          {
+            "id": "rr-mx-yucatan-04",
+            "name": "Brisa de Sal",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 3.2,
+            "sanitation": 94,
+            "dailyCovers": 90,
+            "turnover": 44
+          },
+          {
+            "id": "rr-mx-yucatan-05",
+            "name": "Cenote Verde",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 3.9,
+            "sanitation": 70,
+            "dailyCovers": 111,
+            "turnover": 51
+          },
+          {
+            "id": "rr-mx-yucatan-06",
+            "name": "Sol de Lima",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 4.6,
+            "sanitation": 77,
+            "dailyCovers": 132,
+            "turnover": 58
+          },
+          {
+            "id": "rr-mx-yucatan-07",
+            "name": "Puerto Naranja",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 3.5,
+            "sanitation": 84,
+            "dailyCovers": 153,
+            "turnover": 65
           }
         ]
       }
@@ -292,7 +832,7 @@
       {
         "id": "gb-london",
         "name": "Greater London",
-        "capacity": 11,
+        "capacity": 70,
         "demand": 93,
         "costIndex": 96,
         "resources": {
@@ -322,13 +862,133 @@
             "sanitation": 87,
             "dailyCovers": 258,
             "turnover": 88
+          },
+          {
+            "id": "rr-gb-london-01",
+            "name": "Night Bus",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 3.2,
+            "sanitation": 84,
+            "dailyCovers": 166,
+            "turnover": 77
+          },
+          {
+            "id": "rr-gb-london-02",
+            "name": "Blackfriars Bakehouse",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 3.9,
+            "sanitation": 91,
+            "dailyCovers": 187,
+            "turnover": 84
+          },
+          {
+            "id": "rr-gb-london-03",
+            "name": "The Crooked Bell",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 4.6,
+            "sanitation": 98,
+            "dailyCovers": 82,
+            "turnover": 42
+          },
+          {
+            "id": "rr-gb-london-04",
+            "name": "Regent Arcade",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 3.5,
+            "sanitation": 74,
+            "dailyCovers": 103,
+            "turnover": 49
+          },
+          {
+            "id": "rr-gb-london-05",
+            "name": "Lion & Hare",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 4.2,
+            "sanitation": 81,
+            "dailyCovers": 124,
+            "turnover": 56
+          },
+          {
+            "id": "rr-gb-london-06",
+            "name": "Little Bow",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 3.1,
+            "sanitation": 88,
+            "dailyCovers": 145,
+            "turnover": 63
+          },
+          {
+            "id": "rr-gb-london-07",
+            "name": "Thames Table",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 3.8,
+            "sanitation": 95,
+            "dailyCovers": 166,
+            "turnover": 70
+          },
+          {
+            "id": "rr-gb-london-08",
+            "name": "Penny Lane Pies",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 4.5,
+            "sanitation": 71,
+            "dailyCovers": 187,
+            "turnover": 77
+          },
+          {
+            "id": "rr-gb-london-09",
+            "name": "Crown & Oat",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 3.4,
+            "sanitation": 78,
+            "dailyCovers": 82,
+            "turnover": 84
+          },
+          {
+            "id": "rr-gb-london-10",
+            "name": "The Saffron Fox",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 4.1,
+            "sanitation": 85,
+            "dailyCovers": 103,
+            "turnover": 42
+          },
+          {
+            "id": "rr-gb-london-11",
+            "name": "Rookery Yard",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 3,
+            "sanitation": 92,
+            "dailyCovers": 124,
+            "turnover": 49
+          },
+          {
+            "id": "rr-gb-london-12",
+            "name": "Southbank Slices",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 3.7,
+            "sanitation": 99,
+            "dailyCovers": 145,
+            "turnover": 56
           }
         ]
       },
       {
         "id": "gb-northwest",
         "name": "North West",
-        "capacity": 8,
+        "capacity": 35,
         "demand": 66,
         "costIndex": 64,
         "resources": {
@@ -348,6 +1008,66 @@
             "sanitation": 92,
             "dailyCovers": 162,
             "turnover": 73
+          },
+          {
+            "id": "rr-gb-northwest-01",
+            "name": "The Ship Canal",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 3.5,
+            "sanitation": 95,
+            "dailyCovers": 179,
+            "turnover": 82
+          },
+          {
+            "id": "rr-gb-northwest-02",
+            "name": "Cotton Exchange",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 4.2,
+            "sanitation": 71,
+            "dailyCovers": 200,
+            "turnover": 89
+          },
+          {
+            "id": "rr-gb-northwest-03",
+            "name": "Northern Quarter",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 3.1,
+            "sanitation": 78,
+            "dailyCovers": 95,
+            "turnover": 47
+          },
+          {
+            "id": "rr-gb-northwest-04",
+            "name": "The Red Mill",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 3.8,
+            "sanitation": 85,
+            "dailyCovers": 116,
+            "turnover": 54
+          },
+          {
+            "id": "rr-gb-northwest-05",
+            "name": "Ancoats Oven",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 4.5,
+            "sanitation": 92,
+            "dailyCovers": 137,
+            "turnover": 61
+          },
+          {
+            "id": "rr-gb-northwest-06",
+            "name": "Canal Basin",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 3.4,
+            "sanitation": 99,
+            "dailyCovers": 158,
+            "turnover": 68
           }
         ]
       }
@@ -364,7 +1084,7 @@
       {
         "id": "fr-idf",
         "name": "Île-de-France",
-        "capacity": 10,
+        "capacity": 60,
         "demand": 88,
         "costIndex": 93,
         "resources": {
@@ -394,13 +1114,113 @@
             "sanitation": 96,
             "dailyCovers": 173,
             "turnover": 68
+          },
+          {
+            "id": "rr-fr-idf-01",
+            "name": "Café des Lilas",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 3.8,
+            "sanitation": 75,
+            "dailyCovers": 192,
+            "turnover": 87
+          },
+          {
+            "id": "rr-fr-idf-02",
+            "name": "Chez Henri",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 4.5,
+            "sanitation": 82,
+            "dailyCovers": 87,
+            "turnover": 45
+          },
+          {
+            "id": "rr-fr-idf-03",
+            "name": "Rue des Pommes",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 3.4,
+            "sanitation": 89,
+            "dailyCovers": 108,
+            "turnover": 52
+          },
+          {
+            "id": "rr-fr-idf-04",
+            "name": "Le Petit Pont",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 4.1,
+            "sanitation": 96,
+            "dailyCovers": 129,
+            "turnover": 59
+          },
+          {
+            "id": "rr-fr-idf-05",
+            "name": "Maison Noisette",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 3,
+            "sanitation": 72,
+            "dailyCovers": 150,
+            "turnover": 66
+          },
+          {
+            "id": "rr-fr-idf-06",
+            "name": "La Verrière",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 3.7,
+            "sanitation": 79,
+            "dailyCovers": 171,
+            "turnover": 73
+          },
+          {
+            "id": "rr-fr-idf-07",
+            "name": "Tour de Sel",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 4.4,
+            "sanitation": 86,
+            "dailyCovers": 192,
+            "turnover": 80
+          },
+          {
+            "id": "rr-fr-idf-08",
+            "name": "Les Halles Vertes",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 3.3,
+            "sanitation": 93,
+            "dailyCovers": 87,
+            "turnover": 87
+          },
+          {
+            "id": "rr-fr-idf-09",
+            "name": "Au Chat Blanc",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 4,
+            "sanitation": 69,
+            "dailyCovers": 108,
+            "turnover": 45
+          },
+          {
+            "id": "rr-fr-idf-10",
+            "name": "Le Moulin Bleu",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 2.9,
+            "sanitation": 76,
+            "dailyCovers": 129,
+            "turnover": 52
           }
         ]
       },
       {
         "id": "fr-provence",
         "name": "Provence",
-        "capacity": 8,
+        "capacity": 40,
         "demand": 74,
         "costIndex": 70,
         "resources": {
@@ -420,6 +1240,76 @@
             "sanitation": 97,
             "dailyCovers": 158,
             "turnover": 66
+          },
+          {
+            "id": "rr-fr-provence-01",
+            "name": "Le Petit Port",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 4.1,
+            "sanitation": 86,
+            "dailyCovers": 79,
+            "turnover": 43
+          },
+          {
+            "id": "rr-fr-provence-02",
+            "name": "Chez Manon",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 3,
+            "sanitation": 93,
+            "dailyCovers": 100,
+            "turnover": 50
+          },
+          {
+            "id": "rr-fr-provence-03",
+            "name": "La Pinède",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 3.7,
+            "sanitation": 69,
+            "dailyCovers": 121,
+            "turnover": 57
+          },
+          {
+            "id": "rr-fr-provence-04",
+            "name": "Le Marché du Sud",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 4.4,
+            "sanitation": 76,
+            "dailyCovers": 142,
+            "turnover": 64
+          },
+          {
+            "id": "rr-fr-provence-05",
+            "name": "Maison Romarin",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 3.3,
+            "sanitation": 83,
+            "dailyCovers": 163,
+            "turnover": 71
+          },
+          {
+            "id": "rr-fr-provence-06",
+            "name": "Calanque Bleue",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 4,
+            "sanitation": 90,
+            "dailyCovers": 184,
+            "turnover": 78
+          },
+          {
+            "id": "rr-fr-provence-07",
+            "name": "Le Citron",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 2.9,
+            "sanitation": 97,
+            "dailyCovers": 79,
+            "turnover": 85
           }
         ]
       }
@@ -436,7 +1326,7 @@
       {
         "id": "jp-kanto",
         "name": "Kantō",
-        "capacity": 10,
+        "capacity": 70,
         "demand": 96,
         "costIndex": 89,
         "resources": {
@@ -466,13 +1356,133 @@
             "sanitation": 99,
             "dailyCovers": 128,
             "turnover": 75
+          },
+          {
+            "id": "rr-jp-kanto-01",
+            "name": "Ueno Kitchen",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 4.4,
+            "sanitation": 97,
+            "dailyCovers": 92,
+            "turnover": 48
+          },
+          {
+            "id": "rr-jp-kanto-02",
+            "name": "Kanda Station",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 3.3,
+            "sanitation": 73,
+            "dailyCovers": 113,
+            "turnover": 55
+          },
+          {
+            "id": "rr-jp-kanto-03",
+            "name": "Sakura Terrace",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 4,
+            "sanitation": 80,
+            "dailyCovers": 134,
+            "turnover": 62
+          },
+          {
+            "id": "rr-jp-kanto-04",
+            "name": "Asakusa Lantern",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 2.9,
+            "sanitation": 87,
+            "dailyCovers": 155,
+            "turnover": 69
+          },
+          {
+            "id": "rr-jp-kanto-05",
+            "name": "Hikari Bento",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 3.6,
+            "sanitation": 94,
+            "dailyCovers": 176,
+            "turnover": 76
+          },
+          {
+            "id": "rr-jp-kanto-06",
+            "name": "Kawasaki Grill",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 4.3,
+            "sanitation": 70,
+            "dailyCovers": 197,
+            "turnover": 83
+          },
+          {
+            "id": "rr-jp-kanto-07",
+            "name": "Akane Counter",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 3.2,
+            "sanitation": 77,
+            "dailyCovers": 92,
+            "turnover": 90
+          },
+          {
+            "id": "rr-jp-kanto-08",
+            "name": "Yuzu Garden",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 3.9,
+            "sanitation": 84,
+            "dailyCovers": 113,
+            "turnover": 48
+          },
+          {
+            "id": "rr-jp-kanto-09",
+            "name": "Sumida House",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 4.6,
+            "sanitation": 91,
+            "dailyCovers": 134,
+            "turnover": 55
+          },
+          {
+            "id": "rr-jp-kanto-10",
+            "name": "Shonan Bay",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 3.5,
+            "sanitation": 98,
+            "dailyCovers": 155,
+            "turnover": 62
+          },
+          {
+            "id": "rr-jp-kanto-11",
+            "name": "Chiba Street",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 4.2,
+            "sanitation": 74,
+            "dailyCovers": 176,
+            "turnover": 69
+          },
+          {
+            "id": "rr-jp-kanto-12",
+            "name": "The Ninth Platform",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 3.1,
+            "sanitation": 81,
+            "dailyCovers": 197,
+            "turnover": 76
           }
         ]
       },
       {
         "id": "jp-kansai",
         "name": "Kansai",
-        "capacity": 8,
+        "capacity": 35,
         "demand": 87,
         "costIndex": 77,
         "resources": {
@@ -492,6 +1502,66 @@
             "sanitation": 98,
             "dailyCovers": 276,
             "turnover": 89
+          },
+          {
+            "id": "rr-jp-kansai-01",
+            "name": "Naniwa Table",
+            "concept": "Breakfast Counter",
+            "style": "Diner",
+            "rating": 2.9,
+            "sanitation": 77,
+            "dailyCovers": 105,
+            "turnover": 53
+          },
+          {
+            "id": "rr-jp-kansai-02",
+            "name": "Kobe Harbor",
+            "concept": "Seafood House",
+            "style": "Natural",
+            "rating": 3.6,
+            "sanitation": 84,
+            "dailyCovers": 126,
+            "turnover": 60
+          },
+          {
+            "id": "rr-jp-kansai-03",
+            "name": "Momo Alley",
+            "concept": "Lunch Bar",
+            "style": "Industrial",
+            "rating": 4.3,
+            "sanitation": 91,
+            "dailyCovers": 147,
+            "turnover": 67
+          },
+          {
+            "id": "rr-jp-kansai-04",
+            "name": "Uji Green",
+            "concept": "Neighborhood Bistro",
+            "style": "Heritage",
+            "rating": 3.2,
+            "sanitation": 98,
+            "dailyCovers": 168,
+            "turnover": 74
+          },
+          {
+            "id": "rr-jp-kansai-05",
+            "name": "The Dotonbori",
+            "concept": "Tasting Room",
+            "style": "Modern",
+            "rating": 3.9,
+            "sanitation": 74,
+            "dailyCovers": 189,
+            "turnover": 81
+          },
+          {
+            "id": "rr-jp-kansai-06",
+            "name": "Nara Oak",
+            "concept": "Bakery Café",
+            "style": "Natural",
+            "rating": 4.6,
+            "sanitation": 81,
+            "dailyCovers": 84,
+            "turnover": 88
           }
         ]
       }

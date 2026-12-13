@@ -1,499 +1,343 @@
-# Rush & Revenue Online | Service design
+# Gameplay contracts
 
-This is the decision record for the playable alpha and the destination game. Read in order or follow an ID from a test. Each story ends in an observable pass condition. The book adds station designs, content identifiers, regional comparisons and equipment. Newer decisions here take precedence over the older general design and art plans.
+Alpha means the private Dinner Rush rehearsal. Career means the persistent game server. Build marks an unimplemented rule. Use the identifiers when writing issues, telemetry and tests. A command name identifies an operation and does not require a particular engine or transport.
 
-## S01 | The night we want to play | Direction
+## S01 | Shared world, bounded services | Architecture
 
-> As a returning server, I want my usual crew to notice that I know their habits. Coordinating a hard table with them should feel better than beating a personal record alone.
+Player intent → choose a location in a shared economy, then enter one small cooperative instance.
 
-Four friends return to Olive & Oak. Jules takes the door. River works the section. Sam owns the hot line. Inez runs the pass. A fifth friend logs on late and takes dish. The owner might be offline. A guest from Common Table pays to make a split check harder, just as a course comes up. Jules has a clean four-top and a queue at the door. Seating it immediately looks productive. Waiting ten seconds may protect three tables already in service.
+**World** One authoritative map contains country, region, address, restaurant ID and public status. A region owns its guest budget. A restaurant owns its plot, rating and rival wins. A shift owns its seats, parties and tickets. An account owns its wallet and equipment.
 
-### What makes the choice matter
+**Capacity** Each shift has ten working seats and two visiting seats. Rejoining an active visit keeps its party. Additional restaurants create additional instances. A regional spectator subscribes to map changes, never to private tickets. Hosted subscriptions and public matchmaking are build work.
 
-River calls for hands. Inez holds a pickup, Sam changes the fire order and Jules gives the waiting party a revised quote. A restaurant that handles this well earns a better review and a larger share of the next regional arrivals. If it falls apart, everyone should be able to explain the first missed handoff and try a different opening.
+**Check** Open A and B in the same region. A receives none of B's orders or movement. A party of four at B subtracts four from the remaining demand both read. Region C is unchanged.
 
-### What earns a place in the game
+## S02 | Clear a three-minute shift | Alpha
 
-A mechanic must change a real decision for a named player. A purchase should change how work feels, what the house can do or how it attracts demand. A strong crew can outperform a richer house. Specialists can remain employees forever. A guest can make service difficult and still leave impressed.
+Captain starts → server freezes the crew and evaluates the result at close.
 
-**Check** After the session, ask each player what they did for another station, which player helped them, and what they would change tomorrow. A high score without a shared story is an incomplete result.
+**Score** W is the number of working humans. Complete at least 3 × W human tickets in aggregate, average at least 70 quality and finish one reviewed table. Any mix of workers may deliver the count. Each job contributes its mean phase score once. Round the overall mean once.
 
-## S02 | A playable dinner rush | Demo contract
+**Result** NPC completions advance parties without padding the human total. A visiting guest wins by landing a paid challenge. With no workers the guest condition alone decides the round. Local balances and map changes persist across retries until the host exits.
 
-> As the first person online, I want to play immediately with substitutes and have friends take seats together at the next start.
+**Check** Two workers finish five and one jobs at mean 70, one review. Pass. Change only the review count to zero. Fail. Raising the rating or buying another table cannot substitute for the review.
 
-The short session runs for 180 real seconds on an isolated server. The captain chooses one of thirteen markets. Everyone picks a duty or visits as a rival. One person can start with NPCs. With several people, each confirms readiness. The captain starts one common clock. There is no persistent loan, durable loss or real account requirement in this mode.
+## S03 | Select a market and address | Alpha + career
 
-### The opening minute
+Browse country → compare regions → inspect occupied lots → commit an address.
 
-Default to Server and a furnished restaurant. Show work for my station first, identify the table and highlight rival pressure. Claim a job, read the phase, then take the controlled action while the moving marker is inside the band. A rushed answer or missed window costs quality. Three phases complete a task. The next responsible station receives the work. An automated visitor demonstrates pressure when playing alone, subject to the usual cooldown.
+**Map** Six countries have 13 playable regions. Gray land has no selectable ID. Flags and land preview a country. In practice the captain can change regions or click a vacant site before the region's first shift. Either change resets readiness. Opening locks the site for retries.
 
-### The finish line
+**Address** The district is a schematic with ten columns. Cell n maps to x = n mod 10 and y = floor(n / 10). Active restaurants reserve one cell each. A disabled or stale choice returns a conflict. Construction dimensions belong to the parcel inside that address.
 
-Complete three human tasks per working player in aggregate, average at least 70 across those tasks, and finish at least one table with a review. An all-visitor party instead tries to land a challenge against NPC staff. Show the timer, live progress, market competition and result. Let the captain end a rehearsal early. A retry creates another shift. Personal progression lasts until the host quits.
+**Check** Race two funded buyers for the same address. One gets the restaurant. The other keeps every cent and receives no debt. Restart the server. The winning restaurant has the same address.
 
-**Check** From a clean launch, finish a ticket without a wiki. Let the clock expire doing nothing and read a loss. Retry with another role. A second client must see the same close time and team result.
+## S04 | Separate workers from owners | Career
 
-## S03 | Pick a world worth fighting for | Source and target
+Worker accepts employment or confirms a property purchase → server assigns the corresponding rights.
 
-> As a new crew forming across time zones, we want to choose a home by expected opportunity, competition and costs before anyone spends a license.
+**Ownership** Only the owner can build or borrow against the new house. Employment permits working an available seat. The owner seat checks the actual titleholder. A manager's job does not confer authority to buy a building. Local rehearsal delegates a temporary owner for testing.
 
-The globe contains six countries and thirteen markets with 115 licenses and 23 seeded competitors. Click a country for its regions. Keep three things visible beside every choice. How many people want to eat, how expensive is service, and how many other doors are open? A license counts an active restaurant even between shifts. Only serving restaurants participate in the live draw.
+**State** A starter has $35,000 personal cash. Treasury, debt, upkeep and improvement receipts belong to the restaurant. Character equipment, role progression and earned cash stay personal. A player can work without ever owning a parcel.
 
-### A scouting exercise
+**Check** Have a server try to paint a floor or occupy Owner. Reject both. Pay the server for a job, buy gear and change employers. The remaining personal balance and item follow the worker.
 
-Mid-Atlantic begins with four rivals and demand 86. British Columbia starts with one rival and demand 72. At equal weight and with every seeded venue serving, a new house would expect roughly 15 of 75 guests in the first case and 33 of 67 in the second. A larger market is attractive when a skilled team can win a disproportionate share. A quieter region gives a new crew room to learn. Compare the economic index too.
+## S05 | Book a recurring crew | Build
 
-### Moving home
+Captain submits restaurant, start instant, duration, cadence, roster and preferred roles.
 
-Production should let a player scout another region without breaking employment. Travel, a signed transfer and a changed home region are distinct actions. Before accepting a transfer, show which restaurant, schedule and guest privileges will change. A restaurant keeps its land, receipts and loans in its original region.
+**Reservation** Store UTC start and end, the recurrence time zone, booking revision and seat reservations. Default to 60 real minutes. Support 120 and 240. Invite returning members first. Ten minutes before opening, offer vacancies to substitutes. Attendance is per date.
 
-**Check** Close one rival while leaving its license active. Its share leaves the current competition. Its earlier covers remain spent. No other region gains or loses guests.
+**Contention** Enforce one confirmed player per seat and no overlapping confirmed bookings per account. An acceptance checks the current revision. A declined booking keeps the employment. A canceled shift releases reservations and sends one roster update.
 
-## S04 | Choose a career or own a house | Source and target
+**Check** Invite two cooks to the last seat. Accept simultaneously. One is confirmed, one remains on standby. Repeat across a clock change. Both clients agree on the instant and show local dates.
 
-> As a career cook, I want my wages and kit to follow me while a friend takes responsibility for the building.
+## S06 | Lock roles and start service | Alpha + career
 
-A new character begins with $35,000. Buy role gear, customize the worker and find an employer. A player can stay with one house across many shifts. Accepting a job records a workplace, region and preferred duty. The source currently hires immediately. A duty is the place actually occupied tonight. A job can outlast many duties.
+Select role → ready → captain starts → open → settle → return to lobby.
 
-### Crossing into ownership
+**Roster** One Manager, Owner, Dishwasher and Chef. Two Servers, Cooks and Hosts. Two more seats are for visiting players. NPCs cover vacancies. Switching roles removes that player's ready flag. A full seat rejects the change before the original assignment is released.
 
-Only a deliberate property purchase creates an owner. Show personal cash due now, opening treasury, loan principal, plot upkeep and what the quote leaves out. Keep the owner checkbox clear when the parcel or financing changes. Working a management shift grants no right to spend capital. A player who owns a house can still be part of a working crew. Conflicting interests must be visible to the server.
+**Clock** The server sets the practice deadline to opening plus 180 seconds. Career now runs 240 real minutes at 4× game time. Scheduled bookings are a separate feature. End round scores work already completed. Starting needs the captain and every current player ready.
 
-### Recruiting in the full game
+**Check** Start with one unready player. Reject. After ready, replay start twice. All crew see one shift ID, one deadline, one set of initial parties and one set of receipts.
 
-Advertise public jobs alongside invitation-only places on a recurring roster. A manager can offer a cover shift without engaging someone permanently. Flag conflicting promises to the player. A declined invitation must never resign them from their existing team. A former worker retains gear, levels, earned money and completed history.
+## S07 | Reconnect without duplication | Build
 
-**Check** Join an employer, earn pay, visit a rival and log out. On return the employer and remaining balance are intact. A cash-poor owner cannot borrow from that worker, alter their clothes or spend their tips.
+Connection lost → protect urgent work → restore a seat or offer a vacancy.
 
-## S05 | Invite the regulars | Target
+**Lease** On heartbeat timeout, mark the duty reconnecting for 30 seconds. Freeze its current revision. A substitute may finish a time-critical phase with a new claim token. Invalidate the former token before writing the replacement. Other players keep their own jobs.
 
-> As a captain, I want to invite the same six friends next Friday and recruit only for the gaps, even when the owner is away.
+**Rejoin** Return snapshot version, remaining window, current claimant, last accepted command and settled rewards. Reclaim only work that remains uncommitted. After expiry, show open positions. Never restart a timer or refund a settled payment on reconnect.
 
-A crew record belongs to a group, with a display name, captain, delegated leads, preferred duties and recurring availability. Restaurant employment remains a separate relationship. A shift booking binds one crew and one restaurant to a start instant and a duration. A player can decline a date without leaving the crew. Show start and end in each player's local time with a date, region and countdown.
+**Check** Drop the client once before acceptance and once after commit but before acknowledgement. Retry the same command ID. The final history has one phase advance and one reward.
 
-### Invitations
+## S08 | Manager dispatch | Build
 
-A captain proposes Friday dinner with one primary and one fallback duty per invitee. Responses are invited, accepted, standby or declined. Acceptance checks overlap in real time, not the accelerated restaurant clock. The last confirmed server revision wins a contested seat. A second player sees the conflict and can accept a fallback. Invitations expire when the advertised reservation window closes.
+Manager selects an unclaimed ticket and an idle NPC from another occupied duty, then presses Assign.
 
-### Ten minutes before service
+**Tradeoff** Show task time left, travel time and vacancies at the source. One outstanding dispatch per manager. Travel consumes four seconds, the source loses that NPC for 20 seconds and dispatch has a 45-second cooldown. Reject a move that leaves the only Host seat uncovered.
 
-Offer unclaimed positions to standby players in order. The captain may fill remaining gaps with NPCs or list them publicly. At opening, everyone sees names, vacancies and the duty being substituted. A friend arriving after opening requests a safe transfer instead of teleporting the current worker out of a minigame.
+**Resolution** Reserve worker and ticket against their revisions in one transaction. Release the claim if travel fails. Keep the original deadline. Restore source coverage at t=20 even if the task ends early. An expired unfinished ticket reopens with its original lateness.
 
-**Check** Invite two cooks to one remaining station across a daylight-saving change. Both see the same instant. Exactly one reservation succeeds. Cancel the booking and verify that neither player loses their employment or an unrelated booking.
+**Check** At t=0 send a spare Host to a 12-second delivery. At t=4 eight seconds remain. A competing claim fails. At t=20 the Host returns. The next legal dispatch is t=45.
 
-## S06 | From ready check to last call | Demo and target
+## S09 | Advance a party | Alpha + career
 
-> As a shift lead, I need a shared starting signal and a clear point at which planning stops and live service begins.
+A numbered party spawns its first required activity. Completion unlocks the next role.
 
-In the rehearsal, the first player leads. The lobby assigns at most one manager, owner, chef and dishwasher, plus two servers, two cooks and two hosts. The guest seat visits from another workplace. Pick a role, confirm, then start together. Changing region invalidates the crew's confirmation. A role change invalidates that player's confirmation. The server locks every seat before starting the clock.
+**Transitions** Host arrival → Server greeting, beverages, interview and seat order → Cook heat control → Chef inspection → Server delivery, checkback, dessert and payment → Host reset. Reset creates the review. Manager, Owner and Dishwasher queues can proceed independently.
 
-### Production schedule
+**Invariant** Use party ID and expected service phase. A separately purchased challenge can add a ticket to this party without advancing its meal. A house job has no party. Never treat either as the missing required course.
 
-A booking moves through scheduled, crew call, setup, open, last call, closeout and settled. A normal booking targets 60 real minutes at four times world speed. The current persistent service lasts four real hours. The rehearsal is intentionally shorter. Never derive any of these deadlines from frame rate. The server supplies its current time and an absolute cutoff.
+**Check** Create an extra split request during arrival. Finish it first. Arrival stays open and no review exists. Finish the 12 required stages. Exactly one table review exists.
 
-### A late order
+## S10 | Score a phase | Alpha
 
-At last call the host stops taking new tables. Existing tickets keep their promised timers. A player can finish a dish, ask for relief or delegate a documented cleanup. At closeout, show unserved courses, unpaid checks and unresolved incidents before settling once. A second close message returns the original receipt.
+Claim a ticket → choose controlled or risky input for each of three ordered phases.
 
-**Check** Two people start simultaneously. There is one shift, one initial set of parties and one clock. A player's late ready packet cannot change their role after opening or create another copy of the restaurant.
+**Formula** Start at 88 controlled or 43 risky. Add attribute and room modifiers. Subtract 18 off-role, the challenge penalty and 3 per full five seconds late up to 28. Clamp to 5–100. A controlled rehearsal hit adds 8. A miss subtracts min(58, round(22 + 86 × distance outside the band)).
 
-## S07 | Work survives a disconnect | Target
+**Input** The server computes the triangle-wave marker. Periods are 2.4, 2.6 or 2.8 seconds by role. Half-width = 0.18 minus 0.025 × challenge rank. Risk skips the timing adjustment. Claim with Space, act with Space, switch tickets with Tab.
 
-> As the dishwasher with a nearly finished rack, I want to know what happens to it if my connection drops or I have to leave.
+**Check** No other modifiers, on-time hit scores 96. Same hit off-role and ten seconds late scores 72. A repeated phase index cannot advance twice.
 
-Preserve the task ID, current stage, committed inputs, ownership revision, position and original deadline. An owner of the task can offer a transfer. The receiver sees what has been done, what can still go wrong and when the next irreversible decision occurs. Accepting transfers control atomically. Until then the original player remains responsible.
+## S11 | Purchase a rival challenge | Alpha + career
 
-### Loss of connection
+Visiting player targets an untouched task or requests extra work before the party departs.
 
-Mark the station as reconnecting when its heartbeat goes stale. A substitute immediately handles imminent irreversible work. Hold the returning player's preferred slot briefly, with a proposed 30-second grace period. If a replacement is mid-action, return the player at the next safe boundary. A grace timer cannot pause food quality or the guest's patience.
+**Price** Allergy $5, preference $8, split $12, pace $18, tasting $25. Light, Focused and Expert multiply by 1, 1.6 and 2.4. Round to the nearest $0.50. Show the final charge before submission. Debit the visitor's wallet only.
 
-### Worked example
+**Limits** Same region, different employer. Reject self-targeting, stacked modifiers, started tasks and insufficient funds. Limit two requests per visit, three per party and eight per shift. Cooldown is 45 seconds. Apply S33 before charging.
 
-A rack was loaded, one cycle was paid for, and inspection had not started. The NPC finishes the cycle. The returning player sees a pending inspection with the same rack number. If a late packet tries to start the cycle again, show the newer stage. Never debit twice. Log which player or substitute inspected it and which station received the clean plates.
+**Check** Two simultaneous focused split requests target one fresh task. At most one succeeds and costs $19. A refused or repeated request cannot add another modifier.
 
-**Check** Disconnect before commitment, after payment and during acknowledgement. Exactly one actor controls the next step. Item totals and the ledger agree after every reconnect. Active work cannot become permanently unclaimable.
+## S12 | Resolve defense | Alpha + career
 
-## S08 | Read the room together | Source and target
+Last phase commits → compare execution against the purchased intensity.
 
-> As a cook under pressure, I need to see what the server promised and whether a delay will strand the rest of a table.
+**Win** Require every action controlled and average score of at least 72, 76 or 80 for Light, Focused or Expert. If defended, credit $1.50 and 10 XP, $3.25 and 22 XP, or $5.50 and 36 XP respectively. Add 1, 1 or 2 evidence points. Present both the charge and result.
 
-Show the worker's own active task first, then time-critical party work and recovery. Keep preventive jobs available during quiet stretches. Off-role help is explicit and currently costs 18 points. An NPC covers a role with no human operator. When a human owns that role, the current simulation leaves its work to the human even if a second seat is empty.
+**Loss** A risky action loses the defense even if the score clears the threshold. Record pressure landed. A purchased but unfinished challenge is unresolved. A visitor's success does not automatically fail the entire opposing service.
 
-### The crew view
+**Check** Three controlled scores of 75, 76 and 77 beat Focused. Change one to risky while holding the average constant. No defender bonus. Replaying settlement changes neither wallet.
 
-Crew & guests lists regular teammates and on-duty names separately. Confirm the restaurant, remaining regional guests, arrivals already received and current percentage draw. A full venue can have strong appeal but receive no new tables until it has room. Each number needs a time window and a unit.
+## S13 | Convert performance into demand | Alpha + career
 
-### A call for help
+Party completes → create evidence by task → write one review → update house rating.
 
-Production adds a short, contextual message on the ticket. A chef requests hands for plates about to cool. A server sees the destination, accepts and receives the route. Everyone else sees who accepted. Escalating to the manager preserves the original deadline. Provide quick pings and text cues for people playing without voice chat. A high-priority alert expires once the guest is served.
+**Evidence** Each ticket adds clamp(round((quality − 60) / 5), −8, 8) to its review dimension. Ten evidence points move a dimension by one. Start with furniture-informed baselines. Bound scores, average food, service, cleanliness, value and ambience, then round to tenths.
 
-**Check** Two colleagues click the same request. Only one becomes responsible. A substitute leaving the slot cannot steal it back. The task panel keeps its selection and position as party snapshots arrive.
+**Feedback** New review rating = round((20 × old + review) / 21, 2). Public draw blends 72% of that rating with 28% room rating. A room purchase affects future draw without rewriting review history.
 
-## S09 | One table from door to reset | Source and target
+**Check** Quality 85 adds 5 points. A 3.6 food baseline becomes 4.1. A review of 4.2 moves 3.50 to 3.53. An unrelated party's evidence stays fixed.
 
-> As the host, I want to recognize a returning table as the same group I seated, even after another player has taken over the section.
+## S14 | Allocate finite arrivals | Alpha + career
 
-A party has an identity, size, occasion, preferences, patience and satisfaction. NPCs consume regional demand when admitted. Visitors bring a distinct player identity and personal budget. Both enter the same hospitality process. Display a persistent table reference on the door list, order, pass, guest panel and bill.
+Every eight seconds, select a restaurant and assign a party from its regional pool.
 
-### The twelve steps in the current service
+**Budget** Every aligned five minutes, B = 24 + floor(0.6 × base demand). Count people at arrival. Opening can spend up to five from the same pool. Paid player visits consume zero. Departure, closing and reopening never refund arrivals.
 
-The host handles arrival. The server greets, discovers drinks, interviews for preferences and confirms the seat order. The cook controls heat. The chef inspects the plate. The server matches the delivery to a seat, checks back, reads dessert interest and handles payment. The host resets the table. Dishwasher, manager and owner queues run in parallel.
+**Selection** Weight = max(0.01, rating² × (0.5 + sanitation / 200) × plot attraction × (1 + 0.025 × access bonus)). Normalize across open houses. Among houses with fewer than eight parties, maximize (used + 3) × share fraction − covers. Clamp party size to remaining.
 
-### A real table in production
+**Check** Demand 86 yields 75. With 73 spent, a five-person draw admits two. Restart during that window and get zero. With equal surroundings, ratings 4 and 3 split the weights 16 to 9.
 
-Tie the party to a valid seating group, not a random table label. A dirty table retains its reservation through reset. A dropped plate requests a replacement from the pit and creates a new pickup for the missing seat only. A paid side request can add evidence but cannot jump the main order forward. Each transition has one predecessor and exactly one next owner.
+## S15 | Lose, retry or close | Alpha + career
 
-**Check** Add a complex split request during greeting. Complete that extra challenge. The original order still needs drinks, food and payment. Reset produces a single review and releases one table.
+Deadline or captain stop → freeze state, settle and show missed thresholds.
 
-## S10 | Timing, accuracy and pressure | Demo contract
+**Retry** Report missing tickets, quality, review count and rival outcome independently. Return everyone unready to the same region. Carry cash, addresses, previous rival wins and regional receipts. No replay of paid commands. Practice resets when the host closes.
 
-> As a new player, I want my first mistake to tell me how to play better. As a specialist, I want a reason to keep practicing.
+**Failure** An idle NPC restaurant may fail below −$2,500 cash, rating 2.1 or sanitation 18. Release its address. A failed venue keeps historical receipts. Build player insolvency as a separate warning and restructure flow before any forced liquidation.
 
-Read the current instruction, claim the card and watch the marker sweep. The marked band identifies the best moment for the controlled action. The server measures arrival against the active phase. The marker resets after a committed phase. When pressure narrows the band the player must still have a readable opportunity. A risky response has lower baseline quality and can cause an incident.
+**Check** Lose with 99 quality and one completed job. The report must show the count and review deficit. Retry in another market and return. The first market's spent arrivals are unchanged.
 
-### Scoring a three-stage job
+## S16 | Close the ledger | Alpha + career
 
-The current controlled baseline is 88 and the risky baseline is 43. Attributes, furnishings, timing, lateness, off-role assistance and the guest modifier then affect quality. Bound each stage to 5 through 100. Average the three scores for the ticket. Show the result immediately. The server owns the window and rejects an action from the wrong phase.
+Close one shift once, in one transaction with its opponent result.
 
-### Beyond the rehearsal
+**Settlement** Revenue depends on departed covers, demand, task quality and furniture. Costs include $620 base, per-cover costs, unresolved work, upkeep, maintenance reserves, displays and land. Pay min($250, debt, positive funds remaining). Keep personal rewards separate.
 
-Use the station pages to replace the shared timing exercise with decisions native to each role. Seat memory should test recall, a dish rack should test arrangement and a manager should weigh two real promises. Carry the same ticket, evidence and recovery rules through the replacement. Never discard the rest of the room when opening a minigame.
+**Audit** Store ledger category, amount in cents, house and shift ID. Close releases duty seats and marks presences left. A closed record cannot cause another settlement. A skipped or rolled-back write must not grant a rival win.
 
-**Check** Try a centered action, a miss and the risky choice under identical conditions. The result explains the difference. A repeated snapshot cannot move the marker backwards. A duplicate action cannot pay twice.
+**Check** With $190 available after operations and $400 owed, take $190 once. Principal is now $210. Retry close. No further payment, wear or win occurs.
 
-## S11 | A rival at the table | Source and demo
+## S17 | Create and equip a character | Alpha + career
 
-> As an off-duty employee, I want to put my earnings on the line and test another crew. As their server, I need a fair chance to turn that visit into our best review.
+Preview a build, customize appearance, buy equipment, assign a role slot and save.
 
-A visitor needs active employment in the target region. Guests cannot work the rival's service queue or challenge their own workplace. They select an untouched task for their party or request an additional service. A valid request immediately spends personal funds. The visiting crew should see who is visiting, what changed, the time remaining and how to overcome it.
+**Data** Two builds, 20 numbered faces, 14 skin tones, 20 haircuts plus shaved, two independent hair dyes and two clothing colors. Use 150% head scale. Persist item IDs separately from appearance. Validate the character's level, role, ownership and slot before equipping.
 
-### The five requests
+**Presentation** Change the visible garment or held prop for equipped gear. Keep both hands and hair independent of facial geometry. The creator and slots are available. Complete the physical interaction animations per item as build work.
 
-Offer allergy protocol for $5, off-menu preference for $8, complex split for $12, accelerated pacing for $18 or a guided tasting for $25. Light charges the listed amount, Focused costs 1.6 times as much and Expert costs 2.4 times as much. Round to the nearest $0.50. Difficulty changes timing, precision, memory, handoffs or interruptions. Keep the choice legible before taking money.
+**Check** Buy a $9 pen with $35,000. Balance is $34,991. Reload the character. Changing shirt colors neither buys another pen nor transfers the original to another worker.
 
-### Protect both sides
+## S18 | Award skill and personal income | Alpha + career
 
-Allow two requests per visit, three per party and eight per shift under the current counters. Enforce a 45-second cooldown. Reject stacking, already-started work, stale targets and insufficient funds without a charge. Challenge revenue is a personal expense in the alpha. A full menu bill and tips are future work.
+Complete a claimed job → apply its role's reward once.
 
-**Check** Two requests race for one untouched minigame. Only one modifier and payment survive. The staff see a named challenge and a response. Paying never changes the restaurant's rating directly.
+**Calculation** XP = max(8, round(quality / 4)) plus defense XP. Gross pay in cents = 150 + round(3 × quality) plus defense bonus. Apply the equipped role kit's replacement costs. Each new employee starts with five skill points. Check prerequisites before spending them.
 
-## S12 | Win back a difficult guest | Source and target
+**Build** New skill nodes should change a decision, such as exposing a second forecast or showing a tray's imbalance earlier. Keep score and ownership checks on the server. Never allow a passive to finish another player's phase.
 
-> As a server, I want excellent execution on an expert request to earn greater recognition than an uneventful ticket.
+**Check** At quality 80 without defense, expect 20 XP and $3.90 gross. With only $0.09 in upkeep, expect $3.81 net. Re-delivering the command must not award either twice.
 
-A visiting cook requests a focused allergy protocol for $8. This is a game interaction with a precision modifier. Display the affected party, origin restaurant and actions needed to confirm each stage. Controlled actions reduce pressure. Doing work outside the owning duty can compound the difficulty. The visitor can observe the outcome but cannot dictate the score.
+## S19 | Generate property offers | Career
 
-### What the defender earns
+Select area, inspect three persistent offers, then choose a site on the regional board.
 
-The current score targets are 72 for Light, 76 for Focused and 80 for Expert. The resolver also checks execution. On a successful defense, award the responsible player an additional $1.50 and 10 XP, $3.25 and 22 XP, or $5.50 and 36 XP. Add one positive review evidence point for the first two levels and two for Expert. A miss leaves the actual service result in the record.
+**Seed** Generate nine offers from character, area and index. City favors Form on smaller lots, Suburbs favor access, Rural favors inexpensive space with more clearing. Index selects vacant, shell or furnished. Reopening the screen cannot roll a cheaper set.
 
-### A useful loss
+**Quote** Return dimensions, Form, Function, price, upkeep, starting shell, marked spaces and individually priced obstacles. Plot type controls the build area. The shared map address controls proximity to competitors. Store the purchased specification.
 
-Show the stage at which the rush became expensive. A hurried handoff might call for a repeat check, a smaller station load or a different player on the pass next time. The long-term rivalry report should display the challenge cost and consequence next to the recovery, without publishing the worker's cash balance.
+**Check** Two calls for one character produce identical offers. Buying a vacant parcel cannot supply furniture from the furnished offer. Paying to clear one tree frees only that footprint.
 
-**Check** Resolve the same request twice on isolated fixtures. The stronger crew can earn a better review than if unchallenged. An abandoned party cannot repeatedly award a challenge payout.
+## S20 | Acquire a site atomically | Career
 
-## S13 | Reviews become demand | Source
+Confirm owner role, region, address, plot ID and financing. The server recalculates the amount due.
 
-> As the crew, we want to trace a change in public standing back to specific orders and to the room we operate in.
+**Transaction** Check one active ownership, free address, license capacity, funds and consent. Cash pays full price. Finance pays ceil(price in cents / 5) and records the balance as principal. Only after all checks commit the address, title, wallet debit, $8,000 treasury and plot.
 
-At departure, begin with furniture-informed baselines for food, service, cleanliness, value and ambience. Add the evidence for this party by dimension. A scored task contributes the rounded difference from 60 divided by five, bounded to minus eight through plus eight. Ten evidence points move a dimension by one point. A successful challenge defense adds its own documented evidence.
+**Failure** A stale plot or occupied address cancels all writes. Quoting another location or changing financing clears consent. Use S16 at close. No interest accrues in this version.
 
-### A worked review
+**Check** Financing $15,000 costs $3,000 now and leaves $12,000 debt. A 64-cell shell and a $195 tree leave $6,653 in operating cash. The driver's personal cash is unchanged by construction.
 
-A cook scores 85. That adds five evidence points to food. A server scores 40 and contributes minus four to service. Before caps, a 3.6 baseline becomes 4.1 for food and 3.2 for service. If the remaining three dimensions are 3.6, the rounded mean is 3.6. Keep each dimension between one and five. Show the crew which station changed the result, including successful recoveries.
+## S21 | Expand the footprint | Career
 
-### Reputation takes time
+Choose an edge and extension size → preview cost, shared door and blocked cells → build.
 
-Apply the new review once. Multiply the previous review rating by 20, add the new review, divide by 21 and round to hundredths. Public standing blends 72% of this rolling rating with 28% of the current room rating. A 4.0 record and 3.5 room yield 3.86, displayed as 3.9. Both service and investment affect tomorrow's competition.
+**Rules** Half-meter cells cost $18 each for the shell. The current builder grows south or east from the initial footprint. Add a connector with a walkable cell on both sides. Check boundaries, marked parking, obstacles, existing furniture and doors before withdrawing funds.
 
-**Check** Replay a reset packet. The party still produces one review and one reputation update. Identical rooms with consistently different service histories diverge in the next draw.
+**Build** For free-form room modules, flood-fill traversable cells from the entrance through all new connectors. Require every service socket and paid seat to be reachable. Reject the entire edit on disconnection. Mark the first unreachable destination.
 
-## S14 | Dividing a finite crowd | Source
+**Check** An 8 × 8 opening costs $1,152. Place a parking marking across the proposed wing. Reject. Remove it and rebuild. Verify the new shared edge is traversable.
 
-> As the owner of a small dining room, I want to know how much trade better service can take from a larger rival.
+## S22 | Reserve sockets and place objects | Career + build
 
-Divide real time into five-minute windows aligned across a region. Each starts with 24 guests plus the floor of 0.6 times regional demand. Count people rather than tables. A party of five uses five units at arrival. Count all NPC arrival receipts, including departed groups and closed shifts. Player visits sit outside this budget.
+Drag free furniture by its footprint or click a compatible socket to swap its attachment.
 
-### Choosing the next house
+**Placement** Resolve rotation before collision tests. A socket is identified by parent object and slot. An occupied socket offers a swap. A car space can accept one front stop. Another marking must have a distinct ID. Loose objects cannot use attachment-only definitions.
 
-Square the blended rating. Multiply by 0.5 plus sanitation divided by 200, then by the plot attraction factor and the plot access factor. Divide each house's weight by the sum across open restaurants. Every eight seconds choose the eligible house furthest below its target, using total arrivals plus three as the next expected total. Send one to five people, clipped to the remaining population. A house with eight active parties waits.
+**Build** Reserve chair, approach cell and seat independently. On sit, align the pelvis to the seat anchor and hands to the table. On exit release the claim after the character clears the chair. Swapping a reserved chair waits for departure.
 
-### An example under pressure
+**Check** Two clients request the same attachment. Return one successful purchase. Rotate the parent through four orientations and preserve the stop's position relative to the front.
 
-Two equally clean, equally equipped sites have blended ratings four and three. The draw is 16 to 9, about 64% to 36%. Either can get a short burst because families stay together. A new opening can take up to five initial guests from the same remaining budget. Reopening with existing arrivals gives no extra opening tables.
+## S23 | Price Form, Function and Upkeep | Career + build
 
-**Check** Exhaust the final two people with a proposed party of five. Admit two. Restart the service object, close both doors and reopen them. The same region must remain empty until the next window.
+Select an item → compare effects, charge unit and net gain before buying.
 
-## S15 | When a shift goes wrong | Demo and target
+**Interpretation** Form and Function range from 0 to 10. A site gains 6% arrival factor per Form point above 5. Each Function point above 5 adds 2.5% to the access factor and removes 7.5% from wear. Vehicles and floors use their own mappings. Upkeep states its unit.
 
-> As a crew on the edge of losing, we need a visible recovery path before the game tells us we failed.
+**Content** Show tier, style, purchase price and charge per task, trip or shift. Two silhouettes per tier give six variants in a supplier family. A preview-only family must never gain an invisible bonus. Balance using expected cost over the next ten uses.
 
-Keep the team targets in sight during rehearsal. A player who finishes one excellent task while every table waits has a reason to change priorities. A strong cook can help another role at a cost, sacrifice a small personal reward or protect a higher-value check. The shift is judged as a team. The personal line identifies each worker's contribution.
+**Check** Compare sites at (5,5) and (7,8). The second multiplies weight by 1.12 × 1.075 = 1.204 and uses a 0.775 wear multiplier, other inputs fixed.
 
-### Failure has a timescale
+## S24 | Choose floors under a budget | Career + build
 
-A bad action lowers a phase score. A late ticket costs patience. A spill can consume a nearby worker's attention and reduce sanitation. A poor table leaves weaker evidence. A failed night costs operating cash. Repeated losses can eventually end a restaurant. Keep those transitions distinct so a single missed click cannot erase months of progress.
+Paint a region of the lot. Quote unique cells, check treasury and apply the chosen surface once per cell.
 
-### What to do during a collapse
+**Live cost** Twelve sealed concrete cells cost $144, quarry tile $264 and rubber $432. An allowance of $500 leaves $356, $236 or $68. Furniture costs and surface costs are separate. Report the affected cell count before confirming.
 
-The production manager can pause seating and offer a shorter menu. The chef can cancel an unstarted course, the server can explain a delay and the host can revise the queue. Display the time and expected cost of recovery. If the party walks, preserve the failed promise and its cause. An expired task cannot be farmed for a completion reward.
+**Build experiment** Apply movement only while a path crosses the material. Compare a proposed 5% wet slowdown on tile against 15% on concrete. Test a 10% reduction in standing fatigue on rubber. Track time per cell and exposure separately.
 
-**Check** Attempt a perfect night, an idle loss and a late recovery. The result names the missed target. Repeating a failed rehearsal keeps the group together and never spends a real character's wallet.
+**Check** An otherwise ten-second wet crossing takes 10.5 or 11.5 seconds using those duration multipliers. Leaving the surface resets the modifier. Repainting an unrelated room cannot alter the route.
 
-## S16 | Settle once, try again | Source and target
+## S25 | Allocate parking and frontage | Career
 
-> As the owner, I need a receipt that explains why a busy service lost money. As an employee, I want to know whether my next shift still exists.
+Reserve land for a bay, assign a vehicle and attach a compatible fitting.
 
-Use departed covers and completed job quality to calculate shift revenue. Include local demand and the room's revenue modifier. Charge operating costs using covers, the local cost index and supply pressure. Add outstanding incident costs, maintenance, cleaning, repair reserve, display upkeep, land and the permitted principal payment. Keep personal tool costs in the worker's own transaction history.
+**Conflict** Each bay competes with construction for the same cells. A parked car cannot be assigned a second space or a second concurrent trip. An owner can trade a future extension for added delivery capacity. Remove linked fittings before deleting the parent.
 
-### A useful debrief
+**Effects** A parked personal display contributes Form percentage points to other delivery offers. Dispatching that car removes its display availability. Lock origin, driver, route and payout terms when dispatch is accepted.
 
-The rehearsal reports completed human jobs, average quality, reviewed tables, rival outcomes and the change to personal cash. Keep measured results separate from targets. Let the captain return everyone to the lobby. A fresh service has fresh orders and duty claims. Changing the lineup should be quick. Starting another shift must not create another regional population.
+**Check** Try to dispatch two orders with one car. Only one leaves. Inspect the free bay during transit and the restored availability after return. Replaying return yields no second payout.
 
-### Business failure
+## S26 | Trade speed for capacity | Career
 
-The current failure check can retire an inactive house between shifts below minus $2,500 treasury, 2.1 rating or 18 sanitation. Production must issue warnings, offer a restructuring decision and show outstanding debt before liquidation. Preserve employee identity, specialist experience, owned kit and history. A failed restaurant keeps its historic ID. A replacement gets a different one.
+Choose a personal car or business vehicle and a route. Require the route's minimum Function.
 
-**Check** Close a shift twice. Revenue, wear, cleanup and debt settlement occur once. A replacement cannot receive the former house's reviews, committed stock, loan balance or booked employees through ID reuse.
+**Offers** Neighborhood 1 / $27 / 120s, office 4 / $62 / 210s, wedding 7 / $145 / 360s, desserts 10 / $194 / 450s. These are fixed offers. Deduct per-trip upkeep from the correct owner. A future transport job should reserve actual prepared stock.
 
-## S17 | Build a recognizable worker | Source and target
+**Decision** A base Vesper has Form 7, Function 2 and $9.20 trip cost. A base catering van has Form 2, Function 7 and $4.85 trip cost. The sports car qualifies for neighborhood deliveries. The van can take three of the four jobs.
 
-> As a regular guest, I want to recognize my favorite host across shifts. As that host, I want to change my jacket without losing my identity.
+**Check** With no bonus, a Vesper lunch takes 114 seconds. The house gets $8.10. The driver clears $9.70. Reject a wedding before changing either balance or starting a timer.
 
-Offer two builds, twenty numbered faces, fourteen skin tones, twenty haircuts and a shaved option. Keep one hair menu. Set primary and secondary hair colors independently from the two clothing colors. Use the fixed 150% head proportion in the creator and the restaurant. Preserve the face in profile, across four camera turns and at gameplay distance.
+## S27 | Transfer a physical order | Build
 
-### Buying a look
+Player picks up an inspected plate, chooses a route and transfers it to a seat.
 
-A new worker starts with $35,000. A $9 pen leaves $34,991. The role shop filters compatible slots and level requirements. An appearance save cannot grant paid gear. Clients can preview equipment, but only the server's active loadout appears on shift. An apron or tool should be replaceable separately. Selection belongs to the character even when a shift ends.
+**State** Plate records party, seat, order revision, temperature budget, location and current carrier. One hand can reserve one tray. One tray holds three standard plates. Pickup requires reach and a free slot. Each second in transit spends one second of the plate's budget.
 
-### Fit and motion
+**Recovery** Passing between workers reserves the recipient's free slot before releasing the sender's claim. A disconnected carrier drops to the last valid surface. Stale revision returns to the pass. Wrong seat costs 10 service points and keeps the plate pending.
 
-The Fine contour character is a replaceable fitting rig. Preserve the painted details, UVs, appearance IDs and attachment contracts. Test walking, reaching, bending, carrying a tray and sitting. A held prop has a grip and working end. Keep the palm contact pinned while the rest of the body moves. Record exceptions for simultaneous accessories and transitions.
+**Check** Send a tray transfer twice while the guest changes seats. Exactly one carrier owns each plate. An old seat cannot complete delivery. Resolve the current seat once.
 
-**Check** Equip, change duties and reconnect. Compare colors, face, clothing and the active role tool on two clients. A figure in a narrow aisle must keep its feet grounded through a turn.
+## S28 | Route around incidents | Alpha + build
 
-## S18 | Levels that reward craft | Source and target
+A risky action can create incident work. Claim cleanup or delegate while more jobs arrive.
 
-> As a dishwasher who plays three evenings a week, I want advanced work in the pit to be as desirable as moving into management.
+**Current** Sanitation affects the regional draw. A cleaning purchase costs $2 per pass and caps at 100. Incident work runs concurrently with table jobs. Completing an unrelated ticket cannot clear an incident.
 
-Keep independent progress for seven roles. Each role has 28 skills across fundamentals and branches. Cross-training should open relief options. The current off-role cost preserves the value of the designated operator. A specialist gains better information, an alternative recovery or a more demanding capability. Avoid an automatic win on the hardest checks.
+**Build** Mark the affected cells blocked for routing. A temporary warning diverts traffic for 20 seconds. Complete coverage of 90% of the affected cells to reopen. A mop covers adjacent wet cells. A sponge treats one surface. A vacuum applies only to dry debris.
 
-### Two paths through the same job
+**Check** Block one of two paths. Reroute a loaded worker. At 89% coverage keep the block. At 90% clear only that incident. Confirm the other affected zone stays blocked.
 
-A forecasting specialist sees that four plates will soon be needed at the pass. A technical specialist can fit the same four plates into an awkward rack and identify one requiring a second pass. One choice prevents a shortage. The other recovers from it. A new worker must still be able to do the core sequence with starter tools.
+## S29 | Replicate a shared world | Build
 
-### Economy of progress
+Client subscribes to a region. Joining a shift creates a second, restricted subscription.
 
-The source awards at least eight role XP on task completion. It adds the same earned XP to character progress. Track the duty that owned the work and who performed it. Preview proposed modifier effects separately from live benefits. Tune using median handoff delay and recovery success by role, rather than only the number of claims.
+**Public events** Send restaurant ID, address, owner type, public rating, serving status and monotonically increasing region version. Fetch a snapshot on a version gap. Group deltas by region. Keep personal cash, contracts, ticket inputs and inventory outside public records.
 
-**Check** Reset an isolated shift, switch role and return to the first station. The original branch and paid gear survive. A retried reward request cannot duplicate levels, unlock points or wages.
+**Private events** Authenticate the account, verify membership, command ID, shift ID and expected revision. Persist the transition and its receipt together. Deliver movement and task updates only to occupants. The world process owns capacity regardless of which service process hosts a match.
 
-## S19 | Price the parcel before the kitchen | Source
+**Check** A map-only client sees an address change, a rating change and no guest names. Drop one update and reconnect. Its map matches a fresh snapshot. Sending an old shift action changes nothing.
 
-> As a prospective owner, I want to see the cost of opening and the space I can really use before I sign.
+## S30 | Reduce interface load | Alpha + build
 
-Start with City, Suburbs or Rural. Each shows vacant land, an empty shell and a furnished site. The nine offers use a repeatable character-specific seed. Dimensions use half-metre cells. A diagram shows the building, marked parking and every obstruction. The server stores the purchased plot. Reopening the picker cannot reroll prices.
+Show one current decision per view. Keep optional detail reachable without losing a pending selection.
 
-### Different reasons to buy
+**Market** Colored land means available. Gray means unavailable. A flag offers the same destination as a land hit. A regional board distinguishes player houses, active NPCs, remaining rivals and available addresses. Names and marker shapes provide a second cue beyond hue.
 
-City favors attraction at a higher price and upkeep. Suburbs favor access and protection from wear. Rural offers the most land, less built-in draw and more clearing. Form adds six percent to the attraction factor per point above five. Function adds one initial satisfaction point and 2.5 percent to the access factor per point above five. It reduces the furniture wear multiplier by 7.5 percent per point. Values below five reverse those effects.
+**Service** Keep current role, clock, count, quality and review status visible. Highlight the active ticket. Expose the next legal action and cost. Expand the roster and rival details only on request. Keep help separate from the main control labels.
 
-### Keep a tree or cut it down
+**Check** Select all 13 regions using only labels. Rotate the opposite hemisphere forward. Hidden markers must not receive input. Click inactive land and keep region and crew state unchanged.
 
-Debris costs $45 to $95 to clear, trees $160 to $210 and rocks $225 to $275. An obstacle occupies space until individually paid for. Land prices discount part of the burden. A vacant site guarantees space for the smallest first room. Decorative benefits for retained trees are a future balance experiment.
+## S31 | Ship by observable outcomes | Build sequence
 
-**Check** Compare successive logins, two characters and a fake client price. The original character sees stable offers, the second cannot reuse an ID and the server always charges its own quote.
+Test the world and the service independently. Keep the session protocol stable if the client engine changes.
 
-## S20 | Sign for the risk | Source and target
+**Next playable work** First deliver the Manager dispatch in S08 with two competing claims. Then build the tray transfer in S27 and spill routing in S28 on one table. Add reconnect leases before scheduled groups. Replace the common timing interaction one activity at a time.
 
-> As the owner, I want a small down payment to leave me room to operate, with a visible long-term consequence.
+**Exit gates** Measure role wait time, off-role help, failed claims, completed tables, opponent clears, receipts per close and elapsed time to requeue. Report by region, player count and duty. Reproduce complaints with command IDs and content revision.
 
-Pay the full purchase price or finance 80%. Round the 20% deposit up to a whole cent. The character pays now. The business begins with an $8,000 treasury. Record the principal against this property. Show it beside available cash in the studio. Loans are interest-free in this alpha. Borrow or repay in $1,000 steps up to a $50,000 balance. The last payment can be smaller.
+**Check** Run a full shift, a zero-input loss, a replay, an occupied-address purchase and a rival challenge. Block a release on duplicate rewards, leaked private state, a stuck required phase or a negative guest pool.
 
-### A first-night calculation
+## S32 | Select nearby NPC opponents | Alpha + career
 
-A $15,000 property costs $3,000 today under financing and leaves $12,000 due. An 8 by 8 cell shell costs $1,152 from treasury. Removing a $195 tree leaves $6,653 before furniture. At close, take up to $250 from available funds after normal operating costs, bounded by outstanding principal. A bad shift with no available funds collects zero.
+A new house enters a district. Rank NPCs by street distance from its address.
 
-### Planning the longer game
+**World size** Seed 130 NPC restaurants in 650 addresses across 13 regions. Each starts with 7–14 NPCs. Distance is absolute column difference plus absolute row difference. Sort by distance, then cell number. Put beaten IDs after unbeaten ones. The first three form the nearby group.
 
-Before adding interest or collateral, record the number of shifts to reach positive cash flow by district. A player should understand why cheap land can require more working capital. A failed house must have an explicit debt settlement before ownership can become a repeatable source of free opening grants.
+**Simulation** Practice opens the group and the crew's house. Career keeps three baseline NPC employers per region and opens additional neighbors for a player shift. Existing shifts are reused. All share one finite pool. A closed license is visible but draws no guests.
 
-**Check** Try clearing a tree with zero treasury. Neither money nor the obstruction changes. A worker attempts to draw credit and is refused. Replaying the same settled shift makes no second installment.
+**Check** Preview A1 in a fresh Mid-Atlantic. Expect B1, B3 and D2. Switch to J7. Expect I6, G7 and I4. In a tie between B1 and A2, choose B1 first. Beat B1 and put it after all unbeaten opponents.
 
-## S21 | Fit a restaurant to the lot | Source and target
+## S33 | Beat rivals before open PvP | Alpha + career
 
-> As an owner, I want to choose between more seats and a useful parking space by dragging real objects on the same property.
+Opening commits one target ID and quality requirement. Closing may award one distinct win for this house.
 
-The studio starts in an isometric view. Use a blue anchor to build a first room or extend east or south. Mint anchors are empty. Gold arrows replace an existing fitting. A red cross offers a clearing quote. Show the object under the pointer before opening the radial choice. Rotation, zoom and camera reset preserve the selected parcel.
+**Requirements** Beat the first rival at quality 70, second at 75, third at 80 and later rivals at 85. Require one reviewed party plus three human tickets per worker in practice or three total in career. A normal practice pass at 72 does not clear an opponent asking for 75.
 
-### A measurable trade
+**Protection** Until three distinct wins, a player-owned career venue cannot initiate or receive paid challenges. Ordinary visits and regional competition continue. NPC houses are eligible. A private practice crew may deliberately seat a rival guest from the first round.
 
-A four-metre square first room uses 64 half-metre cells at $18 each. Grow by a strip of cells. A connector needs a clear cell on each side. A former exterior service door moves to the new perimeter where valid. Reject an addition that hits an obstacle, marked bay, loose prop or boundary. No debit occurs when the placement fails.
+**Check** Lose to the same target twice and get no credit. Win three times against three different IDs. Only then allow paid pressure between eligible houses. A failed purchase spends zero.
 
-### Moving furniture
+## S34 | Scale the map independently | Build
 
-Drag an existing indoor item on the floor grid. Drag a waiting bench, lamp or umbrella from the outdoor tray to a quarter-metre position. Rotate in quarter turns. Show the proposed footprint before release. Keep the original placement until the server accepts. The current first shell starts in the northwest. Freely translated modules and arbitrary shared edges belong to the next building pass.
+Open a new region when placement pressure rises. Keep the same per-shift seat limits and server scoring.
 
-**Check** Try every camera orientation, then build a wing beside a full bay. Remove the blocker and retry. The two protected cells stay clear after saving, reconnecting and placing new furniture.
+**Sizing exercise** At 20% seeding, a 50-address board starts with ten NPCs and 40 free plots. Twenty active houses could host up to 200 working players in twenty independent instances. Validate throughput separately under load.
 
-## S22 | Seats, sockets and paths | Source and target
+**Test plan** Simulate 1,000 map viewers, 20 concurrent shifts and 100 competing purchases of one address. Measure p95 time to publish a placement, per-shift tick duration and snapshot bytes. Initial targets are two seconds for maps and under 100 ms per 10 Hz service tick.
 
-> As a server, I want my route to a table to stay usable after the owner changes the room. As an owner, I want to see which changes will block service.
-
-Treat each repeated piece as an instance with its own identity, position, condition and optional fittings. The catalog describes the definition. The layout describes the thing installed. A new style can reuse a footprint if its interaction clearances match. Check the height of the actual top before snapping a candle to it.
-
-### A fitting has one parent
-
-The Oak Four-Top and Walnut Four-Top accept one of 24 tabletop options. Select an occupied anchor to swap. Show the installed item and full replacement cost. A stale selection fails if another edit wins. The child follows the table through movement and disappears when the parent leaves. A tall centerpiece must not obscure the guest's face or block a tray contact.
-
-### A seat is a reservation
-
-Production needs a walkable approach, facing vector, seat height, sitting pose, clear exit and return-to-idle path. Reserve a place before approaching. Cancel the reservation if the path is lost. A table with four modeled seats and only three accessible approaches cannot accept a party of four.
-
-**Check** Rotate a furnished four-top through four turns. Verify the fitting stays on its surface and the protected door stays accessible. Interrupt a seated transition and verify the next party can claim the released seat.
-
-## S23 | Form, Function and Upkeep | Source and target
-
-> As a buyer, I want to know whether this purchase draws guests, makes work easier or saves money over several shifts.
-
-Form summarizes appearance or appeal. Function summarizes practical capacity. Higher is better on both zero-to-ten scales. Upkeep is money with a time or use unit. A pen consumes value per task, a display car costs money per shift and a delivery car costs money per trip. Never add scores from different categories as if they were interchangeable.
-
-### A useful comparison
-
-Show a patchwork starter with obvious repairs, a dependable service piece and an extravagant signature design. Offer two silhouettes in each band. The affordable piece may still be right for a secondary route. The most decorative option can cost too much to maintain. Use role-specific detail on inspection to explain the advantage without crowding the shop.
-
-### Paying for use
-
-The $9 click pen spreads its cost over 100 completed tasks. Record nine cents against the task reward. Keep the equipped pen in place for the next job. A legacy furnishing without authored upkeep uses 0.4% of its purchase price per shift. Cleaning and repairs have separate accounting. Diminishing returns limit the benefit of repeating the same décor.
-
-**Check** Compare one item from each unit type. Its card, purchase receipt and end-of-use ledger agree on amount and unit. An unavailable preview cannot debit either wallet.
-
-## S24 | Twelve floors, different shifts | Source and proposal
-
-> As a cook who spends most of the night on one strip of floor, I want the owner to understand why the nicest material in the dining room can be a poor choice beside the line.
-
-The live catalog assigns cost, sanitation and ambience. Form summarizes ambience. Function summarizes sanitation. Price a distinct cell once per paint request. Repainting a single tile must not accidentally bill for an entire drag rectangle twice. The existing floor plan supports room tags and editable edges.
-
-### The $500 renovation
-
-Twelve concrete cells cost $144. Quarry tile costs $264. Rubber costs $432. Concrete preserves cash. Quarry tile serves wet traffic well in the proposed tuning. Rubber could reduce fatigue for a cook who stands at a station. A front room can spend more on walnut and accept the upkeep burden. Distinguish the current sanitation and ambience effects from experimental movement and fatigue.
-
-### What to measure first
-
-Before turning on the experiment, count time standing on a surface, walking distance by role, guest route distance and spills. Apply a sample only to the tile under the actor. Compare two layouts with the same seat count, crew and menu. A floor behind a wall cannot improve the cook's effort merely by existing.
-
-**Check** Paint the same twelve cells in a duplicated list, then inspect the bill and saved tags. Test movement at the current two cells per second before changing any coefficients. Record results separately for front and back of house.
-
-## S25 | Parking that costs land | Source and target
-
-> As a host, I want to know if we have space for a visitor. As a driver, I want to find the same bay when I return from a delivery.
-
-The south street defines potential spaces four metres wide and 8.6 metres deep. A bay must be marked before use. A wheel stop belongs across the front. A single side point accepts a post, meter or charger. Reserve one vehicle position independently. The reservation stays while the car is away. A drawn outline can be empty yet unavailable.
-
-### First test on a furnished site
-
-Look for an unused bay. Clear a rock if necessary, mark the space and add a wheel stop. Replace a side fitting by clicking its occupied marker. Drag a bench toward the bay and watch the preview refuse the overlap. Extend the restaurant south only if all affected land is clear. The owner spends construction funds only on accepted edits.
-
-### A future arrival
-
-Guest transport choice should depend on the district, the time and available transit. An occupied staff bay is still useful to the restaurant but consumes scarce parking. A delivery return cannot displace a guest. Decide whether a waiting driver queues or leaves before charging any lost-demand penalty.
-
-**Check** Dispatch a car, attempt to unmark its space, then collect. The original reservation persists. A second car, duplicate stop or second side item cannot occupy the same socket.
-
-## S26 | The sports car dilemma | Source
-
-> As an employee with a sports car, I want to drive it to work, decide whether to deliver in it and see what I sacrificed while it was away.
-
-Personal purchases use the driver's wallet. Drive to an eligible workplace with a free marked space. The fleet belongs to the business. A parked car adds its Form as percentage points on other delivery offers. A sign and other parked vehicles can help up to 35% in total. Exclude the departing reservation exactly once, even if another driver owns the same model.
-
-### What Function buys
-
-A neighborhood lunch requires 1 and pays $27 before bonuses. Office lunch requires 4 and pays $62. A wedding requires 7 and pays $145. Chilled desserts require 10 and pay $194. Base times are 120, 210, 360 and 450 seconds. Each point over one removes five percent of the base duration. One outstanding trip per driver and one per fleet keep claims legible.
-
-### A Vesper lunch
-
-A base Vesper has Form 7, Function 2 and $9.20 upkeep. It can deliver lunch in 114 seconds. Without bonuses the restaurant keeps $8.10 and the driver clears $9.70 after upkeep. A base catering van has Form 2, Function 7 and $4.85 upkeep. It sacrifices curb appeal but can take a wedding.
-
-**Check** Attempt an office order with the Vesper. Confirm a clear refusal. A valid job freezes its quote at dispatch, survives reconnect and pays once on collection.
-
-## S27 | Make the order physical | Target
-
-> As a runner, I need to know which sealed order is mine and what to do if the customer changes a side while I am picking it up.
-
-Start with one office lunch. A paid ticket reserves a recipe, edible components, packaging, a pickup shelf and a collection window. Keep the ticket ID across station jobs. Add quantity, revision, custody and state to every committed transfer. The owner can see what is waiting without gaining permission to complete the courier's input remotely.
-
-### From pass to street
-
-The chef marks a complete order ready. A server checks the seat or destination and seals the container. A driver claims the package, walks to its reachable approach cell, scans the handoff and loads the vehicle. A revised order creates a new revision. If a driver holds the previous one, route the exception to the pass before dispatch.
-
-### Counting losses honestly
-
-The current four timed offers use no ingredients. Move one route at a time to reserved stock. Release uncommitted reservations when canceled. A cooked item already consumed stays consumed. A failed handoff preserves the package for inspection and records any writeoff. A retry cannot pay twice or produce replacement food for free.
-
-**Check** Give two drivers one finished order. Exactly one leaves with it. Restart after pickup and before payment. Recover the same vehicle, package and promised return. Check the stock count and the ledger after two collect attempts.
-
-## S28 | A spill is everyone's problem | Source and target
-
-> As a host, I want to contain a spill, call for the correct equipment and hand the route back only after the floor is usable.
-
-A rushed route, process or precision action can cause an incident. The current system has incident work, sanitation and a separate cleaning purchase. Cleaning costs $2 per pass up to 100 sanitation with a shared recovery interval. A grip preview alone does not establish that a job happened on the live floor.
-
-### First physical cleanup
-
-The host marks the affected cells and requests a detour. The dishwasher or host reserves an appropriate implement. The server sees the detour before walking a tray through it. A cleaning stroke reports covered cells at the point of contact. Server validation checks tool ownership, reachable position and job revision. Inspection releases the route. A different incident on the same tile retains its own ID.
-
-### When tools disappear
-
-If a mop is removed or its worker disconnects, leave the spill visible with the completed fraction and the reservation state. The manager can assign another worker. A second worker can finish remaining cells without receiving credit for the first worker's area. Reroute guests until the final inspection.
-
-**Check** Interrupt at half coverage. Attempt to resolve from across the room and verify rejection. Finish with a different worker. One incident closes, the detour clears and the sanitation credit appears once.
-
-## S29 | The shared world contract | Source and target
-
-> As a teammate on a slower connection, I want an authoritative result even if I see the same order twice or reconnect during a rush.
-
-Clients render predictions, pointers and animation. The server owns wallets, duty assignments, clock, claims, progress, plot dimensions, settlement and reviews. Give each mutating command a stable request identity and expected resource revision in production. Authenticate the actor, verify scope and prerequisites, then commit state and the ledger together. A duplicate must return the recorded result.
-
-### Who sees what
-
-Send appearance and visible worn items to the room. Keep inventory totals and wallet history private. The crew can read regular names and duty status. A guest sees eligible targets for their own visit and the result of a challenge. The owner sees business liability. Keep connect tokens out of screenshots, diagnostics and source archives.
-
-### Hosting plan
-
-The rehearsal is a disposable loopback session for multiple local clients. The persistent service supports authenticated connections. Remote play needs an explicitly deployed host, encrypted transport, account recovery, session expiry, rate limits and tested reconnection. A production crew invitation should identify the destination and expire. Never require sharing a player's login.
-
-**Check** Run two clients against one isolated server. Replay a command after dropping its reply. Reconnect before and after settlement. Verify the same duty, task, balance and ledger on both clients where authorized. Reject a stranger reading the crew.
-
-## S30 | Readability under pressure | Target and QA
-
-> As a player joining without voice chat or perfect color perception, I want the same information and a fair opportunity to execute.
-
-Keep task ownership, ticket number, phase and time remaining visible together. Preserve button position between snapshots. A completed action should give a short score, cause and next owner. Use words or symbols in addition to color for a claimed task, urgent rival modifier, occupied slot, blocked placement and completed phase. Offer reduced motion and high contrast.
-
-### Playing at a distance
-
-At the normal game camera a player should distinguish a worker holding a tray from a guest waiting for service. Turn the camera four ways. A wall cutaway must not lose the door or cause a click to pass through to the wrong table. Opening a board cannot stop the service clock. Closing it restores the current ticket.
-
-### Timing access
-
-Offer keyboard equivalents for selecting work, claiming and answering. The rehearsal's moving marker needs a clearly drawn target and an alternate explanation. Before competitive release, test a predictable cadence cue and calibrated input accommodation. The server must measure latency and enforce the same bounds across all scoring modes.
-
-**Check** Play one shift muted, one at a smaller window size and one using only keys for the work sequence. Compare the number of missed prompts, intentional risks and false clicks. Treat zero accidental duplicate submissions as a required outcome.
-
-## S31 | Alpha exit and next increments | Release plan
-
-> As the team deciding what to build next, we want evidence that the restaurant is enjoyable with friends before multiplying the number of systems.
-
-First prove a solo rehearsal can be won, lost and restarted from the result. Then run two local clients as a server and chef. Add a third visiting rival. Test the same guest pressure with and without a recovery. Log time to first action, task waiting time by duty, completed parties, regional allocation and how often a losing crew chooses to retry.
-
-### Next three increments
-
-First connect a physical seat, one order, the pass, payment and reset. Next add a ready room on a secured remote test host, timed relief and a disconnect drill. Then activate the first stock-backed delivery and a single cleanup incident. Keep each step reversible in a development world. Preserve working character IDs, appearance and ownership data across migrations.
-
-### Release evidence
-
-Run the scripted checks and a human playtest. Require one receipt per ticket, a bounded guest supply, a legible reason for a loss and a clear next action after a disconnect. Confirm that all seven roles have something useful to decide under pressure. If an unstaffed station quietly blocks a night, fix the handoff before adding content.
-
-**Check** Record the build, region, crew, duration, outcome, first bottleneck and next correction. Mark every feature as demonstrated, under test or planned. Every subsequent chapter change should name the affected story, server rule and test.
+**Check** Exactly one contested sale commits. Adding spectators creates zero duty slots and zero NPC parties. Disconnect one service process. Other regions continue, and its already committed demand stays spent.

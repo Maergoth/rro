@@ -6,6 +6,7 @@ uniform sampler2D terrain : filter_linear_mipmap, repeat_enable;
 uniform sampler2D map_ids : filter_linear_mipmap, repeat_enable;
 uniform float selected = 1.0;
 uniform float hovered = 0.0;
+uniform float markets = 63.0;
 varying vec3 surface;
 
 void vertex() {
@@ -30,6 +31,7 @@ void fragment() {
 	geo = mix(geo,vec3(step(p.y,0.0),0.0,0.0),polar);
 	relief = mix(relief,p.y>0.0?vec3(0.4,0.6,0.75):vec3(0.93,0.95,0.98),polar);
 	float zone = round(textureLod(map_ids, uv, 0.0).b * (255.0 / 32.0));
+	bool available = zone > 0.0 && mod(floor(markets/exp2(zone-1.0)),2.0)>0.5;
 	float focus = float(zone == selected && zone > 0.0);
 	float hover = float(zone == hovered && zone > 0.0 && zone != selected);
 	vec3 n = normalize(NORMAL);
@@ -60,5 +62,9 @@ void fragment() {
 	color += vec3(0.015,0.065,0.13) * (1.0-sun);
 	color = mix(color,vec3(0.11,0.44,0.66),0.56*pow(rim,2.2));
 	color += vec3(0.42,0.73,0.78)*pow(rim,5.0)*(0.68+sun*0.4);
+	if (!available) {
+		float gray = 0.19 + 0.48*dot(color,vec3(.24,.61,.15));
+		color = mix(color,vec3(gray*.97,gray,gray*1.045),smoothstep(.03,.94,geo.r));
+	}
 	ALBEDO = color;
 }

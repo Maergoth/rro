@@ -1,4 +1,5 @@
 import { regionalMarket } from "./market.js";
+import {district,houseChallenge,opposition,placeHouse,protectedHouse,recordOpponent,settleOpponent} from "./opponents.js";
 import { debt, impact, property } from "./plots.js";
 import { commute } from "./parking.js";
 import { displayUpkeep, frontage } from "./supplier.js";
@@ -22,6 +23,7 @@ import { ApiError, type AuthenticatedAccount, type CommandEnvelope, type Databas
 
 const SHIFT_DURATION_MS = 4 * 60 * 60 * 1000;
 const TASK_DUE_MS = 75_000;
+export const GUEST_SEATS=2;
 export const ROLE_SLOT_COUNTS: Record<string, number> = {
   manager: 1,
   owner: 1,
@@ -223,16 +225,15 @@ export class LiveService extends EventEmitter {
     this.timer = null;
   }
 
+  private ambient=false;
   ensureNpcShifts(): void {
-    const rows = this.db.prepare(`
-      SELECT r.id FROM restaurants r
-      WHERE r.status = 'active' AND r.is_npc = 1
-        AND r.id = (SELECT candidate.id FROM restaurants candidate WHERE candidate.region_id = r.region_id AND candidate.status = 'active' AND candidate.is_npc = 1 ORDER BY candidate.opened_at, candidate.id LIMIT 1)
-      ORDER BY r.region_id
-    `).all() as any[];
-    for (const row of rows) {
-      const existing = this.db.prepare("SELECT id FROM service_shifts WHERE restaurant_id = ? AND state IN ('crew-call', 'open', 'closing')").get(row.id);
-      if (!existing) this.openShift(row.id, null);
+    this.ambient=true;
+    // Idle regions keep three actual employers open. Occupied regions can also
+    // have the neighbors of each player venue serving the same regional pool.
+    for (const region of this.db.prepare("SELECT id FROM regions").all()){
+      const locals=this.db.prepare(`SELECT r.id FROM restaurants r JOIN district_sites d ON d.restaurant_id=r.id
+        WHERE r.region_id=? AND r.status='active' AND r.is_npc=1 ORDER BY d.cell LIMIT 3`).all(region.id!);
+      for(const npc of locals)this.openShift(String(npc.id),null);
     }
   }
 
@@ -269,6 +270,7 @@ export class LiveService extends EventEmitter {
             costIndex: region.cost_index,
             resources,
             restaurantCount: region.restaurant_count,
+            sites: district(this.db,region.id),
             liveShifts: region.live_shifts,
           };
         }),
@@ -362,11 +364,11 @@ export class LiveService extends EventEmitter {
     const names=this.db.prepare("SELECT id,name FROM restaurants WHERE region_id=?").all(region);
     const rivals=market.places.map(p=>({name:names.find(r=>r.id===p.id)?.name,home:p.id===restaurantId,
       covers:p.covers,share:p.share,full:!p.eligible})).sort((a,b)=>b.share-a.share);
-    return {name:house.name,open:!!here,roles,rivals,budget:market.budget,remaining:market.remaining,
+    return {name:house.name,open:!!here,roles,rivals,challenge:houseChallenge(this.db,restaurantId),budget:market.budget,remaining:market.remaining,
       seconds:Math.ceil((market.resetsAt-Date.now())/1000),covers:market.served.get(restaurantId)??0};
   }
 
-  openShift(restaurantId: string, account: AuthenticatedAccount | null): Record<string, unknown> {
+  openShift(restaurantId: string, account: AuthenticatedAccount | null, workers=1): Record<string, unknown> {
     const restaurant = this.db.prepare("SELECT * FROM restaurants WHERE id = ? AND status = 'active'").get(restaurantId) as any;
     if (!restaurant) throw new ApiError(404, "Restaurant not found.");
     if(!restaurant.build_width)throw new ApiError(409,"Build the first room before starting service.");
@@ -378,10 +380,12 @@ export class LiveService extends EventEmitter {
     if (existing) return this.shiftSummary(existing.id);
     ensureLayout(this.db, this.registry, restaurantId);
     const id = newId("shift");
+    const plan=restaurant.is_npc?null:opposition(this.db,restaurant.region_id,restaurantId);
     const now = Date.now();
     transaction(this.db, () => {
       this.db.prepare("INSERT INTO service_shifts (id, restaurant_id, opened_by_character_id, state, opened_at, closes_at) VALUES (?, ?, ?, 'open', ?, ?)")
         .run(id, restaurantId, account?.characterId ?? null, now, now + SHIFT_DURATION_MS);
+      if(plan)recordOpponent(this.db,id,restaurantId,plan,3*(this.rehearsal?workers:1));
       const insertSlot = this.db.prepare("INSERT INTO duty_slots (id, service_shift_id, role_id, slot_index, label, staffing, handoff_state, workload, updated_at) VALUES (?, ?, ?, ?, ?, 'npc', 'steady', 50, ?)");
       for (const role of this.registry.content.roles.filter((entry) => entry.kind === "base")) {
         const count = ROLE_SLOT_COUNTS[role.id] ?? 1;
@@ -400,6 +404,7 @@ export class LiveService extends EventEmitter {
         available-=n;
       }
     });
+    if(plan && this.ambient)for(const neighbor of plan.nearby)this.openShift(String(neighbor.id),null);
     this.fillRoleQueues(id);
     return this.shiftSummary(id);
   }
@@ -476,7 +481,7 @@ export class LiveService extends EventEmitter {
     let partyId: string | null = null;
     transaction(this.db, () => {
       const prior = this.db.prepare("SELECT * FROM shift_presences WHERE service_shift_id = ? AND character_id = ?").get(shiftId, account.characterId) as any;
-      if (prior?.duty_slot_id) this.releaseDutySlot(prior.duty_slot_id);
+      if (prior?.duty_slot_id && prior.left_at===null) this.releaseDutySlot(prior.duty_slot_id);
       if (kind === "employee") {
         commute(this.db,account.characterId,shift.restaurant_id,true);
         const selected = this.registry.roleById.get(String(body.roleId ?? ""));
@@ -490,6 +495,9 @@ export class LiveService extends EventEmitter {
           .run(account.characterId, now, now, slot.id);
         this.db.prepare("UPDATE characters SET active_role_id = ? WHERE id = ?").run(String(body.roleId), account.characterId);
       } else {
+        const guests=this.db.prepare(`SELECT COUNT(*) AS n FROM shift_presences
+          WHERE service_shift_id=? AND kind='guest' AND character_id<>? AND left_at IS NULL`).get(shiftId,account.characterId);
+        if(Number(guests?.n)>=GUEST_SEATS)throw new ApiError(409,"Both visiting seats are taken. Try another shift.");
         const existingParty = this.db.prepare("SELECT id FROM parties WHERE service_shift_id = ? AND guest_character_id = ? AND departed_at IS NULL").get(shiftId, account.characterId) as any;
         partyId = existingParty?.id ?? this.createParty(shiftId, "player", account.characterId, Math.max(1, Math.min(6, Number(body.partySize) || 2)));
       }
@@ -501,7 +509,8 @@ export class LiveService extends EventEmitter {
       this.bump(shiftId);
     });
     this.emitSnapshot(shiftId);
-    return { shiftId, restaurantId: shift.restaurant_id, kind, roleId, dutySlotId, partyId, snapshot: this.snapshot(shiftId) };
+    const guestRestriction=kind==="guest"?this.assessVisit(account,kind,restaurant).restriction:"";
+    return { shiftId, restaurantId: shift.restaurant_id, kind, roleId, dutySlotId, partyId, guestRestriction, snapshot: this.snapshot(shiftId) };
   }
 
   leave(account: AuthenticatedAccount, shiftId: string): void {
@@ -740,13 +749,7 @@ export class LiveService extends EventEmitter {
     };
   }
 
-  private guestChallenge(account: AuthenticatedAccount, current: any, shiftId: string, payload: Record<string, unknown>): Record<string, unknown> {
-    const shift = activeShift(this.db, shiftId);
-    const targetRestaurant = this.db.prepare("SELECT * FROM restaurants WHERE id = ? AND status = 'active'").get(shift.restaurant_id) as any;
-    if (!targetRestaurant) throw new ApiError(404, "Restaurant not found.");
-    const party = this.db.prepare("SELECT * FROM parties WHERE service_shift_id = ? AND guest_character_id = ? AND departed_at IS NULL").get(shiftId, account.characterId) as any;
-    if (!party) throw new ApiError(409, "Your guest party is not active.");
-
+  private assessVisit(account:AuthenticatedAccount,kind:string,targetRestaurant:{id:string,region_id:string,owner_character_id:string|null}){
     const employedAtTarget = Boolean(this.db.prepare("SELECT 1 FROM employments WHERE character_id = ? AND restaurant_id = ? AND status = 'active'").get(account.characterId, targetRestaurant.id));
     const origin = this.db.prepare(`
       SELECT r.id, r.name, r.region_id FROM employments e
@@ -758,7 +761,7 @@ export class LiveService extends EventEmitter {
       LIMIT 1
     `).get(account.characterId, targetRestaurant.region_id, targetRestaurant.id, account.characterId, targetRestaurant.region_id, targetRestaurant.id) as any;
     const visitDecision = assessRivalryVisit({
-      presenceKind: String(current.kind),
+      presenceKind: kind,
       originRestaurantId: origin?.id ?? null,
       originRegionId: origin?.region_id ?? null,
       targetRestaurantId: targetRestaurant.id,
@@ -766,7 +769,22 @@ export class LiveService extends EventEmitter {
       ownsTarget: targetRestaurant.owner_character_id === account.characterId,
       employedAtTarget,
     });
-    if (!visitDecision.ok) throw new ApiError(403, visitDecision.message);
+    if (!visitDecision.ok) return {origin,restriction:visitDecision.message};
+    if(!this.rehearsal && (protectedHouse(this.db,targetRestaurant.id)||protectedHouse(this.db,origin.id))){
+      return {origin,restriction:"New restaurants must beat three local NPC rivals before sending or receiving paid challenges."};
+    }
+    return {origin,restriction:""};
+  }
+
+  private guestChallenge(account: AuthenticatedAccount, current: any, shiftId: string, payload: Record<string, unknown>): Record<string, unknown> {
+    const shift = activeShift(this.db, shiftId);
+    const targetRestaurant = this.db.prepare("SELECT * FROM restaurants WHERE id = ? AND status = 'active'").get(shift.restaurant_id) as any;
+    if (!targetRestaurant) throw new ApiError(404, "Restaurant not found.");
+    const party = this.db.prepare("SELECT * FROM parties WHERE service_shift_id = ? AND guest_character_id = ? AND departed_at IS NULL").get(shiftId, account.characterId) as any;
+    if (!party) throw new ApiError(409, "Your guest party is not active.");
+
+    const {origin,restriction}=this.assessVisit(account,String(current.kind),targetRestaurant);
+    if(restriction)throw new ApiError(403,restriction);
 
     const selected = selectRivalryChallenge(payload.challenge, payload.dimension, payload.intensity);
     if (!selected.ok) throw new ApiError(400, selected.message);
@@ -1319,6 +1337,7 @@ export class LiveService extends EventEmitter {
     if (!this.rehearsal && this.ecologyAccumulator >= 60) {
       this.ecologyAccumulator = 0;
       this.runNpcEcology();
+      if(this.ambient)this.ensureNpcShifts();
     }
   }
 
@@ -1327,6 +1346,7 @@ export class LiveService extends EventEmitter {
       const shift = this.db.prepare("SELECT * FROM service_shifts WHERE id = ?").get(shiftId) as any;
       if (!shift || shift.state === "closed") return false;
       this.settleShift(shiftId);
+      settleOpponent(this.db,shiftId);
       const now = Date.now();
       this.db.prepare("UPDATE service_shifts SET state = 'closed', closed_at = ?, version = version + 1 WHERE id = ?").run(now, shiftId);
       this.db.prepare("UPDATE shift_presences SET left_at = COALESCE(left_at, ?), last_seen_at = ? WHERE service_shift_id = ?").run(now, now, shiftId);
@@ -1440,6 +1460,7 @@ export class LiveService extends EventEmitter {
         (id, region_id, name, concept, style, status, rating, sanitation, treasury_cents, build_width, build_height, generation, is_npc, opened_at)
         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, 900000, ?, ?, ?, 1, ?)`)
         .run(id, region.id, `${first} ${second}`, concept, style, 3.2 + Math.random() * 0.9, 76 + Math.floor(Math.random() * 20), this.registry.content.construction.grid.defaultWidth, this.registry.content.construction.grid.defaultHeight, generation, Date.now());
+      placeHouse(this.db,id,String(region.id));
       ensureLayout(this.db, this.registry, id);
       this.openShift(id, null);
       this.emit("restaurant-sprouted", { restaurantId: id, regionId: region.id, generation });

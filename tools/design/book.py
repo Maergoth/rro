@@ -1,4 +1,4 @@
-"""Build the design book from versioned stories, duty specifications and game packs."""
+"""Build the design book from gameplay contracts, duty specifications and game packs."""
 import json, re, os, math, textwrap, html
 from pathlib import Path
 from reportlab.pdfgen.canvas import Canvas
@@ -23,15 +23,17 @@ roles=load("roles")
 acts=load("activities")["activities"]
 kits=load("role-equipment")["items"]
 world=load("world")
-stations=[s for s in doc("ROLE_GAMEPLAY_OPEN_SHIFTS").split("## ") if re.match(r"(?:[5-9]|10|11)\. .*duty station",s)]
-drills=[s.strip().splitlines() for s in doc("design/DRILLS").split("## ")[1:]]
-scenarios=[s.strip().splitlines() for s in doc("design/SERVICE").split("\n## ")[1:]]
-assert len(stations)==len(roles)==7 and len(scenarios)==31
+
+scenarios = [s.strip().splitlines() for s in doc("design/SERVICE").split("\n## ")[1:]]
+drills = [s.strip().split("\n### ") for s in doc("design/DRILLS").split("\n## ")[1:]]
+assert len(scenarios)==34 and len(drills)==len(roles)==7
+lookup={a["id"]:a for a in acts}
+seen=[]
 W,H=612,792
 c=Canvas(str(out),pagesize=(W,H),invariant=1)
-c.setTitle("Rush & Revenue Online | Game design and crew handbook")
+c.setTitle("Rush & Revenue Online | Systems and implementation guide")
 c.setAuthor("Rush & Revenue Online")
-ink="#102E32"; green="#056457"; coral="#AC4530"; cream="#FBF8F0"; sand="#E9E4D7"
+ink="#112538"; green="#126257"; coral="#AC4530"; cream="#FBF8F0"; sand="#E9E4D7"
 gold="#FFC469"; muted="#456566"; mint="#DDEFE8"; paper="#FFFFFF"
 def clean(t):
     t=re.sub(r";\s*([a-z])",lambda m:". "+m.group(1).upper(),t)
@@ -67,167 +69,158 @@ def page(section,title,code,level=1):
     txt(44,37,section.upper(),"Bold",10,green,390)
     txt(464,37,code.upper(),"Bold",9.2,coral,106)
     rect(44,50,524,1,sand)
-    txt(44,93,title,"Title",26,ink,524)
+    txt(44,93,title,"Title",23,ink,524)
     rect(44,745,524,1,sand)
-    txt(44,765,"RUSH & REVENUE    /    SERVICE DESIGN     +     ALPHA  01","Bold",9,muted)
+    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  03","Bold",9,muted)
     txt(417,765,"CONTENTS","Bold",9,green)
     c.linkRect("", "p2", (410,18,480,42),relative=0,thickness=0)
     txt(528,766,"%03d"%c.getPageNumber(),"Bold",12,ink)
 def end(y):
     if y>739:overflow.append((c.getPageNumber(),int(y)))
     c.showPage()
-def callout(y,s,head="CREW DRILL",w=524):
-    rect(44,y,w,3,coral)
-    txt(44,y+20,head,"Bold",10,coral)
-    return para(44,y+28,s,w,12.3,"Bold")
-def line(y,t):
-    txt(44,y+13,t,"Bold",13,green)
-    return y+21
+
 overflow=[]
-# Front matter and linked index
+def heading(x,y,title,tag):
+    rect(x,y,524,32,ink,4)
+    txt(x+11,y+21,title,"Bold",14,paper,362)
+    txt(x+382,y+21,tag.upper(),"Bold",9.3,gold,133)
+    return y+44
+
+def check(y,s,w=524):
+    text=s.removeprefix("**Check** ")
+    style=ParagraphStyle("check",fontName="Bold",fontSize=11,leading=13.4,textColor=HexColor(ink))
+    body=Paragraph(html.escape(clean(text)),style)
+    h=body.wrap(w-91,1000)[1]
+    rect(44,y,w,h+16,mint,4)
+    txt(54,y+19,"ASSERT","Bold",9.7,green)
+    body.drawOn(c,120,H-y-h-8)
+    return y+h+16
+
+def link(x,y,num,title):
+    txt(x,y,"%02d"%num,"Bold",10,coral)
+    txt(x+26,y,title,"Text",11.8,ink,220)
+    c.linkRect("", "p"+str(num),(x,H-y-4,x+249,H-y+12),relative=0,thickness=0)
+
+def contract(y,entry):
+    code,title,status=entry[0].split(" | ")
+    y=heading(44,y,code+"    "+title,status)
+    lines=[line for line in entry[1:] if line.strip()]
+    assert len(lines)==4 and lines[-1].startswith("**Check**"),code
+    y=para(44,y,lines[0],524,12.1,"Bold",green,1.18)+9
+    for text in lines[1:3]:
+        _,term,body=text.split("**",2)
+        txt(44,y+11,term,"Bold",10.9,coral,86)
+        y=para(138,y,body.strip(),430,11.3,"Text",ink,1.22)+9
+    return check(y,lines[-1])
+
+def case(y,source,role):
+    rows=[s.strip() for s in source.splitlines() if s.strip()]
+    code,title=rows.pop(0).split(" | ")
+    y=heading(44,y,code+"    "+title,"Build   /   "+role["label"])
+    for line in rows[:-1]:
+        ident,description=line.split(chr(96))[1:]
+        job=lookup[ident]
+        assert job["roleId"]==role["id"] and ident not in seen
+        seen.append(ident)
+        txt(44,y+10,job["label"],"Bold",12.6,green,254)
+        txt(308,y+10,ident,"Text",10,muted,258)
+        y=para(44,y+16,description,524,11.35,lead=1.18)+5
+        actions="   >   ".join(p["actions"][0].replace("-"," ") for p in job["phases"])
+        risks=" / ".join(p["actions"][1].replace("-"," ") for p in job["phases"])
+        txt(44,y+8,"Alpha    "+actions+"    /    Risk    "+risks,"Text",9.5,muted,524)
+        y+=21
+    return check(y,rows[-1])
+
+chapters=["World and service boundaries","Addresses and ownership","Booking and ready checks","Disconnects and dispatch",
+          "Party sequence and scoring","Paid challenges and defense","Rating and demand","Failure and settlement",
+          "Characters and job rewards","Property and acquisition","Buildings and sockets","Stat choices and floors",
+          "Parking and dispatch","Delivery and interruptions","Replication and controls","Release gates and opponents",
+          "PvP access and world scale"]
+# Links follow actual page groups. Single closing exercises share the loadout page.
+plan=[]
+start=21
+for role,(title,*items) in zip(roles,drills):
+    assert title.strip()==role["label"]
+    plan.append((start,role,items))
+    start+=1+len(items)//2
 c.bookmarkPage("p1")
 c.addOutlineEntry("Rush & Revenue Online","p1",0)
 rect(0,0,W,H,ink)
 rect(43,46,62,5,gold)
-txt(43,79,"DESIGN BOOK     /     01                                 PLAYABLE ALPHA SPECIFICATION","Bold",11,gold)
-txt(40,161,"Rush & Revenue","Title",51,cream)
-txt(44,200,"ONLINE","Bold",22,gold)
-para(44,241,"A regular crew. A difficult dinner service. A finite crowd of hungry guests.",508,22,"Story",paper,1.23)
-photo("shift",0,342,612,341)
-txt(44,716,"TEAM PLAY     /     RIVAL DINING     /     RESTAURANT OWNERSHIP","Bold",12,gold)
-txt(44,750,"31 system stories     +     89 activities     +     47 crew drills     +     13 regional markets","Text",12,cream)
+txt(43,79,"DESIGN     /     03                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
+txt(40,156,"Rush & Revenue","Title",50,cream)
+txt(44,199,"ONLINE","Bold",21,gold)
+para(44,239,"A shared world allocates addresses and customers. Each shift resolves a small team's actions, then returns one result to the world.",516,18,"Text",paper,1.22)
+photo("alpha-lobby",0,333,612,345)
+txt(44,711,"34 SYSTEM CONTRACTS     /     89 ACTIVITIES     /     47 TEST CASES","Bold",12,gold)
+txt(44,747,"Alpha and Career identify live rules. Build identifies proposed mechanics.","Text",12,cream)
 c.showPage()
-page("How to use this book","Find a decision","Edition 01",0)
-para(44,110,"Source describes current rules. Demo contract defines the short rehearsal. Target and proposal describe work to build. All prices and timings are balance settings.",524,12.5)
-idx=34
-links=[]
-for role in roles:
-    links.append((role["label"],idx))
-    idx+=2+math.ceil(sum(a["roleId"]==role["id"] for a in acts)/2)
-assert idx==95
-def link(x,y,num,title):
-    txt(x,y,"%03d"%num,"Bold",10,coral)
-    txt(x+29,y,title,"Text",11.6,ink,220)
-    c.linkRect("", "p"+str(num),(x,H-y-4,x+249,H-y+12),relative=0,thickness=0)
-for n,entry in enumerate(scenarios):
-    link(44 if n<22 else 314,183+(n%22)*24.5,n+3,entry[0].split(" | ")[1])
-txt(314,423,"STATIONS AND LOADOUTS","Bold",10,green)
-for i,(name,num) in enumerate(links):link(314,448+i*21,num,name)
-txt(314,618,"WORLD ATLAS","Bold",10,green)
-for i,country in enumerate(world):link(314,637+i*17,95+i,country["name"])
-end(728)
-pictures={2:"alpha-lobby",10:"alpha-live",15:"alpha-result",8:"crew",17:"creator",19:"market",21:"lot",22:"tabletop",23:"compare-tiers",25:"radial",26:"garage",28:"mopping"}
-for n,rows in enumerate(scenarios,1):
-    code,title,status=rows[0].split(" | ")
-    page(code+"    /    "+status,title,"System story",0 if n in (1,9,17,25,29) else 1)
-    story=rows[2].removeprefix("> ")
-    rect(44,114,4,60,green)
-    y=para(62,114,story,493,13.7,"Story",green,1.36)+17
-    storyrows=[s for s in rows[3:] if s.strip()]
-    test=storyrows.pop().removeprefix("**Check** ")
-    for s in storyrows:
-        if s.startswith("### "):y=line(y+4,s[4:])
-        else:y=para(44,y,s,size=11.75 if n in pictures else 13.1,lead=1.27)+12
-    if n in pictures and 614-y>82:
-        y=photo(pictures[n],44,y,524,614-y)+8
-    y=callout(max(621,y+6),test,"ACCEPTANCE    /    "+code)
+page("Design 03","Implementation index","Start here",0)
+y=para(44,117,"Pick the operation, read its inputs and state changes, then run the assertion. The Alpha is a disposable local shift. Career uses persistent data. Build sections define unimplemented behavior. Rules are independent of the rendering engine.",524,12.7)+20
+txt(44,y,"SYSTEMS     /     TWO PER PAGE","Bold",10,green)
+txt(314,y,"MARKET AND DUTY TABLES","Bold",10,green)
+for i,title in enumerate(chapters):link(44,y+25+i*23,i+3,title)
+link(314,y+25,20,"Region and license matrix")
+for i,(num,role,_) in enumerate(plan):link(314,y+48+i*23,num,role["label"])
+y+=235
+for term,body in [("World","Read S03, S14 and S32–34 before changing the map, NPC origins or regional concurrency."),("Shift","Read S02 and S06–12 before implementing a new activity or a new client."),("Fixtures","Use the activity ID beside each build proposal. Alpha and Risk list existing command choices in phase order.")]:
+    txt(315,y,term,"Bold",11,green)
+    y=para(315,y+7,body,241,11.2)+22
+rect(44,642,524,1,sand)
+para(44,659,"Editable sources    /    docs/design/SERVICE.md and DRILLS.md. The live activity, item and world IDs come from packages/game-data/core. Use docs/OPERATIONS.md for launch commands and the handoff.",524,11.6,"Text",muted)
+end(722)
+for i,title in enumerate(chapters):
+    page("S%02d   +   S%02d"%(i*2+1,i*2+2),title,"Systems",0)
+    y=contract(113,scenarios[2*i])
+    y=contract(max(423,y+20),scenarios[2*i+1])
     end(y)
-capacity=[1,1,2,1,1,2,2]
-outputs=["Service recovery, decisions and relief","Cash, maintenance and investment","Orders, guest promises and payment","Clean items, capacity and release","Approved plates, refires and pacing","Cooked components and pickup times","Tables, access and a clean reset"]
-advice=[
-    "The first intervention should protect a promise that another role cannot keep alone. Ask for one acknowledgement. A second order from the desk can make the bottleneck worse.",
-    "Keep the cash needed to finish tonight separate from money you can invest. A house can look profitable on the floor and still fail its obligations.",
-    "The same order has to make sense at the table, on the line and at the till. A modifier that lives only in your memory has already been lost.",
-    "Your best predictor of a shortage is often a gap in what comes back. Ask the floor about missing stock before racing a half-empty machine.",
-    "A pickup is a promise to another station. Read all components of the table before asking a fast station to start, particularly when the last item is a refire.",
-    "Make the remaining usable window visible. If you are about to lose a plate, a timely warning lets the chef save the other seats.",
-    "A vacant chair is only one part of a seat. Check reset status, path and section workload before promising the next party a time."
-]
-for i,r in enumerate(roles):
-    label=r["label"]
-    jobs=[a for a in acts if a["roleId"]==r["id"]]
-    rows=[[clean(x) for x in s.split("|")[1:-1]] for s in stations[i].splitlines() if s.startswith("| ")][1:]
-    drills_here=[s.split(" | ") for s in drills[i][1:] if s.strip()]
-    assert len(jobs)==len(rows) and len(drills_here)==math.ceil(len(jobs)/2)
-    page("Duty "+str(i+1)+"    /    "+r["primaryGame"],label,"Station brief",0)
-    y=para(44,119,r["fantasy"],524,18,"Story",green)+19
-    rect(44,y,524,73,ink)
-    for x,a,b in [(59,"SEATS",capacity[i]),(128,"ACTIVITIES",len(jobs)),(228,"DELIVER TO THE CREW",outputs[i])]:
-        txt(x,y+25,a,"Bold",10,gold)
-        txt(x,y+49,b,"Bold",14,paper,320)
-    y=para(44,y+93,advice[i],524,13.5)+20
-    y=line(y,"Choose a specialization")
-    for b in r["branches"]:
-        txt(44,y+14,b["label"],"Bold",12.2,ink,131)
-        y=max(y+34,para(188,y,b["description"],379,12.5)+12)
-    y=line(y+10,"Where work originates")
-    for k in range(0,len(jobs),2):
-        yy=[]
-        for j,a in enumerate(jobs[k:k+2]):
-            x=44+j*267
-            txt(x,y+12,"%02d"%(k+j+1),"Bold",10,coral)
-            yy.append(para(x+21,y,a["label"],232,11.8))
-        y=max(yy)+7
-    end(y)
-    page(label+"    /    Equipment","Packing for the shift","Source catalog")
-    items=[v for v in kits if v["allowedRoleIds"]==[r["id"]]]
-    y=para(44,116,"Listed costs use personal money. Level gates apply to the selected role. Consumables spend units. Modifier values describe the catalog, and individual effects still require live integration.",524,12.3)+14
-    for obj in items:
+page("S03    /    S14    /    S32","Regional starting conditions","Alpha + career",0)
+y=para(44,113,"Use the seed values below for a clean world. Demand sets the five-minute budget. Cost affects operating expenses. The NPC column counts licensed competitors, including closed venues. Only open shifts compete for arrivals.",524,12.5)+21
+def row(y,fields,positions,widths,mode=0):
+    if mode==1:rect(44,y,524,27,ink,3)
+    elif mode==2:rect(44,y,524,27,sand,2)
+    for j,(value,x,w) in enumerate(zip(fields,positions,widths)):
+        txt(x,y+18,value,"Bold" if mode==1 or j==0 else "Text",10.2 if mode==1 else 11.4,gold if mode==1 else ink,w)
+    return y+28
+bounds=[53,99,270,329,382,444,494]
+width=[37,163,50,46,53,45,66]
+y=row(y,["ID","Market","Demand","Cost","Guests","NPCs","Licenses"],bounds,width,1)
+i=0
+for country in world:
+    for rg in country["regions"]:
+        y=row(y,[country["code"],rg["name"],rg["demand"],rg["costIndex"],24+math.floor(.6*rg["demand"]),len(rg["restaurants"]),rg["capacity"]],bounds,width,2 if i%2 else 0)
+        i+=1
+assert i==13 and sum(len(r["restaurants"]) for a in world for r in a["regions"])==130
+y=para(44,y+16,"Example    /    A Mid-Atlantic rehearsal opens three NPCs beside one crew. With equal weight, each expects 18.75 of 75 guests over a full window. Integer parties and time remaining change actual receipts.",524,12,"Bold",green)+14
+end(check(y,"Verify 130 NPCs and 520 free addresses. A new player claims one free address. Seed occupancy was 20%. NPC count remains 130."))
+for start,role,items in plan:
+    assert c.getPageNumber()==start
+    label=role["label"]
+    page("Loadout    /    "+role["id"],label,"Role catalog",0)
+    specific=[o for o in kits if o["allowedRoleIds"]==[role["id"]]]
+    shared=[o for o in kits if len(o["allowedRoleIds"])>1 and role["id"] in o["allowedRoleIds"]]
+    y=para(44,114,"Branches    /    "+"    •    ".join(v["label"] for v in role["branches"]),524,12.4,"Bold",green)+10
+    y=para(44,y,"Check role, level and slot before buying. Amounts use the personal wallet. The catalog specifies these modifiers. Verify a runtime effect before promising it to players.",524,11.6)+14
+    for item in specific+shared:
         rect(44,y,524,1,sand)
-        txt(44,y+20,obj["name"],"Bold",14.1,ink,323)
-        txt(388,y+19,"LV %s    /    $%.2f    /    %s"%(obj["requiredRoleLevel"],obj["priceCents"]/100,obj["kind"].upper()),"Bold",10,coral,176)
-        y=para(44,y+28,obj["description"],524,11.8)+3
-        mods="     ".join(re.sub("([A-Z])",r" \1",k).capitalize()+" "+("%+g"%v) for k,v in obj["modifiers"].items())
-        y=para(44,y,mods,524,10.7,"Bold",green)+14
-    shared=[v for v in kits if len(v["allowedRoleIds"])>1 and r["id"] in v["allowedRoleIds"]]
-    y=line(y+7,"Shared choices")
-    y=para(44,y,"   /   ".join(v["name"]+"  $%.2f"%(v["priceCents"]/100) for v in shared),524,12)
+        txt(44,y+14,item["name"],"Bold",11.6,ink,266)
+        txt(323,y+14,"LV %d   /   $%.2f   /   %s"%(item["requiredRoleLevel"],item["priceCents"]/100,("SHARED" if item in shared else item["kind"].upper())),"Bold",9.7,coral,242)
+        mods=item["modifiers"] or item.get("useEffects",{})
+        values="      ".join(re.sub(r"([A-Z])",r" \1",key).capitalize()+" "+("%+g"%value) for key,value in mods.items())
+        txt(44,y+29,values,"Text",10.6,muted,524)
+        y+=38
+    if len(items)%2:y=case(y+12,items[-1],role)
+    else:
+        y=para(44,y+18,"Traceability    /    Each exercise on the following pages pairs activity IDs with proposed player input and a pass condition. For the current timing controls and per-ticket payout see S10 and S18.",524,11.7,"Bold",green)
     end(y)
-    for j,(story,drill) in enumerate(drills_here):
-        pair=jobs[2*j:2*j+2]
-        page(label+"    /    "+str(j+1)+" of "+str(len(drills_here)),pair[0]["label"],"Station drill")
-        y=para(44,116,story,524,14,"Story",green)+17
-        for k,job in enumerate(pair):
-            title,play,inputs,recovery=rows[j*2+k]
-            a=job["label"]
-            assert re.split("[ /-]",title.lower())[0]==re.split("[ /-]",a.lower())[0],(title,a)
-            rect(44,y,524,32,ink)
-            txt(53,y+21,a,"Bold",12.8,paper,270)
-            txt(331,y+21,job["id"],"Text",10,gold,226)
-            y+=41
-            flow="  /  ".join(p["actions"][0].replace("-"," ").capitalize() for p in job["phases"])
-            risks="  /  ".join(p["actions"][1].replace("-"," ").capitalize() for p in job["phases"])
-            for key,value in [("Target play",play),("Changing inputs",inputs),("If it goes wrong",recovery),("Alpha sequence",flow),("Risk options",risks)]:
-                txt(44,y+11,key,"Bold",10.8,green if key!="If it goes wrong" else coral)
-                y=para(139,y,value,429,11.45,lead=1.18)+6
-            txt(139,y+10,job["lane"].upper()+"   /   "+job["grammar"].upper()+"   /   PRIORITY "+str(job["priority"]),"Bold",9.5,muted)
-            y+=26
-        y=callout(max(y+2,606 if len(pair)>1 else 432),drill,"ACCEPTANCE    /    "+label.upper()+"    "+str(j+1))
+    for i in range(0,len(items)-1,2):
+        left,right=items[i:i+2]
+        page(label+"     /     "+left.split(" | ")[0]+"    +    "+right.split(" | ")[0],label+" mechanics","Build tests")
+        y=case(113,left,role)
+        y=case(max(419,y+16),right,role)
         end(y)
-for i,country in enumerate(world):
-    assert c.getPageNumber()==95+i
-    name,scenario=drills[-1][2+i].split(" | ")
-    assert country["name"]==name
-    page("World atlas    /    "+country["code"],name,"Launch markets",0 if i==0 else 1)
-    y=para(44,113,scenario,524,13.2,"Story",green)+18
-    for reg in country["regions"]:
-        budget=24+math.floor(.6*reg["demand"])
-        rect(44,y,524,31,ink)
-        txt(54,y+20,reg["name"],"Bold",13,paper,210)
-        txt(283,y+20,"%d GUESTS    /    %d OF %d LICENSES FREE"%(budget,reg["capacity"]-len(reg["restaurants"]),reg["capacity"]),"Bold",10.5,gold,277)
-        y+=51
-        txt(45,y,"Demand  %d      Operating index  %d      Equal-share estimate  %.1f guests"%(reg["demand"],reg["costIndex"],budget/(1+len(reg["restaurants"]))),"Bold",11.9)
-        txt(45,y+19,"     ".join(k.capitalize()+"  "+str(v) for k,v in reg["resources"].items()),"Text",11.4,green)
-        y+=40
-        for h in reg["restaurants"]:
-            txt(45,y,h["name"],"Bold",11.6,ink,167)
-            txt(222,y,h["concept"],"Text",11.4,muted,174)
-            txt(398,y,"%.1f rating    /    %d sanitation"%(h["rating"],h["sanitation"]),"Text",11.1)
-            y+=18
-        y+=10
-    y=callout(max(626,y),"Assume one new restaurant beside all seeded rivals, identical draw and available tables. Count people per five-minute wave. In play, the crew board shows the actual shares. Resource values are initial game settings.","READ THE ESTIMATE")
-    end(y)
-assert c.getPageNumber()==101
+assert len(seen)==len(lookup)==89 and sum(len(items) for _,_,items in plan)==47
 assert not overflow,overflow
+count=c.getPageNumber()-1
 c.save()
-print("100 pages, 31 system stories, 47 drills, 89 minigames, 7 duties, 13 regions",out)
+print(count,"pages, 34 system contracts, 47 acceptance fixtures, 89 mapped activities",out)

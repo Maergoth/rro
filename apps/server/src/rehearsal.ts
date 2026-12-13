@@ -1,12 +1,13 @@
 import {randomUUID} from "node:crypto";
 import {ApiError,type AuthenticatedAccount as Player,type Database} from "./types.js";
 import {type ContentRegistry} from "./content.js";
-import {type LiveService,ROLE_SLOT_COUNTS} from "./live-service.js";
+import {type LiveService,ROLE_SLOT_COUNTS,GUEST_SEATS} from "./live-service.js";
 import {signup} from "./auth.js";
 import {foundRestaurant} from "./layout-service.js";
 import {regionalMarket} from "./market.js";
+import {opposition,houseChallenge,district,freeAddress} from "./opponents.js";
 
-const seats:Record<string,number>={...ROLE_SLOT_COUNTS,guest:2};
+const seats:Record<string,number>={...ROLE_SLOT_COUNTS,guest:GUEST_SEATS};
 type Seat={account:Player;role:string;ready:boolean;seen:number;cash:number};
 
 // Only injected by the disposable localhost launcher. Never bind this to a career database.
@@ -16,6 +17,7 @@ export class Rehearsal {
   private region="us-mid-atlantic";
   private house="";
   private houses=new Map<string,string>();
+  private startingSites=new Map<string,number>();
   private shift="";
   private shifts:string[]=[];
   private round=0;
@@ -46,7 +48,8 @@ export class Rehearsal {
   }
   private start(){
     const team=[...this.players.values()];
-    const rivals=this.db.prepare("SELECT id FROM restaurants WHERE region_id=? AND is_npc=1 AND status='active' ORDER BY id").all(this.region);
+    const site=this.startingSites.get(this.region);
+    const rivals=opposition(this.db,this.region,this.houses.get(this.region),site).nearby;
     if(!rivals.length)throw new ApiError(409,"Choose a region with a rival.");
     const owner=team.find(p=>p.role==="owner")?.account??this.landlord;
     // Each region keeps its own house. Moving an existing row would reassign old arrivals.
@@ -54,7 +57,7 @@ export class Rehearsal {
     this.house=this.houses.get(this.region)??"";
     if(!this.house){
       this.db.prepare("UPDATE characters SET cash_cents=3500000 WHERE id=?").run(this.landlord.characterId);
-      this.house=String(foundRestaurant(this.db,this.reg,this.landlord,{regionId:this.region,name:"Olive & Oak"}).id);
+      this.house=String(foundRestaurant(this.db,this.reg,this.landlord,{regionId:this.region,site,name:"Olive & Oak"}).id);
       this.houses.set(this.region,this.house);
     }
     this.db.prepare("UPDATE restaurants SET owner_character_id=? WHERE id=?").run(owner.characterId,this.house);
@@ -64,7 +67,7 @@ export class Rehearsal {
       this.register(member.account,visiting?String(rivals[0]!.id):this.house,visiting?"cook":member.role);
       member.cash=this.balance(member.account.characterId);
     }
-    this.shift=String(this.live.openShift(this.house,owner).id);
+    this.shift=String(this.live.openShift(this.house,owner,team.filter(p=>p.role!=="guest").length).id);
     this.shifts=[this.shift,...rivals.map(r=>String(this.live.openShift(String(r.id),null).id))];
     this.closeAt=Date.now()+180000;
     for(const id of this.shifts)this.db.prepare("UPDATE service_shifts SET closes_at=? WHERE id=?").run(this.closeAt,id);
@@ -103,14 +106,14 @@ export class Rehearsal {
     const count=(role:string)=>[...this.players.values()].filter(p=>p.role===role).length;
     if(!me){
       if(this.phase!=="lobby")throw new ApiError(409,"Service underway. Waiting for the next lobby.");
-      const role=["server","cook","host-busser","chef","dishwasher","manager","guest"].find(r=>count(r)<seats[r]!);
+      const role=["server","cook","host-busser","chef","dishwasher","manager","owner","guest"].find(r=>count(r)<seats[r]!);
       if(!role)throw new ApiError(409,"This group is full.");
       me={account,role,ready:false,seen:Date.now(),cash:this.balance(id)};
       this.db.prepare("UPDATE characters SET home_region_id=? WHERE id=?").run(this.region,id);
       this.players.set(id,me);
     }
     me.seen=Date.now();
-    if(["start","region","finish","retry"].includes(action)&&!isCaptain)throw new ApiError(403,"Only the captain can do that.");
+    if(["start","region","site","finish","retry"].includes(action)&&!isCaptain)throw new ApiError(403,"Only the captain can do that.");
     if(action==="finish" && this.phase==="service"){
       this.closeAt=Date.now();
       for(const key of this.shifts)this.db.prepare("UPDATE service_shifts SET closes_at=? WHERE id=?").run(this.closeAt,key);
@@ -125,6 +128,12 @@ export class Rehearsal {
         if(!Object.hasOwn(seats,role) || (role!==me.role && count(role)>=seats[role]!))throw new ApiError(409,"Pick another open duty.");
         me.role=role;
         me.ready=false;
+      }else if(action==="site"){
+        if(body.region!==this.region || this.houses.has(this.region))throw new ApiError(409,"This starting address is locked.");
+        if(typeof body.site!=="number")throw new ApiError(400,"Select a site.");
+        const site=freeAddress(this.db,this.region,body.site);
+        this.startingSites.set(this.region,site);
+        for(const p of this.players.values())p.ready=false;
       }else if(action==="region"){
         const region=String(body.region);
         if(!this.db.prepare("SELECT 1 FROM regions WHERE id=?").get(region))throw new ApiError(400,"Unknown region.");
@@ -137,8 +146,12 @@ export class Rehearsal {
       }
     }
     const market=regionalMarket(this.db,this.reg,this.region);
-    const place=market.places.find(p=>p.id===this.house);
+    const local=this.houses.get(this.region)??"";
+    const place=market.places.find(p=>p.id===local);
+    const challenge=houseChallenge(this.db,local);
+    const plan={...opposition(this.db,this.region,local,this.startingSites.get(this.region)),canPlace:!local && isCaptain && this.phase==="lobby"};
     return {phase:this.phase,region:this.region,round:this.round,shift:this.shift,captain:isCaptain,
+      challenge,plan,sites:this.phase==="lobby"?district(this.db,this.region):undefined,
       role:me.role,ready:me.ready,seats,closeAt:this.closeAt,remaining:market.remaining,budget:market.budget,
       draw:place?.share??0,covers:market.served.get(this.house)??0,earnings:this.balance(id)-me.cash,
       team:[...this.players.values()].map(p=>({name:p.account.displayName,role:p.role,ready:p.ready})),
