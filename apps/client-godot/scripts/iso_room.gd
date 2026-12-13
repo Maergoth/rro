@@ -1,6 +1,7 @@
 extends "res://scripts/preview_surface.gd"
 ## Shared orthographic restaurant. In a live shift the snapshot owns every position.
 signal camera_changed
+const ACTOR_SCALE:=.91
 const MODEL_ROOT := "res://runtime3d/data/"
 const LIBRARY := "res://runtime3d/library.gd"
 var library
@@ -15,6 +16,9 @@ var viewport_3d := SubViewport.new()
 var ids: Dictionary = {}
 var walls: Array = []
 var lot:=Node3D.new()
+var scenery:=preload("res://scripts/scenery.gd").new()
+var zoom_limit:=1.65
+var playable:=false
 var parked:={}
 var mounts:={}
 var supply_index:={}
@@ -27,7 +31,9 @@ var supply_goods:={}
 var frontage_hash:=-1
 var placed: Dictionary = {}
 var actors: Dictionary = {}
+var diners:=preload("res://scripts/live_diners.gd").new()
 var alerts: Dictionary = {}
+var events:=preload("res://scripts/floor_events.gd").new()
 var map_hash: int = -1
 var angle := PI*.25
 var zoom := 1.0
@@ -48,6 +54,7 @@ func _ready() -> void:
 	viewport_3d.add_child(room)
 	room.add_child(dressing)
 	room.add_child(lot)
+	room.add_child(scenery)
 	room.add_child(lens)
 	lens.projection=Camera3D.PROJECTION_ORTHOGONAL
 	lens.keep_aspect=Camera3D.KEEP_WIDTH
@@ -156,7 +163,11 @@ func stage(layout: Dictionary) -> void:
 		var key: String=ids.get("wall-"+str(w.wallStyleId)+"-"+str(w.openingType),"")
 		if key.is_empty():continue
 		var wall:=place(dressing,key,pos,atan2(-normal.x,-normal.z))
-		walls.append([wall,normal])
+		var inner: bool=pos.x>.01 and pos.x<map_size.x-.01 and pos.z>.01 and pos.z<map_size.y-.01
+		if inner:
+			# Keep the serving partition visible in cutaway views without hiding the worktops.
+			wall.scale.y=.42 if w.openingType=="solid" else .51
+		walls.append([wall,normal,inner])
 	for obj in layout.objects:
 		var code: String=ids.get(obj.definitionId,"")
 		if code.is_empty():continue
@@ -172,7 +183,7 @@ func stage(layout: Dictionary) -> void:
 			if socket.sku and supply_index.has(socket.sku):
 				var part:=mounted_art(model,socket.sku,Vector3.UP*float(socket.height))
 				part.name="Tabletop"
-		if obj.get("state","operational")!="operational":badge(model,"Repair",library.index[key].max[2]+.21,Color("#ffcc6e"))
+		if obj.get("state","operational") not in ["placed","operational"]:badge(model,"Repair",library.index[key].max[2]+.21,Color("#ffcc6e"))
 	place_lights(layout)
 	refresh_camera()
 
@@ -182,13 +193,32 @@ func refresh_camera() -> void:
 	var h:=maxf(size.y,1)
 	var width:=absf(cos(angle))*maxf(map_size.x,site_width)+absf(sin(angle))*(map_size.y+lot_depth())
 	var depth:=absf(sin(angle))*maxf(map_size.x,site_width)+absf(cos(angle))*(map_size.y+lot_depth())
-	lens.size=maxf(width+1.25,(depth*.5+3.24)*w/h)*zoom
+	var fitted:=maxf(width+1.25,(depth*.5+3.24)*w/h)
 	var back:=Vector3(sin(angle)*cos(PI/6),.5,cos(angle)*cos(PI/6))
-	lens.position=focus+pan+back*55
-	lens.look_at(focus+pan,Vector3.UP)
+	var center:=focus
+	if site_width>0 and site_depth>0:
+		# At the far stop the restaurant spans about 30% of the limiting
+		# screen dimension. Frame the lot instead while it is still vacant.
+		var projected:=absf(cos(angle))*map_size.x+absf(sin(angle))*map_size.y
+		var high:=(.5*(absf(sin(angle))*map_size.x+absf(cos(angle))*map_size.y)+2.6)*w/h
+		var subject:=maxf(projected,high) if map_size!=Vector2.ZERO else fitted
+		if playable and map_size!=Vector2.ZERO:
+			fitted=subject/.81
+			var interior:=Vector3(map_size.x*.5,focus.y,map_size.y*.5)
+			center=interior.lerp(focus,smoothstep(1.,.81/.30,zoom))
+		zoom_limit=clampf(subject/(fitted*.30),1.55,3.34)
+		zoom=minf(zoom,zoom_limit)
+		pan.x=clampf(pan.x,-center.x,site_width-center.x)
+		pan.z=clampf(pan.z,-center.z,site_depth-center.z)
+		scenery.view(back)
+	lens.size=fitted*zoom
+	var distance:=maxf(55.,lens.size*h/w+24.)
+	lens.far=maxf(140.,distance*2.1)
+	lens.position=center+pan+back*distance
+	lens.look_at(center+pan,Vector3.UP)
 	# Keep short screen-space shadows aligned with the sun during rotation.
 	renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*sunlight.basis.z)
-	for segment in walls:segment[0].visible=segment[1].dot(back)<.01
+	for segment in walls:segment[0].visible=segment[2] or segment[1].dot(back)<.01
 	camera_changed.emit()
 
 func grid_to_screen(point: Vector2, elevation: float) -> Vector2:
@@ -212,7 +242,7 @@ func camera_input(event: InputEvent) -> bool:
 			return true
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			var old:=on_floor(event.position)
-			zoom=clampf(zoom*(.87 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.15),.24,1.65)
+			zoom=clampf(zoom*(.87 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.15),.24,zoom_limit)
 			refresh_camera()
 			pan+=old-on_floor(event.position)
 			refresh_camera()
@@ -250,6 +280,7 @@ func staff(p: Dictionary, kit: Array) -> Node3D:
 	var actor=wardrobe.new()
 	room.add_child(actor)
 	actor.position=Vector3(p.x,0,p.y)*.5
+	actor.scale=Vector3.ONE*ACTOR_SCALE
 	actor.setup(renderer.load_art)
 	var data: Dictionary=appearance.account(p)
 	gear.prepare(data,kit)
@@ -301,6 +332,7 @@ func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary) -
 		focus.z=(map_size.y+lot_depth())*.5
 		return
 	frontage_hash=signature
+	scenery.rebuild(self,site,Vector2(site_width,site_depth))
 	for previous in lot.get_children():previous.free()
 	parked.clear()
 	mounts.clear()
@@ -361,6 +393,8 @@ func update_snapshot(data: Dictionary) -> void:
 	load_supplies()
 	stage(data.layout)
 	set_frontage(data.get("restaurant",{}).get("frontage",{}),data.layout.get("parking",[]),data.layout.get("outside",[]),data.layout.get("lot",{}))
+	diners.sync(self,data)
+	events.sync(self,data)
 	var seen: Dictionary={}
 	for p in data.get("presences",[]):
 		var id: String=p.characterId
@@ -403,6 +437,7 @@ func predict(worker: String,point: Vector2,direction: Vector2) -> void:
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():return
 	elapsed+=delta
+	diners.animate(self,delta)
 	for entry in actors.values():
 		var actor=entry.actor
 		var dist: float=actor.position.distance_to(entry.goal)
@@ -412,7 +447,7 @@ func _process(delta: float) -> void:
 		entry.weight=move_toward(entry.weight,1. if entry.coast>0. else 0.,delta*(8. if moving else 5.))
 		if moving:
 			var next: Vector3=actor.position.move_toward(entry.goal,maxf(1.,dist*4.5)*delta)
-			entry.stride=fposmod(entry.stride+next.distance_to(actor.position)/wardrobe.STRIDE,1.0)
+			entry.stride=fposmod(entry.stride+next.distance_to(actor.position)/(wardrobe.STRIDE*ACTOR_SCALE),1.0)
 			actor.position=next
 		else:actor.position=entry.goal
 		actor.pose(1,entry.stride*TAU,smoothstep(0.,1.,entry.weight),sin(elapsed*2.6))

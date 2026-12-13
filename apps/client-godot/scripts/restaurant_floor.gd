@@ -15,6 +15,7 @@ signal build_action_requested(action: String, payload: Dictionary)
 signal movement_input(direction: Vector2)
 signal object_selected(object_data: Dictionary)
 signal visit_requested(spot_id: String)
+signal event_selected(ticket_id: String)
 
 var snapshot: Dictionary = {}
 var content: Dictionary = {}
@@ -127,6 +128,7 @@ func toggle_iso() -> bool:
 	if build_mode or not IsoRoom.available():return false
 	if not is_instance_valid(iso):
 		iso=IsoRoom.new()
+		iso.playable=true
 		add_child(iso)
 		iso.camera_changed.connect(refresh_visits)
 		iso.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -244,6 +246,17 @@ func _exit_tree() -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and can_visit():
+		if is_instance_valid(iso) and iso.visible:
+			var ticket: String=iso.events.at_pixel(iso,event.position)
+			for incident in snapshot.get("incidents",[]):
+				var point:=project_visit(Vector2(incident.x,incident.y),.12)
+				if point.distance_to(event.position)>30:continue
+				for task in snapshot.get("tasks",[]):
+					if task.incidentId==incident.id:ticket=task.id
+			if ticket:
+				event_selected.emit(ticket)
+				accept_event()
+				return
 		if visits.pick_marker(event.position):
 			accept_event()
 			return

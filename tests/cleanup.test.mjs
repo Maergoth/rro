@@ -1,3 +1,5 @@
+import { addCovers } from "../dist/server/cleanup.js";
+import { visualAnswer } from "./visual-inputs.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -20,8 +22,12 @@ function kitchen(t,now=Date.UTC(2027,0,7,18)) {
   t.after(()=>{live.stop();db.close()});
   const create=username=>signup(db,registry,{username,email:username+"@test.invalid",displayName:username,password:randomUUID()});
   const {account:owner,sessionToken}=create("Blair");
-  const house=foundRestaurant(db,registry,owner,{name:"East House",regionId,site:69,finance:true}).id;
+  const house=foundRestaurant(db,registry,owner,{name:"East House",regionId,finance:true}).id;
   const id=live.openShift(house,owner).id;
+  // Model a five-cover rush already served, independent of active bookings.
+  const serve=n=>{addCovers(db,id,n);live.refillCleanup(id)};
+  assert.equal(live.snapshot(id).cleanup.dishes,0);
+  serve(5);
   const join=(account,roleId)=>live.join(account,id,{kind:"employee",roleId});
   const hire=(username,role)=>{
     const {account}=create(username);
@@ -40,26 +46,28 @@ function kitchen(t,now=Date.UTC(2027,0,7,18)) {
       const payload={taskId,phase:task.phaseIndex};
       const {panScale}=send(who,"kitchen.start",payload);
       if(!wrong)t.mock.timers.tick(Math.ceil(c.target*panScale));
-      return send(who,"kitchen.turn",payload);
+      return send(who,"kitchen.turn",{...payload,rotation:visualAnswer(c)[1]});
     }
     if(c.kind==="pour")t.mock.timers.tick(c.target);
-    const inputs=c.sequence.length?c.sequence:[c.target];
-    return send(who,"task.action",{taskId,phase:task.phaseIndex,inputs:wrong?inputs.map(x=>(x+1)%(c.sequence.length?5:3)):inputs});
+    const inputs=visualAnswer(c);
+    const options=["dispatch","reset"].includes(c.kind)?5:3;
+    return send(who,"task.action",{taskId,phase:task.phaseIndex,inputs:wrong?inputs.map(x=>(x+1)%options):inputs});
   };
   const play=(who,taskId,wrong=false)=>{
     claim(who,taskId);
-    const steps=[0,1,2].map(()=>act(who,taskId,wrong));
+    const length=read().tasks.find(x=>x.id===taskId).phaseCount;
+    const steps=Array.from({length},()=>act(who,taskId,wrong));
     assert.equal(steps.at(-1).completed,true);
     return steps;
   };
   const post=()=>db.prepare("SELECT category,amount_cents cents FROM ledger_entries WHERE reference_id=? AND category LIKE 'closing-%' ORDER BY category").all(id).map(x=>({...x}));
   const money=()=>db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(house).treasury_cents;
   const tick=ms=>{t.mock.timers.tick(ms);live.tick()};
-  return {db,live,id,house,owner,sessionToken,join,hire,claim,act,play,read,send,post,tick,money};
+  return {serve,db,live,id,house,owner,sessionToken,join,hire,claim,act,play,read,send,post,tick,money};
 }
 
 test("covers and cooking produce parallel dish loads, spills and repairs. Kitchen penalties follow load and accurate washing clears more",t=>{
-  const {live,id,owner,join,read,play,hire}=kitchen(t);
+  const {serve,live,id,owner,join,read,play,hire}=kitchen(t);
   join(owner,"cook");
   const server=hire("River","server");
   const opening=read().cleanup;
@@ -71,7 +79,7 @@ test("covers and cooking produce parallel dish loads, spills and repairs. Kitche
   assert.equal(first[0].pressure,0);
   assert.equal(read().cleanup.dishes,11);
   assert.equal(read().cleanup.trash,6);
-  for(let i=0;i<4;i++)live.createParty(id,"npc",null,5);
+  for(let i=0;i<4;i++)serve(5);
   const hot=read().cleanup;
   assert.equal(hot.dishes,51);
   assert.equal(hot.trash,26);
@@ -84,19 +92,54 @@ test("covers and cooking produce parallel dish loads, spills and repairs. Kitche
   const dishes=()=>read().tasks.filter(x=>x.context.cleanup==="dishes");
   assert.deepEqual(new Set(dishes().map(x=>x.challengeKind)),new Set(["scrub","rack"]));
   const before=read().cleanup.dishes;
-  play(server,dishes()[0].id,true);
+  play(server,dishes().find(task=>task.challengeKind==="rack").id,true);
   const middle=read().cleanup.dishes;
-  play(server,dishes()[0].id);
+  play(server,dishes().find(task=>task.challengeKind==="scrub").id);
   assert.ok(before>middle && middle-read().cleanup.dishes>before-middle);
   assert.equal(read().cleanup.spills,3);
 });
 
+test("every live plate or spill reduces the actual backlog and earns normal action XP",t=>{
+  const {serve,id,live,owner,join,read,play}=kitchen(t);
+  join(owner,"dishwasher");
+  for(let i=0;i<3;i++)serve(5);
+  for (const [kind,queue,path] of [["scrub","dishes","chemistry"],["spill","spills","reliability"]]) {
+    const before=read().cleanup[queue];
+    const task=read().tasks.find(x=>x.challengeKind===kind);
+    assert.equal(task.context.cleanup,queue);
+    const steps=play(owner,task.id);
+    const quality=Math.round(steps.reduce((sum,s)=>sum+s.score,0)/steps.length);
+    assert.equal(before-read().cleanup[queue],kind==="scrub"?2+Math.floor(quality/20):1);
+    assert.equal(steps.at(-1).growth.node,"dishwasher/"+path);
+    assert.equal(steps.at(-1).growth.amount,10);
+  }
+});
+
+test("proactive jobs cannot create pretend plates or spills outside of rehearsal",t=>{
+  const {db,id,live,read}=kitchen(t);
+  const rehearsal=new LiveService(db,registry,10,5,true);
+  t.after(()=>rehearsal.stop());
+  const rotation=service=>{
+    const kinds=new Set();
+    for(let i=0;i<registry.roleById.get("dishwasher").activityIds.length;i++){
+      db.prepare("UPDATE service_tasks SET state='expired' WHERE service_shift_id=? AND owner_role_id='dishwasher'").run(id);
+      service.fillRoleQueues(id);
+      for(const task of read().tasks.filter(x=>x.ownerRoleId==="dishwasher" && x.context.proactive))
+        kinds.add(task.challengeKind);
+      t.mock.timers.tick(10000);
+    }
+    return kinds;
+  };
+  assert.deepEqual(rotation(live),new Set());
+  assert.deepEqual(rotation(rehearsal),new Set(["rack","trash","maintenance","scrub","spill"]));
+});
+
 test("only cleanup survives last call. Off-role assistance and parallel handoffs preserve phase and exact per-worker overtime",t=>{
-  const {db,id,owner,live,join,hire,read,claim,act,play,tick,money,post}=kitchen(t);
+  const {serve,db,id,owner,live,join,hire,read,claim,act,play,tick,money,post}=kitchen(t);
   join(owner,"dishwasher");
   const server=hire("Joseph","server");
-  live.createParty(id,"npc",null,6);
-  live.createParty(id,"npc",null,5);
+  serve(6);
+  serve(5);
   const task=read().tasks.find(x=>x.context.cleanup==="dishes");
   claim(server,task.id);
   act(server,task.id);
@@ -139,9 +182,9 @@ test("only cleanup survives last call. Off-role assistance and parallel handoffs
 });
 
 test("logout releases an unfinished ticket. A late tick bills bounded relief only and a repeated close cannot charge twice",async t=>{
-  const {db,id,owner,live,join,read,claim,tick,post,sessionToken}=kitchen(t);
+  const {serve,db,id,owner,live,join,read,claim,tick,post,sessionToken}=kitchen(t);
   join(owner,"server");
-  for(let i=0;i<10;i++)live.createParty(id,"npc",null,6);
+  for(let i=0;i<10;i++)serve(6);
   tick(hour+30000);
   const ticket=read().tasks[0];
   claim(owner,ticket.id);
@@ -205,6 +248,7 @@ test("handoff previews and final acknowledgments follow the actual table chain o
   const {db,id,live,owner,join,read,play}=kitchen(t);
   join(owner,"server");
   const [guest,regular]=read().parties;
+  db.prepare("UPDATE party_orders SET menu_id='house',quantity=1,order_cents=0 WHERE party_id=?").run(regular.id);
   // This case isolates the regular chain and one explicit paid challenge.
   // High-touch diners add a separate call after delivery (reorders.test.mjs).
   db.prepare(`UPDATE parties SET traits_json='["quiet"]' WHERE id IN (?,?)`).run(guest.id,regular.id);
@@ -214,7 +258,7 @@ test("handoff previews and final acknowledgments follow the actual table chain o
   assert.equal(read().tasks.find(x=>x.id===extra).handoff,undefined);
   const reviews=party=>db.prepare("SELECT COUNT(*) n FROM restaurant_reviews WHERE party_id=?").get(party.id).n;
   for(const party of [guest,regular]){
-    const labels=["Server next","Server next","Server next","Server next","Cook next",
+    const labels=["Server next","Server next","Server next","Cook next","Cook next",
       ...(party===guest?["Other plate pending"]:[]),"Chef next",
       "Server next","Server next","Server next","Server next","Host next",
       party===guest?"Guest request pending":"Review posted"];
@@ -222,21 +266,21 @@ test("handoff previews and final acknowledgments follow the actual table chain o
       const ticket=read().tasks.find(x=>x.partyId===party.id && x.id!==extra);
       assert.equal(ticket.handoff,label);
       const replies=play(owner,ticket.id);
-      assert.equal(replies[0].handoff,undefined);
-      assert.equal(replies[2].handoff,label);
+      for(const step of replies.slice(0,-1))assert.equal(step.handoff,undefined);
+      assert.equal(replies.at(-1).handoff,label);
       if(label==="Other plate pending")assert.ok(!read().tasks.some(x=>x.partyId===party.id && x.ownerRoleId==="chef"));
     }
     if(party===guest){
       assert.equal(reviews(guest),0);
       assert.equal(read().parties.find(x=>x.id===guest.id).servicePhase,"last-request");
-      assert.equal(play(owner,extra)[2].handoff,undefined);
+      assert.equal(play(owner,extra).at(-1).handoff,undefined);
     }
     assert.equal(reviews(party),1);
     assert.ok(!read().parties.some(x=>x.id===party.id));
   }
 });
 
-test("a crew cleaning through month end stays playable. Daily upkeep and each overtime entry post once on their dates",t=>{
+test("a crew cleaning through month end stays playable. Monthly upkeep and each overtime entry post once on their dates",t=>{
   const {db,id,house,owner,join,read,tick,money,live,post}=kitchen(t,Date.UTC(2027,1,1,3,59,30));
   join(owner,"dishwasher");
   const before=money();
@@ -244,14 +288,16 @@ test("a crew cleaning through month end stays playable. Daily upkeep and each ov
   const first=schedule(db,house).recent[0];
   assert.equal(first.source,"crew");
   assert.equal(first.expenses,0);
-  assert.equal(careerStatus(db,owner.characterId).last.closingCents,before-first.passive);
+  const upkeep=db.prepare("SELECT amount_cents cost FROM ledger_entries WHERE category='monthly-upkeep' AND restaurant_id=?").get(house);
+  assert(upkeep.cost<0);
+  assert.equal(careerStatus(db,owner.characterId).last.closingCents,before+upkeep.cost);
   assert.equal(read().shift.state,"closing");
   live.leave(owner,id);
   tick(25*hour);
   assert.equal(read().shift.state,"closed");
   const second=schedule(db,house).recent[0];
   assert.equal(second.source,"crew");
-  assert.ok(first.passive>0 && second.passive>0);
-  assert.equal(money(),before-first.passive-second.passive+second.revenue-second.expenses);
+  assert.ok(first.passive===0 && second.passive===0);
+  assert.equal(money(),before+upkeep.cost+second.revenue-second.expenses);
   assert.deepEqual(post(),[{category:"closing-facility",cents:-680},{category:"closing-labor",cents:-100}]);
 });

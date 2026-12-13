@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
-import { checkSpots, walkPath } from "../dist/server/floor-visits.js";
+import { checkSpots, diningTables, walkPath } from "../dist/server/floor-visits.js";
 import { LiveService } from "../dist/server/live-service.js";
+import { signup } from "../dist/server/auth.js";
+import { foundRestaurant, getLayout, sellObject, moveObject } from "../dist/server/layout-service.js";
 
 const registry = loadContent();
 const fixtures = registry.furnitureById;
@@ -93,12 +95,12 @@ test("sealed rooms get no approach points until a service door connects them", (
   assert.equal(opened.find(spot => spot.id === "kitchen").markerX, 12.5);
 });
 
-test("one table and three parties get distinct neutral markers that survive calls, arrivals and departures", () => {
+test("one real table gets one marker, never a second one on bare floor", () => {
   const state = floor(20, 12, 3);
   state.layout.objects.push({ definitionId: "table-two", x: 2, y: 3, rotation: 0 });
   const first = checkSpots(state, fixtures);
-  assert.equal(first.length, 4);
-  assert.equal(new Set(first.map(s => s.x + "," + s.y)).size, 4);
+  assert.equal(first.length, 2);
+  assert.equal(new Set(first.map(s => s.x + "," + s.y)).size, 2);
   assert.equal(first.filter(s => s.markerX === 3 && s.markerY === 4).length, 1);
   for (const a of first) for (const b of first) {
     if (a.id !== b.id) assert.ok(Math.hypot(a.markerX - b.markerX, a.markerY - b.markerY) >= 3);
@@ -111,14 +113,15 @@ test("one table and three parties get distinct neutral markers that survive call
   const later = checkSpots(state, fixtures, first);
   for (const spot of first.filter(s => s.id !== "party-0")) assert.deepEqual(later.find(s => s.id === spot.id), spot);
   assert.equal(later.some(s => s.id === "party-0"), false);
-  assert.equal(later.find(s => s.id === "new").markerX, 3);
+  assert.equal(later.length,2);
+  assert.equal(later.find(s => s.id === "party-2").markerX, 3);
 });
 
-test("an empty shell provides reachable fallback spots but a completely blocked floor has none", () => {
+test("an empty shell has no tables and a completely blocked floor has no destinations", () => {
   const state = floor(6, 6, 3);
   state.layout.walls = ["east", "south"].map(edge => ({ x: 0, y: 0, edge, openingType: "solid" }));
   const spots = checkSpots(state, fixtures);
-  assert.equal(new Set(spots.map(s => s.x + "," + s.y)).size, 4);
+  assert.deepEqual(spots.map(s=>s.id),["kitchen"]);
   assert.ok(spots.every(s => s.x === s.markerX && s.y === s.markerY));
   assert.ok(spots.every(s => s.x !== .5 || s.y !== .5));
   for (const cell of state.layout.cells) cell.walkable = 0;
@@ -144,6 +147,14 @@ test("the live movement validator accepts every approach on the furnished starte
   live.ensureNpcShifts();
   const shift = live.listShifts()[0];
   const state = live.snapshot(shift.id);
+  assert.deepEqual({...state.layout.entrance},{x:2.5,y:.5,edge:"north"});
+  const divider=state.layout.walls.filter(w=>w.x===13 && w.edge==="east");
+  assert.equal(divider.length,16);
+  assert.deepEqual(divider.filter(w=>w.openingType==="service-door").map(w=>w.y),[7,8]);
+  for(const {y,openingType} of divider){
+    assert.equal(!!(state.layout.collision.cells[y*24+13]&2),openingType==="solid");
+    assert.equal(live.canTraverse(shift.restaurantId,13.5,y+.5,14.5,y+.5),openingType==="service-door");
+  }
   assert.ok(state.layout.objects.some(obj => obj.definitionId === "range"));
   state.parties = floor(1, 1, 8).parties;
   const start = live.findSafeSpawn(shift.restaurantId, "employee");
@@ -153,5 +164,69 @@ test("the live movement validator accepts every approach on the furnished starte
   for (const spot of spots) {
     const path = walkPath(start, spot, state.layout.width, state.layout.height, canTraverse);
     checkRoute(start, spot, path, canTraverse);
+  }
+});
+
+test("parties reserve matching real tables, pause at capacity and release the same seats at departure",t=>{
+  const db=createDatabase(":memory:",registry),live=new LiveService(db,registry,10,5);
+  t.after(()=>{live.stop();db.close()});
+  const owner=signup(db,registry,{username:"diningroom",displayName:"Host",email:"host@example.invalid",password:"Restaurant123!"}).account;
+  const id=foundRestaurant(db,registry,owner,{name:"Eight Tables",regionId:"us-mid-atlantic"}).id;
+  const shift=live.openShift(id,owner).id;
+  const snapshot=()=>live.snapshot(shift);
+  const seat=(size,kind="npc")=>live.createParty(shift,kind,null,size);
+  assert.equal(snapshot().parties.length,2);
+  live.advanceFurnitureWear(id,Date.now());
+  assert.equal(snapshot().kitchen.capacity,6);
+  const tables=diningTables(snapshot().layout,fixtures);
+  assert.deepEqual(tables.map(t=>t.seats),[2,4,2,4,4,4,6,6]);
+  for(const size of [6,5,4,3,3,2])assert.ok(seat(size));
+  const full=snapshot();
+  assert.equal(new Set(full.parties.map(p=>p.tableObjectId)).size,8);
+  assert.equal(new Set(full.parties.map(p=>p.tableLabel)).size,8);
+  const markers=checkSpots(full,fixtures);
+  for(const p of full.parties){
+    const obj=full.layout.objects.find(o=>o.id===p.tableObjectId);
+    const def=fixtures.get(obj.definitionId);
+    assert(def.stats.seats>=p.size);
+    const marker=markers.find(s=>s.id===p.id);
+    assert.equal(marker.tableObjectId,obj.id);
+    assert.deepEqual([marker.markerX,marker.markerY],[obj.x+def.width/2,obj.y+def.height/2]);
+  }
+  const six=full.parties.find(p=>p.size===6);
+  assert.throws(()=>sellObject(db,registry,owner,id,six.tableObjectId),/guests/);
+  assert.throws(()=>moveObject(db,registry,owner,id,six.tableObjectId,{x:5,y:3}),/guests/);
+  assert.equal(seat(1),null);
+  assert.throws(()=>seat(1,"player"),e=>e.status===409 && /available table/.test(e.message));
+  assert.equal(snapshot().parties.length,8);
+  db.prepare("UPDATE parties SET departed_at=? WHERE id=?").run(Date.now(),six.id);
+  const next=seat(5);
+  assert.equal(snapshot().parties.find(p=>p.id===next).tableObjectId,six.tableObjectId);
+  db.prepare("DELETE FROM party_tables WHERE party_id=?").run(next);
+  assert.equal(snapshot().parties.find(p=>p.id===next).tableObjectId,six.tableObjectId);
+});
+
+test("a legacy starter floor keeps saved object IDs and wear, leaving edited floors alone",t=>{
+  const db=createDatabase(":memory:",registry),live=new LiveService(db,registry,10,5);
+  t.after(()=>{live.stop();db.close()});
+  live.ensureNpcShifts();
+  const legacy=[
+    ["host-stand",2,2,0],["table-two",3,6,0],["table-four",8,5,0],["table-two",4,11,0],
+    ["service-station",11,10,0],["range",16,3,0],["prep",16,8,0],["pass",15,12,0],
+    ["dish-machine",20,11,90],["plants",1,13,0]
+  ];
+  for(const [i,{restaurantId:id}] of live.listShifts().slice(0,2).entries()){
+    const stamp=db.prepare("SELECT updated_at FROM floor_cells WHERE restaurant_id=? LIMIT 1").get(id).updated_at;
+    db.prepare("DELETE FROM application_meta WHERE key=?").run("dining-room-v2/"+id);
+    db.prepare("DELETE FROM wall_edges WHERE restaurant_id=? AND grid_x=13 AND edge='east'").run(id);
+    db.prepare("DELETE FROM object_instances WHERE restaurant_id=?").run(id);
+    const insert=db.prepare("INSERT INTO object_instances(id,restaurant_id,definition_id,grid_x,grid_y,rotation,wear,placed_at,updated_at) VALUES(?,?,?,?,?,?,20,?,?)");
+    for(const [n,entry] of legacy.entries())insert.run(id+n,id,...entry,stamp,stamp+1);
+    if(i===1)db.prepare("UPDATE object_instances SET grid_x=3 WHERE id=?").run(id+"0");
+    const layout=getLayout(db,registry,id);
+    assert.equal(diningTables(layout,fixtures).length,i===0?8:3);
+    assert.equal(layout.objects.find(o=>o.id===id+"0").x,i===0?0:3);
+    assert.equal(layout.objects.find(o=>o.id===id+"5").wear,20);
+    assert.equal(getLayout(db,registry,id).objects.length,layout.objects.length);
   }
 });

@@ -1,4 +1,4 @@
-import { equipmentUpkeep, itemMonthlyCents, furnitureUpkeep, furnitureRatings, floorRatings } from "./ratings.js";
+import { itemMonthlyCents, furnitureUpkeep, furnitureRatings, floorRatings } from "./ratings.js";
 import { gearStats } from "./gear-stats.js";
 import { compileWorkItems, type ShiftReward } from "./work-gear.js";
 import { createHash } from "node:crypto";
@@ -104,6 +104,7 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
       permissions: [...new Set([...(parent?.permissions ?? []), ...((raw.permissions as string[] | undefined) ?? [])])],
       tags: [...new Set([...(parent?.tags ?? []), ...((raw.tags as string[] | undefined) ?? [])])],
       attributeWeights: (raw.attributeWeights as Record<string, number> | undefined) ?? parent?.attributeWeights ?? {},
+      fundamentalStatId: String(raw.fundamentalStatId ?? parent?.fundamentalStatId ?? ""),
       branches: (raw.branches as RoleDefinition["branches"] | undefined) ?? parent?.branches ?? [],
       skills,
       activityIds: activitiesByRole.get(id) ?? parent?.activityIds ?? [],
@@ -121,7 +122,6 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     items: compileWorkItems([...roleEquipment.values()],shiftRewards),
   };
   for(const item of roleEquipmentCatalog.items){
-    item.upkeepCents=equipmentUpkeep(item);
     item.monthlyCents=itemMonthlyCents(item.priceCents);
   }
   for(const item of furniture.values()){

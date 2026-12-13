@@ -296,6 +296,83 @@ for name,body,base in [("derby","shoe","sole"),("trainers","chalk","rim")]:
                 tube([(x+s*.061,y+.06+j*.018,.043),(x+s*.055,y+.023+j*.018,.083)],.004,"rim")
         part(name,"Foot_R" if s<0 else "Foot_L")
 
+# Personal kit uses the same bones and rest matrices in the studio, wardrobe and live floor.
+g.paint.update({"grip":"29242b","mucky":"534338","rubber":"332e30","duct":"aaa9a5","fray":"ddd8c8",
+                "faded":"977354","vent":"130f17","sport":"183948","mint":"57dec1",
+                "laceup":"e8efea","clover":"23b56f","waffle":"f2e0bb","ruby":"c04939"})
+for s in (-1,1):
+    foot="Foot_R" if s<0 else "Foot_L"
+    x,y=.102*s,.047 if s<0 else -.046
+    for shoe in ["clogs","work_sneakers"]:
+        obj_start()
+        clogs=shoe=="clogs"
+        upper_paint="mucky" if clogs else "sport"
+        for j in range(8):
+            box(x,y-.073+.033*j,.008,.108 if j in (0,7) else .125,.023,.014,"grip")
+        loft([(.009,x,y+.041,.064,.139),(.022,x,y+.041,.071,.149),(.039,x,y+.041,.069,.148)],
+              "rubber" if clogs else "laceup",24,.70,False)
+        loft([(.036,x,y+.041,.068,.146),(.052,x,y+.041,.069,.143),(.069,x,y+.038,.064,.132),
+              (.08,x,y+.031,.061,.117),(.095,x,y+.007,.056,.076),(.109,x,y,.051,.058),(.146,x,y,.042,.052)],upper_paint,24,.75)
+        if clogs:
+            for u in [-1,1]:
+                orb(x+u*.059,y+.012,.075,.009,.012,.012,"faded")
+                orb(x+u*.065,y+.012,.076,.005,.008,.008,"vent")
+            for j in range(3):
+                for i in range(-2,3):
+                    orb(x+i*.018,y+.056+j*.020,.099-j*.005-abs(i)*.003,.005,.006,.003,"vent",8)
+            # Mismatched strips with bent ends. Leave the perforations and toe exposed.
+            for j in range(1 if s==1 else 2):
+                z=.001*j
+                a=.116+j*.019
+                def band(t,c):
+                    line=[(x+u*.069,y+a+t+u*s*(.012 if j==0 else -.017),h+z) for u,h in
+                          [(-1,.039),(-.94,.065),(-.61,.081),(0,.088),(.64,.08),(.94,.062),(1,.039)]]
+                    tube(line,.003,c,5,False)
+                for k in range(-4,5):band(k*.004,"fray" if k in [-4,3] else "duct")
+            for j in range(5):
+                orb(x+.037*sin(j*3+s),y+.182-.003*j,.043+.004*j,.009,.005,.003,"faded",7)
+            orb(x+s*.023,y+.180,.051,.018,.008,.012,"vent")
+        else:
+            for u in [-1,1]:
+                for j in range(3):
+                    tube([(x+u*.069,y+.042+.021*j,.042),(x+u*.059,y+.009+.021*j,.084)],.005,"mint")
+            for j in range(4):
+                a=.05+.019*j
+                tube([(x-.033,y+a,.099-.005*j),(x,y+a-.006,.105-.005*j),
+                      (x+.033,y+a,.099-.005*j)],.003,"laceup")
+        part(shoe,foot)
+    for name,base,stripe in [("socks","waffle","ruby"),("compression_socks","sport","mint")]:
+        obj_start()
+        loft([(.091,x,y,.056,.076),(.124,x,y,.053,.069),(.15,x,y,.051,.062)],base,24)
+        for h in [.101,.109]:
+            loft([(h,x,y,.056,.075),(h+.004,x,y,.056,.075)],stripe,24)
+        part(name,foot)
+obj_start()
+# The left wrist is in a neutral pose at bind time.
+for z in [.831,.839]:
+    tube([(.311+.036*cos(i*pi/12),.032+.036*sin(i*pi/12),z+.005*cos(i*pi/12)) for i in range(25)],.0045,"gold")
+for i in range(4):
+    orb(.349,.035+.010*cos(i*pi/2),.817+.010*sin(i*pi/2),.005,.009,.009,"clover")
+orb(.35,.035,.817,.006,.006,.006,"gold")
+part("bracelet","Forearm_L")
+for key,X in [("pocket_timer",-.071),("memo",-.114),("crosswords",.013)]:
+    obj_start()
+    Y=.123 if key!="memo" else .096
+    if key=="pocket_timer":
+        box(X,Y,.99,.055,.027,.067,"grip")
+        box(X,Y+.014,1.001,.044,.005,.026,"mint")
+        for i in [-1,0,1]:orb(X+i*.012,Y+.016,.974,.004,.003,.004,"ruby" if i==0 else "fray")
+    else:
+        box(X,Y,.983,.075,.025,.112,"ruby" if key=="memo" else "sport")
+        box(X,Y+.012,.99,.061,.007,.084,"waffle")
+        for j in range(5):
+            if key=="memo":box(X,Y+.017,1.016-.014*j,.048,.002,.002,"grip")
+            else:
+                for i in range(4):
+                    if (i+j*2)%3==0:box(X-.018+.012*i,Y+.017,1.016-.013*j,.011,.002,.011,"sport")
+        box(X,Y+.02,.949,.08,.012,.035,"rubber")
+    part(key,"Pelvis")
+
 # All exports use identical inverse bind transforms, names, order and units.
 arm=bpy.data.armatures.new("Fine contour • v1")
 rig=bpy.data.objects.new("RRO_Fine_01",arm)
@@ -344,6 +421,9 @@ def add_frame(ob):
         if z>1.465 and abs(x)<.062:
             v.co.x=x*(1+.35*scaled(z,1.465,1.511))
 
+personal_only="--personal-only" in sys.argv
+personal={"clogs","work_sneakers","socks","compression_socks","bracelet","pocket_timer","memo","crosswords"}
+if personal_only:index=json.loads((output/"index.json").read_text(encoding="utf-8"))
 rest=None
 for key,objects in modules.items():
     bpy.ops.object.select_all(action="DESELECT")
@@ -364,6 +444,7 @@ for key,objects in modules.items():
                 assert abs(sum(entries.values())-1)<.00001
                 for b,w in entries.items():
                     if w>0:groups[b].add([v.index],w,"REPLACE")
+    if personal_only and key not in personal:continue
     target=output/(key+".glb")
     res=bpy.ops.export_scene.gltf(filepath=str(target),export_format="GLB",use_selection=True,
         export_skins=True,export_def_bones=False,export_animations=False,export_morph=True)
@@ -407,5 +488,5 @@ g.scene["Head scale"]="Locked to 150% in the creator and during play."
 g.scene["Build"]="Use Broad on the neck, shirt, sleeve, chest insert and bib together."
 Path("release").mkdir(exist_ok=True)
 bpy.context.preferences.filepaths.save_version=0
-bpy.ops.wm.save_as_mainfile(filepath=str(Path("release/RRO-Fine-Contour.blend").resolve()),compress=True)
+bpy.ops.wm.save_as_mainfile(filepath=str(Path("release/RRO-Fine-Contour-Kit.blend" if personal_only else "release/RRO-Fine-Contour.blend").resolve()),compress=True)
 print("Exported",len(modules),"independent parts •",len(arm.bones),"common bones")

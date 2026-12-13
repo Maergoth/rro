@@ -1,3 +1,4 @@
+import {settleHouseStock} from "./house-upkeep.js";
 import { BASE_ATTRIBUTE } from "./attributes.js";
 import { newId,STARTER_SKILL_POINTS,transaction } from "./database.js";
 import { worldDate } from "./calendar.js";
@@ -57,7 +58,7 @@ function restart(db:Database,reg:ContentRegistry,id:string,now:number,scratch:bo
     .run(Number(shared),reg.startingCashCents,id);
   if(scratch){
     db.prepare("UPDATE shift_loot SET state='expired' WHERE character_id=? AND state IN ('earned','open')").run(id);
-    for(const table of ["career_paths","action_progress","action_perks","starting_builds","style_profiles","style_items","personal_vehicles","personal_trips","character_inventory","character_role_loadouts","skill_unlocks","employment_applications"]){
+    for(const table of ["career_paths","action_progress","action_perks","starting_builds","style_profiles","style_items","personal_vehicles","personal_trips","character_inventory","character_role_loadouts","skill_unlocks","employment_applications","personal_ownership"]){
       db.prepare("DELETE FROM "+table+" WHERE character_id=?").run(id);
     }
     db.prepare(`UPDATE characters SET xp=0,level=1,skill_points=?,reputation=50,home_region_id=NULL,home_country_id='us',
@@ -102,7 +103,7 @@ export function closeMonths(db:Database,reg:ContentRegistry,now=Date.now()){
     const billingStart=Number(db.prepare("SELECT value FROM application_meta WHERE key='personal_upkeep_since'").get()!.value);
     const accounts=due.map(row=>{
       const id=String(row.character_id),house=houseFor(db,id);
-      return {row,id,house,bill:personalCosts(db,reg,id),retired:false,streak:Number(row.broke_months),
+      return {row,id,house,retired:false,streak:Number(row.broke_months),
         debt:Number(house?.debt??0),bps:Number(row.owner_defaults)*POINTS_PER_DEFAULT};
     });
     const funds=db.prepare("SELECT cash_cents FROM account_wallets WHERE account_id=?");
@@ -111,12 +112,13 @@ export function closeMonths(db:Database,reg:ContentRegistry,now=Date.now()){
       if(!workers.length)continue;
       // Charge each worker's own inventory exactly once against the balance
       // left by preceding charges, then evaluate the same month-end wallet.
-      if(period>=billingStart)for(const {row,id,bill} of workers) {
+      if(period>=billingStart)for(const {row,id} of workers) {
         const wallet=Number(funds.get(row.account_id!)!.cash_cents);
-        settlePersonal(db,id,Number(row.generation),period,wallet,bill);
+        settlePersonal(db,id,Number(row.generation),period,wallet,personalCosts(db,reg,id,period));
       }
       for(const person of workers){
         const {row,id,house,bps}=person;
+        if(house)house.treasury_cents=Number(house.treasury_cents)-settleHouseStock(db,reg,String(house.id),period,now);
         const balance=house?Number(house.treasury_cents):Number(funds.get(row.account_id!)!.cash_cents);
         const interest=Math.round(person.debt*bps/120000);
         if(house && interest>0){

@@ -55,6 +55,8 @@ static func outfit(data: Dictionary) -> PackedStringArray:
 	if data.hair>=Appearance.LIMITS.hair:
 		cut=HAIR.find(SALON_CAPS[int(data.hair)-Appearance.LIMITS.hair])
 	var ids:=resolve(data.top,data.apron,data.legs,data.shoes,data.hair!=10,data.earrings,data.towel,data.tray,data.head,cut,data.get("casual",false))
+	if data.get("work_shoes","")!="":ids[4]=data.work_shoes
+	for piece in data.get("wearables",[]):ids.append(piece)
 	if data.towel and data.apron==2 and data.get("belt_towel",false):ids.append("towel")
 	return ids
 

@@ -55,7 +55,7 @@ func leave_setup() -> void:
 
 func appearance(look: Dictionary) -> Dictionary:
 	var data:=look.duplicate()
-	for key in ["tray","nose_ring","single_earring","belt_towel","casual"]:data.erase(key)
+	for key in ["tray","nose_ring","single_earring","belt_towel","casual","wearables","work_shoes"]:data.erase(key)
 	data.earrings=false
 	data.towel=false
 	return data

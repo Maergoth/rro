@@ -34,7 +34,8 @@ var pending := false
 var busy := false
 var controls := {}
 var grid
-var gear_slot := ""
+var department := ""
+var selected_item := ""
 var gear_index := 0
 var list_offset := 0
 var buttons := {}
@@ -108,7 +109,7 @@ func toggle_ledger() -> void:
 	UI.block(ledger, Rect2(0, 0, 1600, 900),Color("082f4e94"))
 	var panel: Panel = guide.box(ledger,Rect2(425, 95, 750, 710), PAPER, 38, true)
 	text(panel, Rect2(42, 26, 650, 68), "Personal upkeep", 35, INK, 800)
-	text(panel, Rect2(42, 99, 674, 42), "Billed to your wallet each month, including stored items.", 19, MUTED)
+	text(panel, Rect2(42, 99, 674, 42), "Prorated at month-end. Stored items count too.", 19, MUTED)
 	var scroll := ScrollContainer.new()
 	UI.place(panel,scroll,Rect2(40, 159, 668, 351))
 	var lines := VBoxContainer.new()
@@ -130,7 +131,7 @@ func show_section(kind: String) -> void:
 	hide_box()
 	notice.position = Vector2(31,689)
 	notice.size = Vector2(826,43)
-	section = kind
+	section = "bag" if kind=="bag" else "gear"
 	preview = ""
 	guide.target = 0.0
 	edit.angle = -.32
@@ -148,11 +149,9 @@ func show_section(kind: String) -> void:
 	update_wallet()
 	if section == "bag":
 		bag()
-	elif section == "gear":
-		equipment()
 	else:
-		boutique()
-	controls.back = btn(layer, Rect2(36, 743, 233, 58), "Back" if section != "bag" else "Work gear", back if section != "bag" else open_gear.bind(""), ICE,19)
+		equipment()
+	controls.back = btn(layer, Rect2(36, 743, 233, 58), "Back" if section != "bag" else "Shop", back if section != "bag" else open_gear.bind(""), ICE,19)
 	if section == "bag":
 		controls.continue_button = btn(layer,Rect2(285,743,566,58),"Create character   ·   Save & continue" if pending else "Save gear" if guide.inventory_entry else "Review changes",finish,LIME,21)
 	controls.active = section
@@ -162,8 +161,8 @@ func back() -> void:
 		toggle_ledger()
 		return
 	if locked():return
-	if section != route:
-		show_section(route)
+	if section != "bag":
+		show_section("bag")
 	elif pending:
 		inform("Choose Create character to save. Your remaining cash stays in your wallet.")
 	else:
@@ -182,26 +181,30 @@ func header(tag: String, title: String) -> void:
 	UI.text(layer, Rect2(36, 47, 508, 65), title, 38, INK, 760, HORIZONTAL_ALIGNMENT_LEFT, true)
 
 func bag() -> void:
-	var role: String = role_label(shop.role)
-	header("7   /   Your starting role" if pending else "Personal equipment", role + "  ·  Primary slots")
+	header("7   /   "+role_label(shop.role) if pending else role_label(shop.role),"Personal equipment")
 	var x := 36
-	for slot_id in shop.stock.roleSlots[shop.role]:
-		var slot_name: String = slot_id
-		for slot in shop.stock.slots:
-			if slot.id == slot_id:slot_name = slot.label
+	for slot_id in ["top","legs"] + shop.stock.roleSlots[shop.role].filter(func(key):return shop.goods.any(func(product):return key in product.equipSlots)):
+		var outfit: bool=slot_id in ["top","legs"]
+		var shoes: bool=shop.goods.any(func(product):return product.category=="footwear" and slot_id in product.equipSlots)
+		var slot_name: String={"top":"Shirt","legs":"Trousers"}.get(slot_id,"Shoes" if shoes else "Pocket")
 		var equipped := {}
-		for entry in shop.wallet.loadouts:
-			if entry.roleId == shop.role and entry.slotId == slot_id:
-				for item in shop.goods:
-					if item.id == entry.itemId:equipped = item
-		var tile := btn(layer, Rect2(x, 119,195,113),"",open_gear.bind(slot_id),Color("e2f5ec") if equipped else ICE)
+		if outfit:
+			for item in state.catalog:
+				if item.get("field","")==slot_id and base[slot_id]==item.value:equipped=item
+		else:
+			for entry in shop.wallet.loadouts:
+				if entry.roleId == shop.role and entry.slotId == slot_id:
+					for item in shop.goods:
+						if item.id == entry.itemId:equipped = item
+		var tab:="Clothing" if outfit else "Footwear" if shoes else "Pocket"
+		var tile := btn(layer, Rect2(x,119,195,113),"",open_gear.bind(tab),Color("e2f5ec") if equipped else ICE)
 		buttons[slot_id] = tile
 		text(tile,Rect2(5, 6, 185, 27),slot_name,15,MUTED,730,CENTER)
 		if equipped:
-			icon(tile, equipped, Rect2(75,32,45,45))
+			item_mark(tile, equipped, Rect2(75,32,45,45))
 			inspect_item(tile,equipped)
-		else:UI.mark(tile,"plus", 79,36,37, SEA)
-		text(tile,Rect2(6, 78,183,26),equipped.name if equipped else "Equip",15,INK,720,CENTER)
+		else:UI.mark(tile,"player" if outfit else "plus",79,36,37,SEA)
+		text(tile,Rect2(6,78,183,26),item_name(equipped) if equipped else "Basic" if outfit else "Equip",15,INK,720,CENTER)
 		x += 207
 	var used := 0
 	for key in state.equipped:
@@ -222,21 +225,27 @@ func bag() -> void:
 	var hint := text(layer,Rect2(40,548,331,63),"Drag to rearrange. Only items in the bag grant bonuses.",17,MUTED,600)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-	controls.clothes = btn(layer, Rect2(36,620,332,56),"Casual clothes",show_section.bind("clothes"),GOLD,19)
-	text(layer,Rect2(402,245,453,43),"Accessories",24,INK,820)
-	var y := 293
+	text(layer,Rect2(402,245,453,43),"Your accessories",24,INK,820)
+	var scroll:=ScrollContainer.new()
+	UI.place(layer,scroll,Rect2(399,293,454,324))
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	var lines:=VBoxContainer.new()
+	scroll.add_child(lines)
 	for item in accessories:
-		var owned: bool = item.id in state.owned
+		if item.id not in state.owned:continue
 		var active: bool = item.id in state.equipped
-		var row := btn(layer,Rect2(400,y,451,43),"",select_bonus.bind(item.id),ICE)
+		var row:=btn(lines,Rect2(0,0,431,52),"",select_bonus.bind(item.id),ICE)
+		row.custom_minimum_size=Vector2(431,52)
 		buttons[item.id] = row
 		guide.paint(row,ICE,chosen == item.id)
-		Grid.symbol(row,item.id,Rect2(13,6,31,31),SEA)
-		text(row,Rect2(54,0,199,43),item.label,17)
-		text(row,Rect2(260,0,56,43),"%d×%d" % [item.w,item.h],16,MUTED,680,CENTER)
-		text(row,Rect2(314,0,118,43),"In bag" if active else "Stored" if owned else dollars(item.priceCents),16,SEA,760,HORIZONTAL_ALIGNMENT_RIGHT)
+		Grid.symbol(row,item.id,Rect2(13,10,31,31),SEA)
+		text(row,Rect2(54,0,198,52),item.label,17)
+		text(row,Rect2(254,0,56,52),"%d×%d" % [item.w,item.h],16,MUTED,680,CENTER)
+		text(row,Rect2(312,0,100,52),"In bag" if active else "Stored",16,SEA,760,HORIZONTAL_ALIGNMENT_RIGHT)
 		inspect_item(row,item)
-		y += 48
+	if not lines.get_child_count():
+		btn(layer,Rect2(400,293,450,69),"Browse accessories",open_gear.bind("Jewelry"),ICE,19)
+		return
 	if chosen.is_empty():
 		text(layer,Rect2(400,628,450,52),"Select an item to see its bonus.",18,MUTED,600)
 		inform("This is a draft. You only pay when you save. Tap your wallet for monthly costs.")
@@ -284,21 +293,16 @@ func icon(parent: Control, item: Dictionary, rect: Rect2) -> void:
 
 func open_gear(slot_id: String) -> void:
 	if locked():return
-	gear_slot = slot_id
-	gear_index = -1
-	list_offset = 0
+	department=slot_id
+	selected_item=""
+	list_offset=0
 	show_section("gear")
 
-func change_role(role_index: int) -> void:
+func change_role(index: int) -> void:
 	if locked():return
-	shop.roles.select(role_index)
-	shop.select_role(role_index)
+	shop.roles.select(index)
+	shop.select_role(index)
 	open_gear("")
-
-func select_gear(i: int) -> void:
-	if locked():return
-	gear_index = i
-	show_section("gear")
 
 func reveal_item(role_id: String,item_id: String) -> void:
 	for i in shop.roles.item_count:
@@ -306,89 +310,128 @@ func reveal_item(role_id: String,item_id: String) -> void:
 			shop.roles.select(i)
 			shop.select_role(i)
 			break
-	if item_id.is_empty():
-		open_gear("")
-		return
-	var index: int=shop.goods.find_custom(func(item):return item.id==item_id)
-	if index<0:return
-	gear_slot=""
-	gear_index=index
-	list_offset=maxi(0,(index-2)*81)
+	department=""
+	selected_item=item_id
+	list_offset=0
+	show_section("gear")
+
+func category(item: Dictionary) -> String:
+	if item.kind=="clothes":return "Footwear" if item.field=="shoes" else "Clothing"
+	if item.kind=="accessory":
+		if item.slot in ["nose","ears","bracelet"]:return "Jewelry"
+		if item.slot=="socks":return "Footwear"
+		if item.slot in ["cream","scent"]:return "Grooming"
+		return "Accessories"
+	return "Footwear" if item.category=="footwear" else "Pocket"
+
+func item_name(item: Dictionary) -> String:
+	return item.get("label",item.get("name",""))
+
+func item_mark(parent: Control,item: Dictionary,area: Rect2) -> void:
+	if item.kind=="accessory":Grid.symbol(parent,item.id,area,SEA)
+	elif item.kind=="clothes":UI.mark(parent,"player",area.position.x,area.position.y,area.size.x,SEA)
+	else:icon(parent,item,area)
+
+func shop_pick(id: String) -> void:
+	if locked():return
+	selected_item=id
 	show_section("gear")
 
 func equipment() -> void:
-	header("", "Work gear")
-	if not pending and guide.inventory_entry:
-		controls.save_gear=btn(layer,Rect2(303,54,225,49),"Save gear",finish,LIME,18)
-	var x:=38
-	for key in Gear.GRADES:
-		var grade: Array=Gear.GRADES[key]
-		var l:=text(layer,Rect2(x,22,131,33),grade[0],16,grade[1],800)
-		x+=ceili(l.get_theme_font("font").get_string_size(grade[0],HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)+19
-	for i in shop.roles.item_count:
-		var id: String = shop.roles.get_item_metadata(i)
-		var name_text := role_label(id) if id!="host-busser" else "Host"
-		var pick := btn(layer,Rect2(36+i*117,115,111,47),name_text,change_role.bind(i),ICE,15)
-		guide.paint(pick,ICE,id == shop.role)
-	var available: Array = []
-	for i in shop.goods.size():
-		if gear_slot=="" or gear_slot in shop.goods[i].equipSlots:available.append(i)
-	if gear_index not in available:gear_index = available[0] if available else -1
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	UI.place(layer,scroll,Rect2(36,185,401,487))
-	var lines := VBoxContainer.new()
+	# Keep the same packing rules in the shop when the bag page is unmounted.
+	grid=Grid.new()
+	layer.add_child(grid)
+	grid.hide()
+	grid.setup(accessories,state.carried,chosen,state.owned)
+	header("Personal   /   "+role_label(shop.role),"Shop")
+	if not pending and guide.inventory_entry:controls.save_gear=btn(layer,Rect2(305,54,225,49),"Save gear",finish,LIME,18)
+	var filters:=["All","Clothing","Footwear","Jewelry","Grooming","Accessories","Pocket"]
+	var x:=34
+	for key in filters:
+		var width:=int({"All":65,"Clothing":116,"Footwear":124,"Jewelry":108,"Grooming":129,"Accessories":148,"Pocket":91}[key])
+		var filter_id: String="" if key=="All" else str(key)
+		var tab:=btn(layer,Rect2(x,118,width,48),key,open_gear.bind(filter_id),SEA if department==filter_id else ICE,16)
+		if department==filter_id:tab.add_theme_color_override("font_color",PAPER)
+		controls[key]=tab
+		x+=width+6
+	var items: Array=[]
+	for item in state.catalog+shop.goods:
+		if item.get("restaurantOnly",false):continue
+		if not department or category(item)==department:items.append(item)
+	var scroll:=ScrollContainer.new()
+	UI.place(layer,scroll,Rect2(33,185,402,488))
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	var lines:=VBoxContainer.new()
 	lines.add_theme_constant_override("separation",7)
 	scroll.add_child(lines)
-	for i in available:
-		var item: Dictionary = shop.goods[i]
-		var b := btn(lines,Rect2(0,0,379,74),"",select_gear.bind(i))
-		buttons[item.id] = b
-		inspect_item(b,item)
-		b.custom_minimum_size = Vector2(379,74)
-		guide.paint(b,ICE,i==gear_index)
-		icon(b,item,Rect2(10,8,58,58))
-		text(b,Rect2(77,3,293,37),item.name,17,Gear.tint(item),760)
-		var mark: String = "Equipped" if item.id in shop.equipment() else "Owned" if shop.owned(item.id) else dollars(item.priceCents)
-		if shop.owned(item.id)>1:mark+=" ×%d"%shop.owned(item.id)
-		text(b,Rect2(77,36,295,28),Gear.grade(item) + "   ·   " + mark + "   ·   Lv %d" % item.requiredRoleLevel,15,MUTED)
-	if gear_index < 0:
-		inform("No items fit this slot. Select a role to see its full catalog.")
+	if items.is_empty():
+		inform("No items here for this role.")
 		return
+	var index:=items.find_custom(func(row):return row.id==selected_item)
+	if index<0:index=0
+	active_item=items[index]
+	selected_item=active_item.id
+	for item in items:
+		var b:=btn(lines,Rect2(0,0,379,68),"",shop_pick.bind(item.id))
+		buttons[item.id]=b
+		b.custom_minimum_size=Vector2(379,68)
+		guide.paint(b,ICE,item.id==selected_item)
+		inspect_item(b,item)
+		item_mark(b,item,Rect2(13,10,48,48))
+		text(b,Rect2(73,3,301,32),item_name(item),17,Gear.tint(item) if item.has("rarity") else INK,775)
+		var own: bool=item.id in state.owned or shop.owned(item.id)>0
+		var mark: String="Owned" if own else dollars(item.priceCents)
+		if item.id in state.equipped or item.id in shop.equipment() or (item.kind=="clothes" and base[item.field]==item.value):mark="Equipped"
+		text(b,Rect2(73,32,294,30),category(item)+"   ·   "+mark,15,MUTED)
+	# Keep the current selection in sight after a purchase or a keyboard pick.
+	if index*75<list_offset or index*75+68>list_offset+485:list_offset=maxi(0,index-2)*75
 	scroll.set_deferred("scroll_vertical",list_offset)
 	scroll.get_v_scroll_bar().value_changed.connect(func(v: float):list_offset=int(v))
+	var item:=active_item
+	var personal: bool=catalog.has(selected_item)
+	var tile: Panel=guide.box(layer,Rect2(449,186,403,485),ICE,30)
+	if item.kind=="clothes":
+		preview=selected_item
+		edit.look[item.field]=int(item.value)
+		edit.dress()
+		var art:=Tile.new()
+		UI.place(tile,art,Rect2(54,15,295,143))
+		art.setup(edit.look,item.field)
+	else:
+		if item.kind=="accessory":
+			var ids: Array=state.equipped.duplicate()
+			if selected_item.begins_with("earring"):
+				ids.erase("earring-single")
+				ids.erase("earring-pair")
+			ids.append(selected_item)
+			edit.Look.apply_accessories(edit.look,ids)
+			edit.dress()
+			if selected_item in ["earring-single","earring-pair","nose-ring"]:guide.target=.94
+		item_mark(tile,item,Rect2(141,27,121,121))
+	text(tile,Rect2(12,164,379,38),item_name(item),21,Gear.tint(item) if not personal else INK,820,CENTER)
+	text(tile,Rect2(13,207,377,31),slot_for(item)+"   ·   "+roles_for(item),16,MUTED,700,CENTER)
+	var desc:=text(tile,Rect2(16,243,371,73),bonus(item),18,SEA,770,CENTER)
+	desc.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var details:=text(tile,Rect2(18,310,367,82),item.get("description",gear_usage(item)),16,MUTED,600,CENTER)
+	details.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	UI.block(tile,Rect2(36,404,331,1),Color("b6d5dc"))
+	text(tile,Rect2(12,415,379,52),dollars(item.monthlyCents)+" / month",18,INK,760,CENTER)
+	if personal:
+		var own: bool=selected_item in state.owned
+		var worn: bool=selected_item in state.equipped if item.kind=="accessory" else base[item.field]==item.value
+		var verb: String=("Store" if worn else "Pack") if item.kind=="accessory" else ("Remove" if worn else "Wear")
+		current_action=btn(layer,Rect2(285,743,566,58),verb if own else "Add   ·   "+dollars(item.priceCents),style_action,LIME,20)
+		current_action.disabled=not own and (shop.wallet.get("clockedIn",false) or shop.wallet.cashCents<item.priceCents)
+		if not own and shop.wallet.get("clockedIn",false):current_action.text="Clock out to buy"
+		return
+	gear_index=shop.goods.find_custom(func(row):return row.id==selected_item)
 	shop.show_item(gear_index)
-	var gear: Dictionary = shop.goods[gear_index]
-	icon(layer,gear,Rect2(582,189,142,142))
-	text(layer,Rect2(449,336,397,45),gear.name,20,Gear.tint(gear),780,CENTER)
-	var grade: String=Gear.grade(gear)+("   ·   Limited edition" if gear.lootOnly else "   ·   "+gear.kind.capitalize())
-	text(layer,Rect2(451,378,395,32),grade,17,Gear.tint(gear),760,CENTER)
-	var details := text(layer,Rect2(452,411,392,100),gear.description,17,MUTED,590,CENTER)
-	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var mods := text(layer,Rect2(451,515,395,95),bonus(gear) + "\nRoles   ·   " + roles_for(gear) + "\n" + gear_usage(gear),16,SEA,680,CENTER)
-	mods.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var copies: int=shop.owned(gear.id)
-	var cost: String=dollars(gear.monthlyCents) + " per month"
-	if copies>1:cost="%d × %s   ·   %s per month"%[copies,dollars(gear.monthlyCents),dollars(copies*gear.monthlyCents)]
-	text(layer,Rect2(449,616,397,43),cost,18,INK,710,CENTER)
 	if shop.wear.visible:
-		controls.equip = btn(layer,Rect2(285,743,235,58),shop.wear.text,transact_gear.bind("unequip" if shop.worn else "equip"),GOLD,18)
-		controls.equip.disabled = shop.wear.disabled
-	controls.buy = btn(layer,Rect2(534,743,317,58),shop.buy.text,transact_gear.bind("purchase"),LIME,19)
-	controls.buy.disabled = shop.buy.disabled
-	controls.buy.visible = not gear.lootOnly
-	inform("Limited edition. Save your gear to apply changes." if gear.lootOnly else "Epic and Legendary gear comes from shift loot and the World shop. Save to pay for purchases.")
-	if copies>1 and gear.kind=="equipment":inform("Spare copies add monthly upkeep. Only one equipped copy grants a bonus.")
-	if shop.wallet.get("clockedIn",false):
-		controls.buy.disabled=true
-		controls.buy.text="Clock out to buy"
-		inform("You can use your own gear now. The shop opens when you clock out.")
-	for use in shop.wallet.get("queuedBoosts",[]):
-		if use.roleId==shop.role:
-			for item in shop.goods:
-				if item.id==use.itemId:
-					inform("Next " + role_label(shop.role) + " action    ·    " + item.name + "    ·    " + bonus(item))
-			break
+		controls.equip=btn(layer,Rect2(285,743,235,58),shop.wear.text,transact_gear.bind("unequip" if shop.worn else "equip"),GOLD,18)
+		controls.equip.disabled=shop.wear.disabled
+	controls.buy=btn(layer,Rect2(534,743,317,58),shop.buy.text,transact_gear.bind("purchase"),LIME,19)
+	controls.buy.disabled=shop.buy.disabled or shop.wallet.get("clockedIn",false)
+	controls.buy.visible=not item.lootOnly
 
 func transact_gear(action: String) -> void:
 	if locked():return
@@ -398,58 +441,14 @@ func transact_gear(action: String) -> void:
 		return
 	shop.refresh()
 	show_section("gear")
-	inform("Added to your draft. Save to apply your changes.")
-
-func boutique() -> void:
-	header("Personal wardrobe   /   All roles", "Casual clothes")
-	var options: Array = state.catalog.filter(func(entry):return entry.kind=="clothes")
-	var col_count := 2
-	var width := 400
-	for i in options.size():
-		var item: Dictionary = options[i]
-		var row := floori(float(i) / col_count)
-		var tile := btn(layer,Rect2(36+(i%col_count)*(width+11),128+row*249,width,237),"",try_style.bind(item.id))
-		buttons[item.id] = tile
-		var data := base.duplicate()
-		data[item.field] = int(item.value)
-		var art := Tile.new()
-		UI.place(tile,art,Rect2(10,8,width-20,148))
-		art.setup(data,item.field)
-		inspect_item(tile,item)
-		text(tile,Rect2(3,160,width-6,35),item.label,19,INK,760,CENTER)
-		text(tile,Rect2(3,196,width-6,29),"Owned" if item.id in state.owned else dollars(item.priceCents),17,SEA,720,CENTER)
-
-	active_item = {}
-	top_label = text(layer,Rect2(36,631,812,48),"Select a style to try it on.",21,INK,710,CENTER)
-	current_action = btn(layer,Rect2(285,743,566,58),"Choose a style",style_action,LIME,20)
-	current_action.disabled = true
-	inform("Wear an item to activate its bonus. Your colors carry over to every outfit.")
-
-func try_style(id: String) -> void:
-	if locked():return
-	preview = id
-	active_item = catalog[id]
-	for key in buttons:guide.paint(buttons[key],ICE,key==id)
-	edit.look = base.duplicate()
-	edit.look[active_item.field] = int(active_item.value)
-	edit.dress()
-	guide.celebrate(active_item.label)
-	top_label.text = active_item.effect + "    ·    " + dollars(active_item.monthlyCents) + " / month"
-	if edit.first_setup:return
-	hide_box()
-	var own: bool = id in state.owned
-	var worn: bool = base[active_item.field]==active_item.value
-	current_action.text = ("Remove style" if worn else "Wear now") if own else "Add   ·   " + dollars(active_item.priceCents)
-	current_action.disabled = not own and (shop.wallet.get("clockedIn",false) or active_item.priceCents > shop.wallet.cashCents)
-	if not own and shop.wallet.get("clockedIn",false):current_action.text="Clock out to buy"
-	inform("Currently worn" if worn else "In your wardrobe" if own else "Add to your draft, then choose Wear now.")
 
 func style_action() -> void:
-	if locked() or edit.first_setup or preview.is_empty():return
-	var action := "buy"
-	if preview in state.owned:
-		action = "unequip" if base[active_item.field]==active_item.value else "equip"
-	send({"action":action,"itemId":preview})
+	if locked() or edit.first_setup:return
+	var action:="buy"
+	if selected_item in state.owned:
+		var worn: bool=selected_item in state.equipped if active_item.kind=="accessory" else base[active_item.field]==active_item.value
+		action="unequip" if worn else "equip"
+	send({"action":action,"itemId":selected_item})
 
 func send(request: Dictionary) -> void:
 	if locked() or edit.first_setup:return
@@ -457,16 +456,15 @@ func send(request: Dictionary) -> void:
 	if error:
 		inform(error,true)
 		return
-	var item: Dictionary = catalog[request.itemId]
+	var item: Dictionary=catalog[request.itemId]
 	if item.kind=="accessory":
 		edit.Look.apply_accessories(base,state.equipped)
-		show_section("bag")
-		guide.celebrate("Stored" if request.action!="equip" else "In bag")
-		if request.action=="buy":inform("Added to draft. Pack to activate the bonus.")
-	else:
-		show_section(item.kind)
-		if request.action!="unequip":try_style(item.id)
-		inform("Added to draft. Choose Wear now to equip." if request.action=="buy" else "Wardrobe updated.")
+		chosen=item.id
+	show_section(section)
+	if request.action=="buy":inform("Added to your draft. "+("Pack to activate." if item.kind=="accessory" else "Wear to activate."))
+	elif request.action=="equip":guide.celebrate(item.label)
+
+
 
 func role_label(id: String) -> String:
 	return Gear.role(id)
@@ -487,7 +485,7 @@ func gear_usage(item: Dictionary) -> String:
 	if item.kind=="consumable":return "Use to boost your next " + role_label(shop.role) + " action."
 	if item.kind=="accessory":return "Pack in your bag to activate."
 	if item.kind=="clothes":return "Wear to activate. One item per slot."
-	return "While equipped" + ("   ·   " + dollars(item.upkeepCents) + " per task" if item.get("upkeepCents",0)>0 else "")
+	return "While equipped"
 
 func inspect_item(b: Button, item: Dictionary) -> void:
 	b.mouse_entered.connect(show_box.bind(b,item))

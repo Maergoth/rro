@@ -13,7 +13,7 @@ import {purchaseInventoryItem} from "../dist/server/inventory-service.js";
 const registry=loadContent();
 const look={head:13,hair:23,tone:6,broad:true,beard:2,primary:"985512",secondary:"ffffff",
   hair_primary:"4b2818",hair_secondary:"66330a",top:0,apron:2,legs:0,shoes:0,earrings:false,towel:false};
-const starter={starter:true,points:1,strengths:["coordination","coordination","composure","stamina","palate"],
+const starter={starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
   skills:["cook-fundamental-1"]};
 const car={walk:true};
 
@@ -119,11 +119,11 @@ test("casual clothing bonuses follow the worn outfit and never occupy carry spac
   await request("character/train",starter);
   const buyer=await request("character/starting-car",car);
   const clothes=buyer.styleShop.catalog.filter(item=>item.kind==="clothes");
-  assert.deepEqual(clothes.map(item=>item.label),["Casual overshirt","Denim shirt","Chinos","Court shoes"]);
+  assert.deepEqual(clothes.map(item=>item.label),["Casual overshirt","Spill-resistant denim","Chinos","Court shoes"]);
   const scores=()=>[accessoryScore(db,id,true,true),accessoryScore(db,id,true,false),
     accessoryScore(db,id,false,true),accessoryScore(db,id,false,false)];
   for(const item of clothes) {
-    assert.match(item.effect,/^\+1 score per /);
+    assert.match(item.effect,/^(Helps |\+8 Charisma rating)/);
     await shop("buy",item.id);
   }
   assert.deepEqual(scores(),[0,0,0,0]);
@@ -149,7 +149,7 @@ test("the 4 by 3 carry grid rejects overlaps, bad cells and duplicates, and stor
   await request("character/train",starter);
   await request("character/starting-car",car);
   const items=(await read()).styleShop.catalog.filter(i=>i.kind==="accessory");
-  assert.equal(items.length,7);
+  assert.equal(items.length,13);
   assert.ok(items.reduce((sum,item)=>sum+item.w*item.h,0)>12);
   await shop("equip","towel",{},403);
   for (const item of items) await shop("buy",item.id);
@@ -178,7 +178,7 @@ test("the 4 by 3 carry grid rejects overlaps, bad cells and duplicates, and stor
   await shop("equip","timer",{},409);
   const full=await read();
   assert.deepEqual(full.styleShop.equipped,["earring-pair","lucky-coin","nose-ring","pocket-notebook","towel"]);
-  assert.equal(full.styleShop.owned.length,7);
+  assert.equal(full.styleShop.owned.length,items.length);
   assert.equal(accessoryScore(db,id,true,true),6);
   assert.equal(accessoryScore(db,id,true,false),3);
   assert.equal(accessoryScore(db,id,false,true),4);
@@ -239,7 +239,7 @@ test("a shift shows clothing and accessories and scores both only while active",
   const presence=()=>live.snapshot(shift.id).presences.find(p=>p.characterId===id);
   assert.deepEqual(presence().accessories,["nose-ring"]);
   assert.equal(presence().creator.top,1);
-  const taskId=live.snapshot(shift.id).tasks.find(task=>task.ownerRoleId==="server").id;
+  const taskId=live.createTask(shift.id,"server-contextual-greeting",null,null,{});
   const act=()=>{
     const current=live.snapshot(shift.id).tasks.find(task=>task.id===taskId);
     return live.handleCommand(account,{id:randomUUID(),type:"task.action",shiftId:shift.id,payload:{taskId,action:current.phase.actions[0]}});

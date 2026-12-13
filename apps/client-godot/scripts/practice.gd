@@ -1,5 +1,5 @@
 extends Control
-## Optional drills in the Skills menu. No live claim and no progression.
+## Paid drills run alongside service. Opening the list is free.
 const Round=preload("res://scripts/activity_round.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 const INK=Color("103e5d")
@@ -11,11 +11,11 @@ const LIME=Color("beef69")
 const CENTER=HORIZONTAL_ALIGNMENT_CENTER
 const ROUTE="/v1/character/practice"
 const HINTS={
-	"pour":"Fill a glass to its line.","tray":"Build a tray in order.","order":"Match a guest to a dish.",
-	"scrub":"Clean a plate against the clock.","rack":"Sort the wash load.","maintenance":"Match the worn part.",
-	"trash":"Choose the right bin.","spill":"Clear the wet floor.","seat":"Fit a party at one table.",
-	"reset":"Bus a used table.","sear":"Judge doneness.","prep":"Follow a recipe.",
-	"inspect":"Spot the wrong plate.","staff":"Send the right coworker.","dispatch":"Prioritize urgent calls.",
+	"pour":"Measure one tap or bottle pour.","tray":"Load a guest’s tray.","order":"Match a guest to a dish.",
+	"scrub":"Scrub the plate clean.","rack":"Drag dishes into racks.","maintenance":"Fit and turn the part.",
+	"trash":"Drag waste into bins.","spill":"Clear the wet floor.","seat":"Fit a party at one table.",
+	"reset":"Bus a used table.","sear":"Judge doneness.","prep":"Slice along each guide.",
+	"inspect":"Plate the order.","staff":"Send the right coworker.","dispatch":"Prioritize urgent calls.",
 	"invoice":"Check a supplier receipt.","budget":"Save enough for payroll."
 }
 var ui
@@ -36,30 +36,40 @@ var outcome: Dictionary
 var kind: String
 var again: Button
 var selection: Dictionary={}
+var costs: Dictionary={}
+var request_id:=""
+var charge: Label
+
+func price(key: String) -> String:
+	return "$%.2f"%(int(costs.get(key,0))/100.)
+
+func quote() -> void:
+	charge=ui.label(panel,Rect2(128,79,875,35),"Restaurant pays for each drill   ·   Service continues",18,GREEN,680)
 
 func setup(host,id: String) -> void:
 	ui=host
 	role=id
-	title="Business" if role=="owner" else role.capitalize()
+	title=role.capitalize()
 	UI.block(self,Rect2(0,0,1600,900),Color("0d3049ce"))
 	panel=ui.panel(self,Rect2(259,58,1082,784),WHITE,48,true)
 	panel.mouse_filter=Control.MOUSE_FILTER_STOP
 	ui.mark(panel,43,32,65,role,LIME,INK)
 	heading=ui.label(panel,Rect2(126,21,646,60),title+" practice",36,INK,860)
-	ui.label(panel,Rect2(128,79,729,35),"Practice only    ·    No XP, pay or shift consequences",18,GREEN,680)
-	back=ui.button(panel,Rect2(811,36,221,57),"Back to skills",leave,PALE,INK,18)
+	quote()
+	back=ui.button(panel,Rect2(811,36,221,57),"Training",leave,PALE,INK,18)
 	caption=ui.label(panel,Rect2(61,125,961,65),"Loading stations…",20,MID,660,CENTER)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note=ui.label(panel,Rect2(61,665,952,85),"",18,GREEN,730,CENTER)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	again=ui.button(panel,Rect2(804,688,216,59),"Try again",retry,LIME,INK,19)
 	again.hide()
-	ui.game.api.post_json(ROUTE,{"roleId":role},loaded)
+	ui.game.api.post_json(ROUTE,{"roleId":role,"shiftId":ui.game.current_shift_id},loaded)
 
 func loaded(ok: bool,data: Dictionary,_code: int) -> void:
 	if not ok:
 		caption.text=data.get("error",{}).get("message","Couldn’t load practice.")
 		return
+	costs=data.costs
 	stations=data.kinds
 	menu()
 
@@ -75,6 +85,7 @@ func clear_area() -> void:
 	again.hide()
 
 func leave() -> void:
+	if busy:return
 	if kind=="":queue_free()
 	else:menu()
 
@@ -82,10 +93,12 @@ func menu() -> void:
 	clear_area()
 	busy=false
 	kind=""
+	request_id=""
 	options.clear()
-	back.text="Back to skills"
+	back.text="Training"
 	heading.text=title+" practice"
-	caption.text="Pick a station to try one step with your current skills."
+	charge.text="Restaurant pays for each drill   ·   Service continues"
+	caption.text="Choose a station. Training uses your skills and grants no XP."
 	var cols:=mini(stations.size(),3)
 	if cols==0:return
 	var span:=966./cols
@@ -98,29 +111,35 @@ func menu() -> void:
 		options[key]=b
 		ui.mark(b,floori(span*.5)-32,16,56,role,LIME if i%2==0 else Color("ffe0a0"),INK)
 		ui.label(b,Rect2(8,80,span-30,48),Round.TITLES[key],23,INK,830,CENTER)
-		var hint: Label=ui.label(b,Rect2(15,127,span-44,55),HINTS[key],17,MID,620,CENTER)
+		var hint: Label=ui.label(b,Rect2(15,119,span-44,35),HINTS[key],17,MID,620,CENTER)
 		hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		ui.label(b,Rect2(10,153,span-34,38),"Start   ·   "+price(key),18,GREEN,820,CENTER)
 
 func retry() -> void:
-	start(kind)
+	start(kind) # Each deliberate retry is a new drill.
 
 func start(key: String) -> void:
 	if busy:return
 	kind=key
+	if request_id=="":request_id=Crypto.new().generate_random_bytes(16).hex_encode()
+	again.text="Retry   ·   "+price(key)
 	busy=true
 	clear_area()
 	back.text="All stations"
 	heading.text=Round.TITLES[kind]
 	caption.text="Setting up…"
-	ui.game.api.post_json(ROUTE,{"roleId":role,"kind":key}.merged(selection),begin.bind(area))
+	ui.game.api.post_json(ROUTE,{"shiftId":ui.game.current_shift_id,"roleId":role,"kind":key,"requestId":request_id}.merged(selection),begin.bind(area))
 
 func begin(ok: bool,data: Dictionary,_code: int,view) -> void:
 	if not is_instance_valid(view) or view!=area:return
 	busy=false
+	if _code>0:request_id=""
 	if not ok:
 		caption.text=data.get("error",{}).get("message","Couldn’t load this station.")
 		again.show()
 		return
+	request_id=""
+	charge.text="House paid "+price(kind)+"   ·   $%.2f labor  +  $%.2f supplies"%[data.laborCents/100.,data.suppliesCents/100.]
 	sample=data
 	workspace=Round.make_station(kind)
 	UI.place(area,workspace,Rect2(0,0,960,460))
@@ -133,7 +152,7 @@ func begin(ok: bool,data: Dictionary,_code: int,view) -> void:
 func check_inputs(inputs: Array) -> void:
 	if busy:return
 	busy=true
-	var body:={"roleId":role,"kind":kind,"example":sample.example,"started":sample.started,"inputs":inputs}
+	var body:={"shiftId":ui.game.current_shift_id,"roleId":role,"kind":kind,"example":sample.example,"started":sample.started,"inputs":inputs}
 	ui.game.api.post_json(ROUTE,body.merged(selection),feedback.bind(area))
 
 func feedback(ok: bool,data: Dictionary,_code: int,view) -> void:
@@ -143,4 +162,9 @@ func feedback(ok: bool,data: Dictionary,_code: int,view) -> void:
 	outcome=data
 	get_tree().call_group("rro_audio","play_effect","complete" if ok and data.get("modifier",0)>=0 else "miss")
 	note.size.x=716
-	note.text=(data.outcome+"    ·    %+d to action score"%data.modifier) if ok else data.get("error",{}).get("message","Try once more.")
+	note.text=assessment(data) if ok else data.get("error",{}).get("message","Try once more.")
+
+func assessment(data: Dictionary) -> String:
+	if data.has("accuracy") and data.outcome.contains("%"):return data.outcome
+	var score=data.get("matchPercent")
+	return ("%d%% match    ·    "%score if score!=null else "")+data.outcome

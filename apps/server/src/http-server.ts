@@ -3,10 +3,12 @@ import { characterAttributes, roleFit } from "./attributes.js";
 import { depart } from "./parking.js";
 import { garage, supplier } from "./supplier.js";
 import { creatorPatch } from "./creator.js";
+import {closet} from "./closet.js";
 import {buyStartingCar,requireStartingCar,startingCar,previewCars,previewNewCars} from "./starting-car.js";
 import {checkout, draftRevision, nextLineupSeed} from "./character-checkout.js";
 import {assertCanShop, assertStyleOwnership, changeStyle, styleShop} from "./style-shop.js";
-import { restaurantMenu, setMenu } from "./menu.js";
+import { restaurantMenu, setMenu, menuDraft } from "./menu.js";
+import {audience,forecast} from "./menu-demand.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import type { ContentRegistry } from "./content.js";
@@ -238,6 +240,8 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "POST" && url.pathname === "/v1/character/skills/unlock") {
         throw new ApiError(409,"Choose starting skills during character creation. Spend earned points in their own tree.");
       }
+      if (method === "POST" && url.pathname === "/v1/shift/closet")
+        return send(res,200,closet(db,registry,account.characterId,await readBody(req)));
       if (method === "GET" && url.pathname === "/v1/character/inventory") return send(res, 200, getInventoryState(db, account));
       if (method === "GET" && url.pathname === "/v1/character/inventory/catalog") return send(res, 200, getInventoryCatalog(db, registry, account));
       if (method === "POST" && ["/v1/character/inventory/purchase","/v1/character/inventory/equip"].includes(url.pathname)) {
@@ -344,6 +348,12 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "POST" && match) {
         const body=await readBody(req);
         return send(res,201,live.openShift(decodeURIComponent(match[1]!),account,1,body.hours??1));
+      }
+      match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/menu\/preview$/);
+      if (method==="POST" && match) {
+        const id=decodeURIComponent(match[1]!);
+        const draft=menuDraft(db,id,account.characterId,await readBody(req));
+        return send(res,200,forecast(draft,audience(db,id,registry)));
       }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/menu$/);
       if (method==="GET" && match) return send(res,200,restaurantMenu(db,decodeURIComponent(match[1]!)));

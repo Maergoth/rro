@@ -492,7 +492,7 @@ func draw_toolbar() -> void:
 		if b.space:count+=1
 	box(Rect2(12,12,258,77 if plan.has("kitchen") else 56),INK,9,Color("527269"))
 	text_at(Vector2(141,29),"%s   ·   %d m²"%[plan.lot.name,plan.lot.width*plan.lot.height/4],14,GOLD,246)
-	text_at(Vector2(141,50),"Building %d m²    ·    %d bays    ·    %s / shift"%[plan.width*plan.height/4,count,cash(plan.lot.upkeepCents)],12,PALE,248)
+	text_at(Vector2(141,50),"Building %d m²    ·    %d bays    ·    %s / month"%[plan.width*plan.height/4,count,cash(plan.lot.upkeepCents)],12,PALE,248)
 	if plan.has("kitchen"):
 		var kitchen: Dictionary=plan.kitchen
 		var label: String="%d shared burners"%kitchen.capacity
@@ -631,7 +631,7 @@ func draw_ring() -> void:
 	if inspected.has("sku"):
 		var stats: Dictionary=inspected.item.variants[inspected.index].stats
 		if stats.has("form"):
-			var detail:="Form %d     Function %d     Upkeep %s / shift"%[stats.form,stats.function,cash(stats.upkeepCents)]
+			var detail:="Form %d     Function %d     Upkeep %s / month"%[stats.form,stats.function,cash(stats.upkeepCents)]
 			box(Rect2(size.x*.5-180,6,360,34),INK)
 			text_at(Vector2(size.x*.5,23),detail,14,GOLD,350)
 

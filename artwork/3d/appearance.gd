@@ -78,6 +78,10 @@ static func apply_accessories(look: Dictionary, ids: Array) -> void:
 	look.nose_ring="nose-ring" in ids
 	look.towel="towel" in ids
 	look.belt_towel=look.towel
+	look.wearables=[]
+	for item in ids:
+		var module: String={"socks":"socks","compression-socks":"compression_socks","timer":"pocket_timer","charm":"bracelet","pocket-notebook":"memo","puzzle-book":"crosswords"}.get(item,"")
+		if module!="":look.wearables.append(module)
 
 static func palette(look: Dictionary) -> Dictionary:
 	var skin:=Color(SKIN[look.tone])

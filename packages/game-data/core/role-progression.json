@@ -9,11 +9,11 @@
           "label": "Manager's Notebook",
           "cost": 1,
           "requires": null,
-          "description": "Add 2 to the score of the first step of each task.",
+          "description": "Get a head start on quality, even if your first staffing call goes wrong.",
           "rankDescriptions": [
-            "Add 2 to the score of the first step of each task.",
-            "Add 4 to the score of the first step of each task.",
-            "Add 6 to the score of the first step of each task."
+            "Get a head start on quality, even if your first staffing call goes wrong.",
+            "Double the starting quality bonus on each task.",
+            "Triple the starting quality bonus on each task."
           ],
           "effect": {
             "type": "opener",
@@ -26,7 +26,7 @@
           "label": "Clear Delegation",
           "cost": 1,
           "requires": "manager-fundamental-1",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -38,7 +38,7 @@
           "label": "Cross-Role Literacy",
           "cost": 2,
           "requires": "manager-fundamental-2",
-          "description": "Lose 3 fewer points per step when filling in for this role.",
+          "description": "Lose less quality when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -50,7 +50,7 @@
           "label": "Shift Handoff",
           "cost": 2,
           "requires": "manager-fundamental-3",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -65,11 +65,11 @@
             "label": "Preflight",
             "cost": 1,
             "requires": null,
-            "description": "Add 1 to the score of each correct minigame step.",
+            "description": "Earn a better result each time you send the right person to help.",
             "rankDescriptions": [
-              "Add 1 to the score of each correct minigame step.",
-              "Add 2 to the score of each correct minigame step.",
-              "Add 3 to the score of each correct minigame step."
+              "Earn a better result each time you send the right person to help.",
+              "Double the extra quality you earn for a correct play.",
+              "Triple the extra quality you earn for a correct play."
             ],
             "effect": {
               "type": "correct",
@@ -83,7 +83,7 @@
             "label": "Live Read",
             "cost": 1,
             "requires": "manager-flow-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -96,7 +96,7 @@
             "label": "Queue Sense",
             "cost": 2,
             "requires": "manager-flow-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -109,7 +109,7 @@
             "label": "Seat Throttle",
             "cost": 2,
             "requires": "manager-flow-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -122,7 +122,7 @@
             "label": "Expedite",
             "cost": 2,
             "requires": "manager-flow-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -135,7 +135,7 @@
             "label": "Bottleneck Break",
             "cost": 2,
             "requires": "manager-flow-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -148,7 +148,7 @@
             "label": "Command Presence",
             "cost": 3,
             "requires": "manager-flow-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -161,7 +161,7 @@
             "label": "Service Conductor",
             "cost": 3,
             "requires": "manager-flow-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -176,11 +176,11 @@
             "label": "Five-Minute Huddle",
             "cost": 1,
             "requires": null,
-            "description": "Lose 3 fewer points per step when filling in for this role.",
+            "description": "Lose less quality when you cover for the manager from another role.",
             "rankDescriptions": [
-              "Lose 3 fewer points per step when filling in for this role.",
-              "Lose 6 fewer points per step when filling in for this role.",
-              "Lose 9 fewer points per step when filling in for this role."
+              "Lose less quality when you cover for the manager from another role.",
+              "Double the protection against losing quality when filling in for this role.",
+              "Triple the protection against losing quality when filling in for this role."
             ],
             "effect": {
               "type": "cross-training",
@@ -194,7 +194,7 @@
             "label": "Read the Room",
             "cost": 1,
             "requires": "manager-people-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -207,7 +207,7 @@
             "label": "Break Guard",
             "cost": 2,
             "requires": "manager-people-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -220,7 +220,7 @@
             "label": "Calm Correction",
             "cost": 2,
             "requires": "manager-people-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -233,7 +233,7 @@
             "label": "In the Moment",
             "cost": 2,
             "requires": "manager-people-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -246,7 +246,7 @@
             "label": "Cross-Train Plan",
             "cost": 2,
             "requires": "manager-people-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -259,7 +259,7 @@
             "label": "Retention Talk",
             "cost": 3,
             "requires": "manager-people-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -272,7 +272,7 @@
             "label": "Crew Trust",
             "cost": 3,
             "requires": "manager-people-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -287,11 +287,11 @@
             "label": "HACCP Eyes",
             "cost": 1,
             "requires": null,
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Staffing mistakes hurt less. You have a 1% chance to halve the penalty.",
             "rankDescriptions": [
-              "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
-              "Recover up to 4 points on a miss, with a 2% chance to halve the loss.",
-              "Recover up to 6 points on a miss, with a 3% chance to halve the loss."
+              "Staffing mistakes hurt less. You have a 1% chance to halve the penalty.",
+              "Mistakes hurt quality even less. You have a 2% chance to halve the penalty.",
+              "Mistakes hurt quality the least. You have a 3% chance to halve the penalty."
             ],
             "effect": {
               "type": "safety",
@@ -305,7 +305,7 @@
             "label": "Log Discipline",
             "cost": 1,
             "requires": "manager-compliance-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -318,7 +318,7 @@
             "label": "Root Cause",
             "cost": 2,
             "requires": "manager-compliance-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -331,7 +331,7 @@
             "label": "Containment",
             "cost": 2,
             "requires": "manager-compliance-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -344,7 +344,7 @@
             "label": "Clean Recovery",
             "cost": 2,
             "requires": "manager-compliance-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -357,7 +357,7 @@
             "label": "Inspector Rapport",
             "cost": 2,
             "requires": "manager-compliance-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -370,7 +370,7 @@
             "label": "Safety Culture",
             "cost": 3,
             "requires": "manager-compliance-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -383,7 +383,7 @@
             "label": "Zero Surprise",
             "cost": 3,
             "requires": "manager-compliance-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -402,11 +402,11 @@
           "label": "Owner's Ledger",
           "cost": 1,
           "requires": null,
-          "description": "Add 1 to the score of each correct minigame step.",
+          "description": "Correct decisions, like picking the right invoice total, earn extra quality.",
           "rankDescriptions": [
-            "Add 1 to the score of each correct minigame step.",
-            "Add 2 to the score of each correct minigame step.",
-            "Add 3 to the score of each correct minigame step."
+            "Correct decisions, like picking the right invoice total, earn extra quality.",
+            "Double the extra quality you earn for a correct play.",
+            "Triple the extra quality you earn for a correct play."
           ],
           "effect": {
             "type": "correct",
@@ -419,7 +419,7 @@
           "label": "House Standards",
           "cost": 1,
           "requires": "owner-fundamental-1",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -431,7 +431,7 @@
           "label": "Operator Network",
           "cost": 2,
           "requires": "owner-fundamental-2",
-          "description": "Lose 3 fewer points per step when filling in for this role.",
+          "description": "Lose less quality when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -443,7 +443,7 @@
           "label": "Succession Notes",
           "cost": 2,
           "requires": "owner-fundamental-3",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -458,11 +458,11 @@
             "label": "House Welcome",
             "cost": 1,
             "requires": null,
-            "description": "Add 2 to the score of the first step of each task.",
+            "description": "Start each task with a quality boost, even if you misread the first bill.",
             "rankDescriptions": [
-              "Add 2 to the score of the first step of each task.",
-              "Add 4 to the score of the first step of each task.",
-              "Add 6 to the score of the first step of each task."
+              "Start each task with a quality boost, even if you misread the first bill.",
+              "Double the starting quality bonus on each task.",
+              "Triple the starting quality bonus on each task."
             ],
             "effect": {
               "type": "opener",
@@ -476,7 +476,7 @@
             "label": "Regular Memory",
             "cost": 1,
             "requires": "owner-hospitality-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -489,7 +489,7 @@
             "label": "Community Table",
             "cost": 2,
             "requires": "owner-hospitality-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -502,7 +502,7 @@
             "label": "Recovery Reserve",
             "cost": 2,
             "requires": "owner-hospitality-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -515,7 +515,7 @@
             "label": "Brand Promise",
             "cost": 2,
             "requires": "owner-hospitality-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -528,7 +528,7 @@
             "label": "VIP Read",
             "cost": 2,
             "requires": "owner-hospitality-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -541,7 +541,7 @@
             "label": "Neighborhood Institution",
             "cost": 3,
             "requires": "owner-hospitality-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -554,7 +554,7 @@
             "label": "House Legacy",
             "cost": 3,
             "requires": "owner-hospitality-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -569,11 +569,11 @@
             "label": "Cash Position",
             "cost": 1,
             "requires": null,
-            "description": "Add 2 to the score of the last step of each task.",
+            "description": "Your final budget or invoice decision gives the whole task a quality boost.",
             "rankDescriptions": [
-              "Add 2 to the score of the last step of each task.",
-              "Add 4 to the score of the last step of each task.",
-              "Add 6 to the score of the last step of each task."
+              "Your final budget or invoice decision gives the whole task a quality boost.",
+              "Double the quality bonus you get for finishing each task.",
+              "Triple the quality bonus you get for finishing each task."
             ],
             "effect": {
               "type": "finish",
@@ -587,7 +587,7 @@
             "label": "Quote Compare",
             "cost": 1,
             "requires": "owner-capital-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -600,7 +600,7 @@
             "label": "Maintenance Reserve",
             "cost": 2,
             "requires": "owner-capital-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -613,7 +613,7 @@
             "label": "Vendor Terms",
             "cost": 2,
             "requires": "owner-capital-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -626,7 +626,7 @@
             "label": "Bridge Finance",
             "cost": 2,
             "requires": "owner-capital-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -639,7 +639,7 @@
             "label": "Portfolio Discipline",
             "cost": 2,
             "requires": "owner-capital-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -652,7 +652,7 @@
             "label": "Patient Capital",
             "cost": 3,
             "requires": "owner-capital-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -665,7 +665,7 @@
             "label": "Durable Operator",
             "cost": 3,
             "requires": "owner-capital-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -680,11 +680,11 @@
             "label": "Site Read",
             "cost": 1,
             "requires": null,
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "A mistake like approving the wrong total costs you less quality.",
             "rankDescriptions": [
-              "Recover up to 2 score points when you miss a minigame step.",
-              "Recover up to 4 score points when you miss a minigame step.",
-              "Recover up to 6 score points when you miss a minigame step."
+              "A mistake like approving the wrong total costs you less quality.",
+              "Double the amount of quality you can recover after a mistake.",
+              "Triple the amount of quality you can recover after a mistake."
             ],
             "effect": {
               "type": "recovery",
@@ -698,7 +698,7 @@
             "label": "Lease Sense",
             "cost": 1,
             "requires": "owner-expansion-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -711,7 +711,7 @@
             "label": "Opening Runway",
             "cost": 2,
             "requires": "owner-expansion-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -724,7 +724,7 @@
             "label": "Second Set of Keys",
             "cost": 2,
             "requires": "owner-expansion-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -737,7 +737,7 @@
             "label": "Regional Buyer",
             "cost": 2,
             "requires": "owner-expansion-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -750,7 +750,7 @@
             "label": "Delegated Standards",
             "cost": 2,
             "requires": "owner-expansion-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -763,7 +763,7 @@
             "label": "Multi-Unit View",
             "cost": 3,
             "requires": "owner-expansion-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -776,7 +776,7 @@
             "label": "Hospitality Group",
             "cost": 3,
             "requires": "owner-expansion-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -795,11 +795,11 @@
           "label": "Server Book",
           "cost": 1,
           "requires": null,
-          "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+          "description": "Order mistakes hurt less. You have a 1% chance to halve the penalty.",
           "rankDescriptions": [
-            "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
-            "Recover up to 4 points on a miss, with a 2% chance to halve the loss.",
-            "Recover up to 6 points on a miss, with a 3% chance to halve the loss."
+            "Order mistakes hurt less. You have a 1% chance to halve the penalty.",
+            "Mistakes hurt quality even less. You have a 2% chance to halve the penalty.",
+            "Mistakes hurt quality the least. You have a 3% chance to halve the penalty."
           ],
           "effect": {
             "type": "safety",
@@ -812,7 +812,7 @@
           "label": "Section Voice",
           "cost": 1,
           "requires": "server-fundamental-1",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -824,7 +824,7 @@
           "label": "Safe Carry",
           "cost": 2,
           "requires": "server-fundamental-2",
-          "description": "Lose 3 fewer points per step when filling in for this role.",
+          "description": "Lose less quality when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -836,7 +836,7 @@
           "label": "Checkout Discipline",
           "cost": 2,
           "requires": "server-fundamental-3",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -851,11 +851,11 @@
             "label": "Steady Pour",
             "cost": 1,
             "requires": null,
-            "description": "Release up to 40 ms earlier or later and still hit the pour.",
+            "description": "Stop pouring up to 40 ms earlier or later and still hit the fill line.",
             "rankDescriptions": [
-              "Release up to 40 ms earlier or later and still hit the pour.",
-              "Release up to 80 ms earlier or later and still hit the pour.",
-              "Release up to 120 ms earlier or later and still hit the pour."
+              "Stop pouring up to 40 ms earlier or later and still hit the fill line.",
+              "Stop pouring up to 80 ms earlier or later and still hit the fill line.",
+              "Stop pouring up to 120 ms earlier or later and still hit the fill line."
             ],
             "effect": {
               "type": "pour",
@@ -869,7 +869,7 @@
             "label": "Seat Memory",
             "cost": 1,
             "requires": "server-timing-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -882,7 +882,7 @@
             "label": "Silent Cues",
             "cost": 2,
             "requires": "server-timing-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -895,7 +895,7 @@
             "label": "Route Chain",
             "cost": 2,
             "requires": "server-timing-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -908,7 +908,7 @@
             "label": "Tray Geometry",
             "cost": 2,
             "requires": "server-timing-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -921,7 +921,7 @@
             "label": "Pace Read",
             "cost": 2,
             "requires": "server-timing-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -934,7 +934,7 @@
             "label": "Invisible Service",
             "cost": 3,
             "requires": "server-timing-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -947,7 +947,7 @@
             "label": "Dining Captain",
             "cost": 3,
             "requires": "server-timing-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -962,11 +962,11 @@
             "label": "Menu Map",
             "cost": 1,
             "requires": null,
-            "description": "Add 1 to the score of each correct minigame step.",
+            "description": "Matching an order, a tray or a pour correctly gives you extra quality.",
             "rankDescriptions": [
-              "Add 1 to the score of each correct minigame step.",
-              "Add 2 to the score of each correct minigame step.",
-              "Add 3 to the score of each correct minigame step."
+              "Matching an order, a tray or a pour correctly gives you extra quality.",
+              "Double the extra quality you earn for a correct play.",
+              "Triple the extra quality you earn for a correct play."
             ],
             "effect": {
               "type": "correct",
@@ -980,7 +980,7 @@
             "label": "Modifier Fluency",
             "cost": 1,
             "requires": "server-sales-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -993,7 +993,7 @@
             "label": "Ingredient Recall",
             "cost": 2,
             "requires": "server-sales-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -1006,7 +1006,7 @@
             "label": "Value Match",
             "cost": 2,
             "requires": "server-sales-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -1019,7 +1019,7 @@
             "label": "Pairing Sense",
             "cost": 2,
             "requires": "server-sales-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -1032,7 +1032,7 @@
             "label": "Allergy Confirmation",
             "cost": 2,
             "requires": "server-sales-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -1045,7 +1045,7 @@
             "label": "Confident Guide",
             "cost": 3,
             "requires": "server-sales-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -1058,7 +1058,7 @@
             "label": "Menu Steward",
             "cost": 3,
             "requires": "server-sales-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1073,11 +1073,11 @@
             "label": "Read the Table",
             "cost": 1,
             "requires": null,
-            "description": "Spot a table asking for service up to 20 seconds sooner.",
+            "description": "Spot tables that want to order more up to 20 seconds sooner, even while busy.",
             "rankDescriptions": [
-              "Spot a table asking for service up to 20 seconds sooner.",
-              "Spot a table asking for service up to 40 seconds sooner.",
-              "Spot a table asking for service up to 60 seconds sooner."
+              "Spot tables that want to order more up to 20 seconds sooner, even while busy.",
+              "Spot tables that want to order more up to 40 seconds sooner, even while busy.",
+              "Spot tables that want to order more up to 60 seconds sooner, even while busy."
             ],
             "effect": {
               "type": "table-cue",
@@ -1091,7 +1091,7 @@
             "label": "Name the Issue",
             "cost": 1,
             "requires": "server-recovery-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -1104,7 +1104,7 @@
             "label": "Authority Read",
             "cost": 2,
             "requires": "server-recovery-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -1117,7 +1117,7 @@
             "label": "Measured Remedy",
             "cost": 2,
             "requires": "server-recovery-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -1130,7 +1130,7 @@
             "label": "Own the Fix",
             "cost": 2,
             "requires": "server-recovery-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -1143,7 +1143,7 @@
             "label": "Follow Through",
             "cost": 2,
             "requires": "server-recovery-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -1156,7 +1156,7 @@
             "label": "Lasting Recovery",
             "cost": 3,
             "requires": "server-recovery-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -1169,7 +1169,7 @@
             "label": "House Favorite",
             "cost": 3,
             "requires": "server-recovery-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1188,11 +1188,11 @@
           "label": "Pit Safety",
           "cost": 1,
           "requires": null,
-          "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+          "description": "Sorting mistakes hurt less. You have a 1% chance to halve the penalty.",
           "rankDescriptions": [
-            "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
-            "Recover up to 4 points on a miss, with a 2% chance to halve the loss.",
-            "Recover up to 6 points on a miss, with a 3% chance to halve the loss."
+            "Sorting mistakes hurt less. You have a 1% chance to halve the penalty.",
+            "Mistakes hurt quality even less. You have a 2% chance to halve the penalty.",
+            "Mistakes hurt quality the least. You have a 3% chance to halve the penalty."
           ],
           "effect": {
             "type": "safety",
@@ -1205,7 +1205,7 @@
           "label": "Clean/Dry Divide",
           "cost": 1,
           "requires": "dishwasher-fundamental-1",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -1217,7 +1217,7 @@
           "label": "Downstream Awareness",
           "cost": 2,
           "requires": "dishwasher-fundamental-2",
-          "description": "Lose 3 fewer points per step when filling in for this role.",
+          "description": "Lose less quality when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -1229,7 +1229,7 @@
           "label": "Close Ready",
           "cost": 2,
           "requires": "dishwasher-fundamental-3",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -1244,11 +1244,11 @@
             "label": "Intake Order",
             "cost": 1,
             "requires": null,
-            "description": "Add 2 to the score of the first step of each task.",
+            "description": "Improve your results when you start a load of dirty dishes.",
             "rankDescriptions": [
-              "Add 2 to the score of the first step of each task.",
-              "Add 4 to the score of the first step of each task.",
-              "Add 6 to the score of the first step of each task."
+              "Improve your results when you start a load of dirty dishes.",
+              "Double the starting quality bonus on each task.",
+              "Triple the starting quality bonus on each task."
             ],
             "effect": {
               "type": "opener",
@@ -1262,7 +1262,7 @@
             "label": "Rack Geometry",
             "cost": 1,
             "requires": "dishwasher-flow-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -1275,7 +1275,7 @@
             "label": "Spray Paths",
             "cost": 2,
             "requires": "dishwasher-flow-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -1288,7 +1288,7 @@
             "label": "Cycle Chain",
             "cost": 2,
             "requires": "dishwasher-flow-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -1301,7 +1301,7 @@
             "label": "Shortage Sight",
             "cost": 2,
             "requires": "dishwasher-flow-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -1314,7 +1314,7 @@
             "label": "Landing Zone",
             "cost": 2,
             "requires": "dishwasher-flow-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -1327,7 +1327,7 @@
             "label": "Pit Rhythm",
             "cost": 3,
             "requires": "dishwasher-flow-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -1340,7 +1340,7 @@
             "label": "Endless Rack",
             "cost": 3,
             "requires": "dishwasher-flow-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1355,15 +1355,15 @@
             "label": "Deep Scrub",
             "cost": 1,
             "requires": null,
-            "description": "Get 0.4 extra seconds to scrub each plate or spill.",
+            "description": "Clean a wider area with each swipe on plates and spills.",
             "rankDescriptions": [
-              "Get 0.4 extra seconds to scrub each plate or spill.",
-              "Get 0.8 extra seconds to scrub each plate or spill.",
-              "Get 1.2 extra seconds to scrub each plate or spill."
+              "Clean a wider area with each swipe on plates and spills.",
+              "Reach farther with each swipe of the sponge or mop.",
+              "Get the widest cleaning stroke for plates and spills."
             ],
             "effect": {
               "type": "scrub",
-              "value": 400,
+              "value": 8,
               "roleId": "dishwasher",
               "branchId": "chemistry"
             }
@@ -1373,7 +1373,7 @@
             "label": "Material Care",
             "cost": 1,
             "requires": "dishwasher-chemistry-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -1386,7 +1386,7 @@
             "label": "Soil Read",
             "cost": 2,
             "requires": "dishwasher-chemistry-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -1399,7 +1399,7 @@
             "label": "Temperature Window",
             "cost": 2,
             "requires": "dishwasher-chemistry-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -1412,7 +1412,7 @@
             "label": "Batch Recall",
             "cost": 2,
             "requires": "dishwasher-chemistry-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -1425,7 +1425,7 @@
             "label": "Root-Cause Wash",
             "cost": 2,
             "requires": "dishwasher-chemistry-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -1438,7 +1438,7 @@
             "label": "Sanitation Rescue",
             "cost": 3,
             "requires": "dishwasher-chemistry-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -1451,7 +1451,7 @@
             "label": "Clean Certainty",
             "cost": 3,
             "requires": "dishwasher-chemistry-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1466,11 +1466,11 @@
             "label": "Safe Hands",
             "cost": 1,
             "requires": null,
-            "description": "Add 2 to the score of the last step of each task.",
+            "description": "Get better results when finishing a rack or cleaning up a spill.",
             "rankDescriptions": [
-              "Add 2 to the score of the last step of each task.",
-              "Add 4 to the score of the last step of each task.",
-              "Add 6 to the score of the last step of each task."
+              "Get better results when finishing a rack or cleaning up a spill.",
+              "Double the quality bonus you get for finishing each task.",
+              "Triple the quality bonus you get for finishing each task."
             ],
             "effect": {
               "type": "finish",
@@ -1484,7 +1484,7 @@
             "label": "Breakage Guard",
             "cost": 1,
             "requires": "dishwasher-reliability-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -1497,7 +1497,7 @@
             "label": "Machine Ear",
             "cost": 2,
             "requires": "dishwasher-reliability-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -1510,7 +1510,7 @@
             "label": "Preventative Pull",
             "cost": 2,
             "requires": "dishwasher-reliability-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -1523,7 +1523,7 @@
             "label": "Utility Runner",
             "cost": 2,
             "requires": "dishwasher-reliability-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -1536,7 +1536,7 @@
             "label": "Deep-Close Habit",
             "cost": 2,
             "requires": "dishwasher-reliability-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -1549,7 +1549,7 @@
             "label": "Unshakeable",
             "cost": 3,
             "requires": "dishwasher-reliability-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -1562,7 +1562,7 @@
             "label": "Pit Anchor",
             "cost": 3,
             "requires": "dishwasher-reliability-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1581,11 +1581,11 @@
           "label": "Chef's Book",
           "cost": 1,
           "requires": null,
-          "description": "Recover up to 2 score points when you miss a minigame step.",
+          "description": "Mistakes, like missing a wrong ingredient on a plate, hurt quality less.",
           "rankDescriptions": [
-            "Recover up to 2 score points when you miss a minigame step.",
-            "Recover up to 4 score points when you miss a minigame step.",
-            "Recover up to 6 score points when you miss a minigame step."
+            "Mistakes, like missing a wrong ingredient on a plate, hurt quality less.",
+            "Double the amount of quality you can recover after a mistake.",
+            "Triple the amount of quality you can recover after a mistake."
           ],
           "effect": {
             "type": "recovery",
@@ -1598,7 +1598,7 @@
           "label": "Pass Voice",
           "cost": 1,
           "requires": "chef-fundamental-1",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -1610,7 +1610,7 @@
           "label": "Food-Safety Authority",
           "cost": 2,
           "requires": "chef-fundamental-2",
-          "description": "Lose 3 fewer points per step when filling in for this role.",
+          "description": "Lose less quality when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -1622,7 +1622,7 @@
           "label": "Kitchen Handoff",
           "cost": 2,
           "requires": "chef-fundamental-3",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -1637,11 +1637,11 @@
             "label": "Spec Memory",
             "cost": 1,
             "requires": null,
-            "description": "Add 1 to the score of each correct minigame step.",
+            "description": "Earn extra quality for correct work, like spotting the plate that needs a fix.",
             "rankDescriptions": [
-              "Add 1 to the score of each correct minigame step.",
-              "Add 2 to the score of each correct minigame step.",
-              "Add 3 to the score of each correct minigame step."
+              "Earn extra quality for correct work, like spotting the plate that needs a fix.",
+              "Double the extra quality you earn for a correct play.",
+              "Triple the extra quality you earn for a correct play."
             ],
             "effect": {
               "type": "correct",
@@ -1655,7 +1655,7 @@
             "label": "Taste Baseline",
             "cost": 1,
             "requires": "chef-cuisine-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -1668,7 +1668,7 @@
             "label": "Yield Eye",
             "cost": 2,
             "requires": "chef-cuisine-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -1681,7 +1681,7 @@
             "label": "Portion Truth",
             "cost": 2,
             "requires": "chef-cuisine-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -1694,7 +1694,7 @@
             "label": "Ingredient Voice",
             "cost": 2,
             "requires": "chef-cuisine-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -1707,7 +1707,7 @@
             "label": "Menu Cost Sense",
             "cost": 2,
             "requires": "chef-cuisine-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -1720,7 +1720,7 @@
             "label": "Recipe Authority",
             "cost": 3,
             "requires": "chef-cuisine-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -1733,7 +1733,7 @@
             "label": "House Cuisine",
             "cost": 3,
             "requires": "chef-cuisine-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1748,11 +1748,11 @@
             "label": "Ticket Watch",
             "cost": 1,
             "requires": null,
-            "description": "Get a warning up to 6 seconds before a Chef ticket is due.",
+            "description": "See a warning up to 6 seconds before a chef ticket is due.",
             "rankDescriptions": [
-              "Get a warning up to 6 seconds before a Chef ticket is due.",
-              "Get a warning up to 12 seconds before a Chef ticket is due.",
-              "Get a warning up to 18 seconds before a Chef ticket is due."
+              "See a warning up to 6 seconds before a chef ticket is due.",
+              "See a warning up to 12 seconds before a chef ticket is due.",
+              "See a warning up to 18 seconds before a chef ticket is due."
             ],
             "effect": {
               "type": "chef-cue",
@@ -1766,7 +1766,7 @@
             "label": "All-Day Count",
             "cost": 1,
             "requires": "chef-expo-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -1779,7 +1779,7 @@
             "label": "Call and Answer",
             "cost": 2,
             "requires": "chef-expo-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -1792,7 +1792,7 @@
             "label": "Hold Control",
             "cost": 2,
             "requires": "chef-expo-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -1805,7 +1805,7 @@
             "label": "Pickup Window",
             "cost": 2,
             "requires": "chef-expo-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -1818,7 +1818,7 @@
             "label": "Refire Command",
             "cost": 2,
             "requires": "chef-expo-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -1831,7 +1831,7 @@
             "label": "Whole-Rail Sight",
             "cost": 3,
             "requires": "chef-expo-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -1844,7 +1844,7 @@
             "label": "Perfect Pass",
             "cost": 3,
             "requires": "chef-expo-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1859,11 +1859,11 @@
             "label": "Line Check",
             "cost": 1,
             "requires": null,
-            "description": "Lose 3 fewer points per step when filling in for this role.",
+            "description": "Lose less quality when you cover for the chef from another station.",
             "rankDescriptions": [
-              "Lose 3 fewer points per step when filling in for this role.",
-              "Lose 6 fewer points per step when filling in for this role.",
-              "Lose 9 fewer points per step when filling in for this role."
+              "Lose less quality when you cover for the chef from another station.",
+              "Double the protection against losing quality when filling in for this role.",
+              "Triple the protection against losing quality when filling in for this role."
             ],
             "effect": {
               "type": "cross-training",
@@ -1877,7 +1877,7 @@
             "label": "Precise Call",
             "cost": 1,
             "requires": "chef-leadership-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -1890,7 +1890,7 @@
             "label": "Calm Refire",
             "cost": 2,
             "requires": "chef-leadership-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -1903,7 +1903,7 @@
             "label": "Safety Culture",
             "cost": 2,
             "requires": "chef-leadership-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -1916,7 +1916,7 @@
             "label": "Coach the Cause",
             "cost": 2,
             "requires": "chef-leadership-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -1929,7 +1929,7 @@
             "label": "Station Trust",
             "cost": 2,
             "requires": "chef-leadership-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -1942,7 +1942,7 @@
             "label": "Brigade Tempo",
             "cost": 3,
             "requires": "chef-leadership-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -1955,7 +1955,7 @@
             "label": "Kitchen Standard",
             "cost": 3,
             "requires": "chef-leadership-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -1974,11 +1974,11 @@
           "label": "Cook's Mise",
           "cost": 1,
           "requires": null,
-          "description": "Add 2 to the score of the first step of each task.",
+          "description": "Get better results at the start of prep and cooking.",
           "rankDescriptions": [
-            "Add 2 to the score of the first step of each task.",
-            "Add 4 to the score of the first step of each task.",
-            "Add 6 to the score of the first step of each task."
+            "Get better results at the start of prep and cooking.",
+            "Double the starting quality bonus on each task.",
+            "Triple the starting quality bonus on each task."
           ],
           "effect": {
             "type": "opener",
@@ -1991,7 +1991,7 @@
           "label": "Behind and Corner",
           "cost": 1,
           "requires": "cook-fundamental-1",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -2003,7 +2003,7 @@
           "label": "Clean as You Go",
           "cost": 2,
           "requires": "cook-fundamental-2",
-          "description": "Lose 3 fewer points per step when filling in for this role.",
+          "description": "Lose less quality when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -2015,7 +2015,7 @@
           "label": "Station Handoff",
           "cost": 2,
           "requires": "cook-fundamental-3",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -2030,11 +2030,11 @@
             "label": "Pan Sense",
             "cost": 1,
             "requires": null,
-            "description": "Sense browning and get a warning up to 6 seconds before a Cook ticket is due.",
+            "description": "45% chance to sense a pan is ready. Spot cook deadlines up to 6 seconds early.",
             "rankDescriptions": [
-              "Sense browning and get a warning up to 6 seconds before a Cook ticket is due.",
-              "Sense browning and get a warning up to 12 seconds before a Cook ticket is due.",
-              "Sense browning and get a warning up to 18 seconds before a Cook ticket is due."
+              "45% chance to sense a pan is ready. Spot cook deadlines up to 6 seconds early.",
+              "75% chance to sense a pan is ready. Spot cook deadlines up to 12 seconds early.",
+              "100% chance to sense a pan is ready. Spot cook deadlines up to 18 seconds early."
             ],
             "effect": {
               "type": "cook-cue",
@@ -2048,7 +2048,7 @@
             "label": "Heat Zones",
             "cost": 1,
             "requires": "cook-stations-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -2061,7 +2061,7 @@
             "label": "Pan Memory",
             "cost": 2,
             "requires": "cook-stations-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -2074,7 +2074,7 @@
             "label": "Doneness Read",
             "cost": 2,
             "requires": "cook-stations-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -2087,7 +2087,7 @@
             "label": "Rest Window",
             "cost": 2,
             "requires": "cook-stations-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -2100,7 +2100,7 @@
             "label": "Modifier Lane",
             "cost": 2,
             "requires": "cook-stations-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -2113,7 +2113,7 @@
             "label": "Station Rescue",
             "cost": 3,
             "requires": "cook-stations-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -2126,7 +2126,7 @@
             "label": "Station Master",
             "cost": 3,
             "requires": "cook-stations-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -2141,11 +2141,11 @@
             "label": "Sharp Start",
             "cost": 1,
             "requires": null,
-            "description": "Add 1 to the score of each correct minigame step.",
+            "description": "Get more out of following recipes and turning pans on time.",
             "rankDescriptions": [
-              "Add 1 to the score of each correct minigame step.",
-              "Add 2 to the score of each correct minigame step.",
-              "Add 3 to the score of each correct minigame step."
+              "Get more out of following recipes and turning pans on time.",
+              "Double the extra quality you earn for a correct play.",
+              "Triple the extra quality you earn for a correct play."
             ],
             "effect": {
               "type": "correct",
@@ -2159,7 +2159,7 @@
             "label": "Prep Dependencies",
             "cost": 1,
             "requires": "cook-mise-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -2172,7 +2172,7 @@
             "label": "Batch Scale",
             "cost": 2,
             "requires": "cook-mise-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -2185,7 +2185,7 @@
             "label": "Par Sense",
             "cost": 2,
             "requires": "cook-mise-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -2198,7 +2198,7 @@
             "label": "FIFO Hands",
             "cost": 2,
             "requires": "cook-mise-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -2211,7 +2211,7 @@
             "label": "Yield Discipline",
             "cost": 2,
             "requires": "cook-mise-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -2224,7 +2224,7 @@
             "label": "Perfect Readiness",
             "cost": 3,
             "requires": "cook-mise-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -2237,7 +2237,7 @@
             "label": "Mise Complete",
             "cost": 3,
             "requires": "cook-mise-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -2252,11 +2252,11 @@
             "label": "Call Back",
             "cost": 1,
             "requires": null,
-            "description": "Add 2 to the score of the last step of each task.",
+            "description": "Improve the finish of a dish as you wrap up prep or turn a pan.",
             "rankDescriptions": [
-              "Add 2 to the score of the last step of each task.",
-              "Add 4 to the score of the last step of each task.",
-              "Add 6 to the score of the last step of each task."
+              "Improve the finish of a dish as you wrap up prep or turn a pan.",
+              "Double the quality bonus you get for finishing each task.",
+              "Triple the quality bonus you get for finishing each task."
             ],
             "effect": {
               "type": "finish",
@@ -2270,7 +2270,7 @@
             "label": "Pickup Sense",
             "cost": 1,
             "requires": "cook-tempo-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -2283,7 +2283,7 @@
             "label": "Safe Acceleration",
             "cost": 2,
             "requires": "cook-tempo-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -2296,7 +2296,7 @@
             "label": "Hold Recovery",
             "cost": 2,
             "requires": "cook-tempo-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -2309,7 +2309,7 @@
             "label": "Multi-Process",
             "cost": 2,
             "requires": "cook-tempo-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -2322,7 +2322,7 @@
             "label": "Second Wind",
             "cost": 2,
             "requires": "cook-tempo-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -2335,7 +2335,7 @@
             "label": "Rush Clarity",
             "cost": 3,
             "requires": "cook-tempo-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -2348,7 +2348,7 @@
             "label": "Unbroken Tempo",
             "cost": 3,
             "requires": "cook-tempo-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -2367,11 +2367,11 @@
           "label": "Door Book",
           "cost": 1,
           "requires": null,
-          "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+          "description": "Seating mistakes hurt less. You have a 1% chance to halve the penalty.",
           "rankDescriptions": [
-            "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
-            "Recover up to 4 points on a miss, with a 2% chance to halve the loss.",
-            "Recover up to 6 points on a miss, with a 3% chance to halve the loss."
+            "Seating mistakes hurt less. You have a 1% chance to halve the penalty.",
+            "Mistakes hurt quality even less. You have a 2% chance to halve the penalty.",
+            "Mistakes hurt quality the least. You have a 3% chance to halve the penalty."
           ],
           "effect": {
             "type": "safety",
@@ -2384,7 +2384,7 @@
           "label": "Room Voice",
           "cost": 1,
           "requires": "host-busser-fundamental-1",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -2396,7 +2396,7 @@
           "label": "Safe Bussing",
           "cost": 2,
           "requires": "host-busser-fundamental-2",
-          "description": "Lose 3 fewer points per step when filling in for this role.",
+          "description": "Lose less quality when filling in for this role.",
           "effect": {
             "type": "cross-training",
             "value": 3,
@@ -2408,7 +2408,7 @@
           "label": "Closing Circuit",
           "cost": 2,
           "requires": "host-busser-fundamental-3",
-          "description": "Lose 1 fewer points per step when filling in for this role.",
+          "description": "Keep a little more quality when filling in for this role.",
           "effect": {
             "type": "handoff",
             "value": 1,
@@ -2423,11 +2423,11 @@
             "label": "Warm Arrival",
             "cost": 1,
             "requires": null,
-            "description": "Add 2 to the score of the first step of each task.",
+            "description": "Start with extra quality, even if you seat the first party at the wrong table.",
             "rankDescriptions": [
-              "Add 2 to the score of the first step of each task.",
-              "Add 4 to the score of the first step of each task.",
-              "Add 6 to the score of the first step of each task."
+              "Start with extra quality, even if you seat the first party at the wrong table.",
+              "Double the starting quality bonus on each task.",
+              "Triple the starting quality bonus on each task."
             ],
             "effect": {
               "type": "opener",
@@ -2441,7 +2441,7 @@
             "label": "Quote Band",
             "cost": 1,
             "requires": "host-busser-door-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -2454,7 +2454,7 @@
             "label": "Reservation Read",
             "cost": 2,
             "requires": "host-busser-door-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -2467,7 +2467,7 @@
             "label": "Expectation Reset",
             "cost": 2,
             "requires": "host-busser-door-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -2480,7 +2480,7 @@
             "label": "Fair Queue",
             "cost": 2,
             "requires": "host-busser-door-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -2493,7 +2493,7 @@
             "label": "Regular Welcome",
             "cost": 2,
             "requires": "host-busser-door-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -2506,7 +2506,7 @@
             "label": "Door Authority",
             "cost": 3,
             "requires": "host-busser-door-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -2519,7 +2519,7 @@
             "label": "Maître d'",
             "cost": 3,
             "requires": "host-busser-door-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -2534,11 +2534,11 @@
             "label": "Table Graph",
             "cost": 1,
             "requires": null,
-            "description": "Add 2 to the score of the last step of each task.",
+            "description": "Earn extra quality as you finish seating guests or clearing a table.",
             "rankDescriptions": [
-              "Add 2 to the score of the last step of each task.",
-              "Add 4 to the score of the last step of each task.",
-              "Add 6 to the score of the last step of each task."
+              "Earn extra quality as you finish seating guests or clearing a table.",
+              "Double the quality bonus you get for finishing each task.",
+              "Triple the quality bonus you get for finishing each task."
             ],
             "effect": {
               "type": "finish",
@@ -2552,7 +2552,7 @@
             "label": "Section Balance",
             "cost": 1,
             "requires": "host-busser-room-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -2565,7 +2565,7 @@
             "label": "Combination Sight",
             "cost": 2,
             "requires": "host-busser-room-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -2578,7 +2578,7 @@
             "label": "Accessible Route",
             "cost": 2,
             "requires": "host-busser-room-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -2591,7 +2591,7 @@
             "label": "Turn Forecast",
             "cost": 2,
             "requires": "host-busser-room-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -2604,7 +2604,7 @@
             "label": "Congestion Read",
             "cost": 2,
             "requires": "host-busser-room-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -2617,7 +2617,7 @@
             "label": "Room Conductor",
             "cost": 3,
             "requires": "host-busser-room-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -2630,7 +2630,7 @@
             "label": "Perfect Floor",
             "cost": 3,
             "requires": "host-busser-room-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,
@@ -2645,11 +2645,11 @@
             "label": "Room Scan",
             "cost": 1,
             "requires": null,
-            "description": "Lose 3 fewer points per step when filling in for this role.",
+            "description": "Lose less quality when you fill in for the host or busser.",
             "rankDescriptions": [
-              "Lose 3 fewer points per step when filling in for this role.",
-              "Lose 6 fewer points per step when filling in for this role.",
-              "Lose 9 fewer points per step when filling in for this role."
+              "Lose less quality when you fill in for the host or busser.",
+              "Double the protection against losing quality when filling in for this role.",
+              "Triple the protection against losing quality when filling in for this role."
             ],
             "effect": {
               "type": "cross-training",
@@ -2663,7 +2663,7 @@
             "label": "Pre-Bus Cue",
             "cost": 1,
             "requires": "host-busser-support-1",
-            "description": "Add 1 to the score of each careful action, even on a miss.",
+            "description": "Choosing the careful option improves quality, even when you miss.",
             "effect": {
               "type": "speed",
               "value": 1,
@@ -2676,7 +2676,7 @@
             "label": "Stack Balance",
             "cost": 2,
             "requires": "host-busser-support-2",
-            "description": "Recover up to 2 score points when you miss a minigame step.",
+            "description": "Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -2689,7 +2689,7 @@
             "label": "Reset Chain",
             "cost": 2,
             "requires": "host-busser-support-3",
-            "description": "Add 2 to the score of a risky action.",
+            "description": "Choosing the risky option gives you extra quality.",
             "effect": {
               "type": "capacity",
               "value": 2,
@@ -2702,7 +2702,7 @@
             "label": "Spill Response",
             "cost": 2,
             "requires": "host-busser-support-4",
-            "description": "Recover up to 2 points on a miss, with a 1% chance to halve the loss.",
+            "description": "Mistakes hurt quality less. You have a 1% chance to halve the penalty.",
             "effect": {
               "type": "safety",
               "value": 2,
@@ -2715,7 +2715,7 @@
             "label": "Silent Support",
             "cost": 2,
             "requires": "host-busser-support-5",
-            "description": "Lose 1 fewer points per step when filling in for this role.",
+            "description": "Keep a little more quality when filling in for this role.",
             "effect": {
               "type": "handoff",
               "value": 1,
@@ -2728,7 +2728,7 @@
             "label": "Turnover Captain",
             "cost": 3,
             "requires": "host-busser-support-6",
-            "description": "If you finish a step after its deadline, recover up to 2 lost points.",
+            "description": "Running late costs you less quality when a task is overdue.",
             "effect": {
               "type": "stress",
               "value": 2,
@@ -2741,7 +2741,7 @@
             "label": "Room Restored",
             "cost": 3,
             "requires": "host-busser-support-7",
-            "description": "Add 1 to the score of every step in this role.",
+            "description": "Improve the quality of everything you do in this role.",
             "effect": {
               "type": "capstone",
               "value": 1,

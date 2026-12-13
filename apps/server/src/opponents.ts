@@ -1,23 +1,28 @@
 import {ApiError,type Database} from "./types.js";
+import {addressPoint,distanceSquared,weeklyListings} from "./market-sites.js";
 
 export const PROTECTION_WINS=3;
 export function victories(db:Database,house:string){
   return Number(db.prepare("SELECT COUNT(DISTINCT rival_id) AS n FROM rival_attempts WHERE house_id=? AND won=1").get(house)?.n??0);
 }
 
-// Stable world addresses. A site is a license on a 10-column district board,
-// independent of the half-meter construction grid inside a restaurant.
+// Ten licenses per operator expansion. Their stable IDs are independent of
+// both their street locations and the construction grid inside a restaurant.
 export const ADDRESS_COLUMNS=10;
-export function freeAddress(db:Database,region:string,requested?:unknown){
+function address(db:Database,region:string,requested:unknown,listedOnly:boolean){
   const capacity=Number(db.prepare("SELECT capacity FROM regions WHERE id=?").get(region)?.capacity??0);
   const used=new Set(db.prepare("SELECT cell FROM district_sites WHERE region_id=?").all(region).map(r=>Number(r.cell)));
-  const valid=(i:number)=>Number.isInteger(i)&&i>=0&&i<capacity&&!used.has(i);
+  const sale=listedOnly?weeklyListings(region,capacity,used).listed:null;
+  const valid=(i:number)=>Number.isInteger(i)&&i>=0&&i<capacity&&!used.has(i)&&(!sale||sale.has(i));
   if(requested!==undefined){
     if(typeof requested!=="number"||!valid(requested))throw new ApiError(409,"Site unavailable. Refresh the district and pick another address.");
     return requested;
   }
   for(let i=0;i<capacity;i++)if(valid(i))return i;
-  throw new ApiError(409,"No free address in this region.");
+  throw new ApiError(409,"No available listings in this region.");
+}
+export function freeAddress(db:Database,region:string,requested?:unknown){
+  return address(db,region,requested,true);
 }
 export function placeHouse(db:Database,id:string,region:string,requested?:unknown){
   const cell=freeAddress(db,region,requested);
@@ -40,7 +45,9 @@ export function syncSites(db:Database){
         if(cell<n&&!used.has(cell)){wanted=cell;break;}
       }
     }
-    placeHouse(db,String(row.id),region,wanted);
+    // Migration and world seeding restore existing titles before any sales.
+    const cell=address(db,region,wanted,false);
+    db.prepare("INSERT INTO district_sites(restaurant_id,region_id,cell) VALUES (?,?,?)").run(row.id!,region,cell);
   }
 }
 export function district(db:Database,region:string){
@@ -56,8 +63,8 @@ export function opposition(db:Database,region:string,house="",preview?:number){
     WHERE r.region_id=? AND r.is_npc=1 AND r.status='active' ORDER BY d.cell`).all(house,region);
   const origin=db.prepare("SELECT cell FROM district_sites WHERE restaurant_id=?").get(house);
   const site=origin?Number(origin.cell):freeAddress(db,region,preview);
-  const distance=(n:number)=>Math.abs(site%ADDRESS_COLUMNS-n%ADDRESS_COLUMNS)
-    +Math.abs(Math.floor(site/ADDRESS_COLUMNS)-Math.floor(n/ADDRESS_COLUMNS));
+  const point=addressPoint(region,site);
+  const distance=(n:number)=>distanceSquared(point,addressPoint(region,n));
   const ordered=roster.sort((a,b)=>distance(Number(a.cell))-distance(Number(b.cell))||Number(a.cell)-Number(b.cell));
   const remaining=ordered.filter(r=>!r.cleared);
   const nearby=remaining.concat(ordered.filter(r=>r.cleared)).slice(0,3);

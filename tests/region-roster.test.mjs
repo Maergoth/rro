@@ -56,7 +56,7 @@ test("the regional endpoint lists active hires and owners, protects private data
     username: name, displayName: name, email: name+"@example.invalid", password: "Restaurant2026!",
   });
   const owner = login("Priya"), hire = login("Sasha"), viewer = login("Quinn");
-  const restaurant = foundRestaurant(db, registry, owner.account, { name: "Pine Hill", regionId, site: 69, finance: true });
+  const restaurant = foundRestaurant(db, registry, owner.account, { name: "Pine Hill", regionId, finance: true });
   live.ensureNpcShifts();
   const shift = live.openShift(restaurant.id, owner.account);
   live.apply(viewer.account, restaurant.id, { roleId: "manager", note: "Private application" });
@@ -94,7 +94,7 @@ test("the regional endpoint lists active hires and owners, protects private data
   const house = async () => (await list()).find(row => row.id === restaurant.id);
   await work(restaurant.id, "cook");
   const playerVenue = await house();
-  assert.equal(playerVenue.cell, 69);
+  assert.equal(playerVenue.cell,db.prepare("SELECT cell FROM district_sites WHERE restaurant_id=?").get(restaurant.id).cell);
   assert.equal(playerVenue.serving, true);
   assert.equal(playerVenue.liveShift.id, shift.id);
   assert.deepEqual(playerVenue.staff, [

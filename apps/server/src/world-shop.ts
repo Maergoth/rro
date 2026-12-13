@@ -9,7 +9,7 @@ import {ApiError,type AuthenticatedAccount,type Database,type RoleEquipmentDefin
 // orange by half a roster so consecutive days serve different roles.
 function featuredItem(reg:ContentRegistry,day:number) {
   const stock=(rarity:"purple"|"orange")=>reg.content.roleEquipment.items
-    .filter(item=>item.lootOnly && item.rarity===rarity)
+    .filter(item=>!item.restaurantOnly && item.lootOnly && item.rarity===rarity)
     .sort((a,b)=>a.allowedRoleIds[0]!.localeCompare(b.allowedRoleIds[0]!) || a.id.localeCompare(b.id));
   const purple=stock("purple"),orange=stock("orange"),cycle:RoleEquipmentDefinition[]=[];
   for(let i=0;i<Math.max(purple.length,orange.length);i++) {
@@ -36,7 +36,7 @@ function offer(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,day:
     row=lookup.get(account.id,account.characterId,day)!;
   }
   const item=reg.roleEquipmentById.get(String(row.item_id));
-  if(!item?.lootOnly)return null;
+  if(!item?.lootOnly || item.restaurantOnly)return null;
   const limit=Number(row.stock_limit);
   return {id:"world-"+dateLabel(day)+"-"+item.id,item,roleId:item.allowedRoleIds[0]!,
     priceCents:Number(row.price_cents),monthlyCents:item.monthlyCents??0,

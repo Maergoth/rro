@@ -166,7 +166,7 @@ test("simultaneous HTTP buyers compete for the last orange copy and the winner c
   const url="http://127.0.0.1:"+server.address().port+"/v1/";
   const buyers=Array.from({length:5},(_,i)=>player(db,i+2));
   for(const {account} of buyers){
-    train(db,reg,account.characterId,{starter:true,points:1,strengths:["coordination","coordination","composure","stamina","palate"],
+    train(db,reg,account.characterId,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
       skills:["cook-fundamental-1"]});
     buyStartingCar(db,reg,account.characterId,{walk:true});
   }

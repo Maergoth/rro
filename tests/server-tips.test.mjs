@@ -56,8 +56,9 @@ const step=(who,score=80,at=Date.now())=>({characterId:who.characterId,dutyRoleI
 test("the first click wins the greeting, the server doing most steps keeps the tip after handoff and disconnect",t=>{
   const {db,live,shift,a,b,sibling,cash,tips,base,table}=setup(t);
   const id=table(3);
+  db.prepare("UPDATE party_orders SET drink_id='berry' WHERE party_id=?").run(id);
   live.simulateNpc(shift);
-  const job=live.snapshot(shift).tasks.find(task=>task.partyId===id && task.activityId==="server-contextual-greeting");
+  let job=live.snapshot(shift).tasks.find(task=>task.partyId===id && task.activityId==="server-contextual-greeting");
   assert.ok(job);
   const start=Date.now();
   const input=(type,payload={},issuedAt=Date.now())=>({shiftId:shift,id:randomUUID(),type,
@@ -69,15 +70,32 @@ test("the first click wins the greeting, the server doing most steps keeps the t
   ]);
   assert.equal(late.error.status,409);
   assert.equal(first.result.claimed,true);
-  for(let phase=0;phase<3;phase++){
+  assert.equal(job.phaseCount,1);
+  const greeting=live.snapshot(shift).tasks.find(t=>t.id===job.id).challenge;
+  const greeted=live.handleCommand(a,input("task.action",{phase:0,inputs:[greeting.target]}));
+  assert.equal(greeted.completed,true);
+  job=live.snapshot(shift).tasks.find(t=>t.partyId===id && t.activityId==="server-beverage-discovery");
+  assert.equal(job.phaseCount,3);
+  live.handleCommand(a,input("task.claim",{visual:true}));
+  for(let phase=0;phase<job.phaseCount;phase++){
     if(phase===2){
       live.handleCommand(a,input("task.release"));
       live.handleCommand(b,input("task.claim",{visual:true}));
     }
     const {challenge}=live.snapshot(shift).tasks.find(task=>task.id===job.id);
-    const result=live.handleCommand(phase===2?b:a,input("task.action",{phase,inputs:[challenge.target]}));
+    t.mock.timers.tick(challenge.target);
+    const result=live.handleCommand(phase===2?b:a,input("task.action",{phase,inputs:challenge.sequence}));
     assert.equal(result.success,true);
+    assert.equal(result.assessment.count,phase===2?1:phase+2);
+    assert.equal(result.assessment.match,100);
+    assert.equal(result.assessment.score,result.score);
+    assert.match(result.assessment.subject,/T\d+ · Service/);
   }
+  const report=who=>live.view(live.snapshot(shift),who.characterId).scorecard;
+  assert.equal(report(a).count,3);
+  assert.equal(report(b).count,1);
+  assert.equal(report(sibling),undefined);
+  assert.doesNotMatch(JSON.stringify(report(a)),/senseRoll|target|dueAt|panAt|calledAt|respondBy/);
   const completed=db.prepare("SELECT claimed_by_character_id,history_json FROM service_tasks WHERE id=?").get(job.id);
   assert.equal(completed.claimed_by_character_id,b.characterId);
   assert.deepEqual(JSON.parse(completed.history_json).map(s=>s.dutyRoleId),["server","server","server"]);
@@ -88,8 +106,9 @@ test("the first click wins the greeting, the server doing most steps keeps the t
   const review=()=>db.prepare("SELECT dimensions_json FROM restaurant_reviews WHERE party_id=?").get(id);
   for(let n=0;n<22 && !review();n++)live.simulateNpc(shift);
   assert.ok(review(),"the NPC crew should finish the visit");
-  const rate=Math.round((JSON.parse(review().dimensions_json).service-1)*5);
-  const tipCents=Math.round(base*3*rate/100);
+  const {service,food}=JSON.parse(review().dimensions_json);
+  const rate=Math.round((.75*service+.25*food-1)*5);
+  const tipCents=Math.round((base*3+600)*rate/100);
   assert.ok(tipCents>0);
   assert.deepEqual(tips(a),{tables:1,tipCents});
   assert.deepEqual(tips(b),none);

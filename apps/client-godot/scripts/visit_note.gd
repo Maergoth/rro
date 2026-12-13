@@ -215,7 +215,6 @@ func respond() -> void:
 	for ticket in game.latest_snapshot.tasks:
 		if ticket.id==reading.taskId:
 			var panel=game.current_task_panel
-			if panel.cleanup_only:panel.toggle_cleanup()
-			panel.select_task(ticket)
+			panel.preview_from_floor(ticket)
 			return
 	game.show_status("This ticket was already handled.")

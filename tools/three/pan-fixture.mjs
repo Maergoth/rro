@@ -30,7 +30,7 @@ try {
   });
   const worker = account.characterId;
   train(db, registry, worker, {
-    starter: true, points: 1, strengths: ["coordination", "coordination", "composure", "stamina", "palate"],
+    starter: true, points: 1, strengths: ["dexterity", "dexterity", "luck", "stamina", "intellect"],
     skills: ["cook-fundamental-1"],
   });
   buyStartingCar(db, registry, worker, { walk: true });
@@ -44,11 +44,13 @@ try {
   const parties = db.prepare("SELECT id FROM parties WHERE service_shift_id=?").all(shift.id).map(p => p.id);
   while (parties.length < 4) parties.push(live.createParty(shift.id, "npc", null, 2));
   parties.forEach((id, i) => db.prepare("UPDATE parties SET table_label=? WHERE id=?").run("T" + (4 + i), id));
-  const panId = live.createTask(shift.id, "cook-heat-control", parties[0], null, {}, 110);
-  const otherId = live.createTask(shift.id, "cook-heat-control", parties[2], null, {}, 109);
-  const thirdId = live.createTask(shift.id, "cook-heat-control", parties[3], null, {}, 108);
-  const prepId = live.createTask(shift.id, "cook-mise-plan", null, null, {}, 108);
-  const timedId = live.createTask(shift.id, "cook-heat-control", null, null, { orderCents: 800 }, 108);
+  // The later assertions inspect unfinished tickets. Use multi-step steaks
+  // explicitly, regardless of which dish a synthetic customer first drew.
+  const panId = live.createTask(shift.id, "cook-heat-control", parties[0], null, {menuId:"special",unitCents:0}, 110);
+  const otherId = live.createTask(shift.id, "cook-heat-control", parties[2], null, {menuId:"tasting",unitCents:0}, 109);
+  const thirdId = live.createTask(shift.id, "cook-heat-control", parties[3], null, {menuId:"house",unitCents:0}, 108);
+  const prepId = live.createTask(shift.id, "cook-mise-plan", null, null, {menuId:"tasting"}, 108);
+  const timedId = live.createTask(shift.id, "cook-heat-control", null, null, {menuId:"special",orderCents:800}, 108);
   const extra = [];
   const checkpoints = [];
   let arranging = shared;
@@ -117,12 +119,14 @@ try {
     // them cold while arranging the two cooks, then resume the real clock.
     if (arranging) db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,'$.panAt',?)
       WHERE service_shift_id=? AND json_extract(context_json,'$.panAt') IS NOT NULL`).run(Date.now(),shift.id);
-    // Advance the first two pans once. Only the middle pan has a
-    // successful sense roll. The paid ticket runs entirely in real time.
-    if (!warmed && read(prepId).state === "claimed") {
+    // The in-person sample needs all three fixed readings. Hold them while
+    // the client takes screenshots and traverses the furnished dining room.
+    // The paid ticket above still tests a full unmodified live heat clock.
+    if (!warmed && read(prepId).state === "claimed") warmed=true;
+    if (warmed && !scorched && read(otherId).action_count === 0) {
       setHeat(panId, -2.5, 0);
-      setHeat(otherId, -.9, 3);
-      warmed = true;
+      setHeat(otherId, 0, 3);
+      setHeat(thirdId, -3, 0);
     }
     if (warmed && !scorched && read(otherId).action_count === 1) {
       setHeat(panId, 4, 0);

@@ -38,7 +38,7 @@ async function visit(quantity, regular = false) {
     const { account: worker } = create("Reese");
     const id = guest.characterId;
     train(db, registry, id, {
-      starter: true, points: 1, strengths: ["palate", "palate", "composure", "organization", "memory"],
+      starter: true, points: 1, strengths: ["intellect", "intellect", "luck", "intellect", "intellect"],
       skills: ["chef-expo-1"],
     });
     buyStartingCar(db, registry, id, {walk:true});

@@ -22,7 +22,7 @@ function fixture(t,date="2027-01-01"){
   t.after(()=>{live.stop();db.close()});
   const signupAs=username=>signup(db,reg,{username,displayName:username,email:username+"@example.invalid",password:"abc123456!"}).account;
   const owner=signupAs("owner"),other=signupAs("worker");
-  const buy=(account=owner,site=69)=>foundRestaurant(db,reg,account,{name:"Cedar House",regionId,site,finance:true}).id;
+  const buy=(account=owner,site)=>foundRestaurant(db,reg,account,{name:"Cedar House",regionId,site,finance:true}).id;
   const advance=day=>{t.mock.timers.setTime(noon(day));live.updateCalendar()};
   const money=id=>db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(id).treasury_cents;
   const status=(account=owner)=>careerStatus(db,account.characterId);
@@ -56,7 +56,7 @@ test("only the owner sets days, exceptions survive, closed dates pay fixed expen
   const closed=schedule(db,id).recent[0];
   assert.equal(closed.source,"closed");
   assert.equal(closed.covers+closed.revenue+closed.expenses,0);
-  assert(closed.passive>0);
+  assert.equal(closed.passive,0);
   assert.equal(money(id),before-closed.passive);
   const second=money(id);
   advance("2027-01-03");
@@ -83,7 +83,7 @@ test("whole-hour shifts reserve their dates and replace unattended service witho
   advance("2027-01-02");
   const day=schedule(db,id).recent[0];
   assert.equal(day.source,"crew");
-  assert(day.expenses>=124000 && day.passive>0);
+  assert(day.expenses>=124000 && day.passive===0);
   assert.equal(money(id),before+day.revenue-day.expenses-day.passive);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM ledger_entries WHERE restaurant_id=? AND category='npc-sales'").get(id).n,0);
 });
@@ -97,19 +97,22 @@ test("an overnight shift bills the two dates once each and posts earnings in the
   assert.equal(first.source,"crew");
   assert.equal(second.source,"crew");
   assert.equal(first.expenses,0);
-  assert(first.passive>0 && second.passive>0 && second.expenses>0);
-  assert.equal(status().last.closingCents,before-first.passive);
-  assert.equal(money(id),before-first.passive-second.passive+second.revenue-second.expenses);
+  assert(first.passive===0 && second.passive===0 && second.expenses>0);
+  const upkeep=db.prepare("SELECT amount_cents cost FROM ledger_entries WHERE category='monthly-upkeep' AND restaurant_id=?").get(id);
+  assert(upkeep.cost<0);
+  assert.equal(status().last.closingCents,before+upkeep.cost);
+  assert.equal(money(id),before+upkeep.cost+second.revenue-second.expenses);
 });
 
 test("12 broke month ends without logging in release the exact address, increase APR and allow a clean reset",t=>{
   const {db,buy,owner,days,advance,status,other}=fixture(t);
-  const id=buy();
+  const site=freeAddress(db,regionId);
+  const id=buy(owner,site);
   days(id,0);
   db.prepare("UPDATE restaurants SET treasury_cents=0 WHERE id=?").run(id);
   advance("2027-12-01");
   assert.equal(status().streak,11);
-  assert.throws(()=>freeAddress(db,regionId,69),/unavailable/);
+  assert.throws(()=>freeAddress(db,regionId,site),/unavailable/);
   advance("2028-01-01");
   assert.equal(status().generation,2);
   assert.equal(status().aprBps,100);
@@ -117,9 +120,11 @@ test("12 broke month ends without logging in release the exact address, increase
   assert.equal(status(other).aprBps,0);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM operating_days WHERE restaurant_id=?").get(id).n,365);
   assert.equal(db.prepare("SELECT status FROM restaurants WHERE id=?").get(id).status,"failed");
-  assert.equal(freeAddress(db,regionId,69),69);
-  const replacement=buy(other,69);
-  const next=buy(owner,0);
+  const resident=cell=>db.prepare("SELECT restaurant_id FROM district_sites WHERE region_id=? AND cell=?").get(regionId,cell);
+  assert.equal(resident(site),undefined);
+  const replacement=buy(other);
+  const nextSite=freeAddress(db,regionId);
+  const next=buy(owner,nextSite);
   days(next,0);
   const principal=status().debtCents;
   assert(principal>0);
@@ -130,7 +135,7 @@ test("12 broke month ends without logging in release the exact address, increase
   assert.equal(reset(2).aprBps,0);
   assert.throws(()=>reset(2),/Review/);
   assert.equal(status().generation,3);
-  assert.equal(freeAddress(db,regionId,0),0);
+  assert.equal(resident(nextSite),undefined);
   assert.equal(db.prepare("SELECT status FROM restaurants WHERE id=?").get(replacement).status,"active");
 });
 
@@ -167,6 +172,7 @@ test("host-only expansion retains addresses, capacity and profile on disk and re
   db=createDatabase(file,reg);
   desktopSession(db,reg,0);
   assert.equal(local(),account);
-  assert.equal(freeAddress(db,regionId,79),79);
+  assert.equal(db.prepare("SELECT capacity FROM regions WHERE id=?").get(regionId).capacity,80);
+  assert.ok(freeAddress(db,regionId)<80);
   for(const row of before)assert(sites().some(r=>r.restaurant_id===row.restaurant_id&&r.cell===row.cell));
 });

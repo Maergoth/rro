@@ -1,9 +1,10 @@
 import { randomInt } from "node:crypto";
 import { ApiError, type Database } from "./types.js";
+import { mains } from "./menu.js";
 
 export const CALL_WAIT_MS = 120_000;
 const available = new Set(["server-beverage-discovery","server-menu-interview","server-seat-order",
-  "cook-heat-control","chef-plate-inspection","server-delivery-seat-match","server-two-bite-check","server-dessert-check-read"]);
+  "cook-knife-prep","cook-heat-control","chef-plate-inspection","server-delivery-seat-match","server-two-bite-check","server-dessert-check-read"]);
 
 export function pendingOrder(db:Database, partyId:string) {
   const task = db.prepare(`SELECT context_json FROM service_tasks WHERE party_id=? AND state IN ('open','claimed')
@@ -20,7 +21,8 @@ export function orderStatus(db:Database, party:any) {
 
 export function callDetails(db:Database, party:any, main:unknown, quantity:unknown) {
   const order = db.prepare("SELECT offered_json,bulk FROM party_orders WHERE party_id=?").get(party.id);
-  if (typeof main !== "string" || !["house","special","tasting"].includes(main)) throw new ApiError(400,"Choose a valid main.");
+  const dish=mains.find(choice=>choice.id===main);
+  if (!dish) throw new ApiError(400,"Choose a valid main.");
   if (!order || !JSON.parse(String(order.offered_json)).includes(main))
     throw new ApiError(409,"That dish was not offered when you arrived.");
   if (quantity !== 1 && quantity !== 2) throw new ApiError(400,"Choose a quantity of one or two.");
@@ -31,7 +33,7 @@ export function callDetails(db:Database, party:any, main:unknown, quantity:unkno
     WHERE party_id=? AND activity_id='server-contextual-greeting' AND state='completed' LIMIT 1`).get(party.id);
   const calledAt = Date.now();
   return {
-    reorderStage:"call", menuId:main, quantity, unitCents:main==="tasting"?2500:800,
+    reorderStage:"call", menuId:dish.id, quantity, unitCents:Math.max(800,dish.cents),
     calledAt, respondBy:calledAt+CALL_WAIT_MS, answeredAt:0,
     assignedServerId:lead?.id ?? null, senseRoll:randomInt(1,101), senseSalt:randomInt(1,2**31),
   };

@@ -1,0 +1,108 @@
+import { visualAnswer } from "./visual-inputs.mjs";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { signup } from "../dist/server/auth.js";
+import { loadContent } from "../dist/server/content.js";
+import { createDatabase } from "../dist/server/database.js";
+import { equipInventoryItem, grantShiftLoot } from "../dist/server/inventory-service.js";
+import { LiveService } from "../dist/server/live-service.js";
+import { actionNode, earn, skillWeb, specialize } from "../dist/server/mastery.js";
+import { practice } from "../dist/server/practice.js";
+import { train, training } from "../dist/server/training.js";
+
+const reg = loadContent();
+function worker(t, skill, strengths) {
+  t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,0,3,18)});
+  const db = createDatabase(":memory:",reg);
+  const live = new LiveService(db,reg,10,5);
+  t.after(() => { live.stop(); db.close(); });
+  const {account} = signup(db,reg,{username:"StatTest",displayName:"Avery",email:"stats@test.invalid",password:randomUUID()});
+  const id = account.characterId;
+  train(db,reg,id,{starter:true,points:1,skills:[skill],strengths});
+  live.ensureNpcShifts();
+  const shift = live.listShifts()[0];
+  db.prepare(`INSERT INTO employments (id,character_id,restaurant_id,region_id,role_id,hired_at)
+    SELECT ?,?,id,region_id,'server',? FROM restaurants WHERE id=?`).run(randomUUID(),id,Date.now(),shift.restaurantId);
+  const join = () => live.join(account,shift.id,{kind:"employee",roleId:"server"});
+  const send = (type,payload) => live.handleCommand(account,{id:randomUUID(),type,shiftId:shift.id,payload});
+  const ticket = activity => live.createTask(shift.id,activity,null,null,{},1000);
+  const read = taskId => live.snapshot(shift.id).tasks.find(t => t.id===taskId);
+  const play = activity => {
+    const taskId = ticket(activity);
+    send("task.claim",{taskId,visual:true});
+    return [0,1,2].map(phase => {
+      const c = read(taskId).challenge;
+      if (c.kind==="pour") t.mock.timers.tick(c.target);
+      return send("task.action",{taskId,phase,inputs:visualAnswer(c)});
+    });
+  };
+  return {db,id,account,live,shift,join,send,ticket,read,play};
+}
+
+test("the skill web identifies the linked stat for every action, including fundamentals", t => {
+  const {db,id} = worker(t,"server-timing-1",Array(5).fill("stamina"));
+  const nodes = skillWeb(db,reg,id);
+  assert.equal(nodes.length,28);
+  const stats = new Set(["stamina","intellect","dexterity","charisma","luck"]);
+  for (const node of nodes) {
+    const role = reg.roleById.get(node.role);
+    const branch = role.branches.find(b => node.key===role.id+"/"+b.id);
+    assert.equal(node.statId,branch?.statId ?? role.fundamentalStatId);
+    assert.ok(stats.has(node.statId));
+    for (const activity of node.ids) assert.equal(actionNode.get(activity),node.key);
+  }
+  assert.equal(nodes.flatMap(n=>n.ids).length,reg.content.activities.length);
+  const server = training(db,reg,id).roles.find(r=>r.id==="server");
+  assert.equal(server.treeBonus["server/timing"],0); // Base Dexterity gives no extra quality.
+});
+
+test("permanent points add quality once per matching action, regardless of rank, gear or current duty", t => {
+  const {db,id,account,join,play} = worker(t,"server-timing-1",["dexterity","dexterity","dexterity","intellect","intellect"]);
+  const item = reg.roleEquipmentById.get("server-orbit-tray");
+  grantShiftLoot(db,reg,account,item.id,"server",item.priceCents);
+  equipInventoryItem(db,reg,account,{itemId:item.id,roleId:"server",slotId:"server-attire"});
+  join();
+  const pour = play("server-pour-setup");
+  assert.equal(pour[0].gearStats.dexterity,30);
+  assert.deepEqual(pour.map(s=>s.proficiency),[3,3,3]);
+  assert.deepEqual(play("server-seat-order").map(s=>s.proficiency),[0,0,0]);
+  for(let i=0;i<20;i++) earn(db,id,"server-pour-setup",false);
+  for(const level of [1,2]) specialize(db,reg,id,{node:"server/timing",perk:"server-timing-1",level});
+  assert.deepEqual(play("server-pour-setup").map(s=>s.proficiency),[3,3,3]);
+
+  // Earned XP alone cannot activate a tree. Buying an active skill does,
+  // even without activating it or changing out of the Server duty.
+  for(let i=0;i<20;i++) earn(db,id,"cook-station-setup",false);
+  assert.deepEqual(play("cook-station-setup").map(s=>s.proficiency),[0,0,0]);
+  for(const level of [0,1]) {
+    specialize(db,reg,id,{node:"cook/stations",perk:"steady-heat",level});
+    const covered = play("cook-station-setup");
+    assert.ok(covered.every(s=>s.rolePenalty>0));
+    assert.deepEqual(covered.map(s=>s.proficiency),[3,3,3]);
+  }
+  assert.deepEqual(play("cook-knife-prep").map(s=>s.proficiency),[0,0,0]);
+  assert.equal(training(db,reg,id).classLabel,"Server · Drinks");
+});
+
+test("Luck protects every role, stacks with local safety, and cannot rescue a burnt pan", t => {
+  const {db,id,live,shift,join,play,ticket,send,read} = worker(t,"server-fundamental-1",["luck","luck","luck","dexterity","intellect"]);
+  const profile = training(db,reg,id);
+  for (const role of profile.roles) assert.equal(role.resist,role.id==="server" ? 4 : 3);
+  join();
+  const assist=(roleId,kind)=>practice(db,reg,id,{roleId,kind,shiftId:shift.id,requestId:randomUUID()}).challenge.assist;
+  assert.match(assist("server","pour"),/4% chance/);
+  assert.match(assist("dishwasher","rack"),/3% chance/);
+  assert.doesNotMatch(assist("dishwasher","scrub"),/chance/);
+  assert.deepEqual(play("server-tray-route").map(s=>s.proficiency),[3,3,3]);
+  const taskId = ticket("cook-heat-control");
+  assert.match(send("task.claim",{taskId,visual:true}).challenge.assist,/3% chance/);
+  send("kitchen.start",{taskId,phase:0});
+  send("kitchen.leave",{taskId,phase:0});
+  t.mock.timers.tick(25000);
+  live.tick();
+  assert.equal(read(taskId).scoreTotal,5);
+  const [{visual}] = JSON.parse(db.prepare("SELECT history_json FROM service_tasks WHERE id=?").get(taskId).history_json);
+  assert.equal(visual.outcome,"Burnt");
+  assert.equal(visual.softened,false);
+});

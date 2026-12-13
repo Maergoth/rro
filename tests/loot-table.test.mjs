@@ -22,11 +22,12 @@ test("per-hour chances are disjoint and every miss gives a discounted blue at al
   assert.equal(roles.length,7);
   for(const role of roles){
     const items=all.filter(item=>item.allowedRoleIds.includes(role) && item.requiredRoleLevel===1);
-    assert.ok(items.filter(item=>item.rarity==="blue").length>=2,role);
+    assert.ok(items.filter(item=>!item.restaurantOnly && item.rarity==="blue").length>=2,role);
     for(const [score,purple,orange] of [[0,0,0],[85.9,0,0],[86,1,0],[95,10,0],[96,11,1],[100,15,5],[200,15,5]]){
       const counts={blue:0,purple:0,orange:0};
       for(let i=0;i<100;i++){
         const {item,priceCents,discountPercent}=roll(items,score,i);
+        assert.equal(item.restaurantOnly,false);
         ++counts[item.rarity];
         assert.equal(discountPercent,item.rarity==="blue"?25:0);
         assert.equal(priceCents,Math.round(item.priceCents*(100-discountPercent)/100));
@@ -35,7 +36,7 @@ test("per-hour chances are disjoint and every miss gives a discounted blue at al
       assert.deepEqual(counts,{blue:100-purple-orange,purple,orange},role+" "+score);
     }
     // Slot zero draws from every eligible shop SKU, never a premium roll.
-    for(const [n,stock] of items.filter(i=>!i.lootOnly).entries()){
+    for(const [n,stock] of items.filter(i=>!i.restaurantOnly && !i.lootOnly).entries()){
       const offer=roll(items,null,0,n);
       assert.equal(offer.item.id,stock.id);
       assert.equal(offer.discountPercent,stock.rarity==="green"?35:25);
@@ -47,6 +48,7 @@ test("per-hour chances are disjoint and every miss gives a discounted blue at al
     assert.ok(Math.max(...prices)>5000);
   }
   assert.equal(drawLoot([],null),null);
+  for (const score of [null,80,100]) assert.equal(drawLoot(all.filter(i=>i.restaurantOnly),score),null);
 });
 
 function setup(t) {

@@ -18,12 +18,13 @@ import {garage} from "../dist/server/supplier.js";
 import {train} from "../dist/server/training.js";
 
 const reg=loadContent();
-const car={sku:"switchback-rally-hatch-00"};
-const starter={starter:true,points:1,strengths:["coordination","coordination","composure","stamina","palate"],
+const car={sku:"boardwalk-surf-wagon-00"};
+const wagonRate=28150,cityRate=43750;
+const starter={starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
   skills:["cook-fundamental-1"]};
 
 function fixture(t,file=false) {
-  t.mock.timers.enable({apis:["Date"],now:Date.parse("2027-01-31T17:00:00Z")});
+  t.mock.timers.enable({apis:["Date"],now:Date.parse("2027-01-01T05:00:00Z")});
   const dir=file?mkdtempSync(join(tmpdir(),"rro-upkeep-")):null;
   const path=dir?join(dir,"career.sqlite"):":memory:";
   let db=createDatabase(path,reg);
@@ -35,9 +36,9 @@ function fixture(t,file=false) {
   const count=()=>db.prepare("SELECT COUNT(*) n FROM personal_statements WHERE character_id=?").get(id).n;
   assert.equal(cash(),1_000_000);
   assert.deepEqual(info(),{period:worldDate().period,totalCents:0,items:[],last:null});
-  train(db,reg,id,starter,"test61"); // Fixed lot containing the six-year-old Switchback.
+  train(db,reg,id,starter,"test61");
   buyStartingCar(db,reg,id,car);
-  assert.equal(info().totalCents,7600);
+  assert.equal(info().totalCents,wagonRate);
   return {db,account,id,cash,info,count,
     reopen:()=>{db.close();db=createDatabase(path,reg);return db;},
     at:stamp=>{t.mock.timers.setTime(Date.parse(stamp));catchUp(db,reg);}};
@@ -46,7 +47,7 @@ function fixture(t,file=false) {
 test("monthly receipt includes stored styles and gear, carried accessories, stacks and both cars once",t=>{
   const {db,account,id,cash,info,count,at}=fixture(t);
   for(const item of [...styleCatalog,...reg.content.roleEquipment.items])
-    assert.equal(item.monthlyCents,Math.round(item.priceCents/50),item.id);
+    assert.equal(item.monthlyCents,Math.round(item.priceCents/(item.id==="top-2"?100:50)),item.id);
   const shop=(action,itemId)=>transaction(db,()=>changeStyle(db,id,{action,itemId}));
   for(const itemId of ["top-1","shoes-1","towel","timer"])shop("buy",itemId);
   db.prepare("INSERT INTO style_items(character_id,item_id,price_cents) VALUES(?,'hair-23',15000)").run(id);
@@ -60,23 +61,44 @@ test("monthly receipt includes stored styles and gear, carried accessories, stac
   const before=cash(),bill=info();
   assert.deepEqual(Object.fromEntries(bill.items.map(item=>[item.id,item.monthlyCents])),{
     "top-1":190,"shoes-1":150,towel:60,timer:108,[pen.itemId]:18,[mints.itemId]:21,
-    [car.sku]:7600,"puddlejumper-city-car-00":1650});
-  assert.equal(bill.totalCents,9797);
+    [car.sku]:wagonRate,"puddlejumper-city-car-00":cityRate});
+  const full=wagonRate+cityRate+547;
+  assert.equal(bill.totalCents,full);
   at("2027-02-01T04:59:59Z");
   assert.equal(cash(),before);
   assert.equal(count(),0);
   at("2027-02-01T05:00:00Z");
-  assert.equal(cash(),before-9797);
-  assert.deepEqual(info().last,{period:bill.period,billedCents:9797,paidCents:9797,shortfallCents:0,
-    closingCents:before-9797,items:bill.items});
+  assert.equal(cash(),before-full);
+  assert.deepEqual(info().last,{period:bill.period,billedCents:full,paidCents:full,shortfallCents:0,
+    closingCents:before-full,items:bill.items});
   useInventoryItem(db,reg,account,mints);
   assert.deepEqual(info().last.items,bill.items);
-  assert.equal(info().totalCents,9776);
+  assert.equal(info().totalCents,full-21);
   at("2027-04-01T04:00:00Z"); // April midnight in daylight time
-  assert.equal(cash(),before-9797-2*9776);
+  assert.equal(cash(),before-full-2*(full-21));
   assert.equal(count(),3);
   assert.equal(info().last.period,bill.period+2);
   assert.equal(careerStatus(db,id).last.closingCents,cash());
+});
+
+test("existing starter quotes and legacy garage rates survive migration, month close and reopen",t=>{
+  const {db,id,cash,account,info,at,reopen}=fixture(t,true);
+  garage(db,reg,account,{action:"buy",sku:"puddlejumper-city-car-00"});
+  const before=cash();
+  // Simulate the old schema and the original 13-year-old Boardwalk's terms.
+  db.prepare("UPDATE starting_car_terms SET age_years=13,monthly_cents=15300 WHERE character_id=?").run(id);
+  db.exec("ALTER TABLE personal_vehicles DROP COLUMN monthly_cents");
+  reopen();
+  const locked=info();
+  assert.equal(locked.items.find(v=>v.id===car.sku).monthlyCents,15300);
+  assert.equal(locked.items.find(v=>v.id==="puddlejumper-city-car-00").monthlyCents,1650);
+  assert.equal(locked.totalCents,16950);
+  assert.equal(cash(),before);
+  at("2027-02-01T05:00:00Z");
+  reopen();
+  assert.equal(info().totalCents,16950);
+  assert.equal(info().last.paidCents,16950);
+  assert.equal(cash(),before-16950);
 });
 
 test("a legacy save starts in the migration month and relaunch cannot repeat a charge",t=>{
@@ -90,12 +112,12 @@ test("a legacy save starts in the migration month and relaunch cannot repeat a c
   assert.equal(cash(),before);
   at("2027-06-02T17:00:00Z");
   assert.equal(count(),2);
-  assert.equal(cash(),before-15200);
+  assert.equal(cash(),before-2*wagonRate);
   const receipt=info().last;
   const resumed=reopen();
   at("2027-06-03T17:00:00Z");
   assert.deepEqual(info().last,receipt);
-  assert.equal(cash(),before-15200);
+  assert.equal(cash(),before-2*wagonRate);
   startOver(resumed,reg,id,{generation:1,confirm:"START OVER"});
   assert.equal(cash(),1_000_000);
   assert.deepEqual(info(),{period:worldDate().period,totalCents:0,items:[],last:null});
@@ -106,31 +128,33 @@ test("a legacy save starts in the migration month and relaunch cannot repeat a c
 
 test("capped personal upkeep does not debit the owner's treasury or count as business failure",t=>{
   const {db,account,id,cash,info}=fixture(t);
-  const house=foundRestaurant(db,reg,account,{name:"Cedar House",regionId:"us-mid-atlantic",site:69,finance:true}).id;
+  const house=foundRestaurant(db,reg,account,{name:"Cedar House",regionId:"us-mid-atlantic",finance:true}).id;
   const treasury=()=>db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(house).treasury_cents;
   const before=treasury();
   db.prepare("UPDATE characters SET cash_cents=100 WHERE id=?").run(id);
   closeMonths(db,reg,Date.parse("2027-02-01T05:00:00Z"));
   assert.equal(cash(),0);
   assert.equal(info().last.paidCents,100);
-  assert.equal(info().last.shortfallCents,7500);
-  assert.equal(treasury(),before);
+  assert.equal(info().last.shortfallCents,wagonRate-100);
+  const houseBalance=()=>before+db.prepare("SELECT coalesce(sum(amount_cents),0) billed FROM ledger_entries WHERE restaurant_id=? AND category='monthly-upkeep'").get(house).billed;
+  assert.ok(houseBalance()<before);
+  assert.equal(treasury(),houseBalance());
   assert.equal(careerStatus(db,id).streak,0);
-  assert.equal(careerStatus(db,id).last.closingCents,before);
-  db.prepare("UPDATE characters SET cash_cents=20000 WHERE id=?").run(id);
+  assert.equal(careerStatus(db,id).last.closingCents,houseBalance());
+  db.prepare("UPDATE characters SET cash_cents=80000 WHERE id=?").run(id);
   closeMonths(db,reg,Date.parse("2027-04-01T04:00:00Z"));
-  assert.equal(cash(),20000-2*7600);
-  assert.equal(treasury(),before);
+  assert.equal(cash(),80000-2*wagonRate);
+  assert.equal(treasury(),houseBalance());
 });
 
 test("employee solvency uses the post-upkeep balance, and a failed close rolls back all debits",t=>{
   const {db,id,cash,info,count}=fixture(t);
-  db.prepare("UPDATE characters SET cash_cents=7600 WHERE id=?").run(id);
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(wagonRate,id);
   db.exec("CREATE TRIGGER abort_close BEFORE INSERT ON career_statements BEGIN SELECT RAISE(ABORT,'interrupted'); END;");
   const close=()=>closeMonths(db,reg,Date.parse("2027-02-01T05:00:00Z"));
   assert.throws(close,/interrupted/);
   assert.equal(info().last,null);
-  assert.equal(cash(),7600);
+  assert.equal(cash(),wagonRate);
   db.exec("DROP TRIGGER abort_close");
   close();
   close();

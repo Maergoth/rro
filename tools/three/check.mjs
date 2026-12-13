@@ -6,8 +6,12 @@ import {join} from "node:path";
 
 globalThis.window = {};
 await import("../../artwork/directory-data.js");
-const rows = window.DIRECTORY.rows.filter(r => /^[FIBC]/.test(r.code) ||
+const entries = window.DIRECTORY.rows.filter(r => /^[FIBC]/.test(r.code) ||
   (r.code.startsWith("P") && Number(r.code.slice(1)) <= 36));
+// Limited editions reuse an existing wearable mesh and are checked as aliases.
+const rows = entries.filter(r => !r.artId || r.artId===r.id);
+for(const entry of entries.filter(r=>r.artId && r.artId!==r.id))
+  assert.ok(rows.some(r=>r.id===entry.artId && r.wear && r.img===entry.img),entry.id);
 const root = "artwork/3d/models";
 const read = f => JSON.parse(readFileSync(f, "utf8"));
 const {models, fps, cellsToMetres, palettes} = read(join(root, "catalog.json"));
@@ -95,7 +99,8 @@ console.log("3D library verified", {models: models.length, rigs: bodies.length, 
 const partsDir = "artwork/3d/wardrobe";
 const kit = read(join(partsDir, "index.json"));
 const parts = Object.keys(kit.parts);
-assert.equal(parts.length,61);
+assert.equal(parts.length,69);
+assert.ok(["clogs","work_sneakers","socks","compression_socks","bracelet","pocket_timer","memo","crosswords"].every(k=>parts.includes(k)));
 assert.equal(new Set(kit.heads).size,20);
 assert.equal(new Set(kit.hair).size,20);
 assert.ok([...kit.heads,...kit.hair].every(id=>parts.includes(id)));

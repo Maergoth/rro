@@ -11,17 +11,23 @@
       {
         "id": "flow",
         "label": "Flow Control",
-        "description": "Read bottlenecks and redirect labor before service slips."
+        "description": "Keep service moving by sending help to the busiest stations.",
+        "statId": "intellect",
+        "secondaryStatId": "charisma"
       },
       {
         "id": "people",
         "label": "People Ops",
-        "description": "Raise morale, train faster, and recover tired crews."
+        "description": "Help teammates work together and take over when someone needs a break.",
+        "statId": "charisma",
+        "secondaryStatId": "stamina"
       },
       {
         "id": "compliance",
         "label": "Compliance",
-        "description": "Master sanitation, inspections, and incident response."
+        "description": "Stay calm during incidents and keep the crew on top of safety checks.",
+        "statId": "luck",
+        "secondaryStatId": "intellect"
       }
     ],
     "skills": [
@@ -84,14 +90,15 @@
       "operations"
     ],
     "attributeWeights": {
-      "organization": 0.3,
-      "composure": 0.25,
-      "empathy": 0.2,
-      "memory": 0.15,
-      "stamina": 0.1
+      "stamina": 0.1,
+      "intellect": 0.25,
+      "dexterity": 0.15,
+      "charisma": 0.3,
+      "luck": 0.2
     },
     "contentPackId": "core-hospitality",
-    "schemaVersion": 1
+    "schemaVersion": 1,
+    "fundamentalStatId": "intellect"
   },
   {
     "id": "owner",
@@ -105,17 +112,23 @@
       {
         "id": "hospitality",
         "label": "Hospitality",
-        "description": "Build loyalty, identity, and repeat traffic."
+        "description": "Build a welcoming restaurant and win over guests.",
+        "statId": "charisma",
+        "secondaryStatId": "intellect"
       },
       {
         "id": "capital",
         "label": "Capital",
-        "description": "Stretch cash, negotiate leases, and invest at the right time."
+        "description": "Keep costs under control and get more out of your budget.",
+        "statId": "intellect",
+        "secondaryStatId": "luck"
       },
       {
         "id": "expansion",
         "label": "Expansion",
-        "description": "Operate multiple concepts without losing standards."
+        "description": "Plan upgrades and decide where to invest as the restaurant grows.",
+        "statId": "luck",
+        "secondaryStatId": "charisma"
       }
     ],
     "skills": [
@@ -179,14 +192,15 @@
       "capital"
     ],
     "attributeWeights": {
-      "organization": 0.3,
-      "memory": 0.2,
-      "empathy": 0.15,
-      "composure": 0.2,
-      "mechanical": 0.15
+      "stamina": 0.1,
+      "intellect": 0.3,
+      "dexterity": 0.1,
+      "charisma": 0.25,
+      "luck": 0.25
     },
     "contentPackId": "core-hospitality",
-    "schemaVersion": 1
+    "schemaVersion": 1,
+    "fundamentalStatId": "intellect"
   },
   {
     "id": "server",
@@ -199,18 +213,24 @@
     "branches": [
       {
         "id": "timing",
-        "label": "Tablecraft",
-        "description": "Hit the natural windows for greetings, checks, and clears."
+        "label": "Drinks",
+        "description": "Keep track of drink orders and pour the right drink for each guest.",
+        "statId": "dexterity",
+        "secondaryStatId": "intellect"
       },
       {
         "id": "sales",
         "label": "Menu Fluency",
-        "description": "Read guests and make useful, profitable suggestions."
+        "description": "Know the menu and help guests find a meal they’ll enjoy.",
+        "statId": "intellect",
+        "secondaryStatId": "charisma"
       },
       {
         "id": "recovery",
         "label": "Service Recovery",
-        "description": "Turn mistakes into loyalty instead of bad reviews."
+        "description": "Spot unhappy guests and smooth things over when an order goes wrong.",
+        "statId": "charisma",
+        "secondaryStatId": "luck"
       }
     ],
     "skills": [
@@ -272,14 +292,15 @@
       "tips"
     ],
     "attributeWeights": {
-      "empathy": 0.25,
-      "memory": 0.25,
-      "coordination": 0.2,
-      "composure": 0.2,
-      "stamina": 0.1
+      "stamina": 0.1,
+      "intellect": 0.25,
+      "dexterity": 0.2,
+      "charisma": 0.25,
+      "luck": 0.2
     },
     "contentPackId": "core-hospitality",
-    "schemaVersion": 1
+    "schemaVersion": 1,
+    "fundamentalStatId": "luck"
   },
   {
     "id": "dishwasher",
@@ -293,17 +314,23 @@
       {
         "id": "flow",
         "label": "Rack Flow",
-        "description": "Sort shapes and materials into high-throughput loads."
+        "description": "Keep clean plates coming when the dirty dishes pile up.",
+        "statId": "stamina",
+        "secondaryStatId": "dexterity"
       },
       {
         "id": "chemistry",
         "label": "Chemistry",
-        "description": "Balance heat, detergent, soak, and sanitation."
+        "description": "Take care of stubborn messes, from stained plates to spills.",
+        "statId": "dexterity",
+        "secondaryStatId": "intellect"
       },
       {
         "id": "reliability",
         "label": "Reliability",
-        "description": "Prevent breakage and cover utility work without falling behind."
+        "description": "Keep the dish station running when equipment breaks or work backs up.",
+        "statId": "luck",
+        "secondaryStatId": "stamina"
       }
     ],
     "skills": [
@@ -367,13 +394,14 @@
     ],
     "attributeWeights": {
       "stamina": 0.3,
-      "organization": 0.2,
-      "coordination": 0.2,
-      "mechanical": 0.2,
-      "composure": 0.1
+      "intellect": 0.15,
+      "dexterity": 0.25,
+      "charisma": 0.1,
+      "luck": 0.2
     },
     "contentPackId": "core-hospitality",
-    "schemaVersion": 1
+    "schemaVersion": 1,
+    "fundamentalStatId": "luck"
   },
   {
     "id": "chef",
@@ -387,17 +415,23 @@
       {
         "id": "cuisine",
         "label": "Cuisine",
-        "description": "Improve recipes, specials, yield, and consistency."
+        "description": "Keep dishes consistent from prep to the final check at the counter.",
+        "statId": "dexterity",
+        "secondaryStatId": "intellect"
       },
       {
         "id": "expo",
         "label": "Expo",
-        "description": "Synchronize stations and send complete tables together."
+        "description": "Coordinate orders so the whole table gets its food together.",
+        "statId": "intellect",
+        "secondaryStatId": "luck"
       },
       {
         "id": "leadership",
         "label": "Kitchen Leadership",
-        "description": "Develop cooks and stabilize a pressured line."
+        "description": "Guide the cooks through a rush and help the team recover from mistakes.",
+        "statId": "charisma",
+        "secondaryStatId": "stamina"
       }
     ],
     "skills": [
@@ -460,14 +494,15 @@
       "leadership"
     ],
     "attributeWeights": {
-      "palate": 0.25,
-      "composure": 0.25,
-      "organization": 0.2,
-      "memory": 0.15,
-      "empathy": 0.15
+      "stamina": 0.1,
+      "intellect": 0.3,
+      "dexterity": 0.2,
+      "charisma": 0.2,
+      "luck": 0.2
     },
     "contentPackId": "core-hospitality",
-    "schemaVersion": 1
+    "schemaVersion": 1,
+    "fundamentalStatId": "intellect"
   },
   {
     "id": "cook",
@@ -481,17 +516,23 @@
       {
         "id": "stations",
         "label": "Station Timing",
-        "description": "Keep several pans cooking and turn each one before it burns."
+        "description": "Juggle several pans and pull each dish off the heat at the right time.",
+        "statId": "dexterity",
+        "secondaryStatId": "luck"
       },
       {
         "id": "mise",
         "label": "Mise en Place",
-        "description": "Prepare the right quantity with minimal waste."
+        "description": "Get ingredients ready in the right order so the line can keep moving.",
+        "statId": "intellect",
+        "secondaryStatId": "dexterity"
       },
       {
         "id": "tempo",
         "label": "Rush Tempo",
-        "description": "Chain accurate actions without losing quality."
+        "description": "Keep turning out good food when orders come in faster than usual.",
+        "statId": "stamina",
+        "secondaryStatId": "dexterity"
       }
     ],
     "skills": [
@@ -554,14 +595,15 @@
       "production"
     ],
     "attributeWeights": {
-      "coordination": 0.3,
-      "composure": 0.2,
       "stamina": 0.2,
-      "palate": 0.2,
-      "organization": 0.1
+      "intellect": 0.2,
+      "dexterity": 0.3,
+      "charisma": 0.1,
+      "luck": 0.2
     },
     "contentPackId": "core-hospitality",
-    "schemaVersion": 1
+    "schemaVersion": 1,
+    "fundamentalStatId": "intellect"
   },
   {
     "id": "host-busser",
@@ -575,17 +617,23 @@
       {
         "id": "door",
         "label": "Doorcraft",
-        "description": "Quote waits honestly and match parties to the right tables."
+        "description": "Welcome guests and find the right table for each group.",
+        "statId": "charisma",
+        "secondaryStatId": "intellect"
       },
       {
         "id": "room",
         "label": "Dining Room",
-        "description": "Reset quickly, preserve pathways, and anticipate needs."
+        "description": "Clear and reset tables so the next group can sit down sooner.",
+        "statId": "stamina",
+        "secondaryStatId": "dexterity"
       },
       {
         "id": "support",
         "label": "Service Support",
-        "description": "Balance sections and rescue overloaded servers."
+        "description": "Help the floor team handle long waits and impatient guests.",
+        "statId": "luck",
+        "secondaryStatId": "charisma"
       }
     ],
     "skills": [
@@ -648,13 +696,14 @@
       "utility"
     ],
     "attributeWeights": {
-      "empathy": 0.3,
-      "organization": 0.25,
-      "memory": 0.2,
-      "composure": 0.15,
-      "stamina": 0.1
+      "stamina": 0.2,
+      "intellect": 0.2,
+      "dexterity": 0.15,
+      "charisma": 0.3,
+      "luck": 0.15
     },
     "contentPackId": "core-hospitality",
-    "schemaVersion": 1
+    "schemaVersion": 1,
+    "fundamentalStatId": "luck"
   }
 ]

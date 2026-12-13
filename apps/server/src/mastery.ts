@@ -1,6 +1,6 @@
 import {transaction} from "./database.js";
 import type {ContentRegistry} from "./content.js";
-import {ApiError,type Database} from "./types.js";
+import {ApiError,type Database,type RoleDefinition} from "./types.js";
 
 // Each action has one primary. Use stable IDs, never the player's current seat.
 const groups:Record<string,Record<string,string>>={
@@ -22,6 +22,9 @@ for(const [role,branches] of Object.entries(groups))for(const [branch,list] of O
 }
 export const DRINKS="server/timing",BEVERAGE="server-beverage-discovery";
 export const primaryLabel=(role:string,branch:string,title:string)=>role+"/"+branch===DRINKS?"Drinks":title;
+export function roleTrees(role:RoleDefinition){
+  return [{id:"fundamentals",label:"Fundamentals",statId:role.fundamentalStatId},...role.branches];
+}
 const drinks=[
   {id:"drink-forgiveness",label:"Drink Forgiveness",effect:"Skip the drink ticket. The table gets its drinks with the mains, with no delay penalty. One use per rank per shift."},
   {id:"floater",label:"Floater",effect:"Upgrade every drink at this table to alcohol. Serve the drinks and finish the visit for $4 extra per guest. One use per rank per shift."}
@@ -37,7 +40,7 @@ export function ranks(db:Database,id:string){
 export function skillWeb(db:Database,reg:ContentRegistry,id:string){
   const learned=ranks(db,id);
   const log=new Map(db.prepare("SELECT * FROM action_progress WHERE character_id=?").all(id).map(r=>[String(r.node),r]));
-  return reg.content.roles.flatMap(role=>[{id:"fundamentals",label:"Fundamentals"},...role.branches].map(branch=>{
+  return reg.content.roles.flatMap(role=>roleTrees(role).map(branch=>{
     const key=role.id+"/"+branch.id,label=primaryLabel(role.id,branch.id,branch.label);
     const xp=Number(log.get(key)?.xp??0),rank=Math.floor(xp/100),points=rank-Number(log.get(key)?.spent??0);
     const actions=role.activityIds.filter(a=>actionNode.get(a)===key).map(a=>reg.activityById.get(a)?.label);
@@ -53,7 +56,7 @@ export function skillWeb(db:Database,reg:ContentRegistry,id:string){
       const parent=i>=2?skills[i-2]!:null;
       return {...s,active:(abilities[key]??[]).some(p=>p.id===s.id),level:learned.get(s.id)??0,requires:parent?.label??"",available:learned.has(s.id)||!parent||learned.has(parent.id)};
     });
-    return {key,role:role.id,label,actions,ids:role.activityIds.filter(a=>actionNode.get(a)===key),xp,rank,points,perks};
+    return {key,role:role.id,label,statId:branch.statId,actions,ids:role.activityIds.filter(a=>actionNode.get(a)===key),xp,rank,points,perks};
   }));
 }
 

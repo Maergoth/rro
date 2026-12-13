@@ -72,7 +72,9 @@ test("a visiting player's extra split cannot skip the meal and precise work wins
   assert.equal(call(crew).earnings,-1900); // Focused requests round to the nearest 50 cents.
   const play=(taskId,miss=false)=>{
     send(host,"task.claim",{taskId});
-    for(let phase=0;phase<3;phase++){
+    const count=live.snapshot(shift).tasks.find(t=>t.id===taskId).phaseCount;
+    assert.ok(count>=1);
+    for(let phase=0;phase<count;phase++){
       const task=live.snapshot(shift).tasks.find(t=>t.id===taskId);
       const {period,center}=task.timing;
       if(!miss)t.mock.timers.tick(Math.round(period*center/2));
@@ -80,7 +82,7 @@ test("a visiting player's extra split cannot skip the meal and precise work wins
       const step=send(host,"task.action",payload);
       if(miss)assert(step.score<70);
       else assert(step.score>=75);
-      if(phase===0)assert.throws(()=>send(host,"task.action",payload),/current step/);
+      if(phase===0 && count>1)assert.throws(()=>send(host,"task.action",payload),/current step/);
     }
   };
   play(request.taskId);
@@ -112,8 +114,13 @@ test("a visiting player's extra split cannot skip the meal and precise work wins
 
 test("a captain previews different neighborhoods, resets the crew and commits the chosen address on first start",t=>{
   const {host,crew,call,ready,live}=session(t);
-  const region="us-mid-atlantic",site=69;
+  const region="us-mid-atlantic";
   const original=call(host).plan;
+  const city=live.listWorld().countries.flatMap(c=>c.regions).find(r=>r.id===region);
+  const site=city.market.cells.find(address=>address.forSale&&city.sites.toSorted((a,b)=>{
+    const d=({location})=>Math.hypot((location.x-address.x)*12,(location.y-address.y)*9);
+    return d(a)-d(b);
+  })[0].id!==original.target.id).cell;
   assert.equal(original.canPlace,true);
   assert.equal(call(crew).plan.canPlace,false);
   ready(crew);

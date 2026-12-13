@@ -34,7 +34,7 @@ class Game:
 	var opponent: Label
 	var goals: Label
 	var market_flag: UI.Flag
-	var roster: Button
+	var alpha_roster_button: Button
 	var roster_list: Label
 	var popup: Control
 	var regions: Control
@@ -177,11 +177,11 @@ class Game:
 		opponent = UI.text(side,Rect2(46,314,610,34),"",17,UI.GOLD,670)
 		UI.block(side,Rect2(45,356,610,1),UI.RULE)
 		UI.text(side,Rect2(45,367,360,53),"Role",25,UI.PAPER,720)
-		roster = UI.button(side,Rect2(433,372,222,42),"",open_guide.bind(true),17)
-		UI.skin(roster,UI.CLEAR,UI.CLEAR,UI.TILE)
-		UI.mark(roster,"crew",8,9,24,UI.MINT)
-		UI.mark(roster,"right",202,12,17,UI.DIM)
-		roster.tooltip_text = "View crew and invite instructions"
+		alpha_roster_button = UI.button(side,Rect2(433,372,222,42),"",open_guide.bind(true),17)
+		UI.skin(alpha_roster_button,UI.CLEAR,UI.CLEAR,UI.TILE)
+		UI.mark(alpha_roster_button,"crew",8,9,24,UI.MINT)
+		UI.mark(alpha_roster_button,"right",202,12,17,UI.DIM)
+		alpha_roster_button.tooltip_text = "View crew and invite instructions"
 		role_buttons = {}
 		var i := 0
 		for role in ROLES:
@@ -250,7 +250,7 @@ class Game:
 		for person in state.team:
 			lines.append(person.name+"    ·    "+ROLES[person.role][0]+"    ·    "+("Ready" if person.ready else "Choosing"))
 			if person.ready:count += 1
-		roster.text = "  %d of %d ready"%[count,state.team.size()]
+		alpha_roster_button.text = "  %d of %d ready"%[count,state.team.size()]
 		if is_instance_valid(roster_list):roster_list.text = "\n".join(lines)
 		for key in ROLES:
 			var b: Button = role_buttons[key]
@@ -540,14 +540,28 @@ func check_atlas() -> void:
 		push_error("Expected the captain to have a choice of starting sites")
 		quit(1)
 		return
-	if not board.visible or board.tiles.size()!=int(board.data.capacity) or board.opponents.size()!=3:
+	if not board.visible or board.town.cells.size()!=int(board.data.capacity) or board.opponents.size()!=3:
 		push_error("District did not display all locations and three local opponents")
 		quit(1)
 		return
-	click_at(board.tiles[69].get_global_rect().get_center())
-	if not await until(func():return game.state.plan.site==69 and board.chosen==69):return
-	if board.opponents!=[58,66,38]:
-		push_error("Wrong rivals for J7")
+	var target:=-1
+	for point in board.town.cells.values():
+		var cell:=int(point.cell)
+		if board.tiles.has(cell)!=(point.forSale or board.occupied.has(cell)):
+			push_error("District marker does not match availability")
+			quit(1)
+			return
+		if point.forSale and cell!=board.chosen:target=cell
+	if target<0:
+		push_error("No alternate site for sale")
+		quit(1)
+		return
+	board.tiles[target].grab_focus()
+	await process_frame
+	click_at(board.tiles[target].get_global_rect().get_center())
+	if not await until(func():return game.state.plan.site==target and board.chosen==target):return
+	if board.opponents!=game.state.plan.nearby.map(func(r):return int(r.cell)):
+		push_error("Wrong rivals for selected site")
 		quit(1)
 		return
 	click_at(game.atlas.toggle.get_global_rect().get_center())

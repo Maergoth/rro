@@ -3,7 +3,7 @@ extends Control
 const UI=preload("res://scripts/atlas_ui.gd")
 const LABELS={
 	"task.claim":"Taking ticket","task.action":"Working ticket","task.release":"Returning ticket",
-	"kitchen.start":"Starting pan","kitchen.leave":"Stepping away","kitchen.turn":"Turning pan",
+	"kitchen.start":"Starting grill","kitchen.leave":"Stepping away","kitchen.turn":"Turning food","kitchen.focus":"Switching cuts",
 	"task.perk":"Using skill","floor.check":"Checking station","manager.recover":"Sending offer",
 	"guest.challenge":"Placing order","guest.reorder":"Adding to order"
 }

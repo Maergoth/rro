@@ -111,7 +111,7 @@ func show_faces(_offset:=0.) -> void:
 func role_text(person: Dictionary) -> String:
 	if person.starter:return "Finish your starting build"
 	var role: String=person.get("roleId","host-busser")
-	var label: String={"owner":"Business","host-busser":"Host / Busser"}.get(role,role.capitalize())
+	var label: String="Host / Busser" if role=="host-busser" else role.capitalize()
 	return "Level %d    ·    %s    ·    %d XP"%[person.level,label,person.xp]
 
 func choose(index: int) -> void:

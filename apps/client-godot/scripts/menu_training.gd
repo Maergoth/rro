@@ -1,14 +1,15 @@
 extends "res://scripts/practice.gd"
-## Choose a pairing from this restaurant. Reuse live stations in a no-stakes drill.
+## Choose a pairing from this restaurant. Reuse live stations in a paid shift drill.
 const Art=preload("res://scripts/menu_editor.gd")
 const STAGES={"order":"Server","prep":"Cook","sear":"Cook","inspect":"Chef","pour":"Server","tray":"Server"}
-const SHORT={"order":"Order","prep":"Prep","sear":"Grill","inspect":"Inspect","pour":"Pour","tray":"Tray"}
+const SHORT={"order":"Order","prep":"Prep","sear":"Grill","inspect":"Plate","pour":"Mix drink","tray":"Tray"}
 var restaurant: String
 var catalog: Dictionary={}
 var cards: Dictionary={}
 var tip: Label
 var pairing: Label
 var advance: Button
+var course_switch: Button
 
 func setup_menu(host,house: String,venue: String) -> void:
 	ui=host
@@ -18,8 +19,8 @@ func setup_menu(host,house: String,venue: String) -> void:
 	panel.mouse_filter=Control.MOUSE_FILTER_STOP
 	ui.mark(panel,43,32,65,"chef",LIME,INK)
 	heading=ui.label(panel,Rect2(126,21,646,60),"Menu training",36,INK,860)
-	ui.label(panel,Rect2(128,79,888,35),venue+"    /    Off the clock    ·    No costs or XP",18,GREEN,680)
-	back=ui.button(panel,Rect2(811,36,221,57),"Back home",leave,PALE,INK,18)
+	quote()
+	back=ui.button(panel,Rect2(811,36,221,57),"Training",leave,PALE,INK,18)
 	caption=ui.label(panel,Rect2(61,125,961,65),"Reading today's menu…",20,MID,660,CENTER)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note=ui.label(panel,Rect2(61,665,952,85),"",18,GREEN,730,CENTER)
@@ -31,26 +32,28 @@ func setup_menu(host,house: String,venue: String) -> void:
 	refresh_menu()
 
 func refresh_menu() -> void:
-	ui.game.api.get_json("/v1/restaurants/"+restaurant+"/menu",loaded)
+	ui.game.api.post_json(ROUTE,{"shiftId":ui.game.current_shift_id},loaded)
 
 func loaded(ok: bool,data: Dictionary,_code: int) -> void:
 	if not is_inside_tree():return
 	if not ok:
 		caption.text=data.get("error",{}).get("message","Can’t load the service menu.")
 		return
-	catalog=data
-	selection={"restaurantId":restaurant,
+	catalog=data.menu
+	costs=data.costs
+	selection={"restaurantId":restaurant,"course":selection.get("course",1),
 		"menuId":selection.menuId if selection.get("menuId") in catalog.mains else catalog.mains[0],
 		"drinkId":selection.drinkId if selection.get("drinkId") in catalog.drinks else catalog.drinks[0]}
 	menu()
 
 func leave() -> void:
+	if busy:return
 	advance.hide()
-	if kind=="":ui.dismiss()
+	if kind=="":queue_free()
 	else:
 		clear_area()
 		kind=""
-		back.text="Back home"
+		back.text="Training"
 		caption.text="Reading today's menu…"
 		refresh_menu()
 
@@ -58,15 +61,18 @@ func menu() -> void:
 	clear_area()
 	busy=false
 	kind=""
+	request_id=""
+	charge.text=title+"   ·   Restaurant pays for each drill"
 	options.clear()
 	cards.clear()
-	back.text="Back home"
+	back.text="Training"
 	heading.text="Menu training"
 	caption.text="Pair a dish with a drink. Pick any station below to practice this order."
 	var row:=0
 	for is_main in [true,false]:
 		var items: Array=catalog.mains if is_main else catalog.drinks
-		var choices: Array=catalog.choices if is_main else catalog.drinkChoices
+		var choices: Array=catalog.choices if is_main else catalog.drinkChoices.duplicate()
+		if not is_main:choices.sort_custom(func(left,right):return left.weight>right.weight)
 		var span:=972./items.size()
 		var i:=0
 		for entry in choices:
@@ -81,25 +87,39 @@ func menu() -> void:
 			else:
 				art=Art.Glass.new()
 				art.drink=entry.id
-				UI.place(tile,art,Rect2(10,13,80,80))
+				UI.place(tile,art,Rect2((span-12-48)/2.,2,80,80))
+				art.scale=Vector2(.60,.60)
 			art.mouse_filter=Control.MOUSE_FILTER_IGNORE
-			ui.label(tile,Rect2(101,16,span-125,36),entry.label,20,INK,830)
-			ui.label(tile,Rect2(101,53,span-125,35),entry.side if is_main else "%d ml"%entry.ml,18,GREEN,680)
+			if is_main:
+				ui.label(tile,Rect2(94,15,span-110,39),entry.label,19,INK,830)
+				ui.label(tile,Rect2(94,53,span-110,35),entry.difficulty+"   ·   "+("2 courses" if entry.courses>1 else entry.side),16,GREEN,680)
+			else:
+				ui.label(tile,Rect2(2,51,span-16,26),entry.label,18,INK,820,CENTER)
+				ui.label(tile,Rect2(2,77,span-16,23),"%s  ·  %d pour%s"%[entry.difficulty,entry.steps,"" if entry.steps==1 else "s"],14,GREEN,680,CENTER)
 			cards[entry.id]=tile
 			i+=1
 		row+=1
 	var detail: Panel=ui.panel(area,Rect2(0,242,960,106),INK,25)
 	pairing=ui.label(detail,Rect2(14,7,932,44),"",20,WHITE,810,CENTER)
-	tip=ui.label(detail,Rect2(14,52,932,42),"",17,Color("a6f2d4"),670,CENTER)
+	tip=ui.label(detail,Rect2(14,47,932,53),"",17,Color("a6f2d4"),670,CENTER)
+	tip.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	course_switch=ui.button(detail,Rect2(768,23,175,60),"",switch_course,LIME,INK,17)
 	for key in STAGES:
 		var x:=options.size()*162
 		var b: Button=ui.button(area,Rect2(x,366,150,92),"",start.bind(key),LIME if key=="order" else PALE,INK)
-		ui.label(b,Rect2(0,9,150,41),SHORT[key],22,INK,820,CENTER)
-		ui.label(b,Rect2(0,49,150,28),STAGES[key],16,MID,650,CENTER)
+		ui.label(b,Rect2(0,5,150,35),SHORT[key],21,INK,820,CENTER)
+		ui.label(b,Rect2(0,37,150,22),STAGES[key]+" · "+price(key),15,MID,650,CENTER)
+		var count: Label=ui.label(b,Rect2(0,60,150,22),"",14,GREEN,720,CENTER)
+		count.name="Count"
 		options[key]=b
 	select("menuId",selection.menuId)
 
+func switch_course() -> void:
+	selection.course=3-int(selection.course)
+	select("menuId",selection.menuId)
+
 func select(field: String,id: String) -> void:
+	if field=="menuId" and selection.get(field)!=id:selection.course=1
 	selection[field]=id
 	for key in cards:
 		var picked: bool=key in [selection.menuId,selection.drinkId]
@@ -107,12 +127,25 @@ func select(field: String,id: String) -> void:
 		cards[key].add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,INK,23,3))
 	var dish: Dictionary=catalog.choices.filter(func(d):return d.id==selection.menuId)[0]
 	var drink: Dictionary=catalog.drinkChoices.filter(func(d):return d.id==selection.drinkId)[0]
-	var layers: Array=[]
+	course_switch.visible=dish.has("secondCourse")
+	pairing.size.x=740 if course_switch.visible else 932
+	tip.size.x=pairing.size.x
+	if not course_switch.visible:selection.course=1
+	course_switch.text="View course %d"%(3-int(selection.course))
+	if selection.course==2:dish=dish.secondCourse
+	var layers:=PackedStringArray()
 	for ingredient in dish.garnish:layers.append(catalog.ingredients[int(ingredient)])
-	pairing.text=dish.cut+"    /    "+dish.crust+"      ·      "+dish.side+"     "+ "   ›   ".join(layers)
+	pairing.text=("Course %d   "%selection.course if course_switch.visible else "")+dish.cut+"   ·   "+dish.crust+"   ·   "+dish.side+("" if course_switch.visible else "     "+" › ".join(layers))
 	tip.text=dish.method
+	for station in options:
+		var phases:=int(drink.steps if station=="pour" else 3 if station=="order" else dish.phaseCounts[station])
+		options[station].get_node("Count").text="1 step" if phases==1 else "%d steps"%phases
+		options[station].tooltip_text="Each practice step costs the restaurant "+price(station)+"."
+		options[station].disabled=selection.course==2 and station in ["order","pour"]
 	note.size.x=952
-	note.text="%s    ·    %d ml    ·    %s\nLoad the tray with the steak first, then the side and the drink."%[drink.label,drink.ml,drink.note]
+	var blend:=PackedStringArray()
+	for part in drink.mix:blend.append("%d ml %s"%[part.ml,part.label])
+	note.text="The second course goes to the same table. Drinks went out at the start." if selection.course==2 else "%s    ·    %d ml    ·    %s\n%s"%[drink.label,drink.ml,drink.note,"    +    ".join(blend)]
 
 func start(key: String) -> void:
 	advance.hide()
@@ -132,13 +165,16 @@ func feedback(ok: bool,data: Dictionary,code: int,view) -> void:
 			"order":recipe.name+" = "+recipe.cut+" + "+recipe.side,
 			"prep":recipe.method,
 			"sear":recipe.cut+"   ·   "+recipe.crust,
-			"inspect":"Plate %d has a substitution."%(int(sample.challenge.target)+1),
-			"pour":"Aim for %d ml."%roundi(sample.challenge.target/5.),
-			"tray":recipe.cut+"   ›   "+recipe.side+"   ›   "+recipe.drink,
+			"inspect":recipe.cut+" with "+recipe.side,
+			"pour":recipe.note,
+			"tray":recipe.cut+"   ›   "+recipe.side+("   ›   "+recipe.drink if recipe.includeDrink else ""),
 		}[kind]
-		note.text=data.outcome+"    ·    "+explanation
+		note.text=assessment(data)+"    ·    "+explanation
 		var index:=int(selection.get("phase",0))
-		if kind in ["order","pour"] and index<2:
-			advance.text=(["Confirm side","Confirm drink"] if kind=="order" else ["Short pour","Tall pour"])[index]
+		var phases:=int(sample.challenge.mix.parts.size() if kind=="pour" else 3 if kind=="order" else recipe.phaseCounts.get(kind,1))
+		if index+1<phases:
+			var next: String={"order":["Confirm side","Confirm drink"],"pour":["Next pour","Next pour"],"inspect":["Add side","Garnish"],"tray":["Next step","Serve"],"sear":["Baste","Stir onions"]}[kind][index]
+			advance.text=next+" · "+price(kind)
 			advance.show()
 			note.size.x=485
+			note.text=assessment(data)

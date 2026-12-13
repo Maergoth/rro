@@ -30,7 +30,7 @@ export function itemMonthlyCents(priceCents:number) {
   return priceCents>0 ? Math.max(1,Math.round(priceCents/50)) : 0;
 }
 
-// Promotional purchases pay the same maintenance as a regular model.
+// Legacy garages charged 1% of the old list. New personal cars use age-based terms.
 export function vehicleMonthlyCents(priceCents:number) {
   return priceCents>0 ? Math.max(1,Math.round(priceCents/100)) : 0;
 }

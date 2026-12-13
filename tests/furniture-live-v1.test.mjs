@@ -106,6 +106,7 @@ test("controlled minigame actions receive bounded role and operational furniture
     const account = signupAccount(db, registry, "Furniture Cook");
     db.prepare("INSERT INTO employments (id, character_id, restaurant_id, region_id, role_id, hired_at) VALUES (?, ?, ?, ?, 'cook', ?)")
       .run(randomUUID(), account.characterId, restaurant.id, restaurant.region_id, Date.now());
+    live.createTask(shift.id,"cook-knife-prep",null,null,{});
     const joined = live.join(account, shift.id, { kind: "employee", roleId: "cook" });
     const task = joined.snapshot.tasks.find((entry) => entry.ownerRoleId === "cook");
     assert.ok(task);
@@ -185,9 +186,9 @@ test("shift settlement applies furniture revenue and itemized operating costs wh
     const ledgers = db.prepare("SELECT category, amount_cents FROM ledger_entries WHERE reference_type = 'shift' AND reference_id = ? ORDER BY category").all(shift.id);
     const byCategory = Object.fromEntries(ledgers.map((entry) => [entry.category, entry.amount_cents]));
     assert.ok(byCategory["shift-revenue"] > 0);
-    assert.equal(byCategory["furniture-upkeep"], -Math.round(effects.inventory.upkeepCentsPerShift));
+    assert.equal(byCategory["furniture-upkeep"], undefined);
     assert.equal(byCategory["furniture-cleaning"], -Math.round(clamp(effects.cleaningWorkload, 0, 500) * 30));
-    assert.equal(byCategory["furniture-repair-reserve"], -Math.round(effects.inventory.repairReserveCentsPerShift));
+    assert.equal(byCategory["furniture-repair-reserve"], undefined);
     assert.equal(treasuryAfter - treasuryBefore, ledgers.reduce((sum, entry) => sum + entry.amount_cents, 0));
 
     const worn = db.prepare("SELECT state, wear FROM object_instances WHERE id = 'wear-to-worn'").get();

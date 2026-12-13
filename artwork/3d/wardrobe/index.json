@@ -274,6 +274,38 @@
     "trainers": {
       "meshes": 2,
       "sha256": "462e0683c9bfb83b3d30322498d37aec4956f7975868f20e6d30f69171f976be"
+    },
+    "clogs": {
+      "meshes": 2,
+      "sha256": "0d7c7101bb52fce310b150acc050bae37a3bb567846e066e8d12783afe87ef54"
+    },
+    "work_sneakers": {
+      "meshes": 2,
+      "sha256": "d0b4a8b763fd95cbacea345757b5f86d4ecc0af418ffc6d0325ff507305c2148"
+    },
+    "socks": {
+      "meshes": 2,
+      "sha256": "a8324e99ea4d624ea6c4d423b71782cc5c033c6ae501ca48def26184721fd203"
+    },
+    "compression_socks": {
+      "meshes": 2,
+      "sha256": "d6d1a96420a5c546e31607efb29ed5eb0526de1a44a5a1f08098efd68e5a7cc7"
+    },
+    "bracelet": {
+      "meshes": 1,
+      "sha256": "2f20a74545445b423ee7392d8f21e79255bb7a0f6ff6f1447003030d87f1ef45"
+    },
+    "pocket_timer": {
+      "meshes": 1,
+      "sha256": "d0b6e4b7ad5efa7714fad58953f6a573083ebfe329b792679b7b7607a7cf8989"
+    },
+    "memo": {
+      "meshes": 1,
+      "sha256": "f514c8885cefe5d565303bced3661e322cb96c2f2ac544be838560ffd2fefecb"
+    },
+    "crosswords": {
+      "meshes": 1,
+      "sha256": "fd8fd60e5df4e76c8bfb87dbd457813557f9d2655d0afffbb80255a1972e6ad9"
     }
   },
   "heads": [

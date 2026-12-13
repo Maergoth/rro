@@ -9,43 +9,83 @@ const roles = JSON.parse(readFileSync(resolve(CORE, "roles.json"), "utf8"));
 // Each duty starts with four different, playable passives. Names and effects
 // stay attached to the original IDs so earlier careers keep their purchases.
 const roots = {
-  manager:      ["opener","correct","cross-training","safety"],
-  owner:        ["correct","opener","finish","recovery"],
-  server:       ["safety","pour","correct","table-cue"],
-  dishwasher:   ["safety","opener","scrub","finish"],
-  chef:         ["recovery","correct","chef-cue","cross-training"],
-  cook:         ["opener","cook-cue","correct","finish"],
-  "host-busser":["safety","opener","finish","cross-training"],
+  manager: {
+    fundamentals: ["opener", "Get a head start on quality, even if your first staffing call goes wrong."],
+    flow: ["correct", "Earn a better result each time you send the right person to help."],
+    people: ["cross-training", "Lose less quality when you cover for the manager from another role."],
+    compliance: ["safety", "Staffing mistakes hurt less. You have a 1% chance to halve the penalty."],
+  },
+  owner: {
+    fundamentals: ["correct", "Correct decisions, like picking the right invoice total, earn extra quality."],
+    hospitality: ["opener", "Start each task with a quality boost, even if you misread the first bill."],
+    capital: ["finish", "Your final budget or invoice decision gives the whole task a quality boost."],
+    expansion: ["recovery", "A mistake like approving the wrong total costs you less quality."],
+  },
+  server: {
+    fundamentals: ["safety", "Order mistakes hurt less. You have a 1% chance to halve the penalty."],
+    timing: ["pour"],
+    sales: ["correct", "Matching an order, a tray or a pour correctly gives you extra quality."],
+    recovery: ["table-cue"],
+  },
+  dishwasher: {
+    fundamentals: ["safety", "Sorting mistakes hurt less. You have a 1% chance to halve the penalty."],
+    flow: ["opener", "Improve your results when you start a load of dirty dishes."],
+    chemistry: ["scrub"],
+    reliability: ["finish", "Get better results when finishing a rack or cleaning up a spill."],
+  },
+  chef: {
+    fundamentals: ["recovery", "Mistakes, like missing a wrong ingredient on a plate, hurt quality less."],
+    cuisine: ["correct", "Earn extra quality for correct work, like spotting the plate that needs a fix."],
+    expo: ["chef-cue"],
+    leadership: ["cross-training", "Lose less quality when you cover for the chef from another station."],
+  },
+  cook: {
+    fundamentals: ["opener", "Get better results at the start of prep and cooking."],
+    stations: ["cook-cue"],
+    mise: ["correct", "Get more out of following recipes and turning pans on time."],
+    tempo: ["finish", "Improve the finish of a dish as you wrap up prep or turn a pan."],
+  },
+  "host-busser": {
+    fundamentals: ["safety", "Seating mistakes hurt less. You have a 1% chance to halve the penalty."],
+    door: ["opener", "Start with extra quality, even if you seat the first party at the wrong table."],
+    room: ["finish", "Earn extra quality as you finish seating guests or clearing a table."],
+    support: ["cross-training", "Lose less quality when you fill in for the host or busser."],
+  },
 };
 
+// Quality bonuses scale linearly. Describe the extra help relative to rank
+// one, so a stronger bonus never reads as doubling the entire result.
+const boost = n => ["Get", "Double", "Triple"][n-1];
 const effects = {
-  opener: [2, n=>"Add "+2*n+" to the score of the first step of each task."],
-  finish: [2, n=>"Add "+2*n+" to the score of the last step of each task."],
-  correct: [1, n=>"Add "+n+" to the score of each correct minigame step."],
-  pour: [40, n=>"Release up to "+40*n+" ms earlier or later and still hit the pour."],
-  scrub: [400, n=>"Get "+(0.4*n).toFixed(1)+" extra seconds to scrub each plate or spill."],
-  "table-cue": [20, n=>"Spot a table asking for service up to "+20*n+" seconds sooner."],
-  "chef-cue": [6, n=>"Get a warning up to "+6*n+" seconds before a Chef ticket is due."],
-  "cook-cue": [6, n=>"Sense browning and get a warning up to "+6*n+" seconds before a Cook ticket is due."],
-  speed: [1, n=>"Add "+n+" to the score of each careful action, even on a miss."],
-  recovery: [2, n=>"Recover up to "+2*n+" score points when you miss a minigame step."],
-  capacity: [2, n=>"Add "+2*n+" to the score of a risky action."],
-  safety: [2, n=>"Recover up to "+2*n+" points on a miss, with a "+n+"% chance to halve the loss."],
-  handoff: [1, n=>"Lose "+n+" fewer points per step when filling in for this role."],
-  "cross-training": [3, n=>"Lose "+3*n+" fewer points per step when filling in for this role."],
-  stress: [2, n=>"If you finish a step after its deadline, recover up to "+2*n+" lost points."],
-  capstone: [1, n=>"Add "+n+" to the score of every step in this role."],
+  opener: [2, n => `${boost(n)} the starting quality bonus on each task.`],
+  finish: [2, n => `${boost(n)} the quality bonus you get for finishing each task.`],
+  correct: [1, n => `${boost(n)} the extra quality you earn for a correct play.`],
+  pour: [40, n => `Stop pouring up to ${40*n} ms earlier or later and still hit the fill line.`],
+  scrub: [8, n => ["Clean a wider area with each swipe on plates and spills.", "Reach farther with each swipe of the sponge or mop.", "Get the widest cleaning stroke for plates and spills."][n-1]],
+  "table-cue": [20, n => `Spot tables that want to order more up to ${20*n} seconds sooner, even while busy.`],
+  "chef-cue": [6, n => `See a warning up to ${6*n} seconds before a chef ticket is due.`],
+  "cook-cue": [6, n => `${[45,75,100][n-1]}% chance to sense a pan is ready. Spot cook deadlines up to ${6*n} seconds early.`],
+  speed: [1, () => "Choosing the careful option improves quality, even when you miss."],
+  recovery: [2, n => n===1 ? "Mistakes cost you a little less quality."
+    : `${boost(n)} the amount of quality you can recover after a mistake.`],
+  capacity: [2, () => "Choosing the risky option gives you extra quality."],
+  safety: [2, n => `Mistakes hurt quality ${["less","even less","the least"][n-1]}. You have a ${n}% chance to halve the penalty.`],
+  handoff: [1, () => "Keep a little more quality when filling in for this role."],
+  "cross-training": [3, n => n===1 ? "Lose less quality when filling in for this role."
+    : `${boost(n)} the protection against losing quality when filling in for this role.`],
+  stress: [2, () => "Running late costs you less quality when a task is overdue."],
+  capstone: [1, () => "Improve the quality of everything you do in this role."],
 };
 const effectCycle = [null,"speed","recovery","capacity","safety","handoff","stress","capstone"];
 
 function effectFor(role, branch, index) {
-  const rootIndex = branch ? role.branches.indexOf(branch)+1 : 0;
-  const type = index===0 ? roots[role.id][rootIndex] :
-    branch ? effectCycle[index] : [null,"handoff","cross-training","handoff"][index];
+  const [type,example] = index===0 ? roots[role.id][branch?.id ?? "fundamentals"]
+    : [branch ? effectCycle[index] : [null,"handoff","cross-training","handoff"][index]];
   const [value,describe]=effects[type];
+  const description = example ?? describe(1);
   return {
-    description: describe(1),
-    ...(index===0 ? {rankDescriptions:[1,2,3].map(describe)} : {}),
+    description,
+    ...(index===0 ? {rankDescriptions:[description,describe(2),describe(3)]} : {}),
     effect: {type,value,roleId:role.id,...(branch?{branchId:branch.id}:{})}
   };
 }

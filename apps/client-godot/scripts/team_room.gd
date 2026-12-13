@@ -30,6 +30,8 @@ var plain_house: String=""
 var titleholder:=false
 var returning_from_shop:=false
 var shop_button: Button
+const ServiceClock=preload("res://scripts/regional_clock.gd")
+var forecast: Label
 var roles: Array
 
 func setup(parent,house:="",initial:="server",owner:=false,duration:=1) -> void:
@@ -136,7 +138,8 @@ func draw_solo() -> void:
 	var left=ui.panel(roster,Rect2(43,112,630,496),PALE,36)
 	ui.label(left,Rect2(37,24,555,60),ui.data.character.training.classLabel,28,BLUE,820)
 	paragraph(left,37,107,541,"Your class reflects your skills. Choose a different job to learn it on shift. Trained specialists have an advantage. Covering another station costs extra until you train.")
-	paragraph(left,37,292,541,"Start with friends from Group up on your home screen. The business desk can be covered by an invited teammate.")
+	forecast=ui.label(left,Rect2(37,259,554,133),"",18,GREEN,760)
+	refresh_forecast()
 	hours.visible=titleholder
 	if titleholder:menu_button=ui.button(left,Rect2(37,410,228,55),"Edit menu",ui.game.open_menu.bind(plain_house),TEAL,BLUE,18)
 	if ui.game.can_open_work_shop():shop_button=ui.button(left,Rect2(286 if titleholder else 37,410,228,55),"Gear shop",open_shop,ORANGE,BLUE,18)
@@ -159,7 +162,7 @@ func draw_team() -> void:
 	var count:=0
 	for i in crew.people.size():
 		var m: Dictionary=crew.people[i]
-		var y: int=70+40*i
+		var y: int=65+36*i
 		if m.ready:count+=1
 		var state: String="Working" if m.working else "Ready" if m.ready else "Waiting"
 		var person: String=m.name+("  ★" if m.leader else "")+("  (you)" if m.me else "")
@@ -167,7 +170,10 @@ func draw_team() -> void:
 		ui.label(left,Rect2(177,y,212,36),m.classLabel,15,MID)
 		ui.label(left,Rect2(394,y,133,36),role_name(m.role),16,BLUE,740)
 		ui.label(left,Rect2(532,y,107,36),state,15,GREEN if m.ready else MID,800)
-	ui.label(left,Rect2(28,469,590,45),"%d ready or working    ·    %d NPC seats    ·    ★ Owner"%[count,10-count],16,GREEN,730)
+	ui.label(left,Rect2(28,422,590,32),"%d ready or working    ·    %d NPC seats    ·    ★ Owner"%[count,10-count],16,GREEN,730)
+	if house:
+		forecast=ui.label(left,Rect2(28,450,595,72),"",16,BLUE,690)
+		refresh_forecast()
 	choose_duty(710,103,true)
 	if not house:
 		if crew.leader:open_button=ui.button(roster,Rect2(895,32,336,54),"Choose property",ui.game.navigate_to.bind(ui.game.show_found_restaurant),ORANGE)
@@ -187,6 +193,24 @@ func draw_team() -> void:
 	if not leaving and ui.game.can_open_work_shop():
 		shop_button=ui.button(roster,Rect2(860,667,180,48),"Gear shop",open_shop,ORANGE,BLUE,17)
 		feedback.size.x=791
+
+func refresh_forecast() -> void:
+	if not is_instance_valid(forecast):return
+	var zone: String=ui.data.character.homeRegionId if ui.data.character.homeRegionId else ""
+	if plain_house:
+		for house in ui.data.ownedRestaurants:
+			if house.id==plain_house:zone=house.regionId
+		if ui.data.employment and ui.data.employment.restaurantId==plain_house:zone=ui.data.employment.regionId
+	elif crew.get("house"):zone=crew.house.regionId
+	for country in ui.data.world.countries:
+		for region in country.regions:
+			if region.id!=zone:continue
+			var service: Dictionary=region.get("service",{})
+			forecast.text=ServiceClock.headline(service)+"\n"+ServiceClock.forecast(service)
+			forecast.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			forecast.tooltip_text=ServiceClock.details(service)
+			forecast.mouse_filter=Control.MOUSE_FILTER_STOP
+			return
 
 func leave() -> void:
 	if not leaving:
@@ -216,7 +240,7 @@ func choose_duty(x: int,y: int,desk: bool) -> void:
 		if r.id=="owner" and not desk:continue
 		var text: String=r.label+("     ·     "+str(r.branch) if r.branch else "")
 		var b=ui.button(roster,Rect2(x+10,y+3+i*64,588,55),text,choose.bind(r.id),TEAL if r.id==role else PALE,BLUE,18)
-		b.tooltip_text="Business is a shift duty. It gives no financial permissions." if r.id=="owner" else "Take this duty to avoid losing %d points when doing its tasks."%r.cover
+		b.tooltip_text="Covering the Owner shift leaves financial control with the restaurant owner." if r.id=="owner" else "Take this duty to avoid losing %d points when doing its tasks."%r.cover
 		duty_buttons[r.id]=b
 		i+=1
 

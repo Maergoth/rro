@@ -28,6 +28,8 @@ Copyright © 2016 Luigi Pinca and contributors.
 
 ## Atlas and type
 
+The thirteen local district maps use [OpenFreeMap](https://openfreemap.org/) vector tiles, © [OpenMapTiles](https://openmaptiles.org/) and © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The map data and [derived street coordinates](apps/server/src/market-streets.ts) are available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The [map generator](tools/three/districts.py) samples snapshot `20261122_124456_pt` at zoom 13. The game supplies fictional sites, venue names, listings and market values. These maps are for gameplay.
+
 Made with [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/). The public-domain data includes [Natural Earth II with shaded relief and water](https://www.naturalearthdata.com/downloads/50m-raster-data/50m-natural-earth-2/), [Admin 0 countries](https://www.naturalearthdata.com/downloads/50m-cultural-vectors/50m-admin-0-countries-2/) and [lakes](https://www.naturalearthdata.com/downloads/50m-physical-vectors/). The game adds colors, region hubs and gameplay values. The boundaries are for game navigation.
 
 [DM Sans](https://github.com/google/fonts/tree/main/ofl/dmsans) is copyright 2014 The DM Sans Project Authors. [Fraunces](https://github.com/google/fonts/tree/main/ofl/fraunces) is copyright 2018 The Fraunces Project Authors. Both are distributed under the SIL Open Font License 1.1. See [DM Sans terms](apps/client-godot/assets/atlas/DMSans-OFL.txt) and [Fraunces terms](apps/client-godot/assets/atlas/Fraunces-OFL.txt).

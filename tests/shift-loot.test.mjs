@@ -1,3 +1,4 @@
+import { visualAnswer } from "./visual-inputs.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -58,7 +59,7 @@ async function setup(t,rehearsal=false) {
     const task=live.view(live.snapshot(id),who.id).tasks.find(task=>task.id===taskId);
     const make=(type,payload)=>({type,payload:{taskId,...payload},id:randomUUID(),shiftId:id,ageMs:0});
     const batch=[make("task.claim",{visual:true}),...task.steps.slice(0,count).map(({challenge,actions},phase)=>
-      make("task.action",{phase,action:actions[0],inputs:[challenge.target]}))];
+      make("task.action",{phase,action:actions[0],inputs:visualAnswer(challenge)}))];
     const replies=live.handleBatch(who.account,id,batch);
     assert.ok(replies[0].result?.claimed,JSON.stringify(replies));
     assert.ok(replies.slice(1).every(r=>r.result?.score>0 && r.result.success),JSON.stringify(replies));

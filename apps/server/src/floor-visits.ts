@@ -8,6 +8,7 @@ export interface CheckSpot extends Point {
   kind: "table" | "kitchen";
   markerX: number;
   markerY: number;
+  tableObjectId?: string;
 }
 
 const directions = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
@@ -76,21 +77,18 @@ export function walkPath(
 
 type Layout = {
   width: number; height: number;
+  entrance?: Partial<Point>;
   cells: (Point & { walkable: number; roomTag: string })[];
   walls: (Point & { edge: string; openingType: string })[];
-  objects: (Point & { definitionId: string; rotation: number; state?:string; wear?:number })[];
+  objects: (Point & { id?: string; definitionId: string; rotation: number; state?:string; wear?:number })[];
 };
-type Anchor = { markerX: number; markerY: number; approaches: number[] };
+type Anchor = { markerX: number; markerY: number; approaches: number[]; tableObjectId?: string };
+type Table = Anchor & { seats: number };
 
-// Work only from the public floor and occupied tables. Calls, deadlines and
-// staff knowledge must never change which destinations appear on the map.
-export function checkSpots(
-  state: Snapshot,
-  furnitureById: ReadonlyMap<string, FurnitureDefinition>,
-  previous: readonly CheckSpot[] = [],
-): CheckSpot[] {
-  const { width, height, cells, walls, objects } = state.layout as Layout;
-  if (!width || !height) return [];
+// Admissions and floor visits must agree on which table can actually be served.
+function floorAccess(layout: Snapshot["layout"], furnitureById: ReadonlyMap<string, FurnitureDefinition>) {
+  const { width, height, cells, walls, objects, entrance:door } = layout as Layout;
+  if (!width || !height) return null;
   const index = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height ? y * width + x : -1;
   const free = new Uint8Array(width * height);
   const room: string[] = [];
@@ -107,7 +105,7 @@ export function checkSpots(
     for (let y = obj.y; y < obj.y + h; y++) {
       for (let x = obj.x; x < obj.x + w; x++) free[index(x, y)] = 0;
     }
-    return [{ x: obj.x, y: obj.y, w, h, def, working:canHeat(obj.state??"operational",obj.wear??0) }];
+    return [{ id:obj.id, x: obj.x, y: obj.y, w, h, def, working:canHeat(obj.state??"operational",obj.wear??0) }];
   });
 
   // Treat one-sided wall records as blocking both ways, like live movement.
@@ -126,6 +124,12 @@ export function checkSpots(
     blocked[n] = blocked[n]! | (1 << side);
     const neighbor = index(wall.x + dir[0], wall.y + dir[1]);
     if (neighbor >= 0) blocked[neighbor] = blocked[neighbor]! | (1 << ((side + 2) % 4));
+  }
+  // Only exterior openings count for admission. Use the same public entry
+  // as the guest actors, even when the owner adds internal doorways.
+  if(door){
+    const entry=index(Math.floor(door.x??-1),Math.floor(door.y??-1));
+    entrance=free[entry]?entry:-1;
   }
   const reached = new Uint8Array(width * height);
   function component(start: number) {
@@ -153,14 +157,14 @@ export function checkSpots(
     reached.fill(0);
     for (const n of reachable) reached[n] = 1;
   }
-  if (!reachable.length) return [];
+  if (!reachable.length) return null;
 
   // A worker stands at an open edge of a rotated footprint. Prefer the
   // middle of that edge and leave other sides free for adjacent tables.
-  const tables: Anchor[] = [];
+  const tables: Table[] = [];
   const stations: (Anchor & { rank: number })[] = [];
-  for (const { x, y, w, h, def, working } of fixtures) {
-    const dining = def.category === "Dining" && !def.id.includes("chair");
+  for (const { id, x, y, w, h, def, working } of fixtures) {
+    const dining = def.category === "Dining" && !def.id.includes("chair") && (def.stats.seats ?? 0) > 0;
     if (!dining && def.category !== "Kitchen") continue;
     const markerX = x + w / 2, markerY = y + h / 2;
     const approaches: number[] = [];
@@ -173,10 +177,31 @@ export function checkSpots(
     if (!approaches.length) continue;
     const distance = (n: number) => (n % width + 0.5 - markerX) ** 2 + (Math.floor(n / width) + 0.5 - markerY) ** 2;
     approaches.sort((a, b) => distance(a) - distance(b));
-    if (dining) tables.push({ markerX, markerY, approaches });
-    else if (working) stations.push({ markerX, markerY, approaches, rank: def.burners ? 0 : def.id.includes("prep") ? 1 : 2 });
+    if (!working) continue;
+    if (dining && door && entrance<0) continue;
+    if (dining) tables.push({ markerX, markerY, approaches, ...(id?{tableObjectId:id}:{}), seats:def.stats.seats! });
+    else stations.push({ markerX, markerY, approaches, rank: def.burners ? 0 : def.id.includes("prep") ? 1 : 2 });
   }
   stations.sort((a, b) => a.rank - b.rank);
+  tables.sort((a,b)=>a.markerY-b.markerY || a.markerX-b.markerX);
+  return {width,height,room,index,reached,reachable,tables,stations};
+}
+
+export function diningTables(layout:Snapshot["layout"], furnitureById:ReadonlyMap<string,FurnitureDefinition>) {
+  const result=floorAccess(layout,furnitureById);
+  return result?.tables.flatMap(({tableObjectId,seats},i)=>tableObjectId?[{tableObjectId,seats,label:"T"+(i+1)}]:[])??[];
+}
+
+// Work only from the public floor and occupied tables. Calls, deadlines and
+// staff knowledge must never change which destinations appear on the map.
+export function checkSpots(
+  state: Snapshot,
+  furnitureById: ReadonlyMap<string, FurnitureDefinition>,
+  previous: readonly CheckSpot[] = [],
+): CheckSpot[] {
+  const result=floorAccess(state.layout,furnitureById);
+  if(!result)return [];
+  const {width,height,room,index,reached,reachable,tables,stations}=result;
 
   const tableAccess = new Set(tables.flatMap(table => table.approaches));
   const occupied = new Set<number>();
@@ -184,49 +209,45 @@ export function checkSpots(
   const assign = (id: string, label: string, kind: CheckSpot["kind"], n: number, marker?: Anchor) => {
     const { x, y } = center(n, width);
     occupied.add(n);
-    spots.push({ id, label, kind, x, y, markerX: marker?.markerX ?? x, markerY: marker?.markerY ?? y });
+    spots.push({ id, label, kind, x, y, markerX: marker?.markerX ?? x, markerY: marker?.markerY ?? y,
+      ...(marker?.tableObjectId?{tableObjectId:marker.tableObjectId}:{}) });
   };
-  // Overflow parties and empty shells still need distinct check points.
-  // Spread markers by up to four cells before preferring the room's center.
-  function fallback(kitchen: boolean) {
+  // A kitchen check still works in an unfurnished kitchen.
+  function kitchenFallback() {
     let best = reachable[0]!, highest = -Infinity;
     for (const n of reachable) {
       const { x, y } = center(n, width);
-      let space = 16;
-      for (const spot of spots) space = Math.min(space, (spot.markerX - x) ** 2 + (spot.markerY - y) ** 2);
-      const preferred = room[n] === (kitchen ? "kitchen" : "dining");
-      const distance = ((x / width) - (kitchen ? .8 : .32)) ** 2 + (y / height - .45) ** 2;
-      const reserve = kitchen && tableAccess.has(n) ? 25 : 0;
-      const score = space + (preferred ? 4 : 0) - distance - reserve - (occupied.has(n) ? 100 : 0);
+      const distance = ((x / width) - .8) ** 2 + (y / height - .45) ** 2;
+      const score = (room[n] === "kitchen" ? 4 : 0) - distance - (tableAccess.has(n) ? 25 : 0);
       if (score > highest) { best = n; highest = score; }
     }
     return best;
   }
   const kitchen = stations[0];
   const stationSide = kitchen?.approaches.find(n => !tableAccess.has(n)) ?? kitchen?.approaches[0];
-  assign("kitchen", "Kitchen", "kitchen", stationSide ?? fallback(true), kitchen);
+  assign("kitchen", "Kitchen", "kitchen", stationSide ?? kitchenFallback(), kitchen);
 
   // The service supplies its last assignment. A departure must not move
-  // another worker's destination, even when the remaining party was overflow.
-  const waiting = new Map(state.parties.map(p => [String(p.id), String(p.tableLabel)]));
+  // another worker's destination. A customer without a seat gets no marker.
+  const waiting = new Map(state.parties.map(p => [String(p.id), p]));
+  const fits=(p:Record<string,unknown>,table:Table)=>table.seats>=Number(p.size??1) &&
+    (p.tableObjectId===undefined || p.tableObjectId===table.tableObjectId);
   for (const old of previous) {
-    const label = waiting.get(old.id);
-    if (!label) continue;
+    const party = waiting.get(old.id);
+    if (!party) continue;
     const n = index(Math.floor(old.x), Math.floor(old.y));
     if (!reached[n] || occupied.has(n)) continue;
-    const i = tables.findIndex(t => t.markerX === old.markerX && t.markerY === old.markerY && t.approaches.includes(n));
-    if (i < 0 && (old.x !== old.markerX || old.y !== old.markerY)) continue;
-    assign(old.id, label, "table", n, i < 0 ? undefined : tables.splice(i, 1)[0]);
+    const i = tables.findIndex(t => fits(party,t) && t.markerX === old.markerX && t.markerY === old.markerY && t.approaches.includes(n));
+    if (i < 0) continue;
+    assign(old.id, String(party.tableLabel), "table", n, tables.splice(i, 1)[0]);
     waiting.delete(old.id);
   }
-  for (const [id, label] of waiting) {
-    let marker: Anchor | undefined, n: number | undefined;
-    while (tables.length && n === undefined) {
-      marker = tables.shift();
-      n = marker?.approaches.find(cell => !occupied.has(cell));
-    }
-    if (n === undefined) assign(id, label, "table", fallback(false));
-    else assign(id, label, "table", n, marker);
+  for (const [id, party] of waiting) {
+    const i=tables.findIndex(t=>fits(party,t));
+    if(i<0)continue;
+    const marker=tables.splice(i,1)[0]!;
+    const n=marker.approaches.find(cell=>!occupied.has(cell))??marker.approaches[0]!;
+    assign(id, String(party.tableLabel), "table", n, marker);
   }
   return spots;
 }

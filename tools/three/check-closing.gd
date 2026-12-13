@@ -50,6 +50,28 @@ func run() -> void:
 	if screen.current_role_id!="server" or screen.latest_snapshot.shift.state!="open":
 		fail("Expected an on-duty server at an open restaurant")
 		return
+	if DisplayServer.get_name()!="headless":
+		stage="checking the physical cleanup events"
+		if panel.tasks.any(func(t):return t.context.has("cleanup")):fail("Server saw off-role cleanup before opting in");return
+		panel.show_cover.button_pressed=true
+		if not panel.tasks.any(func(t):return t.context.has("cleanup")):fail("Cover did not expose kitchen work");return
+		panel.show_cover.button_pressed=false
+		var room=screen.current_floor.iso
+		if not is_instance_valid(room):fail("Missing dining room");return
+		for key in ["wash0","trash","spill","repair"]:
+			if not room.events.targets.has(key):
+				fail("Missing world prop "+key)
+				return
+		if not room.events.reports.has("clog"):fail("Missing host complaint");return
+		await capture("career-incidents.png")
+		var point: Vector2=room.project_to_floor(room.events.props.spill.position+Vector3.UP*.12)
+		var ticket: String=room.events.at_pixel(room,point)
+		if ticket!=room.events.targets.spill:fail("Spill cannot be picked");return
+		screen.current_floor.event_selected.emit(ticket)
+		if panel.selected_task.get("id")!=ticket or is_instance_valid(screen.activity_window):
+			fail("Spill must preview before work starts")
+			return
+		if panel.cleanup_only:panel.toggle_cleanup()
 	stage="filtering the open kitchen queue"
 	if not panel.cleanup_button.visible or panel.cleanup_button.disabled:
 		fail("No cleanup option during service")
@@ -83,11 +105,25 @@ func run() -> void:
 		while activity.phase!=step or activity.waiting:await process_frame
 		var challenge: Dictionary=activity.last_seen.challenge
 		if challenge.kind!="scrub" or challenge.sequence.is_empty():
-			fail("Expected a numbered dishwashing activity")
+			fail("Expected a dishwashing surface")
 			return
-		for index in challenge.sequence:
-			activity.workspace.buttons[int(index)].pressed.emit()
+		var view=activity.workspace
+		if challenge.timeLimitMs or not activity.countdown.text.is_empty():
+			fail("Washing must not have a timer")
+			return
+		if step==0:
 			await process_frame
+			if "dirty" not in activity.result.text or "Overtime" not in activity.effect.text:
+				fail("Missing live queue or closing costs: "+activity.result.text+" // "+activity.effect.text)
+				return
+			await capture("career-washing.png")
+		for code in challenge.sequence:
+			if view._done:break
+			view._wipe(view.unpack_dot(int(code)))
+		if not view._done:
+			fail("Incomplete dish after wiping every stain")
+			return
+		await process_frame
 	stage="checking labor while the worker is still on duty"
 	while screen.shift_tasks_completed!=1 or is_instance_valid(screen.activity_window):await process_frame
 	while screen.latest_snapshot.cleanup.dishes!=0:await process_frame

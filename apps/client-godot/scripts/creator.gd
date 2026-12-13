@@ -62,6 +62,7 @@ var message: Panel
 var note: Label
 var feedback: Tween
 var framed := false
+var shoe_focus:=0.0
 var zoom_in := 0.0
 var target := 0.0
 var elapsed := 0.0
@@ -624,11 +625,13 @@ func _process(delta: float) -> void:
 	zoom_in = lerpf(zoom_in, target, 1.0 - exp(-delta * 10.8)) if framed else target
 	framed = true
 	var screen := get_viewport().get_visible_rect().size
-	var ppm := lerpf(336., 870., zoom_in) * scale.y
+	var close_shoes: bool=is_instance_valid(loadout) and loadout.section=="gear" and loadout.category(loadout.active_item)=="Footwear"
+	shoe_focus=lerpf(shoe_focus,1.0 if close_shoes else 0.,1.-exp(-delta*11.))
+	var ppm := lerpf(lerpf(336.,870.,zoom_in),1030.,shoe_focus)*scale.y
 	var center := position.x + (333.0 if is_instance_valid(loadout) else 441.0) * scale.x
 	var camera: Camera3D = edit.lens
 	camera.size = screen.x / ppm
-	camera.rotation = Vector3(-.038, 0, 0)
-	var anchor := 1.66
-	var baseline := position.y + lerpf(184., 367., zoom_in) * scale.y
+	camera.rotation = Vector3(lerpf(-.038,-.38,shoe_focus),0,0)
+	var anchor := lerpf(1.66,.18,shoe_focus)
+	var baseline := position.y + lerpf(lerpf(184.,367.,zoom_in),452.,shoe_focus)*scale.y
 	camera.position = Vector3((screen.x * .5 - center) / ppm, anchor + (baseline - screen.y * .5) / ppm, 0) + camera.basis.z * 12.0

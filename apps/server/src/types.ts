@@ -35,7 +35,8 @@ export interface RoleDefinition {
   permissions: string[];
   tags: string[];
   attributeWeights: Record<string, number>;
-  branches: Array<{ id: string; label: string; description: string }>;
+  fundamentalStatId: string;
+  branches: Array<{ id: string; label: string; description: string; statId: string; secondaryStatId: string }>;
   skills: SkillDefinition[];
   activityIds: string[];
 }
@@ -97,6 +98,7 @@ export interface RoleEquipmentSlotDefinition {
 }
 
 export interface RoleEquipmentDefinition {
+  restaurantOnly: boolean;
   id: string;
   artId: string;
   rarity: WorkRarity;
@@ -194,6 +196,8 @@ export interface CommandEnvelope {
 }
 
 export interface Snapshot {
+  pass?:ReturnType<typeof import("./service-pass.js").servicePass>;
+  scorecard?:ReturnType<typeof import("./work-assessment.js").scorecard>;
   rewardProgress?:ReturnType<typeof import("./shift-loot.js").rewardProgress>;
   kitchen: import("./burners.js").KitchenStatus;
   checkSpots?: import("./floor-visits.js").CheckSpot[];

@@ -1,391 +1,431 @@
 extends Control
-## A street map of the region's permanent ten-column addresses. The controls
-## are transparent hit areas. The streets, lots and shops share one canvas.
+## One camera for the street texture, market fields and address hit targets.
+## Geography stays fixed. Only the server can mark a vacant site for sale.
 signal picked(cell: int)
 
 const UI = preload("res://scripts/atlas_ui.gd")
-const District = preload("res://scripts/district.gd")
-const INK := Color("234b5a")
-const PAPER := Color("fff8e6")
-const TEAL := Color("007f81")
-const VERGE := Color("a9d494")
-const SHADOW := Color("28504536")
-const PATH := Color("f1dfb8")
-const ROAD := Color("84949c")
-const CENTERS := [47, 122, 223, 300, 377, 506, 583, 660, 760, 837]
-const ROOFS := ["d96550","2c8592","8466a2","e1953e","396489","bd5370","48855e"]
-const FOLIAGE := ["6bbd75","4fac89","88bf60","e7b951","6eae69","76c395"]
+const INK := Color("103e5d")
+const TEAL := Color("007976")
+const SALE := Color("ffca63")
+const PALE := Color("e9f3f5")
+const CITIES := {
+	"us-mid-atlantic":"Baltimore","us-pacific-northwest":"Portland","us-gulf-coast":"New Orleans",
+	"ca-great-lakes":"Toronto","ca-british-columbia":"Vancouver","mx-central":"Mexico City",
+	"mx-yucatan":"Cancún","gb-london":"London","gb-northwest":"Manchester","fr-idf":"Paris",
+	"fr-provence":"Marseille","jp-kanto":"Tokyo","jp-kansai":"Osaka"
+}
+const LAYERS := {"streets":"Streets","demand":"Demand","competition":"Rivals","costIndex":"Costs"}
+const TIPS := {
+	"streets":"View streets without market colors.",
+	"demand":"Higher demand attracts more guests. The regional customer pool is shared.",
+	"competition":"Estimated loss of drawing power if all nearby rivals open. Stronger rivals reach farther.",
+	"costIndex":"Lower local costs leave more of each sale in the treasury.",
+	"produce":"Higher produce availability lowers supply costs.",
+	"fuel":"Higher fuel availability lowers supply costs.",
+	"labor":"Higher labor availability lowers supply costs.",
+	"seafood":"Seafood availability is a preview. It has no cost effect yet.",
+	"sanitation":"Sanitation supply is a preview. It has no cost effect yet."
+}
+const PALETTE := [Color("347bd0"),Color("26bcb4"),Color("f1d464"),Color("eb6243")]
+const MAP_SIZE := Vector2(12,9)
+const HEAT_SIZE := Vector2i(96,72)
 
 var tiles: Dictionary = {}
-var _shops: Dictionary = {}
-var _positions: Array[Vector2] = []
-var _scroll: ScrollContainer
-var _land: Control
-var _overlay: Control
-var _selected := -1
+var cells: Dictionary = {}
+var shops: Dictionary = {}
+var layer := "demand"
+var zoom := 1.0
+var pan := Vector2.ZERO
+var selected := -1
 var _over := -1
-var _seed := 0
-var _rows := 0
-var _step := 102.0
-var _height := 624.0
-var _font := UI.font(850)
+var _region := ""
+var _map := TextureRect.new()
+var _marks := Control.new()
+var _legend := Control.new()
+var _buttons := {}
+var _supply := OptionButton.new()
+var _heat := {}
+var _font := UI.font(800)
+var _held := false
+var _origin := Vector2.ZERO
+var _drag := Vector2.ZERO
+var _moved := false
+var _start_cell := -1
+var _low := 0.0
+var _high := 100.0
+var _radius_km := 2.5
+var _tween: Tween
 
-static func address(cell: int) -> String:
-	return District.address(cell)
+static func address(n: int) -> String:
+	return char(65+n%10)+str(1+floori(n/10.0)) if n>=0 else "No listings"
+
+static func listings(region: Dictionary) -> Array:
+	return region.get("market",{}).get("cells",[]).filter(func(c):return c.forSale)
+
+static func city(region: Dictionary) -> String:
+	return CITIES.get(region.id,region.name)
+
+static func next_sale(region: Dictionary) -> String:
+	var stamp:=int(region.get("market",{}).get("refreshAt",0))
+	if stamp<=0:return "Listings change Mondays"
+	var date:=Time.get_datetime_dict_from_unix_time(floori(stamp/1000.0))
+	return "New listings Mon, %s %d"%[["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][date.month-1],date.day]
+
+func _ready() -> void:
+	clip_contents=true
+	mouse_filter=Control.MOUSE_FILTER_STOP
+	_map.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	_map.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+	_map.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_marks.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	add_child(_map)
+	add_child(_marks)
+	_marks.draw.connect(_paint)
+	# Suppress the market tint offshore. Texture and overlay share exact UVs.
+	var shader:=Shader.new()
+	shader.code="""shader_type canvas_item;
+	uniform sampler2D field : filter_linear, repeat_disable;
+	uniform bool enabled = false;
+	void fragment(){
+		vec4 paper=texture(TEXTURE, UV);
+		vec4 heat=texture(field, UV);
+		float land=1.0-smoothstep(0.11,0.26,paper.b-paper.r);
+		float amount=enabled ? land*heat.a : 0.0;
+		COLOR=vec4(mix(paper.rgb,heat.rgb,amount),paper.a);
+	}"""
+	var material_map:=ShaderMaterial.new()
+	material_map.shader=shader
+	_map.material=material_map
+	resized.connect(_position)
+	mouse_exited.connect(_hover.bind(-1))
+	var credit:=LinkButton.new()
+	credit.text="OpenFreeMap  ·  © OpenMapTiles  ·  © OpenStreetMap contributors"
+	credit.uri="https://www.openstreetmap.org/copyright"
+	credit.tooltip_text="Map data under ODbL 1.0. View the source and license."
+	credit.add_theme_font_override("font",UI.font(660))
+	credit.add_theme_font_size_override("font_size",12)
+	for key in ["font_color","font_hover_color","font_pressed_color"]:
+		credit.add_theme_color_override(key,INK)
+	var plate:=Panel.new()
+	plate.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	plate.add_theme_stylebox_override("panel",UI.box(Color("ffffffeb"),Color.TRANSPARENT,5))
+	add_child(plate)
+	plate.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	plate.grow_horizontal=Control.GROW_DIRECTION_BEGIN
+	plate.grow_vertical=Control.GROW_DIRECTION_BEGIN
+	plate.custom_minimum_size=credit.get_combined_minimum_size()+Vector2(14,5)
+	plate.add_child(credit)
+	credit.position=Vector2(7,2)
+
+func toolbar(parent: Control, at: Vector2, width: float) -> void:
+	var strip:=Control.new()
+	UI.place(parent,strip,Rect2(at,Vector2(width,42)))
+	var x:=0
+	for key in LAYERS:
+		var w:=91 if key=="demand" else 77
+		var b:=UI.button(strip,Rect2(x,0,w,40),LAYERS[key],set_layer.bind(key),15)
+		b.tooltip_text=TIPS[key]
+		_buttons[key]=b
+		x+=w+5
+	for key in ["produce","labor","fuel","seafood","sanitation"]:
+		_supply.add_item(key.capitalize())
+		_supply.set_item_metadata(_supply.item_count-1,key)
+		_supply.get_popup().set_item_tooltip(_supply.item_count-1,TIPS[key])
+	_supply.fit_to_longest_item=false
+	_supply.add_theme_font_override("font",UI.font(720))
+	_supply.add_theme_font_size_override("font_size",15)
+	_supply.item_selected.connect(func(i:int):set_layer(str(_supply.get_item_metadata(i))))
+	UI.place(strip,_supply,Rect2(x,0,123,40))
+	x+=137
+	UI.place(strip,_legend,Rect2(x,0,width-x-153,40))
+	_legend.draw.connect(_paint_legend)
+	var offset:=width-144
+	for action in [["−","Zoom out",magnify.bind(.75)],["1×","Reset view",reset_view],["+","Zoom in",magnify.bind(1.35)]]:
+		var b:=UI.button(strip,Rect2(offset,0,44,40),action[0],action[2],18)
+		b.tooltip_text=action[1]
+		_tint(b,false)
+		offset+=50
+	_buttons.zoom=strip.get_child(-2)
+	_sync_toolbar()
+
+func _tint(button: Button,on: bool) -> void:
+	UI.skin(button,TEAL if on else PALE,Color.TRANSPARENT,Color("056c79") if on else Color("d0f3ee"),20)
+	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		button.add_theme_color_override(state,Color.WHITE if on else INK)
+
+func _sync_toolbar() -> void:
+	if not _legend.is_inside_tree():return
+	for key in LAYERS:_tint(_buttons[key],key==layer)
+	var resource:=not LAYERS.has(layer)
+	_tint(_supply,resource)
+	if not resource:
+		_supply.select(-1)
+		_supply.text="Resources"
+	_supply.tooltip_text=TIPS[layer] if resource else "Compare the availability of individual supplies."
+	_buttons.zoom.text="1×" if zoom<1.01 else "%.1f×"%zoom
+	_legend.queue_redraw()
+
+func _paint_legend() -> void:
+	var w:=_legend.size.x
+	if layer=="streets":
+		_legend.draw_string(_font,Vector2(0,25),"Drag to pan",HORIZONTAL_ALIGNMENT_CENTER,w,14,INK)
+		return
+	var suffix:="%" if layer=="competition" else ""
+	_legend.draw_string(_font,Vector2(0,25),"%d"%roundi(_low)+suffix,HORIZONTAL_ALIGNMENT_LEFT,37,14,INK)
+	_legend.draw_string(_font,Vector2(w-38,25),"%d"%roundi(_high)+suffix,HORIZONTAL_ALIGNMENT_RIGHT,38,14,INK)
+	var span:=w-79
+	for i in int(span):
+		_legend.draw_rect(Rect2(39+i,15,1,10),_ramp(i/span))
 
 func setup(entry: Dictionary, selected_cell: int = -1) -> void:
-	var capacity := int(entry.capacity)
-	var previous := 0
-	if _scroll:
-		if _seed == hash(str(entry.get("id", ""))):previous = _scroll.scroll_vertical
-		remove_child(_scroll)
-		_scroll.queue_free()
+	var region_id:=str(entry.id)
+	if _region!=region_id:
+		_region=region_id
+		var file:="res://assets/ui/districts/"+region_id+".png"
+		_map.texture=load(file) if CITIES.has(region_id) and ResourceLoader.exists(file) else null
+		zoom=1.0
+		pan=Vector2.ZERO
+	for old in tiles.values():old.queue_free()
 	tiles.clear()
-	_shops.clear()
-	_positions.clear()
-	_over = -1
-	_seed = hash(str(entry.get("id", "")))
-	_rows = ceili(capacity / 10.0)
-	_height = maxf(624.0, 12.0 + _rows * 102.0)
-	_step = (_height - 12.0) / maxi(1, _rows)
-	for site in entry.sites:
-		_shops[int(site.cell)] = site
-	_scroll = ScrollContainer.new()
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.follow_focus = true
-	UI.place(self, _scroll, Rect2(0, 0, 900, 624))
-	_land = Control.new()
-	_land.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_land.custom_minimum_size = Vector2(882, _height)
-	_land.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_land.draw.connect(_paint)
-	_scroll.add_child(_land)
-	for i in capacity:
-		var p := _center(i)
-		_positions.append(p)
-		var tile := Button.new()
-		tile.name = address(i)
-		tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		var site: Dictionary = _shops.get(i, {})
-		tile.tooltip_text = address(i) + "   ·   " + ("Vacant" if site.is_empty() else "%s   ·   %s   ·   %s" % [
-			site.name, "NPC" if site.npc else "Player", "Serving" if site.serving else "Closed"])
+	cells.clear()
+	shops.clear()
+	_heat.clear()
+	_over=-1
+	for site in entry.sites:shops[int(site.cell)]=site
+	var market: Dictionary=entry.get("market",{})
+	_radius_km=float(market.get("radiusKm",2.5))
+	for item in market.get("cells",[]):
+		var i:=int(item.cell)
+		cells[i]=item
+		if not item.forSale and not shops.has(i):continue
+		var tile:=Button.new()
+		tile.name=address(i)
+		# Hit testing stays on the map so drags may start on top of a pin.
+		tile.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		tile.focus_mode=Control.FOCUS_ALL
+		tile.tooltip_text=address(i)+" · "+str(shops.get(i,{}).get("name","For sale"))
 		for state in ["normal","hover","pressed","focus","disabled"]:
-			tile.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+			tile.add_theme_stylebox_override(state,StyleBoxEmpty.new())
 		tile.pressed.connect(_pick.bind(i))
-		tile.mouse_entered.connect(_hover.bind(i))
-		tile.mouse_exited.connect(_leave.bind(i))
-		tile.focus_entered.connect(_hover.bind(i))
-		tile.focus_exited.connect(_leave.bind(i))
-		UI.place(_land, tile, Rect2(p.x - 34, p.y - 42, 68, 82))
-		tiles[i] = tile
-	_overlay = Control.new()
-	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UI.place(_land, _overlay, Rect2(0, 0, 882, _height))
-	_overlay.draw.connect(_highlight)
-	_scroll.set_deferred("scroll_vertical", previous)
+		tile.focus_entered.connect(_focus.bind(i))
+		add_child(tile)
+		tiles[i]=tile
+	_position()
+	set_layer(layer)
 	select(selected_cell)
 
-func select(cell: int) -> void:
-	_selected = cell if tiles.has(cell) else -1
-	if not _overlay:return
-	_overlay.queue_redraw()
-	if _selected >= 0:_reveal.call_deferred(_selected)
+func set_layer(key: String) -> void:
+	if not TIPS.has(key):return
+	layer=key
+	var mat: ShaderMaterial=_map.material
+	if layer!="streets" and not cells.is_empty():
+		if not _heat.has(key):_heat[key]=_field(key)
+		_low=_heat[key].low
+		_high=_heat[key].high
+		mat.set_shader_parameter("field",_heat[key].texture)
+	mat.set_shader_parameter("enabled",layer!="streets" and not cells.is_empty())
+	_sync_toolbar()
+	_marks.queue_redraw()
 
-func _reveal(cell: int) -> void:
-	if is_inside_tree() and cell == _selected and tiles.has(cell):
-		var y := _positions[cell].y
-		if y - 55 < _scroll.scroll_vertical:
-			_scroll.scroll_vertical = floori(y - 55)
-		elif y + 55 > _scroll.scroll_vertical + _scroll.size.y:
-			_scroll.scroll_vertical = ceili(y + 55 - _scroll.size.y)
+func _ramp(fraction: float) -> Color:
+	var t:=clampf(fraction,0,1)*3.0
+	var index:=mini(2,floori(t))
+	return PALETTE[index].lerp(PALETTE[index+1],t-index)
+
+func _field(key: String) -> Dictionary:
+	# Interpolate the server's sampled local values, never invent a harder
+	# boundary between addresses. Rival influence follows the server's Gaussian.
+	var pressure:=key=="competition"
+	var positions:=PackedVector2Array()
+	var values:=PackedFloat32Array()
+	var lo:=100.0
+	var hi:=0.0
+	for c in cells.values():
+		if pressure and not shops.has(int(c.cell)):continue
+		var v:=maxf(.25,float(shops[int(c.cell)].rating)/4.0) if pressure else float(c.get(key,c.resources.get(key,0)))
+		values.append(v)
+		positions.append(Vector2(c.x,c.y)*MAP_SIZE)
+		lo=minf(v,lo)
+		hi=maxf(v,hi)
+	var image:=Image.create(HEAT_SIZE.x,HEAT_SIZE.y,false,Image.FORMAT_RGBA8)
+	var samples:=PackedFloat32Array()
+	var factor:=-2.0/(_radius_km*_radius_km)
+	if pressure:
+		lo=0
+		hi=1
+	for y in HEAT_SIZE.y:
+		for x in HEAT_SIZE.x:
+			var p:=(Vector2(x,y)+Vector2(.5,.5))/Vector2(HEAT_SIZE)*MAP_SIZE
+			var total:=0.0
+			var weight:=0.0
+			for j in values.size():
+				var d:=positions[j].distance_squared_to(p)
+				var w:=exp(d*factor) if pressure else 1.0/((d+.12)*(d+.12))
+				total+=w*values[j]
+				weight+=w
+			var sample:=100.0*total/(2.0+total) if pressure else total/maxf(.0001,weight)
+			samples.append(sample)
+			if pressure:hi=maxf(hi,sample)
+	for i in samples.size():
+		var t:=(samples[i]-lo)/maxf(1,hi-lo)
+		var tint:=_ramp(t)
+		tint.a=.22+.32*t
+		image.set_pixel(i%HEAT_SIZE.x,floori(float(i)/HEAT_SIZE.x),tint)
+	return {"texture":ImageTexture.create_from_image(image),"low":lo,"high":hi}
+
+func _span() -> Vector2:
+	return Vector2(size.x,clampf(size.x*.75,size.y,size.y*1.05))*zoom
+
+func _position() -> void:
+	var span:=_span()
+	var limit:=(span-size)*.5
+	pan=pan.clamp(-limit,limit)
+	_map.position=(size-span)*.5+pan
+	_map.size=span
+	_marks.size=size
+	for cell in tiles:
+		tiles[cell].size=Vector2(38,38)
+		tiles[cell].position=_point(cell)-Vector2(19,19)
+	_marks.queue_redraw()
+
+func _point(cell: int) -> Vector2:
+	var c: Dictionary=cells[cell]
+	return _map.position+_span()*Vector2(c.x,c.y)
+
+func _at(where: Vector2) -> int:
+	var closest:=-1
+	var best:=22.0*22.0
+	for cell in tiles:
+		var d:=where.distance_squared_to(_point(cell))
+		if d<best:
+			closest=cell
+			best=d
+	return closest
+
+func _focus(cell: int) -> void:
+	if not tiles.has(cell):return
+	var point:=_point(cell)
+	pan+=point.clamp(Vector2(32,32),size-Vector2(32,32))-point
+	_position()
+	_hover(cell)
+
+func select(cell: int) -> void:
+	selected=cell if tiles.has(cell) else -1
+	_marks.queue_redraw()
 
 func _pick(cell: int) -> void:
+	if not tiles.has(cell):return
 	select(cell)
 	picked.emit(cell)
 
 func _hover(cell: int) -> void:
-	_over = cell
-	_overlay.queue_redraw()
+	if cell==_over:return
+	_over=cell
+	mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND if cell>=0 else Control.CURSOR_DRAG
+	_marks.queue_redraw()
 
-func _leave(cell: int) -> void:
-	if _over == cell:_hover(-1)
+func reset_view() -> void:
+	if _tween:_tween.kill()
+	zoom=1.0
+	pan=Vector2.ZERO
+	_position()
+	_sync_toolbar()
 
-func _sway(y: float) -> float:
-	return sin(y * .012 + _seed % 9) * 6.5
+func magnify(ratio: float,anchor:=Vector2(-1,-1)) -> void:
+	if _tween:_tween.kill()
+	if anchor.x<0:anchor=size*.5
+	var next:=clampf(zoom*ratio,1,3.4)
+	var begin:=zoom
+	var offset:=anchor-size*.5
+	var initial:=pan
+	_tween=create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_tween.tween_method(func(v:float):
+		zoom=v
+		pan=offset+(initial-offset)*(v/begin)
+		_position(),begin,next,.16)
+	_tween.tween_callback(_sync_toolbar)
 
-func _bend(x: float) -> float:
-	return sin(x * .017 + _seed % 7) * 4.2
-
-func _center(cell: int) -> Vector2:
-	var x := float(CENTERS[cell % 10])
-	var y := 6 + (floori(cell / 10.0) + .5) * _step
-	var jitter := hash([_seed, cell]) % 7 - 3
-	return Vector2(x + _sway(y) + jitter, y + _bend(x) + jitter)
-
-func _line(a: Vector2, b: Vector2, color: Color, width := 1.5) -> void:
-	_land.draw_line(a, b, color, width, true)
-
-func _dot(x: float, y: float, radius: float, color: Color) -> void:
-	_land.draw_circle(Vector2(x, y), radius, color, true, -1, true)
-
-func _box(x: float, y: float, w: float, h: float, color: Color) -> void:
-	_land.draw_rect(Rect2(x, y, w, h), color)
-
-func _shape(coords: Array, color: Color, border := Color.TRANSPARENT) -> void:
-	var path := PackedVector2Array()
-	for i in range(0, coords.size(), 2):path.append(Vector2(coords[i], coords[i+1]))
-	_land.draw_colored_polygon(path, color)
-	if border.a:
-		path.append(path[0])
-		_land.draw_polyline(path, border, 1.25, true)
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			magnify(1.3 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.0/1.3,event.position)
+		elif event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:reset_view()
+		elif event.button_index==MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				if _tween:_tween.kill()
+				_held=true
+				_moved=false
+				_drag=event.position
+				_origin=pan
+				_start_cell=_at(event.position)
+			else:
+				if _held and not _moved and _start_cell>=0 and _at(event.position)==_start_cell:_pick(_start_cell)
+				_held=false
+		accept_event()
+	elif event is InputEventMouseMotion:
+		if _held and (_moved or event.position.distance_to(_drag)>4):
+			_moved=true
+			pan=_origin+event.position-_drag
+			_position()
+			_hover(-1)
+		else:_hover(_at(event.position))
+	elif event is InputEventMagnifyGesture:
+		magnify(event.factor,event.position)
+		accept_event()
 
 func _paint() -> void:
-	_land.draw_rect(Rect2(0, 0, 910, _height), VERGE)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = _seed
-	# Texture the entire riverbank before the paths and storefronts.
-	for i in 560:
-		var x := rng.randf_range(0, 895)
-		var y := rng.randf_range(0, _height)
-		_dot(x, y, rng.randf_range(.9, 2.8), Color("e1ec915e") if i % 3 else Color("6da87b57"))
-	_river()
-	for x in [172, 710]:_street(false, x)
-	for row in range(0, _rows + 1, 2):_street(true, 6.0 + row * _step)
-	if _rows % 2:_street(true, _height - 6)
-	for row in range(1, _rows, 2):
-		for span in [[0,150],[194,402],[481,687],[732,908]]:
-			var lane := PackedVector2Array()
-			for x in range(span[0], span[1] + 6, 6):
-				var y: float = 6 + _step * row + _bend(x)
-				lane.append(Vector2(x + _sway(y), y))
-			_land.draw_polyline(lane, Color("8db879"), 10, true)
-			_land.draw_polyline(lane, PATH, 7, true)
-	for cell in _rows * 10:
-		var p := _center(cell)
-		rng.seed = hash([_seed, cell, "lot"])
-		_land.draw_set_transform(p, 0)
-		if cell >= _positions.size():
-			_park(cell, rng)
-		elif _shops.has(cell):
-			_shop(cell, _shops[cell], rng)
-		else:
-			_vacant(cell, rng)
-	_land.draw_set_transform(Vector2.ZERO, 0)
+	for cell in tiles:
+		if cell!=selected and cell!=_over:_pin(cell)
+	if selected>=0:_pin(selected)
+	if _over>=0 and tiles.has(_over):
+		if _over!=selected:_pin(_over)
+		_bubble(_over)
+	var length:=_span().x/MAP_SIZE.x
+	var label:="1 km"
+	if length>150:
+		length*=.5
+		label="500 m"
+	_marks.draw_style_box(UI.box(Color("ffffffde"),Color.TRANSPARENT,6),Rect2(7,size.y-28,length+64,23))
+	_marks.draw_line(Vector2(17,size.y-16),Vector2(17+length,size.y-16),INK,3)
+	_marks.draw_string(_font,Vector2(length+23,size.y-12),label,HORIZONTAL_ALIGNMENT_LEFT,49,12,INK)
 
-func _river() -> void:
-	var river := PackedVector2Array()
-	for y in range(-10, int(_height) + 17, 8):
-		river.append(Vector2(442 + _sway(y), y))
-	for layer in [[76,"86bf8c"],[69,"ebdbb6"],[56,"c7a887"],[50,"489fb0"],[44,"66c8ce"]]:
-		_land.draw_polyline(river, Color(layer[1]), layer[0], true)
-	for i in range(9, int(_height), 11):
-		var x := 442 + _sway(i) + sin(i * .68) * 13
-		_line(Vector2(x - 4,i), Vector2(x + 4,i), Color("b6efde90"), 1.7)
-	for row in _rows:
-		var y := 6 + _step * (row + .5)
-		var x := 442 + _sway(y)
-		if row % 3 == 1:
-			_land.draw_set_transform(Vector2(x-3,y), -.4)
-			_shape([-7,-6, 0,-17, 7,-6, 6,12, -6,12], PAPER, INK)
-			_shape([-4,-5, 0,-12, 4,-5, 4,9, -4,9], Color("d77548"))
-			_box(-5,1,10,3, PAPER)
-			_line(Vector2(-11,-4), Vector2(11,7), INK)
-			_land.draw_set_transform(Vector2.ZERO, 0)
-		else:
-			for j in 4:
-				_dot(x - 16 + (j % 2) * 5, y + j * 5, 3.6, Color("559c6b"))
-			_dot(x - 13, y + 6, 2, PAPER)
-		for side in [-1,1]:
-			for dy in [-21, 4, 29]:
-				var tx: float = x + side * 30
-				_dot(tx + 2, y + dy + 2, 6, SHADOW)
-				_dot(tx, y + dy, 5, Color("509b72"))
-				_dot(tx - 1, y + dy - 2, 4, Color("83be67"))
-
-func _street(horizontal: bool, base: float) -> void:
-	var path := PackedVector2Array()
-	var span := 916 if horizontal else int(_height) + 16
-	for n in range(-12, span, 8):
-		path.append(Vector2(n, base + _bend(n)) if horizontal else Vector2(base + _sway(n), n))
-	for layer in [[41,"88b987"],[38,"eadfbf"],[29,"fbf2d9"],[25,"6f838d"],[22,"899da5"]]:
-		_land.draw_polyline(path, Color(layer[1]), layer[0], true)
-	for j in range(0, path.size()-1, 2):
-		_line(path[j], path[j+1], Color("f6e7b9"), 1.4)
-	if horizontal:
-		var bridge := 442 + _sway(base)
-		for side in [-1,1]:
-			var beam := PackedVector2Array()
-			for i in range(-36, 37, 4):beam.append(Vector2(bridge+i,base+_bend(bridge+i)+16*side))
-			_land.draw_polyline(beam, INK, 3, true)
-			for j in range(0, beam.size(), 3):
-				_dot(beam[j].x, beam[j].y, 2.5, PAPER)
-		for x in [172,710]:
-			var cx: float = x + _sway(base)
-			var cy := base + _bend(cx)
-			_box(cx - 11, cy - 18, 22, 36, Color("899da5"))
-			for j in range(-8, 10, 4):
-				_box(cx-17, cy+j, 5, 2, PAPER)
-				_box(cx+12, cy+j, 5, 2, PAPER)
-		if base > 20 and base < _height - 20:
-			for x in [87, 574, 809]:
-				var n := hash([_seed, base, x])
-				var at: float = x + n % 67 - 33
-				var lane := -1 if n % 3 == 0 else 1
-				_car(Vector2(at, base + _bend(at) + 5 * lane), PI if lane < 0 else 0.0, n)
+func _pin(cell: int) -> void:
+	var pos:=_point(cell)
+	if not Rect2(Vector2.ZERO,size).grow(32).has_point(pos):return
+	var site: Dictionary=shops.get(cell,{})
+	var available:=site.is_empty()
+	var main: Color=SALE if available else (INK if site.npc else TEAL)
+	var chosen:=cell==selected
+	var active:=chosen or cell==_over
+	var r:=18.0 if active else 14.0 if available else 16.0
+	if active:
+		_marks.draw_circle(pos,r+8,Color("ffffffaa"),true,-1,true)
+		_marks.draw_circle(pos,r+5,TEAL if chosen else INK,false,3,true)
+	_marks.draw_circle(pos+Vector2(1,3),r+2,Color("10395044"),true,-1,true)
+	_marks.draw_circle(pos,r+2,Color.WHITE,true,-1,true)
+	_marks.draw_circle(pos,r,main,true,-1,true)
+	if available:
+		_marks.draw_string(_font,pos+Vector2(-19,5),address(cell),HORIZONTAL_ALIGNMENT_CENTER,38,14,INK)
 	else:
-		for row in range(0, _rows, 2):
-			var y: float = (row + .64) * _step
-			_car(Vector2(base + _sway(y) - 5, y), PI * .5, int(base + y))
+		# Striped awning and a lit door mark an operating storefront.
+		_marks.draw_rect(Rect2(pos+Vector2(-8,-2),Vector2(16,10)),Color.WHITE)
+		_marks.draw_rect(Rect2(pos+Vector2(-2,1),Vector2(5,7)),main)
+		for side in 5:
+			var x:=float(side*4)-8.0
+			var stripe:=Color.WHITE if side%2==0 else Color("73c5c4")
+			_marks.draw_rect(Rect2(pos+Vector2(x-2,-8),Vector2(4,5)),stripe)
+			_marks.draw_circle(pos+Vector2(x,-3),2.0,stripe,true,-1,true)
+		if site.serving:
+			_marks.draw_circle(pos+Vector2(12,-12),6,Color.WHITE,true,-1,true)
+			_marks.draw_circle(pos+Vector2(12,-12),4.3,Color("38ce7a"),true,-1,true)
 
-func _car(p: Vector2, angle: float, index: int) -> void:
-	_land.draw_set_transform(p, angle)
-	var tint := Color(ROOFS[index % ROOFS.size()])
-	_box(-8,-3,19,9, SHADOW)
-	_box(-9,-4,18,8, INK)
-	_box(-8,-3,16,6, tint.lightened(.25))
-	_box(-6,-3,10,6, INK)
-	_box(-4,-3,6,6, tint)
-	_box(7,-3,2,2, PAPER)
-	_box(7,1,2,2, PAPER)
-	_land.draw_set_transform(Vector2.ZERO, 0)
-
-func _tree(x: float, y: float, r: float, tint: Color) -> void:
-	_dot(x + 4, y + 4, r, SHADOW)
-	_box(x - 1.5, y, 3, r * .95, Color("895f4b"))
-	_dot(x, y - 2, r, tint.darkened(.22))
-	_dot(x - 1, y - 4, r * .9, tint)
-	_dot(x - r * .38, y - r * .55, r * .5, tint.lightened(.2))
-
-func _park(cell: int, rng: RandomNumberGenerator) -> void:
-	if cell % 5 == 1:
-		_dot(0, 0, 24, PATH)
-		_dot(0, 0, 18, INK)
-		_dot(0, 0, 16, PAPER)
-		_dot(0, 0, 13, Color("4db2c3"))
-		_dot(0, 1, 7, Color("8be0e4"))
-		_dot(0, 1, 4, INK)
-		_box(-2, -8, 4, 10, PAPER)
-		_dot(0, -8, 5, PAPER)
-		for side in [-1, 1]:
-			_line(Vector2(0,-8), Vector2(side*7,-11), Color("f4ffff"))
-			_line(Vector2(side*7,-11), Vector2(side*10,-3), Color("f4ffff"))
-		return
-	for i in rng.randi_range(3,6):
-		_tree(rng.randf_range(-22,22), rng.randf_range(-19,14), rng.randf_range(7,13), Color(FOLIAGE[i]))
-	if cell % 2:
-		_box(-11, 16, 22, 6, Color("966747"))
-		_box(-11, 16, 22, 2, Color("f4c282"))
-
-func _vacant(cell: int, rng: RandomNumberGenerator) -> void:
-	var side := 1 if rng.randf() < .5 else -1
-	var x := side * rng.randf_range(15, 21)
-	var y := rng.randf_range(-21, -12)
-	_tree(x, y, rng.randf_range(8, 13), Color(FOLIAGE[rng.randi_range(0,5)]))
-	if rng.randf() < .56:
-		_tree(-x, rng.randf_range(9, 19), rng.randf_range(6, 10), Color(FOLIAGE[rng.randi_range(0,5)]))
-	if rng.randf() < .55:
-		var fence_x := 7 if side > 0 else -27
-		_box(fence_x, 21, 21, 2, Color("7ca476"))
-		_box(fence_x, 19, 21, 2, Color("f8e5b7"))
-		for i in 3:_box(fence_x+i*10,16,2,7,PAPER)
-	for i in 5:
-		_dot(-x + rng.randf_range(-6,6), y + rng.randf_range(-4,5), 1.8, PAPER if i % 2 else Color("f7c652"))
-	var offset := rng.randi_range(-4, 4)
-	_box(-1,offset+3,3,12,Color("795a49"))
-	_box(-12,offset-7,29,19,SHADOW)
-	_land.draw_style_box(UI.box(Color("fff7d9"),Color("7c9e74"),4), Rect2(-14,offset-10,28,19))
-	_label(cell,offset+4,Color("476858"))
-
-func _label(cell: int, baseline: int, tint: Color) -> void:
-	_land.draw_string(_font, Vector2(-16,baseline), address(cell), HORIZONTAL_ALIGNMENT_CENTER, 32, 13, tint)
-
-func _shop(cell: int, site: Dictionary, rng: RandomNumberGenerator) -> void:
-	var kind := hash([site.id, site.concept]) % 4
-	var hue := Color(ROOFS[hash(str(site.id)) % ROOFS.size()])
-	var shade := hue.darkened(.28)
-	var wall := PAPER.lerp(hue,.21)
-	var window := Color("ffd575") if site.serving else Color("326075")
-	var w := rng.randi_range(21, 25)
-	var top := -rng.randi_range(9, 16)
-	# Front steps join the nearest promenade or pavement. The road follows a
-	# shallow curve, so its actual edge depends on this storefront's position.
-	var p := _positions[cell]
-	var street := floori(cell / 10.0) + 1
-	var end_y := 6.0 + street * _step + _bend(p.x) - p.y
-	if street == _rows or street % 2 == 0:end_y -= 16.0
-	if end_y > 29:
-		_box(-6, 29, 12, end_y - 29, PATH)
-		for y in range(33, int(end_y), 7):_box(-6, y, 12, 1, Color("d1bfa0"))
-	_box(-w - 6, 14, 2 * w + 12, 17, PATH)
-	_shape([-w,24, w+8,24, w+15,18, w+15,23, w+7,31, -w+6,31], SHADOW)
-	_tree(-w-2, -9, 8, Color("5da470"))
-	_shape([w,top, w+8,top-9, w+8,15, w,24],wall.darkened(.23),INK)
-	_box(-w, top, w*2, 24-top, wall)
-	_land.draw_rect(Rect2(-w,top,2*w,24-top), INK, false, 1.5)
-	for side in [-1, 1]:
-		var start := 7 if side == 1 else -w+3
-		_box(start, 4, w-10, 15, INK)
-		_box(start+1, 5, w-12, 13, window)
-		_box(start+2, 6, 2, 7, Color("ffffff80"))
-		_box(start, 11, w-10, 1, wall)
-		_box(start-1, 19, w-8, 2, shade)
-	_box(-5,3,10,21,shade)
-	_box(-3,6,6,10,window)
-	_dot(3,17,1,PAPER)
-	_box(-7,24,14,2,INK)
-	for side in [-1,1]:
-		var planter: float = side * (w-3)
-		_box(planter-3, 23, 7, 4, Color("a96649"))
-		_dot(planter, 22, 4, Color("3a9566"))
-		_dot(planter-1, 21, 1.5, Color("ffd36a"))
-	# Gable, rooftop patio, tiled hip roof and stepped parapet.
-	match kind:
-		0:
-			_shape([-w-2,top, 0,top-17, w+2,top],hue,INK)
-			_shape([0,top-17, 8,top-23, w+10,top-8, w+2,top],shade,INK)
-		1:
-			_shape([-w-1,top, -w+7,top-12, w+9,top-12, w+1,top],shade,INK)
-			_box(-w,top-4,w*2,5,hue)
-			_box(9,top-17,9,10,INK)
-			_box(8,top-18,11,4,wall)
-		2:
-			_shape([-w-3,top, -w+7,top-15, w-4,top-15, w+3,top],hue,INK)
-			_shape([w-4,top-15, w+3,top, w+10,top-9],shade,INK)
-			for y in [4,8,12]:_box(-w+y*.6,top-y,w*2-y*.55,1,shade)
-		_:
-			_shape([-w,top, -w+6,top-12, w+7,top-12, w,top], shade, INK)
-			_box(-w-2,top-7,w*2+4,8,hue)
-			_box(-w+4,top-11,w*2-8,5,hue)
-			_box(-w-2,top-2,w*2+4,2,PAPER)
-	_box(-w, 0, w*2, 6, SHADOW)
-	var stripe := (w*2 + 4) / 9.0
-	for i in 9:
-		var x := -w - 2 + stripe*i
-		var tint := PAPER if i % 2 else hue
-		_shape([x+1,-5, x+stripe+1,-5, x+stripe,2, x,2], tint)
-		_dot(x + stripe*.5, 2, stripe*.5, tint.darkened(.09))
-	_land.draw_style_box(UI.box(INK, PAPER, 4), Rect2(-15, -21, 30, 17))
-	_label(cell,-8,PAPER)
-	if not site.npc:
-		_line(Vector2(-w,-7), Vector2(-w,-34), INK, 2)
-		_shape([-w,-34,-w+17,-34,-w+12,-29,-w+17,-24,-w,-24],TEAL,PAPER)
-	if site.serving:
-		_dot(w, -10, 6, INK)
-		_dot(w, -10, 4.5, Color("a6ff64"))
-		_dot(w-1,-11,1.7,PAPER)
-
-func _highlight() -> void:
-	for i in [_over if _over != _selected else -1, _selected]:
-		if i < 0 or i >= _positions.size():continue
-		var p := _positions[i]
-		var chosen: bool = i == _selected
-		var tint := Color("fff582") if chosen else PAPER
-		var r := 38.0 if _shops.has(i) else 29.0
-		_overlay.draw_arc(p, r, 0, TAU, 56, INK, 6, true)
-		_overlay.draw_arc(p, r, 0, TAU, 56, tint, 3.5, true)
-		if not chosen:continue
-		var pin := p - Vector2(0, r + 1)
-		pin.y = maxf(pin.y, 13.0)
-		_overlay.draw_circle(pin, 12, INK, true, -1, true)
-		_overlay.draw_circle(pin, 9.5, tint, true, -1, true)
-		_overlay.draw_polyline(PackedVector2Array([pin+Vector2(-5,0),pin+Vector2(-1,4),pin+Vector2(5,-4)]), INK, 2.7, true)
+func _bubble(cell: int) -> void:
+	var item: Dictionary=cells[cell]
+	var pos:=_point(cell)
+	var label:=address(cell)+"   ·   "+str(shops.get(cell,{}).get("name","For sale"))
+	var hint:="Demand %d    Rivals %.1f%%    Cost %d"%[item.demand,item.competition,item.costIndex]
+	if item.resources.has(layer):hint=layer.capitalize()+"  %d / 100"%item.resources[layer]
+	var anchor:=Vector2(clampf(pos.x-125,4,size.x-254),pos.y-89 if pos.y>94 else pos.y+27)
+	_marks.draw_style_box(UI.box(INK,Color.WHITE,12,2),Rect2(anchor,Vector2(250,61)))
+	_marks.draw_string(_font,anchor+Vector2(12,24),label,HORIZONTAL_ALIGNMENT_LEFT,226,15,Color.WHITE)
+	_marks.draw_string(_font,anchor+Vector2(12,46),hint,HORIZONTAL_ALIGNMENT_LEFT,226,13,Color("b5efda"))

@@ -45,6 +45,7 @@ export function rewardProgress(db:Database,shift:string,worker:string,at=Date.no
 // One disjoint 0..99 roll preserves the exact advertised chance of each
 // grade. The separate discount always comes from the regular shop catalog.
 export function drawLoot(items:RoleEquipmentDefinition[],score:number|null,draw:(limit:number)=>number=randomInt) {
+  items=items.filter(item=>!item.restaurantOnly);
   let pool=items.filter(item=>!item.lootOnly);
   if(score!==null){
     const {orangeChance,purpleChance}=gradeChances(score);
@@ -72,7 +73,7 @@ export function rollShiftLoot(db:Database,reg:ContentRegistry,shift:string,onlyW
     const level=Number(db.prepare("SELECT level FROM role_progress WHERE character_id=? AND role_id=?").get(id,role)?.level??1);
     const full=new Set(db.prepare("SELECT item_id FROM character_inventory WHERE character_id=? AND quantity>=?")
       .all(id,MAX_LOOT_QUANTITY).map(row=>row.item_id));
-    const available=reg.content.roleEquipment.items.filter(item=>!full.has(item.id));
+    const available=reg.content.roleEquipment.items.filter(item=>!item.restaurantOnly && !full.has(item.id));
     const pool=available.filter(item=>item.requiredRoleLevel<=level && item.allowedRoleIds.includes(role));
     // A completely full stack of every blue item in this duty should
     // still leave the worker a usable blue option in another duty.
@@ -97,7 +98,7 @@ export function lootOffers(db:Database,reg:ContentRegistry,worker:string) {
     ON i.character_id=l.character_id AND l.item_id=i.item_id WHERE l.character_id=? AND l.state='open' ORDER BY l.hour`).all(worker);
   return rows.flatMap(row=>{
     const item=reg.roleEquipmentById.get(String(row.item_id));
-    if(!item)return [];
+    if(!item || item.restaurantOnly)return [];
     const hour=Number(row.hour);
     // A pre-hourly save can have a valid quoted item without score metadata.
     const details=row.details_json==="{}" ?

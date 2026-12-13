@@ -124,7 +124,7 @@ func show_offer(data: Dictionary) -> void:
 	UI.text(page,Rect2(352,96,520,31),Gear.slot(item,stock,offer.roleId)+"    ·    Level %d"%item.requiredRoleLevel,17,MUTED,660)
 	var description:=UI.text(page,Rect2(352,130,514,80),item.description,18,INK,570)
 	description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	var cost: String=screen.money(offer.monthlyCents)+" / month    ·    "+screen.money(item.upkeepCents)+" / task equipped"
+	var cost: String=screen.money(offer.monthlyCents)+" / month"
 	UI.text(page,Rect2(352,210,523,34),cost,17,MUTED,640)
 	status=UI.text(page,Rect2(352,250,525,40),"",19,SEA,800)
 	screen.panel(page,Rect2(352,299,515,13),Color("daeaf0"),7)

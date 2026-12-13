@@ -216,7 +216,7 @@ func add_item_card(item: Dictionary) -> void:
 	description.add_theme_color_override("font_color", Color("9eacab"))
 	card.add_child(description)
 	var stats: Array[String] = []
-	if item.get("upkeepCents",0)>0:stats.append("Upkeep $%.2f / task"%(item.upkeepCents/100.))
+	if item.get("monthlyCents",0)>0:stats.append("Upkeep $%.2f / month"%(item.monthlyCents/100.))
 	for key in item.get("modifiers", {}).keys():
 		var value := int(item.get("modifiers", {})[key])
 		stats.append("%s %s%d" % [str(key).capitalize(), "+" if value >= 0 else "", value])

@@ -41,74 +41,88 @@
   },
   "shiftRewards": [
     {
-      "id": "manager-rush-board", "artId": "manager-service-clipboard",
-      "name": "Rush Board", "rarity": "purple", "stat": "organization", "priceCents": 3600,
-      "description": "Slide a ticket under the brass clip for each station that needs a hand."
+      "id": "manager-rush-board", "artId": "owner-tasting-notebook",
+      "roleId": "manager", "slotId": "manager-reference",
+      "name": "Rush Hour Journal", "rarity": "purple", "stat": "intellect", "priceCents": 3600,
+      "description": "A pocket journal with a ribbon for each station and a page for each rush."
     },
     {
-      "id": "manager-clear-channel", "artId": "manager-radio-headset",
-      "name": "Clear Channel Radio", "rarity": "orange", "stat": "composure", "priceCents": 14200,
-      "description": "The earpiece cuts through the noise of a full house, even beside the dish pit."
+      "id": "manager-clear-channel", "artId": "compression-service-shoes",
+      "roleId": "manager", "slotId": "manager-attire",
+      "name": "Lucky Laces", "rarity": "orange", "stat": "luck", "priceCents": 14200,
+      "description": "A tiny four-leaf clover peeks out from under each tongue."
     },
     {
-      "id": "owner-carbon-ledger", "artId": "owner-leather-ledger",
-      "name": "Carbon Copy Ledger", "rarity": "purple", "stat": "memory", "priceCents": 5400,
-      "description": "A second copy of every invoice stays bound in the spine for quick reference."
+      "id": "owner-carbon-ledger", "artId": "owner-tasting-notebook",
+      "roleId": "owner", "slotId": "owner-portfolio",
+      "name": "Carbon Copy Notebook", "rarity": "purple", "stat": "intellect", "priceCents": 5400,
+      "description": "Each sheet has a tearaway copy for sharing your ideas with the team."
     },
     {
-      "id": "owner-forecast-tablet", "artId": "owner-operations-tablet",
-      "name": "Forecast Tablet", "rarity": "orange", "stat": "organization", "priceCents": 18500,
-      "description": "Reservations, supplier deliveries and payroll share a single rolling calendar."
+      "id": "owner-forecast-tablet", "artId": "compression-service-shoes",
+      "roleId": "owner", "slotId": "owner-attire",
+      "name": "Founder's Oxfords", "rarity": "orange", "stat": "intellect", "priceCents": 18500,
+      "description": "The initials in the heel belong to the owner who opened the block’s first café."
     },
     {
       "id": "server-signed-pen", "artId": "server-click-pen",
-      "name": "Regular’s Lucky Pen", "rarity": "purple", "stat": "memory", "priceCents": 1800,
+      "roleId": "server", "slotId": "server-order",
+      "name": "Regular’s Lucky Pen", "rarity": "purple", "stat": "intellect", "priceCents": 1800,
       "description": "A departing regular engraved the barrel with their usual order."
     },
     {
-      "id": "server-orbit-tray", "artId": "server-cork-tray",
-      "name": "Orbit Tray", "rarity": "orange", "stat": "coordination", "priceCents": 4900,
-      "description": "Concentric cork rings show where to place each glass for an even load."
+      "id": "server-orbit-tray", "artId": "compression-service-shoes",
+      "roleId": "server", "slotId": "server-attire",
+      "name": "Orbit Shoes", "rarity": "orange", "stat": "dexterity", "priceCents": 4900,
+      "description": "The soft soles bend easily when you pivot between packed tables."
     },
     {
-      "id": "dish-tide-hook", "artId": "dish-silicone-rack-hook",
-      "name": "High Tide Rack Hook", "rarity": "purple", "stat": "coordination", "priceCents": 2900,
-      "description": "The curved lip catches the edge of a rack on the first pull."
+      "id": "dish-tide-hook", "artId": "owner-tasting-notebook",
+      "roleId": "dishwasher", "slotId": "dish-utility",
+      "name": "High Tide Journal", "rarity": "purple", "stat": "dexterity", "priceCents": 2900,
+      "description": "Waterproof pages keep your notes legible even beside a sink full of suds."
     },
     {
-      "id": "dish-turbine-nozzle", "artId": "dish-high-pressure-nozzle",
-      "name": "Turbine Nozzle", "rarity": "orange", "stat": "mechanical", "priceCents": 12300,
-      "description": "A rotating spray head sweeps baked sauce from the tight corners of hotel pans."
+      "id": "dish-turbine-nozzle", "artId": "compression-service-shoes",
+      "roleId": "dishwasher", "slotId": "dish-protective",
+      "name": "Turbine Shoes", "rarity": "orange", "stat": "dexterity", "priceCents": 12300,
+      "description": "Spiral treads channel water away with every stride."
     },
     {
-      "id": "chef-sampler-roll", "artId": "chef-tasting-spoon-wallet",
-      "name": "Sampler’s Spoon Roll", "rarity": "purple", "stat": "palate", "priceCents": 5700,
-      "description": "A row of identical tasting spoons makes subtle changes between batches stand out."
+      "id": "chef-sampler-roll", "artId": "owner-tasting-notebook",
+      "roleId": "chef", "slotId": "chef-reference",
+      "name": "Sampler’s Notebook", "rarity": "purple", "stat": "intellect", "priceCents": 5700,
+      "description": "A pocket full of tasting notes, from the first batch to the house favorite."
     },
     {
-      "id": "chef-pinpoint-probe", "artId": "chef-folding-thermometer",
-      "name": "Pinpoint Probe", "rarity": "orange", "stat": "composure", "priceCents": 16400,
-      "description": "The display holds the last reading while the next plate moves onto the pass."
+      "id": "chef-pinpoint-probe", "artId": "compression-service-shoes",
+      "roleId": "chef", "slotId": "chef-attire",
+      "name": "Lucky Penny Loafers", "rarity": "orange", "stat": "luck", "priceCents": 16400,
+      "description": "A coin from the first night’s tips sits inside each heel."
     },
     {
-      "id": "cook-spring-turner", "artId": "cook-fish-turner",
-      "name": "Spring Steel Turner", "rarity": "purple", "stat": "coordination", "priceCents": 4500,
-      "description": "The flexible edge slips under a delicate crust without breaking it."
+      "id": "cook-spring-turner", "artId": "owner-tasting-notebook",
+      "roleId": "cook", "slotId": "cook-utility",
+      "name": "Line Cook’s Sketchbook", "rarity": "purple", "stat": "dexterity", "priceCents": 4500,
+      "description": "Greaseproof pages hold your sketches of the perfect plate."
     },
     {
-      "id": "cook-pulse-timer", "artId": "cook-four-channel-timer",
-      "name": "Pulse Timer", "rarity": "orange", "stat": "composure", "priceCents": 2700,
-      "description": "Each burner has its own rhythm, easy to distinguish over the hiss of the grill."
+      "id": "cook-pulse-timer", "artId": "compression-service-shoes",
+      "roleId": "cook", "slotId": "cook-attire",
+      "name": "Hot Streak Sneakers", "rarity": "orange", "stat": "luck", "priceCents": 2700,
+      "description": "A little flame stitched on the heel marks a month of spotless shifts."
     },
     {
-      "id": "host-gilt-book", "artId": "host-reservation-book",
-      "name": "Gilt Guest Book", "rarity": "purple", "stat": "empathy", "priceCents": 3800,
-      "description": "Wide margins leave room for birthdays, quiet tables and favorite booths."
+      "id": "host-gilt-book", "artId": "owner-tasting-notebook",
+      "roleId": "host-busser", "slotId": "host-utility",
+      "name": "Gilt Pocket Journal", "rarity": "purple", "stat": "charisma", "priceCents": 3800,
+      "description": "Gold-edged pages for the little details that make regulars feel welcome."
     },
     {
-      "id": "host-counterweight", "artId": "host-bus-tub-harness",
-      "name": "Counterweight Harness", "rarity": "orange", "stat": "stamina", "priceCents": 6500,
-      "description": "The padded sling keeps a heavy bus tub close on the walk back to the kitchen."
+      "id": "host-counterweight", "artId": "compression-service-shoes",
+      "roleId": "host-busser", "slotId": "host-attire",
+      "name": "Cloudstep Shoes", "rarity": "orange", "stat": "stamina", "priceCents": 6500,
+      "description": "A cushion under each heel takes the sting out of a double shift."
     }
   ],
   "items": [
@@ -140,7 +154,7 @@
       "priceCents": 12800,
       "stackLimit": 1,
       "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser"],
-      "requiredRoleLevel": 3,
+      "requiredRoleLevel": 1,
       "equipSlots": ["manager-attire", "owner-attire", "server-attire", "dish-protective", "chef-attire", "cook-attire", "host-attire"],
       "modifiers": { "movementSpeed": 3, "fatigueResistance": 5, "comfort": 4, "cleaningEase": -1 },
       "durability": 85,
@@ -320,20 +334,20 @@
     },
     {
       "id": "owner-tasting-notebook",
-      "name": "Concept Tasting Notebook",
-      "description": "A structured notebook for menu identity, guest reactions, and ideas worth revisiting.",
+      "name": "Pocket Notebook",
+      "description": "A slim notebook for reminders and ideas worth saving between shifts.",
       "iconId": "role-equipment.owner.concept-tasting-notebook",
-      "category": "concept",
+      "category": "notebook",
       "kind": "equipment",
       "qualityTier": "specialist",
       "priceCents": 6200,
       "stackLimit": 1,
-      "allowedRoleIds": ["owner"],
-      "requiredRoleLevel": 2,
-      "equipSlots": ["owner-portfolio"],
+      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser"],
+      "requiredRoleLevel": 1,
+      "equipSlots": ["manager-reference", "owner-portfolio", "server-order", "dish-utility", "chef-reference", "cook-utility", "host-utility"],
       "modifiers": { "conceptCoherence": 6, "menuInsight": 5, "financialFocus": -1 },
       "durability": 65,
-      "tags": ["owner", "concept", "menu"]
+      "tags": ["shared", "notebook", "notes"]
     },
     {
       "id": "owner-networking-cards",
@@ -441,19 +455,19 @@
     {
       "id": "server-palate-mints",
       "name": "Unscented Palate Mints",
-      "description": "Low-aroma mints that refresh a server without competing with food or wine.",
+      "description": "Mild mints for a quick refresh between tasks.",
       "iconId": "role-equipment.server.unscented-palate-mints",
       "category": "presentation",
       "kind": "consumable",
       "qualityTier": "basic",
       "priceCents": 350,
       "stackLimit": 60,
-      "allowedRoleIds": ["server"],
+      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser"],
       "requiredRoleLevel": 1,
       "equipSlots": [],
       "modifiers": {},
       "useEffects": { "guestPresentation": 5, "serverComposure": 2 },
-      "tags": ["server", "consumable", "presentation"]
+      "tags": ["shared", "consumable", "presentation"]
     },
     {
       "id": "server-stain-rescue-pen",

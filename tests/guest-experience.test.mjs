@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
+import {regionalTime} from "../dist/server/regional-time.js";
 import {lateness,nextReputation,orderTotals,serviceWindow,ticketReaction} from "../dist/server/guest-experience.js";
 
 const registry=loadContent();
@@ -65,7 +66,8 @@ test("seven good steps cannot wash out a severe failure in one review dimension"
   const rating=review(guest);
   assert.ok(rating<3.8);
   const current=()=>db.prepare("SELECT rating FROM restaurants WHERE id=?").get(venue.id).rating;
-  assert.equal(current(),nextReputation(venue.rating,rating));
+  const arrival=db.prepare("SELECT created_at FROM parties WHERE id=?").get(guest).created_at;
+  assert.equal(current(),nextReputation(venue.rating,rating,regionalTime(venue.region_id,arrival).rush));
   const after=current();
   live.finalizeReview(guest);
   assert.equal(current(),after);

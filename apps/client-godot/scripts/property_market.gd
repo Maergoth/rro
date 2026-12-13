@@ -14,6 +14,7 @@ var cards:=HBoxContainer.new()
 var district:=HBoxContainer.new()
 var region:=OptionButton.new()
 const District=preload("res://scripts/district.gd")
+const Town=preload("res://scripts/neighborhood.gd")
 var site_button:=Button.new()
 var site_index:=-1
 var site_region: Dictionary={}
@@ -28,6 +29,9 @@ var buy:=Button.new()
 var selected_area:=""
 var footer:=VBoxContainer.new()
 var prompt:=Label.new()
+var refresh_in:=12.0
+var checking:=false
+var picker: Window
 
 class SiteCard:
 	extends Button
@@ -75,7 +79,7 @@ class SiteCard:
 		var bottom:=size.y
 		print_line("%d obstacles   ·   $%.2f to clear all"%[plot.obstacles.size(),plot.clearance/100.],bottom-127,14,Color("d9cdbd"))
 		print_line("Form  %d / 10       Function  %d / 10"%[plot.form,plot.function],bottom-99,17,Color("e9f4eb"))
-		print_line("Upkeep   $%d / shift"%(plot.upkeepCents/100),bottom-72,15,Color("addacb"))
+		print_line("Upkeep   $%d / month"%(plot.upkeepCents/100),bottom-72,15,Color("addacb"))
 		print_line("$%.2f"%(plot.priceCents/100.),bottom-35,25,tone)
 	func print_line(txt: String,y: float,pt: int,color: Color) -> void:
 		draw_string(ThemeDB.fallback_font,Vector2(4,y),txt,HORIZONTAL_ALIGNMENT_CENTER,size.x-8,pt,color)
@@ -83,7 +87,7 @@ class SiteCard:
 func prepare(bootstrap: Dictionary) -> void:
 	session=bootstrap
 	add_theme_constant_override("separation",9)
-	prompt.text="Choose an area to see three properties. Browsing is free."
+	prompt.text="Choose your surroundings and compare three plots. Use the map to pick a site for sale."
 	prompt.add_theme_color_override("font_color",MINT)
 	prompt.add_theme_font_size_override("font_size",17)
 	add_child(prompt)
@@ -120,11 +124,12 @@ func prepare(bootstrap: Dictionary) -> void:
 		fields.add_child(setting)
 	for country in session.world.countries:
 		for entry in country.regions:
-			if entry.restaurantCount>=entry.capacity:continue
-			region.add_item("%s   ·   %d licenses"%[entry.name,entry.capacity-entry.restaurantCount])
+			var count:=Town.listings(entry).size()
+			if not count:continue
+			region.add_item("%s   ·   %d for sale"%[Town.city(entry),count])
 			region.set_item_metadata(region.item_count-1,entry.id)
 			if entry.id==session.character.get("homeRegionId"):region.select(region.item_count-1)
-	if not region.item_count:region.add_item("No available licenses");region.disabled=true
+	if not region.item_count:region.add_item("No listings");region.disabled=true;site_button.disabled=true
 	fields.add_child(region)
 	fields.add_child(site_button)
 	site_button.custom_minimum_size.x=155
@@ -158,22 +163,65 @@ func select_region(index: int) -> void:
 				site_region=entry
 				set_address(District.first_free(entry))
 
+func choose_location(entry: Dictionary,cell: int) -> void:
+	for i in region.item_count:
+		if region.get_item_metadata(i)==entry.id:
+			region.select(i)
+			site_region=entry
+			set_address(cell)
+			return
+
+func _process(delta:float) -> void:
+	if not http or not visible or checking or is_instance_valid(picker) or site_region.is_empty():return
+	refresh_in-=delta
+	if refresh_in>0:return
+	checking=true
+	refresh_in=12.0
+	http.get_json("/v1/world",refresh_listings)
+
+func refresh_listings(ok:bool,result:Dictionary,_code:int) -> void:
+	checking=false
+	if not ok or not is_inside_tree():return
+	for country in result.countries:
+		for entry in country.regions:
+			for i in region.item_count:
+				if region.get_item_metadata(i)==entry.id:
+					region.set_item_text(i,"%s   ·   %d for sale"%[Town.city(entry),Town.listings(entry).size()])
+			for prior_country in session.world.countries:
+				for old in prior_country.regions:
+					if old.id==entry.id:old.merge(entry,true)
+			if site_region.id!=entry.id:continue
+			site_region=entry
+			if not District.is_listed(entry,site_index):set_address(-1)
+			else:update_prompt()
+
 func set_address(cell: int) -> void:
-	site_index=cell
-	site_button.text="Map   ·   "+District.address(cell)
+	site_index=cell if District.is_listed(site_region,cell) else -1
+	site_button.text="Map   ·   "+District.address(cell) if site_index>=0 else "Pick a site"
 	consent.button_pressed=false
+	update_prompt()
 	quote()
+
+func update_prompt() -> void:
+	if site_index<0:
+		prompt.text="The listings have changed. Pick another gold address on the map."
+		return
+	var point: Dictionary=site_region.market.cells[site_index]
+	prompt.text="%s   ·   %s     Demand %d     Rival pressure %.1f%%     Costs %d     ·     %s"%[Town.city(site_region),District.address(site_index),point.demand,point.competition,point.costIndex,Town.next_sale(site_region)]
 
 func open_district() -> void:
 	if site_region.is_empty():return
 	var modal:=Window.new()
+	picker=modal
 	modal.title="Choose a district address"
 	modal.exclusive=true
 	modal.transient=true
 	modal.content_scale_size=Vector2i(900,703)
 	modal.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	modal.size=Vector2i(900,703)
-	modal.close_requested.connect(modal.queue_free)
+	modal.close_requested.connect(func():
+		if not District.is_listed(site_region,site_index):set_address(-1)
+		modal.queue_free())
 	add_child(modal)
 	var board:=District.new()
 	modal.add_child(board)
@@ -206,7 +254,7 @@ func area(key: String) -> void:
 		card.tooltip_text="Green trees   ·   Grey rocks   ·   Orange debris   ·   Street along the bottom"
 		cards.add_child(card)
 	footer.show()
-	prompt.text="Form attracts guests. Function improves access and reduces wear. Click a parcel to compare costs."
+	update_prompt()
 	cards.get_child(0).button_pressed=true
 	choose(venues[0])
 
@@ -223,9 +271,12 @@ func quote() -> void:
 	summary.text="Wallet $%.2f    ·    Due now $%.2f    ·    Owner debt $%.2f    ·    Opening treasury $8,000\n"%[wallet/100.,down/100.,(price-down)/100.]
 	summary.text+="%.2f%% annual interest. Repay up to $250 each shift."%(session.career.aprBps/100.) if finance.button_pressed else "Clear obstacles individually as you build. The purchase price excludes clearing."
 	buy.text="Purchase and build" if wallet>=down else "Insufficient personal cash"
-	buy.disabled=not consent.button_pressed or wallet<down or region.disabled or site_index<0 or title_field.text.strip_edges().length()<3
+	buy.disabled=not consent.button_pressed or wallet<down or region.disabled or not District.is_listed(site_region,site_index) or title_field.text.strip_edges().length()<3
 
 func submit() -> void:
 	if buy.disabled:return
+	if not District.is_listed(site_region,site_index):
+		set_address(-1)
+		return
 	buy.disabled=true
 	purchase.emit({"name":title_field.text,"concept":concept.get_item_text(concept.selected),"style":style.get_item_text(style.selected),"regionId":region.get_item_metadata(region.selected),"site":site_index,"ownerOptIn":true,"plotId":current.id,"finance":finance.button_pressed})

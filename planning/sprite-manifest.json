@@ -5973,7 +5973,7 @@
     {
       "group": "roleItems",
       "id": "owner-tasting-notebook",
-      "name": "Concept Tasting Notebook",
+      "name": "Pocket Notebook",
       "iconId": "role-equipment.owner.concept-tasting-notebook",
       "path": "apps/client-godot/assets/items/role-equipment-owner-concept-tasting-notebook.png",
       "pivot": {

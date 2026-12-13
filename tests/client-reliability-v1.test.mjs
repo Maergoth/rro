@@ -30,7 +30,7 @@ test("client bindings preserve each rendered item and movement sends an explicit
   assert.match(district, /game\.join_shift\.bind\(venue\.liveShift\.id,"guest",""\)/);
   assert.match(district, /choose_role\.bind\(id\)/);
   assert.match(district, /"\/v1\/restaurants\/%s\/apply"%venue\.id,\{"roleId":role\}/);
-  assert.match(district, /property_market\.set_address\(current\)/);
+  assert.match(district, /property_market\.choose_location\(region,current\)/);
   assert.match(main, /Become an owner/);
   assert.match(career, /game\.navigate_to\.bind\(game\.show_found_restaurant\)/);
   const market = read("apps/client-godot/scripts/property_market.gd");

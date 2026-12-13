@@ -1,44 +1,104 @@
 import { ApiError, type Database } from "./types.js";
 
+import {bands,type PriceBand} from "./menu-demand.js";
+
 // Prices are supplements to the normal check, per dish. Weights are relative
 // to the dishes still available, so an unavailable main is never rolled.
 // Ingredient numbers match the illustrated mise en place on the prep bench.
 export const ingredients = ["Tomato", "Basil", "Onion", "Cheese", "Olives"];
+function cooking(...heat:("grill"|"baste"|"onion")[]){
+  const steps=heat.length;
+  return {heat,steps,difficulty:["","Easy","Standard","Expert"][steps]!,
+    phaseCounts:{prep:1,sear:steps,inspect:steps,order:2,tray:3}};
+}
 export const mains = [
-  { id: "house", label: "House plate", cents: 0, kind: "main", weight: 70,
-    cut:"Steak", side:"Caprese", garnish:[0,3,1], sear:1480, crust:"Golden crust",
-    method:"Start with the tomato, layer on cheese and finish with fresh basil." },
-  { id: "special", label: "Chef’s special", cents: 800, kind: "main", weight: 22,
-    cut:"Steak strips", side:"Red relish", garnish:[2,0,4], sear:1900, crust:"Deep sear",
-    method:"Soften the onion, fold in tomato and scatter the olives on top." },
-  { id: "tasting", label: "Tasting menu", cents: 2500, kind: "main", weight: 8,
-    cut:"Steak trio", side:"Olive salad", garnish:[4,1,3], sear:1120, crust:"Light sear",
-    method:"Start with olives, tear in basil and finish with a shaving of cheese." },
+  { id:"house",label:"House burger",cents:0,kind:"main",weight:70,...cooking("grill"),
+    cut:"Burger",side:"Tomato",garnish:[0],sear:1480,crust:"Golden crust",
+    method:"Slice the tomato. Turn the patty a quarter turn and flip at golden brown." },
+  { id:"special",label:"Butter-basted steak",cents:800,kind:"main",weight:22,...cooking("grill","baste"),
+    cut:"Steak",side:"Herb butter",garnish:[0,1],sear:1900,crust:"Deep sear",
+    method:"Prep tomato and basil. Crosshatch the steak, then spoon butter over it three times." },
+  { id:"tasting",label:"Onion steak duo",cents:2500,kind:"main",weight:8,...cooking("grill","baste","onion"),
+    cut:"Steak",side:"Caramelized onion",garnish:[2,3,1],sear:1120,crust:"Light sear",
+    method:"Prep onion, cheese and basil. Sear, baste three times and stir the onion half a turn." },
 ];
+// Keep the first three illustration indices stable. The roll uses only the
+// enabled weights. Each measured ingredient occupies one station step.
 export const drinks = [
-  { id:"orange", label:"Orange fizz", ml:320, note:"Leave room for a slice of orange." },
-  { id:"berry", label:"Berry cooler", ml:240, note:"Serve the short pour over crushed ice." },
-  { id:"lime", label:"Lime soda", ml:390, note:"Use the tall glass with a lime wheel." },
-];
+  { id:"orange", label:"Orange fizz", cents:400, weight:14, difficulty:"Standard", toleranceMs:230,
+    note:"Finish with an orange wheel.", mix:[
+    {label:"Orange",ml:120,msPerMl:10,color:"ff982f"},
+    {label:"Vanilla",ml:40,msPerMl:25,color:"df9f57"},
+    {label:"Soda",ml:160,msPerMl:7,color:"72c8df"},
+  ]},
+  { id:"berry", label:"Berry cooler", cents:600, weight:8, difficulty:"Standard", toleranceMs:230,
+    note:"Serve over crushed ice.", mix:[
+    {label:"Berry",ml:60,msPerMl:18,color:"c84271"},
+    {label:"Cranberry",ml:80,msPerMl:14,color:"ef5c59"},
+    {label:"Iced tea",ml:100,msPerMl:12,color:"d79341"},
+  ]},
+  { id:"lime", label:"Lime soda", cents:200, weight:20, difficulty:"Easy", toleranceMs:260,
+    note:"Finish with a lime wheel.", mix:[
+    {label:"Lime",ml:50,msPerMl:20,color:"95cd35"},
+    {label:"Soda",ml:300,msPerMl:7,color:"72c8df"},
+  ]},
+  { id:"soda", label:"Plain soda", cents:0, weight:55, difficulty:"Easy", toleranceMs:320,
+    note:"One pour from the soda fountain.", mix:[
+    {label:"Soda",ml:300,msPerMl:5,color:"49c1e9"},
+  ]},
+  { id:"sunset", label:"Sunset cocktail", cents:1200, weight:3, difficulty:"Expert", toleranceMs:145,
+    note:"Layer the grenadine last and garnish with a cherry.", mix:[
+    {label:"Rum",ml:45,msPerMl:32,color:"d98c36"},
+    {label:"Pineapple",ml:90,msPerMl:14,color:"ffce42"},
+    {label:"Grenadine",ml:15,msPerMl:92,color:"cf274e"},
+  ]},
+].map(drink=>({...drink,steps:drink.mix.length,ml:drink.mix.reduce((sum,part)=>sum+part.ml,0)}));
+
+export function drinkById(id:unknown){
+  return drinks.find(drink=>drink.id===id)??drinks[0]!;
+}
+
+export function drawDrink(active:readonly string[]){
+  const choices=drinks.filter(d=>active.includes(d.id)).sort((a,b)=>b.weight-a.weight);
+  let roll=Math.floor(Math.random()*choices.reduce((sum,d)=>sum+d.weight,0));
+  for(const choice of choices){
+    if(roll<choice.weight)return choice;
+    roll-=choice.weight;
+  }
+  throw new ApiError(500,"This menu has no available drinks.");
+}
+// A tasting order includes this second course. It is never sold as an
+// unrelated extra, and a later à la carte request is a single plate.
+const tastingFinish={
+  label:"Grilled tomato",cut:"Grilled tomato",side:"Roasted tomato",...cooking("grill"),
+  garnish:[0],sear:1450,crust:"Golden crust",
+  method:"Slice the tomato, turn it a quarter turn, then flip when golden.",
+};
+export function courseDish(menuId:unknown,course:unknown){
+  const main=mains.find(d=>d.id===menuId);
+  return main?.id==="tasting" && course===2 ? {...main,...tastingFinish} : main;
+}
 const ids = mains.map(dish => dish.id);
 const drinkIds = drinks.map(drink => drink.id);
 
 export function restaurantMenu(db: Database, restaurantId: string) {
-  const row = db.prepare(`SELECT m.mains_json, m.drinks_json, m.bulk
+  const row = db.prepare(`SELECT m.mains_json, m.drinks_json, m.bulk, m.pricing
     FROM restaurants r LEFT JOIN restaurant_menus m ON m.restaurant_id = r.id
     WHERE r.id = ? AND r.status = 'active'`).get(restaurantId);
   if (!row) throw new ApiError(404, "Restaurant not found.");
   return {
     mains: row.mains_json ? JSON.parse(String(row.mains_json)) as string[] : [...ids],
     bulk: Boolean(row.bulk),
-    choices: mains.map(({id,label,cents,kind,cut,side,garnish,crust,method}) => ({id,label,cents,kind,cut,side,garnish,crust,method})),
+    pricing:(row.pricing??"standard") as PriceBand,
+    choices: mains.map(dish => ({...dish,repeatCents:Math.max(800,dish.cents),
+      courses:dish.id==="tasting"?2:1,...(dish.id==="tasting"?{secondCourse:tastingFinish}:{})})),
     ingredients,
     drinks: row.drinks_json ? JSON.parse(String(row.drinks_json)) as string[] : [...drinkIds],
     drinkChoices: drinks,
   };
 }
 
-export function setMenu(db: Database, restaurantId: string, characterId: string, body: Record<string, unknown>) {
+export function menuDraft(db: Database, restaurantId: string, characterId: string, body: Record<string, unknown>) {
   const restaurant = db.prepare("SELECT owner_character_id FROM restaurants WHERE id = ? AND status = 'active'").get(restaurantId);
   if (!restaurant) throw new ApiError(404, "Restaurant not found.");
   if (restaurant.owner_character_id !== characterId) {
@@ -54,15 +114,24 @@ export function setMenu(db: Database, restaurantId: string, characterId: string,
   }
   if (typeof body.bulk !== "boolean") throw new ApiError(400, "Choose whether to allow double orders.");
   const active = ids.filter(id => selected.includes(id));
-  const beverages = body.drinks === undefined ? restaurantMenu(db,restaurantId).drinks : body.drinks;
+  const current=restaurantMenu(db,restaurantId);
+  const pricing=body.pricing===undefined?current.pricing:body.pricing;
+  if(typeof pricing!=="string" || !Object.hasOwn(bands,pricing)) throw new ApiError(400,"Choose Value, Standard or Premium.");
+  const beverages = body.drinks === undefined ? current.drinks : body.drinks;
   if (!Array.isArray(beverages) || !beverages.length || beverages.length > drinkIds.length ||
       new Set(beverages).size !== beverages.length || beverages.some(id => !drinkIds.includes(id))) {
     throw new ApiError(400, "Pick at least one drink and list each drink only once.");
   }
-  db.prepare(`INSERT INTO restaurant_menus (restaurant_id, mains_json, drinks_json, bulk) VALUES (?, ?, ?, ?)
-    ON CONFLICT(restaurant_id) DO UPDATE SET mains_json = excluded.mains_json, drinks_json = excluded.drinks_json, bulk = excluded.bulk`)
-    .run(restaurantId, JSON.stringify(active), JSON.stringify(drinkIds.filter(id=>beverages.includes(id))), Number(body.bulk));
-  return restaurantMenu(db, restaurantId);
+  return {...current,mains:active,drinks:drinkIds.filter(id=>beverages.includes(id)),bulk:body.bulk,pricing:pricing as PriceBand};
+}
+
+export function setMenu(db: Database, restaurantId: string, characterId: string, body: Record<string, unknown>) {
+  const menu=menuDraft(db,restaurantId,characterId,body);
+  db.prepare(`INSERT INTO restaurant_menus (restaurant_id,mains_json,drinks_json,bulk,pricing) VALUES (?,?,?,?,?)
+    ON CONFLICT(restaurant_id) DO UPDATE SET mains_json=excluded.mains_json,drinks_json=excluded.drinks_json,
+      bulk=excluded.bulk,pricing=excluded.pricing`)
+    .run(restaurantId,JSON.stringify(menu.mains),JSON.stringify(menu.drinks),Number(menu.bulk),menu.pricing);
+  return menu;
 }
 
 export function drawOrder(db: Database, restaurantId: string) {

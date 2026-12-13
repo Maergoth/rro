@@ -10,6 +10,7 @@ import {signup} from "../../dist/server/auth.js";
 import {createDatabase} from "../../dist/server/database.js";
 import {loadContent} from "../../dist/server/content.js";
 import {createHttpServer} from "../../dist/server/http-server.js";
+import {attachRealtime} from "../../dist/server/realtime.js";
 import {LiveService} from "../../dist/server/live-service.js";
 import {train} from "../../dist/server/training.js";
 import {buyStartingCar} from "../../dist/server/starting-car.js";
@@ -19,12 +20,13 @@ const reg=loadContent();
 const db=createDatabase(":memory:",reg);
 const live=new LiveService(db,reg,10,5,false,true);
 const http=createHttpServer(db,reg,live);
+const ws=attachRealtime(http,db,live);
 const scratch=mkdtempSync(join(tmpdir(),"rro-menu-"));
 try {
   const {account,sessionToken}=signup(db,reg,{
     username:"fixture_menu",displayName:"Reese",email:"reese@example.invalid",password:randomUUID()+"Z9!"});
   const id=account.characterId;
-  train(db,reg,id,{starter:true,points:1,strengths:["palate","palate","composure","organization","memory"],
+  train(db,reg,id,{starter:true,points:1,strengths:["intellect","intellect","luck","intellect","intellect"],
     skills:["chef-expo-1"]});
   buyStartingCar(db,reg,id,{walk:true});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(id);
@@ -38,6 +40,7 @@ try {
   const gear=process.argv.includes("--gear");
   if(gear)for(let i=0;i<2;i++)grantShiftLoot(db,reg,account,"server-orbit-tray","server",4900);
   const initial=balance();
+  const shift=live.openShift(house.id,null).id;
   http.listen(0,"127.0.0.1");
   await once(http,"listening");
   const render=process.argv.includes("--render");
@@ -47,7 +50,7 @@ try {
     "--path","apps/client-godot","--log-file",join(scratch,"menu.log"),"--script","../../tools/three/check-menu.gd"
   ],{windowsHide:true,timeout:45000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,HOME:scratch,
     XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch,
-    RRO_CHECK_GEAR:gear?"1":"0",RRO_CAREER_TOKEN:sessionToken,RRO_CAREER_URL:"http://127.0.0.1:"+http.address().port}});
+    RRO_TEST_SHIFT:shift,RRO_CHECK_GEAR:gear?"1":"0",RRO_CAREER_TOKEN:sessionToken,RRO_CAREER_URL:"http://127.0.0.1:"+http.address().port}});
   let output="";
   for(const stream of [game.stdout,game.stderr])stream.on("data",chunk=>{output+=chunk;process.stdout.write(chunk)});
   const [code]=await once(game,"close");
@@ -69,10 +72,13 @@ try {
   assert.deepEqual(balance(),initial);
   assert.deepEqual(restaurantMenu(db,house.id).drinks,["berry"]);
   assert.deepEqual(restaurantMenu(db,house.id).mains,["special"]);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM service_tasks").get().n,0);
-  console.log("Training stayed off shift. Only confirmed shop orders changed the balance.");
+  assert.equal(restaurantMenu(db,house.id).pricing,"premium");
+  const paid=db.prepare("SELECT count(*) AS n,sum(amount_cents) AS total FROM ledger_entries WHERE category='training' AND restaurant_id=?").get(house.id);
+  assert.ok(paid.n>=8 && paid.total<0);
+  console.log("Paid drills on shift. Only confirmed shop orders changed personal funds.");
 } finally {
   live.stop();
+  ws.close();
   http.close();
   db.close();
 }

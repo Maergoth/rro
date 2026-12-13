@@ -3,7 +3,7 @@ import type { ContentRegistry, SupplierItem } from "./content.js";
 import { transaction } from "./database.js";
 import { ApiError, type AuthenticatedAccount, type Database } from "./types.js";
 
-// Function is the sole dispatch requirement. Form belongs to vehicles left on site.
+// Function determines eligibility and return time. The route sets the fee.
 export const routes = [
   {id:"lunch",name:"Neighbourhood lunch",required:1,seconds:120,fee:2700},
   {id:"office",name:"Office lunch",required:4,seconds:210,fee:6200},
@@ -23,24 +23,18 @@ function resolveSku(reg: ContentRegistry, sku: string, personal=false) {
   throw new ApiError(400,"This item is only available for preview.");
 }
 
-export function displayUpkeep(db:Database,reg:ContentRegistry,id:string) {
-  const item=db.prepare("SELECT sku FROM restaurant_supplies WHERE restaurant_id=? AND bay='display'").get(id);
-  return item?resolveSku(reg,String(item.sku)).stats.upkeepCents??0:0;
-}
-
 export function frontage(db: Database, restaurant: string) {
   const rows = db.prepare(`SELECT s.bay,s.sku FROM restaurant_supplies s LEFT JOIN restaurant_dispatch d ON s.restaurant_id=d.restaurant_id
     WHERE s.restaurant_id=? AND s.bay IN ('display','sign','fleet') AND (d.vehicle IS NULL OR d.vehicle<>s.sku)`).all(restaurant);
   return Object.fromEntries(rows.concat(parkedDrivers(db,restaurant)).map(row=>[row.bay,row.sku]));
 }
 
-function offers(db:Database,reg:ContentRegistry,id:string,personal:boolean,driver?:string) {
-  // Exclude the departing car by its reservation, even with duplicate models on the lot.
-  const exclude=personal ? db.prepare("SELECT 'driver'||bay_index AS slot FROM parking_reservations WHERE restaurant_id=? AND occupant=?").get(id,"driver:"+driver)?.slot : "fleet";
+function offers(db:Database,reg:ContentRegistry,id:string,personal:boolean) {
+  // Only storefront advertising affects route fees. Commuters and fleet
+  // vehicles never alter anyone's payout, whether parked or out on a job.
   let bonus=0;
-  for (const [slot,sku] of Object.entries(frontage(db,id))) {
-    if(slot===exclude)continue;
-    const stats=resolveSku(reg,String(sku),slot.startsWith("driver")).stats;
+  for (const {sku} of db.prepare("SELECT sku FROM restaurant_supplies WHERE restaurant_id=? AND bay IN ('sign','display')").all(id)) {
+    const stats=resolveSku(reg,String(sku)).stats;
     bonus+=stats.form??stats.walkIns??0;
   }
   return routes.map(route=>{
@@ -54,9 +48,7 @@ function dispatch(jobs:ReturnType<typeof offers>,route:unknown,stats:Record<stri
   const score=stats.function!;
   const job=jobs.find(r=>r.id===route);
   if (!job||!Number.isInteger(score)||score<job.required)throw new ApiError(409,"Choose a vehicle with enough Function for this delivery.");
-  const payout=job.payout-stats.upkeepCents!;
-  if(!Number.isSafeInteger(payout)||payout<0)throw new ApiError(409,"This job does not cover upkeep.");
-  return {...job,payout,returnsAt:now+Math.round(job.seconds*(105-score*5)/100)*1000};
+  return {...job,returnsAt:now+Math.round(job.seconds*(105-score*5)/100)*1000};
 }
 
 export function supplier(db: Database, reg: ContentRegistry, account: AuthenticatedAccount, body: Record<string,unknown>, now=Date.now()) {
@@ -98,7 +90,6 @@ export function supplier(db: Database, reg: ContentRegistry, account: Authentica
         if (Number(order?.cleanAfter)>now) throw new ApiError(409,"The cleaning crew is still busy.");
         if (!db.prepare("UPDATE restaurants SET sanitation=MIN(100,sanitation+?) WHERE id=? AND sanitation<100").run(variant.stats.sanitation??variant.stats.washSpeed??1,id).changes)
           throw new ApiError(409,"The restaurant is already spotless.");
-        charge(200);
         db.prepare(`INSERT INTO restaurant_dispatch(restaurant_id,clean_after) VALUES(?,?)
           ON CONFLICT(restaurant_id) DO UPDATE SET clean_after=excluded.clean_after`).run(id,now+15000*(1+(variant.stats.fatigue??variant.stats.waterUse??1)));
       } else if (action==="send" && owned?.bay==="fleet") {
@@ -144,7 +135,7 @@ export function garage(db:Database,reg:ContentRegistry,account:AuthenticatedAcco
       if(action==="buy"){
         if(owned)throw new ApiError(409,"Already in your garage.");
         charge(v.priceCents);
-        db.prepare("INSERT INTO personal_vehicles(character_id,sku) VALUES(?,?)").run(driver,sku);
+        db.prepare("INSERT INTO personal_vehicles(character_id,sku,monthly_cents) VALUES(?,?,?)").run(driver,sku,v.stats.monthlyCents!);
       } else if(!owned)throw new ApiError(409,"Buy this vehicle first.");
       if(action==="buy"||action==="select"){
         depart(db,driver);
@@ -156,7 +147,7 @@ export function garage(db:Database,reg:ContentRegistry,account:AuthenticatedAcco
       else if(action==="send"){
         work();
         if(owned.parked_at!==id)throw new ApiError(409,"Drive this car to work first.");
-        const job=dispatch(offers(db,reg,id,true,driver),body.route,v.stats,now);
+        const job=dispatch(offers(db,reg,id,true),body.route,v.stats,now);
         db.prepare("INSERT INTO personal_trips VALUES(?,?,?,?,?,?,?)")
           .run(driver,id,sku,job.id,job.returnsAt,job.payout,job.merchant);
       } else throw new ApiError(400,"Unknown garage action.");
@@ -164,6 +155,6 @@ export function garage(db:Database,reg:ContentRegistry,account:AuthenticatedAcco
     const items=db.prepare(`SELECT sku,parked_at AS parkedAt,CASE WHEN selected THEN 'personal' END AS bay
       FROM personal_vehicles WHERE character_id=? ORDER BY sku`).all(driver);
     const workplace=workplaces.find(w=>w.id===id)??workplaces[0];
-    return {...db.prepare("SELECT cash_cents AS cash FROM characters WHERE id=?").get(driver),items,workplaces,order:trip()??null,routes:offers(db,reg,String(workplace?.id??""),true,driver),now};
+    return {...db.prepare("SELECT cash_cents AS cash FROM characters WHERE id=?").get(driver),items,workplaces,order:trip()??null,routes:offers(db,reg,String(workplace?.id??""),true),now};
   });
 }

@@ -34,8 +34,8 @@ The launcher can start a co-located server package for development convenience, 
 - three-phase work interactions rendered through 12 minigame grammars;
 - emergent incidents, visible spills, satisfaction/patience, sanitation, failure, and recovery;
 - paid local-rival guest requests with manual live-task, difficulty-dimension and intensity selection, visible counterplay and server caps;
-- five stat points, a live scoring preview and seven independent 28-node skill trees.
-- a persistent personal shop/inventory with 45 role-specific tools and consumables, four equipment slots per role, stable icons and session-to-session loadouts;
+- five stat points, the same five stats for every duty and seven independent 28-node skill trees.
+- six personal items and 39 shared restaurant supplies, 14 limited editions, casual clothing and a 4 × 3 bag for accessories,
 - outfit silhouette plus primary and secondary color customization;
 - restaurant founding and a persistent modular design studio;
 - floor painting/zoning, snapped walls/doors/arches, object placement, drag/move, four rotations, sale, repair, and add-on area;
@@ -65,12 +65,12 @@ Right click is handled only inside the restaurant canvas. It does not open an un
 
 ## First-session path
 
-1. Create an account. Choose a look, then select a starting role and review its scoring example.
-2. Pick a preset. On **Stats**, the primary stats start at 8 and 7, the others at 5. Reassign any of the five points, up to 10 in a single stat. On **Skills**, accept the suggested passive or pick another to move the one skill point. **Other roles** lets you pick a skill from another duty.
-3. Open **Globe**, choose a country and region, then inspect local restaurants and resources.
+1. Create an account. Choose a look and a role. Compare how its three paths play.
+2. Pick a path. Dotted green outlines recommend two stats and one skill. Nothing starts selected. Hover or focus a stat for examples of how it helps across duties. Every role uses Stamina, Intellect, Dexterity, Charisma and Luck. On **Stats**, use **+** and **−** to spend five points above a base of 5. On **Skills**, click a row to spend one point. Choosing another row moves it. **Reset** refunds only the points spent on the current page. A learned perk makes the tree’s linked stat more useful when you do that work. Luck can soften mistakes in practice and on shift. Switching paths clears both allocations. Reopening the same path keeps them.
+3. **Walk** for free or compare six cars. Check the monthly bill before buying. The $2,800 city car costs $437.50 per full month. The $4,250 wagon costs $281.50. Choose optional gear, save the character and pick a crew or continue solo. Open **Globe** to inspect regions and local restaurants.
 4. Apply for a selected role or enter a live shift immediately where a public duty is available.
-5. Claim work marked for your role. Off-role work remains possible but is visibly labeled and carries a small performance penalty.
-6. Complete each phase by reading the live state and choosing a controlled or riskier response.
+5. Clock in and preview a ticket. Select **Start activity** or **Start cover**. Work comes from arrivals, requests, incidents and cleanup. If you need a drill, **Training** shows the restaurant’s fee before you start. Each attempt costs $1 plus supplies and grants no XP.
+6. Mix drinks after greeting and deliver the order by course. At the grill, rotate the meat to 90° and flip when the crust matches. Check **My scores** for each plate, table or job. The tip favors service over food by three to one.
 7. Recover spills, late work, sanitation problems, or guest dissatisfaction before they cascade into review evidence.
 8. Spend earned money on role tools/consumables, or visit another local restaurant and add a bounded visible modifier to one of your party's minigames.
 9. Founding unlocks the design studio, where furniture mix, condition and layout affect ratings, workload, shift economics and movement rather than decorating a flat image.
@@ -98,7 +98,7 @@ The server supplies the phase, permitted actions, deadlines, context, ownership,
 
 ## Character and role progression
 
-Manager, Owner, Server, Dishwasher, Chef, Cook and Host/Busser each have 28 skill nodes with prerequisites and costs. Finishing tickets earns XP on the corresponding path. Every 100 XP awards one skill point for that path. Spend it on a matching perk or raise the starting passive up to rank three. Role levels unlock gear. Each role has a persistent four-slot loadout.
+Manager, Owner, Server, Dishwasher, Chef, Cook and Host/Busser each have 28 skill nodes with prerequisites and costs. Finishing tickets earns XP on the corresponding path. Every 100 XP awards one skill point for that path. Spend it on a matching perk or raise the starting passive up to rank three. Role levels unlock gear. Personal duty slots hold shoes and writing gear. Open **Closet** on shift to borrow one shared item, which returns at clock-out.
 
 The current data/runtime can resolve inherited subclass definitions. Production subclass animation, matchmaking, equipment, authoring, balance, and migration support are V2 tasks—not a claim that all subclasses already ship.
 

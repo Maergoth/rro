@@ -25,7 +25,8 @@ function setup(t) {
   const join=(roleId="server")=>live.join(account,shift,{kind:"employee",roleId,carXp:99});
   const pay=()=>db.prepare("SELECT xp,level,cash_cents AS cash,(SELECT SUM(xp) FROM role_progress WHERE character_id=c.id) AS roleXp FROM characters c WHERE id=?").get(id);
   function complete(){
-    const task=live.snapshot(shift).tasks.find(o=>o.ownerRoleId==="server" && !o.claimedByCharacterId);
+    const key=live.createTask(shift,"server-contextual-greeting",null,null,{});
+    const task=live.snapshot(shift).tasks.find(o=>o.id===key);
     assert.ok(task);
     const before=pay();
     let result;

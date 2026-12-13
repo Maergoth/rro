@@ -46,7 +46,7 @@ test("appearance survives login, rejects unowned items and never changes the sta
   assert.deepEqual(before.character.appearance.creator,look);
   assert.deepEqual(before.inventory.ownedItems,[]);
   const training=await call("character/train","POST",{
-    starter:true,points:1,strengths:["memory","empathy","coordination","composure","stamina"],
+    starter:true,points:1,strengths:["intellect","charisma","dexterity","luck","stamina"],
     skills:["server-timing-1"]
   });
   assert.equal(training.status,200);
@@ -96,7 +96,7 @@ test("supplier, parking, cleaning and delivery are owner scoped, timed and atomi
   assert.deepEqual(frontage(db,restaurantId),{fleet:"cargo-bicycle-00",display:"display-roadster-00",sign:"open-sign-00"});
   const dispatched=call("send","cargo-bicycle-00","lunch");
   assert.equal(dispatched.cash,ready.cash);
-  assert.equal(dispatched.order.payoutCents,2824);
+  assert.equal(dispatched.order.payoutCents,2889);
   assert.equal(frontage(db,restaurantId).fleet,undefined);
   reject(()=>call("send","cargo-bicycle-00","lunch"),409);
   reject(()=>call("collect"),409);
@@ -106,12 +106,13 @@ test("supplier, parking, cleaning and delivery are owner scoped, timed and atomi
   assert.equal(clean.order.vehicle,"cargo-bicycle-00");
   reject(()=>call("clean","string-mop-10"),409);
   now=dispatched.order.returnsAt;
-  assert.equal(call("collect").cash,clean.cash+2824);
+  assert.equal(call("collect").cash,clean.cash+2889);
   reject(()=>call("collect"),409);
   assert.equal(frontage(db,restaurantId).fleet,"cargo-bicycle-00");
   db.prepare("UPDATE restaurants SET treasury_cents=0 WHERE id=?").run(restaurantId);
-  reject(()=>call("clean","string-mop-10"),409);
-  assert.equal(call("view").sanitation,84);
+  const next=call("clean","string-mop-10");
+  assert.equal(next.cash,0);
+  assert.equal(next.sanitation,88);
   assert.equal(db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(account.characterId).cash_cents,registry.startingCashCents);
 });
 
@@ -141,11 +142,17 @@ test("opening list and Blender exports agree on each style, price, action, dimen
       assert.deepEqual(node.children.map(n=>doc.nodes[n].name),pivots);
       if(j>1)assert(v.priceCents>variants[j-2].priceCents);
       if(["fleet","display","personal"].includes(bay(item))){
-        assert.deepEqual(Object.keys(v.stats).sort(),["form","function","upkeepCents"]);
+        const personal=bay(item)==="personal";
+        assert.deepEqual(Object.keys(v.stats).sort(),[...(personal?["age"]:[]),"form","function","monthlyCents"]);
         for (const key of ["form","function"])assert(v.stats[key]>=0 && v.stats[key]<=10);
         assert.equal(v.stats.function===0,bay(item)==="display");
         assert.equal(v.stats.function===10,item.recipe==="reefer");
-        assert(v.stats.upkeepCents>0);
+        assert(v.stats.monthlyCents>0);
+        if(personal){
+          assert.equal(v.stats.monthlyCents,2500+400*v.stats.age+50*v.stats.age**2);
+          if(v.priceCents<=450000)assert(item.recipe==="mini"&&v.stats.age>=20);
+          if(["tuner","rally","wedge","hyper"].includes(item.recipe))assert(v.priceCents>=1_650_000);
+        }else assert.equal(v.stats.monthlyCents,Math.round(v.priceCents/100));
         if(j>1)assert(v.stats.form>=stock[j-2].stats.form && v.stats.function>=stock[j-2].stats.function);
       }
     }
@@ -154,7 +161,7 @@ test("opening list and Blender exports agree on each style, price, action, dimen
 });
 
 
-test("a personal sports car works without a fleet, reserves a marked bay, and pays upkeep from proceeds",t=>{
+test("a personal sports car reserves a marked bay and cannot change its own or the fleet's delivery fee",t=>{
   const db=createDatabase(":memory:",registry);
   const live=new LiveService(db,registry,10,5);
   t.after(()=>{live.stop();db.close();});
@@ -185,8 +192,8 @@ test("a personal sports car works without a fleet, reserves a marked bay, and pa
   reject(()=>buy(sku),400);
   reject(()=>go("buy","",driver,"catering-van-00"),400);
   reject(()=>go("buy")); // A new character can't afford this car.
-  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(2000000,driver.characterId);
-  assert.equal(go("buy").cash,310000);
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(7_000_000,driver.characterId);
+  assert.equal(go("buy").cash,500000);
   reject(()=>go("buy"));
   reject(()=>go("park"),403);
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)").run("job",driver.characterId,r.id,r.region_id,"server",Date.now());
@@ -196,15 +203,16 @@ test("a personal sports car works without a fleet, reserves a marked bay, and pa
   for(const route of ["office","event","cold"])reject(()=>go("send",route));
   const before=layout().treasuryCents;
   const trip=go("send");
-  assert.equal(trip.cash,310000);
+  assert.equal(trip.cash,500000);
   assert.equal(trip.order.returnsAt,now+114000);
-  assert.equal(trip.order.payoutCents,970);
+  assert.equal(trip.order.payoutCents,1890);
+  assert.equal(trip.order.merchantCents,810);
   assert.equal(frontage(db,r.id).driver0,undefined);
   assert.equal(layout().parking[0].vehicle,"driver0");
   for(const action of ["select","collect","send","home"])reject(()=>go(action));
   now=trip.order.returnsAt;
   reject(()=>go("collect","",owner));
-  assert.equal(go("collect").cash,trip.cash+970);
+  assert.equal(go("collect").cash,trip.cash+1890);
   assert.equal(layout().treasuryCents,before+810);
   reject(()=>go("collect"));
   assert.equal(frontage(db,r.id).driver0,sku);
@@ -213,30 +221,41 @@ test("a personal sports car works without a fleet, reserves a marked bay, and pa
   build(2,"space","accessible-parking-bay-00");
   buy("display-roadster-00");
   const a=buy("cargo-bicycle-00","send");
-  assert.equal(a.order.payoutCents,2986);
+  assert.equal(a.order.payoutCents,2862);
   reject(()=>buy("cargo-bicycle-00","store"));
   go("home");
   assert.equal(layout().parking[0].vehicle,"");
   assert.equal(build(0,"front","",true).layout.parking[0].front,"");
   assert.equal(layout().parking[0].side,"ev-charger-00");
   go("park");
-  go("send");
-  now=a.order.returnsAt;
+  const second=go("send");
+  now=Math.max(a.order.returnsAt,second.order.returnsAt);
   buy("","collect");
-  assert.equal(buy("cargo-bicycle-00","send").order.payoutCents,2797);
+  assert.equal(buy("cargo-bicycle-00","send").order.payoutCents,a.order.payoutCents);
+  go("collect");
+  const wagon="boardwalk-surf-wagon-00";
+  go("buy","",driver,wagon);
+  go("park","",driver,wagon);
+  const comparison=go("send","lunch",driver,wagon);
+  assert.equal(comparison.order.payoutCents,second.order.payoutCents);
+  assert.equal(comparison.order.merchantCents,second.order.merchantCents);
+  assert.equal(comparison.order.payoutCents+comparison.order.merchantCents,a.order.payoutCents);
+  assert.equal(comparison.order.returnsAt-now,102000);
+  now=comparison.order.returnsAt;
   go("collect");
   db.prepare("UPDATE characters SET cash_cents=0 WHERE id=?").run(driver.characterId);
-  reject(()=>go("buy","",driver,"boardwalk-surf-wagon-00"));
-  assert.equal(go("view").items.length,1);
+  reject(()=>go("buy","",driver,"puddlejumper-city-car-00"));
+  assert.equal(go("view").items.length,2);
 });
 
-test("worn kit pays replacement from work once and a stored pen costs nothing",t=>{
+test("personal kit has a monthly rate and equipping it never deducts upkeep from action rewards",t=>{
   const db=createDatabase(":memory:",registry);
   const live=new LiveService(db,registry,10,5);
   t.after(()=>{live.stop();db.close();});
   const {account}=create(db,"pen_user");
   const pen=registry.roleEquipmentById.get("server-click-pen");
-  assert.equal(pen.upkeepCents,9);
+  assert.equal(pen.monthlyCents,18);
+  assert(!pen.upkeepCents);
   const range=registry.furnitureById.get("range");
   assert.equal(range.upkeepCents,960);
   for(const item of [...registry.content.furniture,...registry.content.construction.surfaces]){
@@ -253,7 +272,7 @@ test("worn kit pays replacement from work once and a stored pen costs nothing",t
   reward("cook");
   assert.equal(money()-start,780);
   reward("server");
-  assert.equal(money()-start,780+390-9);
-  assert.equal(db.prepare("SELECT SUM(cash_delta_cents) AS delta FROM character_inventory_events WHERE action='upkeep' AND character_id=?").get(key).delta,-9);
+  assert.equal(money()-start,780+390);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM character_inventory_events WHERE action='upkeep' AND character_id=?").get(key).n,0);
   assert.equal(db.prepare("SELECT quantity FROM character_inventory WHERE character_id=?").get(key).quantity,1);
 });

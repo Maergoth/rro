@@ -25,13 +25,16 @@ function leadServer(db:Database,partyId:string) {
 
 // The check uses the same regional base price per diner as settlement.
 // A paid plate or extra course contributes once, only when actually sold.
-// Difficulty fees never count. Service stars 1–5 map to a 0–20% gratuity.
+// Difficulty fees never count. Service accounts for three quarters of the
+// guest's tip assessment and the meal for the remaining quarter.
 export function payServerTip(db:Database,partyId:string) {
   const worker=leadServer(db,partyId);
   if(!worker)return;
   const party=db.prepare(`
     SELECT p.service_shift_id AS shiftId,p.size,r.demand,
+      COALESCE((SELECT price_delta FROM party_orders WHERE party_id=p.id),0) AS priceChange,
       COALESCE(json_extract(v.dimensions_json,'$.service'),v.rating) AS service,
+      json_extract(v.dimensions_json,'$.food') AS food,
       COALESCE((SELECT SUM(json_extract(t.context_json,'$.orderCents'))
         FROM service_tasks t WHERE t.party_id=p.id AND t.state='completed'
         AND json_extract(t.context_json,'$.servedOrder')=1),0) AS extras
@@ -40,8 +43,9 @@ export function payServerTip(db:Database,partyId:string) {
       JOIN restaurant_reviews v ON v.party_id=p.id AND v.restaurant_id=h.id
     WHERE p.id=? AND p.state='departed' AND p.departed_at IS NOT NULL`).get(partyId);
   if(!party)return;
-  const check=Math.round(Number(party.size)*(1700+11*Number(party.demand))+Number(party.extras));
-  const percent=Math.max(0,Math.min(20,Math.round((Number(party.service)-1)*5)));
+  const check=Math.round(Number(party.size)*(1700+11*Number(party.demand)+Number(party.priceChange))+Number(party.extras));
+  const experience=.75*Number(party.service)+.25*Number(party.food??party.service);
+  const percent=Math.max(0,Math.min(20,Math.round((experience-1)*5)));
   const amount=Math.round(check*percent/100);
   // The party is the idempotency key. Guest tips are separate from house
   // sales and from any amount the guest spent to increase the difficulty.

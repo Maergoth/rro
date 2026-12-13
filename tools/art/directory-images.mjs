@@ -6,7 +6,7 @@ const roots=["artwork/characters","artwork/construction","artwork/isometric","ar
 // Shader inputs and full-screen illustrations stay outside the item catalog.
 const atlasLayers=new Set(["relief","boundaries"].map(name=>"apps/client-godot/assets/ui/atlas/"+name+".png"));
 atlasLayers.add("apps/client-godot/assets/ui/title.png");
-export const files=roots.flatMap(dir=>fs.readdirSync(dir,{recursive:true}).filter(f=>/\.(png|svg)$/i.test(f)).map(f=>join(dir,f).replaceAll("\\","/"))).filter(path=>!atlasLayers.has(path)).sort();
+export const files=roots.flatMap(dir=>fs.readdirSync(dir,{recursive:true}).filter(f=>/\.(png|svg)$/i.test(f)).map(f=>join(dir,f).replaceAll("\\","/"))).filter(path=>!atlasLayers.has(path) && !path.startsWith("apps/client-godot/assets/ui/districts/")).sort();
 const cache="run/directory-webp";
 const cacheFile=file=>cache+"/"+createHash("sha256").update(fs.readFileSync(file)).update("max300-q76-v1").digest("hex")+".webp";
 export async function previews(){

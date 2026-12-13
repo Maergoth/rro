@@ -156,7 +156,8 @@ test("crew, visiting players and two restaurants compete for finite regional arr
   const market=()=>regionalMarket(db,reg,regionId);
   const draw=id=>market().places.find(p=>p.id===id).share;
   assert.equal(market().used,10);
-  assert.equal(draw(first.id),50);
+  assert.equal(draw(first.id)+draw(second.id),100);
+  assert.ok(draw(first.id)>0&&draw(second.id)>0);
   assert.throws(()=>live.crewBoard(b,first.id),/team/);
   live.join(server,x.id,{kind:"employee",roleId:"server"});
   live.join(cook,x.id,{kind:"employee",roleId:"cook"});
@@ -208,7 +209,8 @@ test("crew, visiting players and two restaurants compete for finite regional arr
   live.closeShift(x.id);
   live.openShift(first.id,a);
   assert.equal(new LiveService(db,reg,10,5).allocateCustomers(regionId,2),null);
-  assert.equal(regionalMarket(db,reg,regionId,market().resetsAt).remaining,budget);
+  const upcoming=regionalMarket(db,reg,regionId,market().resetsAt);
+  assert.equal(upcoming.remaining,upcoming.budget);
   assert.equal(live.listRestaurants(regionId).find(r=>r.id===first.id).market.remaining,0);
 });
 
@@ -227,8 +229,8 @@ test("simultaneous HTTP purchases publish one site to both clients without expos
       const world=await response.json();
       return world.countries.flatMap(c=>c.regions).find(r=>r.id===regionId);
     };
-    const site=69;
     const snapshots=await Promise.all(accounts.map(read));
+    const site=snapshots[0].market.cells.find(c=>c.forSale).cell;
     assert.deepEqual(snapshots[0].sites,snapshots[1].sites);
     assert(!snapshots[0].sites.some(h=>h.cell===site));
     const offers=accounts.map(p=>generatePlots(p.account.characterId)[2]);
@@ -249,7 +251,9 @@ test("simultaneous HTTP purchases publish one site to both clients without expos
       const entries=region.sites.filter(h=>h.cell===site);
       assert.equal(entries.length,1);
       assert.equal(entries[0].id,receipt.id);
-      assert.deepEqual(Object.keys(entries[0]).sort(),["cell","concept","id","name","npc","rating","serving"]);
+      assert.deepEqual(Object.keys(entries[0]).sort(),["cell","concept","id","location","name","npc","rating","serving"]);
+      assert.deepEqual(entries[0].location,region.market.cells[site]);
+      assert.equal(entries[0].location.forSale,false);
     }
     const denied=await fetch(url+"restaurants/"+receipt.id+"/crew",{headers:headers(accounts[loser])});
     assert.equal(denied.status,403);

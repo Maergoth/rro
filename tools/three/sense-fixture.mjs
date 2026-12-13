@@ -28,7 +28,7 @@ try {
   });
   const {account:chef,sessionToken}=create("Reese");
   const worker=chef.characterId;
-  train(db,registry,worker,{starter:true,points:1,strengths:["palate","palate","composure","organization","memory"],
+  train(db,registry,worker,{starter:true,points:1,strengths:["intellect","intellect","luck","intellect","intellect"],
     skills:["chef-expo-1"]});
   buyStartingCar(db,registry,worker,{walk:true});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(worker);

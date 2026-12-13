@@ -3,6 +3,7 @@ extends Control
 const UI = preload("res://scripts/atlas_ui.gd")
 const Town = preload("res://scripts/neighborhood.gd")
 const Address = preload("res://scripts/district.gd")
+const ServiceClock = preload("res://scripts/regional_clock.gd")
 const Face = preload("res://scripts/creator_tile.gd")
 const INK = Color("103e5d")
 const SEA = Color("007c84")
@@ -33,20 +34,25 @@ var refreshing := false
 var ready_for_input := false
 var since_refresh := 0.0
 var report: Label
+var _entries := {}
 
 func setup(host, entry: Dictionary) -> void:
 	ui=host
 	game=ui.game
-	region=entry.duplicate(true)
+	region=entry
 	var panel: Panel=ui.panel(self,Rect2(38,49,944,802),WHITE,40,true)
-	ui.mark(panel,24,23,61,"owner",LIME,INK)
-	ui.label(panel,Rect2(104,16,600,66),region.name,37,INK,860)
-	back=ui.button(panel,Rect2(704,25,212,53),"World map",ui.dismiss,PALE,INK,19)
-	report=ui.label(panel,Rect2(105,72,786,31),"Finding restaurants…",17,SEA,710)
-	notice=ui.label(panel,Rect2(28,744,887,50),"",17,MID,670,CENTER)
+	ui.mark(panel,24,17,58,"owner",LIME,INK)
+	ui.label(panel,Rect2(99,4,600,48),Town.city(entry)+"   ·   "+str(region.name),30,INK,860)
+	back=ui.button(panel,Rect2(717,18,201,47),"World map",ui.dismiss,PALE,INK,18)
+	report=ui.label(panel,Rect2(100,46,611,30),"Finding restaurants…",16,SEA,710)
+	notice=ui.label(panel,Rect2(20,750,904,40),"",15,MID,670,CENTER)
 	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	game.status_label=notice
 	ui.panel(self,Rect2(1002,49,560,802),WHITE,40,true)
+	town=Town.new()
+	UI.place(self,town,Rect2(60,184,900,609))
+	town.toolbar(panel,Vector2(24,83),896)
+	town.picked.connect(select_site)
 	refresh()
 
 func _process(delta: float) -> void:
@@ -56,6 +62,20 @@ func _process(delta: float) -> void:
 func refresh() -> void:
 	refreshing=true
 	since_refresh=0.0
+	game.api.get_json("/v1/world",receive_market)
+
+func receive_market(ok: bool, result: Dictionary, _code: int) -> void:
+	if not is_inside_tree():return
+	if ok:
+		for country in result.countries:
+			for entry in country.regions:
+				if entry.id==region.id:
+					region.merge(entry,true)
+					break
+	elif ready_for_input:
+		refreshing=false
+		notice.text="Could not refresh the listings. Retrying in 15 seconds."
+		return
 	game.api.get_json("/v1/regions/%s/restaurants"%region.id,receive)
 
 func receive(ok: bool, data: Dictionary, _code: int) -> void:
@@ -65,7 +85,6 @@ func receive(ok: bool, data: Dictionary, _code: int) -> void:
 		notice.text="District unavailable. Retrying in 15 seconds."
 		return
 	var previous: Dictionary=venue
-	var old_sites: Array=region.sites
 	places={}
 	region.sites=[]
 	var open_count:=0
@@ -77,25 +96,27 @@ func receive(ok: bool, data: Dictionary, _code: int) -> void:
 		places[cell]=house
 		open_count+=int(house.serving)
 		region.sites.append({"cell":cell,"id":house.id,"name":house.name,"npc":house.isNpc,
-			"rating":house.rating,"concept":house.concept,"serving":house.serving})
+			"rating":house.rating,"concept":house.concept,"serving":house.serving,"location":house.location})
 	region.sites.sort_custom(func(a,b):return a.cell<b.cell)
-	if current<0:current=first if first>=0 else 0
-	if not is_instance_valid(town) or region.sites!=old_sites:
-		if is_instance_valid(town):
-			town.hide()
-			town.queue_free()
-		town=Town.new()
-		UI.place(self,town,Rect2(60,163,900,624))
-		town.picked.connect(select_site)
+	if not places.has(current) and not Address.is_listed(region,current):
+		current=first if first>=0 else Address.first_free(region)
+	var state:={"market":region.market,"sites":region.sites}
+	var changed:=state!=_entries
+	if changed:
+		_entries=state.duplicate(true)
 		town.setup(region,current)
-	report.text="%d restaurants    ·    %d serving now    ·    %d free sites"%[places.size(),open_count,int(region.capacity)-places.size()]
-	notice.text="Select a storefront     •     Green light   Serving     •     Teal flag   Player-owned"
-	if not ready_for_input or (not is_instance_valid(role_sheet) and previous!=places.get(current,{})):
+	var service: Dictionary=region.get("service",{})
+	report.text="%s    ·    %d open    ·    %d for sale    ·    %s"%[ServiceClock.headline(service),open_count,Town.listings(region).size(),Town.next_sale(region)]
+	report.mouse_filter=Control.MOUSE_FILTER_STOP
+	report.tooltip_text=ServiceClock.details(service)
+	notice.text="Gold   For sale      •      Green light   Serving      •      Teal   Player-owned      •      Scroll to zoom, drag to pan"
+	if not ready_for_input or (not is_instance_valid(role_sheet) and (changed or previous!=places.get(current,{}))):
 		select_site(current)
 	ready_for_input=true
 
 func select_site(cell: int) -> void:
 	if applying:return
+	if not places.has(cell) and not Address.is_listed(region,cell):return
 	current=cell
 	venue=places.get(current,{})
 	town.select(cell)
@@ -106,13 +127,7 @@ func select_site(cell: int) -> void:
 	roles.clear()
 	sidebar=ui.panel(self,Rect2(1002,49,560,802),WHITE,40,true)
 	if venue.is_empty():
-		ui.mark(sidebar,205,162,150,"owner",LIME,INK)
-		ui.label(sidebar,Rect2(22,342,516,68),Address.address(cell)+"   ·   Vacant site",32,INK,820,CENTER)
-		var hint: Label=ui.label(sidebar,Rect2(60,425,440,110),"Find this address in Explore properties when you’re ready to open a restaurant.",21,MID,600,CENTER)
-		hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		if ui.first_home:settle()
-		elif game.bootstrap.ownedRestaurants.is_empty() and region.id==game.bootstrap.character.homeRegionId:
-			controls.property=ui.button(sidebar,Rect2(33,703,494,65),"Explore this site",explore_site,LIME,INK,20)
+		show_listing(town.cells[cell])
 		return
 	var tag:=Address.address(cell)+"    /    "+("NPC" if venue.isNpc else "PLAYER-OWNED")
 	ui.label(sidebar,Rect2(32,22,320,44),tag,16,SEA,840)
@@ -127,18 +142,44 @@ func select_site(cell: int) -> void:
 		ui.label(stat,Rect2(2,8,153,32),figures[i][0],16,MID,660,CENTER)
 		ui.label(stat,Rect2(2,36,153,45),figures[i][1],23,INK,830,CENTER)
 	ui.label(sidebar,Rect2(32,281,493,39),"%d guests here    ·    %d of %d left in the district"%[venue.market.covers,venue.market.remaining,venue.market.budget],17,MID,660)
-	ui.label(sidebar,Rect2(32,330,485,45),"Staff    ·    %d"%venue.staff.size(),24,INK,840)
+	ui.label(sidebar,Rect2(32,330,153,45),"Staff    ·    %d"%venue.staff.size(),22,INK,840)
+	ui.label(sidebar,Rect2(173,330,354,45),"Demand %d    ·    Pressure %.1f%%    ·    Cost %d"%[venue.location.demand,venue.location.competition,venue.location.costIndex],15,SEA,740,HORIZONTAL_ALIGNMENT_RIGHT)
 	show_staff()
 	if ui.first_home:settle()
 	else:actions()
+
+func show_listing(point: Dictionary) -> void:
+	ui.mark(sidebar,30,29,63,"owner",GOLD,INK)
+	ui.label(sidebar,Rect2(114,20,395,49),"Site "+Address.address(current)+"   ·   For sale",30,INK,880)
+	ui.label(sidebar,Rect2(115,66,402,33),Town.next_sale(region),17,MID,650)
+	for i in 3:
+		var stat: Panel=ui.panel(sidebar,Rect2(31+i*170,125,157,96),PALE,22)
+		ui.label(stat,Rect2(2,9,153,33),["Demand","Rival pressure","Cost index"][i],16,MID,700,CENTER)
+		ui.label(stat,Rect2(2,41,153,44),["%d"%point.demand,"%.1f%%"%point.competition,"%d"%point.costIndex][i],26,INK,870,CENTER)
+	var hint: Label=ui.label(sidebar,Rect2(34,240,493,91),"High demand attracts guests. Rival pressure estimates how much draw you lose if every nearby restaurant opens. Lower costs help you keep more of each sale.",17,MID,590)
+	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	ui.label(sidebar,Rect2(34,349,485,44),"Local supply",23,INK,820)
+	ui.label(sidebar,Rect2(34,389,490,35),"Better supply reduces operating costs.",17,MID,640)
+	for i in 3:
+		var key: String=["produce","labor","fuel"][i]
+		var y:=441+47*i
+		var score:=int(point.resources[key])
+		ui.label(sidebar,Rect2(34,y,121,33),key.capitalize(),17,INK,750)
+		ui.panel(sidebar,Rect2(150,y+9,305,14),PALE,7)
+		if score:ui.panel(sidebar,Rect2(150,y+9,score*3.05,14),SEA,7)
+		ui.label(sidebar,Rect2(463,y,57,33),str(score),18,INK,780,HORIZONTAL_ALIGNMENT_RIGHT)
+	ui.label(sidebar,Rect2(34,597,495,35),"%.4f°   ·   %.4f°"%[point.lat,point.lon],15,MID,650)
+	if ui.first_home:settle()
+	elif game.bootstrap.ownedRestaurants.is_empty():
+		controls.property=ui.button(sidebar,Rect2(33,703,494,65),"Compare plots at "+Address.address(current),explore_site,LIME,INK,20)
+	else:ui.label(sidebar,Rect2(30,700,500,64),"You already own a restaurant.",18,MID,700,CENTER)
 
 func settle() -> void:
 	controls.settle=ui.button(sidebar,Rect2(33,703,494,65),"Settle in "+str(region.name),game.set_home_region.bind(region.id),LIME,INK,21)
 
 func explore_site() -> void:
 	game.navigate_to(game.show_found_restaurant)
-	if is_instance_valid(game.property_market) and game.property_market.site_region.id==region.id:
-		game.property_market.set_address(current)
+	if is_instance_valid(game.property_market):game.property_market.choose_location(region,current)
 
 func show_staff() -> void:
 	var scroll:=ScrollContainer.new()

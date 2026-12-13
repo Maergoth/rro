@@ -42,7 +42,7 @@ The repository is intentionally honest about these boundaries. Packaging will em
 | Role breadth | Seven roles, 196 skill nodes, 89 authentic activity briefs and 12 minigame grammars |
 | Failure | Risk choices, deadlines, off-role penalty, rivalry modifiers, spills, sanitation, patience/satisfaction, equipment condition and evidence-based review effects |
 | Furniture economy | 229 non-linear inventory choices feed ratings, happiness, work support, revenue/upkeep, cleaning, wear, breakage and repair |
-| Role inventory | 45 purchasable tools/consumables across seven roles, persistent four-slot loadouts and a native inventory/shop screen |
+| Role inventory | Six standard personal items, 39 shared tools and consumables, duty slots and a 4 × 3 bag |
 | Rivalry | Same-region physical visits, manual live-task/dimension/intensity selection, spend ledger, telegraphing, cooldown/caps and staff upside |
 | Builder | Cell surfaces/rooms, edge walls/openings, instance furniture/decor, rotating art, drag, collision, sale, repair and expansion |
 | World ecology | Finite regional capacity/resources, exact 20% NPC opening, closure and replacement generation |

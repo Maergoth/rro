@@ -22,7 +22,7 @@ function kitchen(t,structure="Furnished") {
   const regionId="us-mid-atlantic";
   const plot=generatePlots(owner.characterId).find(p=>p.area==="Rural" && p.structure===structure);
   const house=foundRestaurant(db,registry,owner,{
-    regionId,site:69,name:"Copper Skillet",finance:true,plotId:plot.id,ownerOptIn:true,
+    regionId,name:"Copper Skillet",finance:true,plotId:plot.id,ownerOptIn:true,
   }).id;
   const shiftId=live.openShift(house,owner).id;
   const hire=(name,roleId)=>{
@@ -71,6 +71,43 @@ test("a delayed turn is scored at the accepted click even if expiry is due at se
   assert.equal(history.length,1);
   assert.equal(history[0].at,started+duration-10);
   assert.notEqual(history[0].visual.outcome,"Burnt");
+});
+
+test("a cook can switch between their hot cuts without a timer reset, stolen pan or leaked cue",t=>{
+  const {owner,hire,live,shiftId,claim,send,read,status}=kitchen(t);
+  // The second cut must still be cooking at 95% of the first. Independent
+  // random targets could burn it before this focus assertion.
+  const steak=()=>claim(owner,live.createTask(shiftId,"cook-heat-control",null,null,{menuId:"house"},999));
+  const first=steak();
+  send(owner,"kitchen.start",first);
+  send(owner,"kitchen.leave",first);
+  const second=steak();
+  send(owner,"kitchen.start",second);
+  const burners=status().burners;
+  const other=hire("Micah","cook");
+  const focus={...first,from:second.taskId,fromPhase:second.phase,rotation:73};
+  const context=job=>JSON.parse(read(job.taskId).context_json);
+  const before=context(first);
+  t.mock.timers.tick(380);
+  assert.throws(()=>send(other,"kitchen.focus",focus),{status:409});
+  assert.throws(()=>send(owner,"kitchen.focus",{...focus,phase:2}),{status:409});
+  assert.equal(context(second).panAttended,true);
+  const result=send(owner,"kitchen.focus",focus);
+  assert.equal(result.focused,true);
+  assert.equal(result.heatedMs,380);
+  assert.equal(result.challenge.senseRoll,undefined);
+  assert.equal(context(first).panAt,before.panAt);
+  assert.deepEqual(status().burners,burners);
+  assert.equal(context(first).panAttended,true);
+  assert.equal(context(second).panAttended,false);
+  assert.equal(context(second).panRotation,73);
+  assert.throws(()=>send(owner,"kitchen.focus",focus),{status:409});
+  t.mock.timers.tick(Math.round(result.panScale*result.challenge.target*.95)-380);
+  assert.throws(()=>send(owner,"kitchen.turn",{...first,rotation:999}),{status:400});
+  const turned=send(owner,"kitchen.turn",{...first,rotation:90});
+  assert.equal(turned.assessment.match,95);
+  assert.equal(turned.assessment.action,"Sear");
+  assert.equal(status().occupied,1);
 });
 
 test("last call uses the click, even when the batch spans the closing time",t=>{
@@ -168,8 +205,8 @@ test("a bare shell needs a real installation, and broken or disabled equipment n
 test("multiple appliances add distinct positions and a single cook can use them all",t=>{
   const {db,live,house,shiftId,owner,send,claim,place,cookAway,status}=kitchen(t);
   db.prepare("UPDATE restaurants SET treasury_cents=2000000 WHERE id=?").run(house);
-  const range=place("six-burner-range",1,8);
-  const plancha=place("plancha-commercial",7,12);
+  const range=place("six-burner-range",19,8);
+  const plancha=place("plancha-commercial",15,13);
   assert.equal(plancha.layout.kitchen.capacity,14);
   const hot=Array.from({length:14},()=>cookAway());
   const {burners}=status();

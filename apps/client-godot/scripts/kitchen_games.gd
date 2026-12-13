@@ -2,8 +2,10 @@ extends Control
 ## One 960 × 460 station. The server judges the raw timing or choices.
 signal played(inputs: Array)
 signal pan_pressed
+signal food_selected(ticket: Dictionary)
 
 const UI = preload("res://scripts/atlas_ui.gd")
+const Dish=preload("res://scripts/dish_art.gd")
 const INK := Color("103e5d")
 const SEA := Color("007b77")
 const MUTED := Color("4b687c")
@@ -13,6 +15,8 @@ const GREEN := Color("d8f4e6")
 const RED := Color("b24029")
 const INGREDIENTS := ["Tomato", "Basil", "Onion", "Cheese", "Olives"]
 const RACKS := ["Plates", "Cups", "Cutlery"]
+const Sorter=preload("res://scripts/drag_sort.gd")
+var sorting:=Sorter.new()
 const COLORS := [Color("f5a84c"), Color("43b99d"), Color("688fce")]
 const SEAR_SCALE_MS := 3000.0
 const CHECK_DURATION_MS := 650
@@ -29,12 +33,28 @@ var _done := false
 var _down_at := -1
 var _elapsed := 0
 var _sear_touch := -1
+var turn_degrees:=0.
+var turn_origin:=0.
+var turn_start:=0.
+var turning:=false
+var dragged:=false
+var cut_rotation:=0.
+var technique:="grill"
+var rim_angle:=0.
+var last_rim:=Vector2.ZERO
+var butter_side:=0
+var spoon_x:=0.
 var _last_check := ""
 var _check_until := 0
 var live_grill := false
 var blocked_label := ""
 var pan_scale := 1.0
 var pan_cue := ""
+var grill: Array[Dictionary]=[]
+var grill_page:=0
+var grill_focus:=-1
+var grill_next: Button
+const PAGE:=12
 var _picks: Array[int] = []
 var _bold := UI.font(790)
 var _body := UI.font(650)
@@ -55,43 +75,62 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	_down_at = -1
 	_elapsed = 0
 	_sear_touch = -1
+	turn_degrees=0.
+	turning=false
+	dragged=false
+	butter_side=0
+	spoon_x=0.
+	rim_angle=0.
+	last_rim=Vector2.ZERO
 	_last_check = ""
 	_check_until = 0
+	grill.clear()
+	grill_page=0
+	grill_focus=-1
 	set_process(false)
 	set_process_input(_game.kind == "sear")
 	var recipe: Dictionary=challenge.get("recipe",{})
 	match _game.kind:
 		"sear":
+			technique=recipe.get("action","grill")
+			instruction=grill_instruction()
 			if live_grill:
-				instruction = "Start a pan. Turn when the crust matches."
-				if recipe:instruction = recipe.cut+"    ·    Turn when the crust matches."
-				var turn := _button("Start pan", Rect2(466, 352, 482, 92))
+				var turn := _button(action_caption(false), Rect2(711, 347, 237, 96))
 				turn.pressed.connect(pan_pressed.emit)
-				var check := _button("Check crust", Rect2(12, 12, 430, 432))
-				check.tooltip_text = "Check the crust while the food cooks. You can also press F or right-click."
+				var check := _button("Check crust", Rect2(711, 275, 237, 60))
+				check.tooltip_text = "Check the food while it cooks. You can also press F or right-click."
 				check.pressed.connect(_check_sear)
 				check.disabled = true
+				grill_next=_button("Next burners",Rect2(492,10,185,40))
+				grill_next.pressed.connect(next_grill)
+				grill_next.hide()
+				for i in PAGE:
+					var hot:=_button("Grill slot "+str(i+1),Rect2())
+					hot.pressed.connect(select_food.bind(i))
+					hot.hide()
 				queue_redraw()
 				return
-			instruction = "Hold to sear. Check without letting go. Release when the crust matches."
-			if recipe:instruction=recipe.name+"   /   "+recipe.cut+"   ·   Hold and release when the crust matches."
 			var sear := _button("Sear", Rect2(12, 12, 936, 436))
+			grill_focus=phase%6
+			for i in 6:grill.append({"focus":i==grill_focus})
 			sear.button_down.connect(_start_sear)
 			sear.button_up.connect(_release_sear)
 		"prep":
-			instruction = "Tap three ingredients in the recipe order, left to right."
-			if recipe:instruction=recipe.name+"   /   "+recipe.side+"   ·   "+recipe.method
-			for i in INGREDIENTS.size():
-				_button(INGREDIENTS[i], Rect2(12 + i * 190, 233, 176, 210)).pressed.connect(_pick.bind(i))
+			stroke.clear()
+			cuts.clear()
+			hint=""
+			instruction="Slice from dot to dot." if _game.ingredients.size()==1 else "Swipe along each line from dot to dot, in order."
+			if recipe:instruction=recipe.name+"   ·   "+instruction
+			mouse_default_cursor_shape=CURSOR_CROSS
 		"inspect":
 			instruction = "All three plates should match the order. Tap the incorrect plate."
 			if recipe:instruction=recipe.name+"   /   "+recipe.side+"   ·   Tap the plate with the wrong ingredient."
 			for i in 3:
 				_button("Plate %d" % (i + 1), Rect2(12 + i * 317, 132, 302, 312)).pressed.connect(_pick.bind(i))
 		"rack":
-			instruction = "Choose the rack for the item on the conveyor."
-			for i in 3:
-				_button(RACKS[_rack_type(i)], Rect2(12 + i * 317, 210, 302, 234)).pressed.connect(_pick.bind(i))
+			instruction = "Drag each dish off the conveyor into a matching rack."
+			focus_mode=FOCUS_ALL
+			sorting.setup(challenge.sequence if challenge.sequence else [challenge.target],103,Rect2(32,232,262,151),317)
 	queue_redraw()
 
 # Native buttons provide capture during a hold, tab focus and keyboard activation.
@@ -114,7 +153,7 @@ func _button(title: String, area: Rect2) -> Button:
 func show_pan(scale_ms: float,heated_ms:=0) -> void:
 	pan_scale = maxf(1.0, scale_ms)
 	blocked_label = ""
-	buttons[0].name = "Turn now"
+	buttons[0].name = action_caption(true)
 	buttons[0].disabled = false
 	buttons[1].disabled = false
 	_start_sear()
@@ -143,6 +182,7 @@ func _start_sear() -> void:
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or is_queued_for_deletion() or _game.get("kind") != "sear":return
+	if not _done:_rotation_input(event)
 	# Consume both halves of F before the floor receives unhandled keys.
 	if event is InputEventKey and event.keycode == KEY_F:
 		get_viewport().set_input_as_handled()
@@ -164,6 +204,94 @@ func _input(event: InputEvent) -> void:
 			_release_sear()
 	elif event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION and _sear_touch >= 0:
 		get_viewport().set_input_as_handled()
+
+func grill_instruction() -> String:
+	match technique:
+		"baste":
+			return "Sweep butter from dot to dot 3 times. Lift at golden brown." if live_grill else "Hold and sweep between dots 3 times. Release at golden brown."
+		"onion":
+			return "Stir halfway around the pan. Lift at amber." if live_grill else "Hold and stir halfway around the pan. Release at amber."
+	var cut: String=_game.get("recipe",{}).get("cut","Steak")
+	if cut=="Burger":cut="Patty"
+	return cut+"   ·   "+("Drag to 90°, then flip to match the crust." if live_grill else "Hold, drag to 90° and release to flip.")
+
+func action_caption(heated: bool) -> String:
+	if not live_grill:
+		if heated:return "Release to flip" if technique=="grill" else "Release to lift"
+		return {"grill":"Hold to sear","baste":"Hold to baste","onion":"Hold to stir"}[technique]
+	match technique:
+		"baste":return "Lift steak" if heated else "Start basting"
+		"onion":return "Lift onions" if heated else "Start onions"
+	return "Flip now" if heated else "Start grilling"
+
+func _baste_edge(side: int) -> void:
+	if butter_side!=0 and side!=butter_side:
+		turn_degrees=minf(4.,turn_degrees+1.)
+		get_tree().call_group("rro_audio","play_effect","sizzle")
+	butter_side=side
+
+func _spoon(pos: Vector2,rect: Rect2,press: bool) -> void:
+	var delta:=pos-rect.get_center()
+	var radius:=(rect.size.y-68.)*.5
+	if technique=="baste":
+		spoon_x=clampf(delta.x/(radius*.81),-1.,1.)
+		if absf(delta.y)>radius or absf(delta.x)>rect.size.x*.58:
+			butter_side=0
+			return
+		if absf(spoon_x)>=.85:_baste_edge(signi(roundi(spoon_x)))
+		if not press:dragged=true
+		return
+	if delta.length()<radius*.28 or delta.length()>radius*1.65:
+		last_rim=Vector2.ZERO
+		return
+	rim_angle=delta.angle()
+	if not press and last_rim!=Vector2.ZERO:
+		var movement:=last_rim.angle_to(delta)
+		if absf(movement)<PI*.55:
+			turn_degrees=clampf(turn_degrees+rad_to_deg(movement),-180.,180.)
+			if absf(turn_degrees)>4.:dragged=true
+	last_rim=delta
+
+# Drag anywhere on the selected burner, or adjust with the arrow keys.
+# The original press also starts a practice sear. Re-grabbing in service
+# changes the angle without touching the server's heat clock.
+func _rotation_input(event: InputEvent) -> void:
+	if event is InputEventKey and _down_at>=0 and event.keycode in [KEY_LEFT,KEY_RIGHT]:
+		get_viewport().set_input_as_handled()
+		if event.pressed:
+			var direction:=1 if event.keycode==KEY_RIGHT else -1
+			if technique=="baste":
+				if butter_side==0:butter_side=-direction
+				_baste_edge(direction)
+				spoon_x=direction
+			else:
+				turn_degrees=clampf(turn_degrees+10.*direction,-180.,180.)
+				rim_angle=deg_to_rad(turn_degrees)
+		return
+	if event.device==InputEvent.DEVICE_ID_EMULATION:return
+	if event is InputEventMouseButton and event.button_index!=MOUSE_BUTTON_LEFT:return
+	if event is InputEventScreenTouch or event is InputEventMouseButton:
+		if event is InputEventScreenTouch and _sear_touch>=0 and event.index!=_sear_touch:return
+		turning=false
+		if not event.pressed:return
+		var pos: Vector2=get_global_transform_with_canvas().affine_inverse()*event.position
+		var slot:=grill_focus-grill_page*PAGE
+		if live_grill and (_down_at<0 or slot<0 or slot>=PAGE or not grill_rect(slot).has_point(pos)):return
+		if not live_grill and not buttons[0].get_rect().has_point(pos):return
+		turning=true
+		dragged=false
+		turn_origin=pos.x
+		turn_start=turn_degrees
+		if technique!="grill":
+			butter_side=0
+			_spoon(pos,grill_rect(slot),true)
+	elif turning and _down_at>=0 and (event is InputEventMouseMotion or event is InputEventScreenDrag):
+		var pos: Vector2=get_global_transform_with_canvas().affine_inverse()*event.position
+		if technique!="grill":
+			_spoon(pos,grill_rect(grill_focus-grill_page*PAGE),false)
+			return
+		if absf(pos.x-turn_origin)>4.:dragged=true
+		if dragged:turn_degrees=clampf(turn_start+pos.x-turn_origin,-180.,180.)
 
 func _check_sear() -> void:
 	if _done or _down_at < 0:return
@@ -194,10 +322,10 @@ func _release_sear() -> void:
 
 func _pick(index: int) -> void:
 	if _done:return
-	get_tree().call_group("rro_audio","play_effect","chop" if _game.kind=="prep" else "ceramic")
+	get_tree().call_group("rro_audio","play_effect","ceramic")
 	_picks.append(index)
+	if _game.kind=="sear":_picks.append(roundi(absf(turn_degrees)))
 	queue_redraw()
-	if _game.kind == "prep" and _picks.size() < _game.sequence.size():return
 	_done = true
 	set_process(false)
 	for b in buttons:b.disabled = true
@@ -313,35 +441,119 @@ func _ingredient(index: int, pos: Vector2, zoom: float, tilt := 0.) -> void:
 				draw_arc(p, 21, 3.6, 4.8, 16, Color("978699"), 5, true)
 	draw_set_transform(Vector2.ZERO)
 
+# Positions are local to the same board at every display scale. Sample by
+# distance so a high polling rate or a pause in the stroke has no advantage.
+var stroke:=PackedVector2Array()
+var cuts: Array[PackedVector2Array]=[]
+var hint:=""
+
+func unpack_point(code: int) -> Vector2:
+	return Vector2(code%1024,code>>10)
+
+func _gui_input(event: InputEvent) -> void:
+	if not _done and _game.get("kind")=="rack":
+		if sorting.handle(event):
+			accept_event()
+			if sorting.loaded:
+				get_tree().call_group("rro_audio","play_effect","ceramic")
+				if sorting.next<0:
+					_picks.assign(sorting.drops)
+					_done=true
+					played.emit(_picks.duplicate())
+			queue_redraw()
+		if event is InputEventMouse:
+			mouse_default_cursor_shape=CURSOR_DRAG if sorting.dragging>=0 else (CURSOR_POINTING_HAND if sorting.hit(event.position)>=0 else CURSOR_ARROW)
+		return
+	if _done or _game.get("kind")!="prep":return
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+		accept_event()
+		if event.pressed:
+			stroke.clear()
+			stroke.append(event.position)
+			hint=""
+		elif not stroke.is_empty():
+			stroke.append(event.position)
+			finish_slice()
+	elif event is InputEventMouseMotion and not stroke.is_empty():
+		if event.button_mask&MOUSE_BUTTON_MASK_LEFT:
+			if stroke[-1].distance_to(event.position)>1:stroke.append(event.position)
+		else:stroke.clear()
+		accept_event()
+	else:return
+	queue_redraw()
+
+func finish_slice() -> void:
+	var length:=0.
+	for i in range(1,stroke.size()):length+=stroke[i-1].distance_to(stroke[i])
+	var center:=prep_center(cuts.size())
+	if length<30 or Geometry2D.get_closest_point_to_segment(center,stroke[0],stroke[-1]).distance_to(center)>138:
+		hint="Drag across the highlighted ingredient"
+		stroke.clear()
+		return
+	var remaining:=length*.5
+	var middle:=stroke[0]
+	for i in range(1,stroke.size()):
+		var segment:=stroke[i-1].distance_to(stroke[i])
+		if remaining<=segment:
+			middle=stroke[i-1].move_toward(stroke[i],remaining)
+			break
+		remaining-=segment
+	for p in [stroke[0],middle,stroke[-1]]:
+		_picks.append(clampi(roundi(p.y),0,439)*1024+clampi(roundi(p.x),0,959))
+	cuts.append(stroke.duplicate())
+	stroke.clear()
+	get_tree().call_group("rro_audio","play_effect","chop")
+	if cuts.size()==_game.ingredients.size():
+		_done=true
+		played.emit(_picks.duplicate())
+
+func prep_center(i: int) -> Vector2:
+	return Vector2(480.+(i-(_game.ingredients.size()-1)*.5)*320.,220.)
+
 func _draw_prep() -> void:
-	_box(Rect2(12, 12, 936, 164), Color("e3f4ed"), 26)
-	_text(Rect2(18, 44, 161, 40), "Recipe", 27)
-	_text(Rect2(18, 88, 161, 38), "%d of 3" % _picks.size(), 21, SEA)
-	for i in 3:
-		var index := int(_game.sequence[i])
-		var rect := Rect2(183 + i * 258, 34, 229, 119)
-		var done := i < _picks.size()
-		var active := i == _picks.size()
-		_box(rect, PAPER, 20, SEA if active else Color("cadfda"), 3 if active else 1)
-		_ingredient(index, rect.position + Vector2(53, 59), .61, -.12)
-		_text(Rect2(rect.position + Vector2(93, 37), Vector2(126, 46)), INGREDIENTS[index], 23)
-		var flag := rect.position + Vector2(19, 0)
-		var correct: bool = done and _picks[i] == index
-		_disk(flag, 16, (SEA if correct else RED) if done else (INK if active else MUTED))
-		_text(Rect2(flag - Vector2(16, 16), Vector2(32, 32)), ("✓" if correct else "×") if done else str(i + 1), 19, PAPER)
-		if i < 2:
-			var tip := rect.end - Vector2(-19, 59)
-			_line(tip, tip - Vector2(8, 8), SEA, 4)
-			_line(tip, tip - Vector2(8, -8), SEA, 4)
-	var tip:="Tap the ingredients below in recipe order, from left to right."
-	if _picks.size()<3:tip="Next    ·    Add "+INGREDIENTS[int(_game.sequence[_picks.size()])]+" from the ingredients below."
-	_text(Rect2(12, 180, 936, 51), tip, 21, MUTED)
-	for i in INGREDIENTS.size():
-		var center := _tile(i, Color("fff7e7"))
-		var food := center - Vector2(0, 18)
-		_plate(food, 74)
-		_ingredient(i, food, 1.03 if _focus(i) else .94, -.15)
-		_text(Rect2(center.x - 80, 394, 160, 36), INGREDIENTS[i], 22)
+	_box(Rect2(4,8,952,441),Color("935f40"),38)
+	_box(Rect2(4,2,952,438),Color("e7ae73"),38)
+	for i in 8:
+		var y:=36+i*51
+		_line(Vector2(24,y),Vector2(936,y),Color("713a1919"),2.)
+		for j in 4:
+			var x:=55+posmod(j*216+i*159,763)
+			_line(Vector2(x,y+14),Vector2(x+54+j*5,y+14),Color("fff0be3b"),3.)
+	_box(Rect2(20,17,920,406),Color.TRANSPARENT,27,Color("af784b"),3)
+	for i in _game.ingredients.size():
+		var pos:=prep_center(i)
+		var n:=int(_game.ingredients[i])
+		var current: bool=i==cuts.size()
+		var cut: bool=i<cuts.size()
+		var a:=unpack_point(int(_game.sequence[2*i]))
+		var b:=unpack_point(int(_game.sequence[2*i+1]))
+		var accent:=INK if current else Color("855337")
+		if current:
+			_disk(pos,139,Color("fff7ce58"))
+			draw_arc(pos,139,0,TAU,88,Color("fff3be"),3,true)
+		_disk(pos+Vector2(0,-164),21,SEA if cut else accent)
+		_text(Rect2(pos.x-21,35,42,42),"✓" if cut else str(i+1),21,PAPER)
+		_oval(pos+Vector2(1,44),89,50,Color("68302330"))
+		_ingredient(n,pos,1.60,-.1)
+		if cut:
+			var path: PackedVector2Array=cuts[i]
+			draw_polyline(path,Color("5c392a"),9,true)
+			draw_polyline(path,Color("f5bd81"),4,true)
+		else:
+			_line(a,b,Color("123947ba") if current else Color("2d2a2157"),9)
+			draw_dashed_line(a,b,PAPER if current else Color("fffae3b5"),4,12,true,true)
+			for end in [a,b]:
+				_disk(end,13 if current else 8,accent)
+				_disk(end,9 if current else 5,Color("bcf876") if current else PAPER)
+		_box(Rect2(pos.x-98,365,196,43),accent if current else Color("ffebc5"),22)
+		_text(Rect2(pos.x-98,365,196,43),INGREDIENTS[n],21,PAPER if current else accent)
+	if stroke.size()>1:
+		draw_polyline(stroke,INK,8,true)
+		draw_polyline(stroke,Color("bcf876"),4,true)
+		_disk(stroke[-1],8,PAPER)
+	if not hint.is_empty():
+		_box(Rect2(211,33,538,46),INK,23)
+		_text(Rect2(211,33,538,46),hint,19,PAPER)
 
 func _draw_inspection() -> void:
 	var order: Array[int] = []
@@ -418,130 +630,304 @@ func _draw_racks() -> void:
 		var x := 34 + 39 * i
 		_box(Rect2(x, 32, 34, 144), Color("40758e"), 12)
 		_line(Vector2(x + 8, 43), Vector2(x + 8, 162), Color("548ba3"), 5)
-	for x in [190, 265, 335, 640, 710, 785]:
+	for x in [287, 328, 604, 645]:
 		_line(Vector2(x, 83), Vector2(x + 21, 103), Color("bce9f2"), 8)
 		_line(Vector2(x, 123), Vector2(x + 21, 103), Color("bce9f2"), 8)
-	_ware(_rack_type(int(_game.target)), Vector2(480, 103), 1.13, -.19, _variant)
+	for i in sorting.items.size():
+		var source:=sorting.source(i)
+		if sorting.drops[i]!=-1:
+			_disk(source,28,INK)
+			_line(source+Vector2(-11,0),source+Vector2(-3,9),PAPER,5)
+			_line(source+Vector2(-3,9),source+Vector2(12,-8),PAPER,5)
+		elif sorting.dragging!=i:
+			if has_focus() and i==sorting.next:draw_arc(source,78,0,TAU,60,PAPER,3,true)
+			_ware(_rack_type(sorting.items[i]),source,1.07,-.13,(_variant+i)%3)
 	for i in 3:
 		var kind := _rack_type(i)
-		var center := _tile(i, ICE)
+		var center:=Vector2(163+317*i,327)
+		var rect:=Rect2(center-Vector2(151,117),Vector2(302,234))
+		var active:=sorting.over==i
+		_box(rect,GREEN if active else ICE,28,SEA if active else Color("c7dce4"),4 if active else 2)
 		var offset := center - Vector2(0, 19)
 		var base: Color = COLORS[kind]
 		_box(Rect2(offset - Vector2(116, 44), Vector2(232, 91)), base.darkened(.32), 15, INK, 3)
 		for j in 3:
-			_ware(kind, offset + Vector2((j - 1) * 61, -20), .81, -.20 + .20 * j, j)
+			var position_on_rack:=offset+Vector2((j-1)*71,-20)
+			_oval(position_on_rack,30,14,INK)
+			draw_arc(position_on_rack,29,0,TAU,36,Color("ffffff80"),2,true)
+		var loaded:=0
+		for source in sorting.items.size():
+			if sorting.drops[source]!=i:continue
+			_ware(_rack_type(sorting.items[source]),offset+Vector2((loaded-1)*71,-20),.72,-.15+.15*loaded,(_variant+source)%3)
+			loaded+=1
 		_box(Rect2(offset + Vector2(-115, 8), Vector2(230, 58)), base, 14, INK, 3)
 		_box(Rect2(offset + Vector2(-120, 1), Vector2(240, 15)), base.lightened(.45), 6, INK, 3)
 		for j in 11:
 			var x := offset.x - 93 + j * 18.6
 			_line(Vector2(x, offset.y + 28), Vector2(x, offset.y + 51), base.darkened(.32), 8)
 		_text(Rect2(center.x - 125, 391, 250, 39), RACKS[kind], 23)
+	if sorting.dragging>=0:
+		var held:int=sorting.dragging
+		_oval(sorting.point+Vector2(0,38),56,17,Color("103e5d55"))
+		_ware(_rack_type(sorting.items[held]),sorting.point,.95,-.08,(_variant+held)%3)
+
+# Active burners are authoritative. Empty slots can preview unclaimed tickets,
+# but only starting the food reserves a place. Never estimate another cook's
+# remaining heat or show an off-screen cue without a server sensing result.
+func sync_grill(kitchen: Dictionary,tasks: Array,worker: String,id: String,tables: Dictionary) -> void:
+	if _game.get("kind")!="sear" or not live_grill:return
+	var count:=int(kitchen.get("capacity",0))
+	var active: Dictionary={}
+	var tickets: Dictionary={}
+	var queue: Array[Dictionary]=[]
+	for ticket in tasks:
+		if ticket.get("challengeKind")!="sear":continue
+		tickets[ticket.id]=ticket
+		if not ticket.get("claimedByCharacterId") and ticket.id!=id:queue.append(ticket)
+	for pan in kitchen.get("burners",[]):
+		active[int(pan.slot)-1]=pan
+		count=maxi(count,int(pan.slot))
+	var focus:=-1
+	var gap:=-1
+	for n in count:
+		if active.has(n):
+			if active[n].taskId==id:focus=n
+		elif gap<0:gap=n
+	if focus<0 and kitchen.get("available",0)>0:focus=gap
+	if focus!=grill_focus and focus>=0:grill_page=floori(float(focus)/PAGE)
+	grill_focus=focus
+	grill.clear()
+	var slots_left:=int(kitchen.get("available",0))
+	for n in count:
+		var slot: Dictionary={"focus":n==focus}
+		if active.has(n):
+			var pan: Dictionary=active[n]
+			var mine: bool=pan.workerId==worker
+			var ticket: Dictionary=tickets.get(pan.taskId,{})
+			slot.ticket=ticket if mine else {}
+			slot.owner="Yours" if mine else str(pan.workerName)
+			slot.menu=ticket.get("context",{})
+			slot.phase=ticket.get("phaseIndex",0)
+			slot.table=str(tables.get(ticket.get("partyId"),""))
+			slot.cue=slot.menu.get("panCue","") if mine else ""
+		elif slots_left>0:
+			slots_left-=1
+			if n!=focus and queue:
+				var order: Dictionary=queue.pop_front()
+				slot.offer=order
+				slot.table=str(tables.get(order.get("partyId"),""))
+				slot.menu=order.context
+				slot.phase=order.get("phaseIndex",0)
+		else:slot.disabled=true
+		grill.append(slot)
+	arrange_grill()
+
+func next_grill() -> void:
+	grill_page=(grill_page+1)%maxi(1,ceili(float(grill.size())/PAGE))
+	arrange_grill()
+
+func grill_rect(i: int) -> Rect2:
+	var amount:=mini(PAGE,grill.size()-grill_page*PAGE)
+	var cols:=4 if amount>6 else 3
+	var rows:=3 if amount>8 else 2
+	var w:=660./cols
+	var h:=376./rows
+	return Rect2(25+(i%cols)*w,59+floori(float(i)/cols)*h,w-7,h-7)
+
+func arrange_grill() -> void:
+	if grill_page*PAGE>=grill.size():grill_page=0
+	grill_next.visible=grill.size()>PAGE
+	for i in PAGE:
+		var b:=buttons[i+3]
+		var idx:=grill_page*PAGE+i
+		b.visible=idx<grill.size()
+		if not b.visible:continue
+		var slot: Dictionary=grill[idx]
+		var rect:=grill_rect(i)
+		b.position=rect.position
+		b.size=rect.size
+		b.disabled=not (slot.focus or slot.get("ticket") or slot.get("offer"))
+		b.tooltip_text="Inspect this cut" if slot.focus else ("Switch to this food" if slot.get("ticket") else "Open this order")
+		if b.disabled:b.tooltip_text=str(slot.get("owner","Free burner"))
+	queue_redraw()
+
+func select_food(index: int) -> void:
+	var n:=grill_page*PAGE+index
+	if n>=grill.size() or _done:return
+	var slot: Dictionary=grill[n]
+	if slot.focus:
+		if _down_at<0:pan_pressed.emit()
+		elif not dragged:_check_sear()
+	elif slot.get("ticket"):food_selected.emit(slot.ticket)
+	elif slot.get("offer"):food_selected.emit(slot.offer)
+
+func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,course: int,method: String,turn: float) -> void:
+	if method=="onion":
+		Dish.skillet(self,center,k,heat)
+		Dish.onions(self,center,.89*k,heat,deg_to_rad(turn))
+	elif method=="baste":
+		Dish.skillet(self,center,k,heat)
+		_draw_cut(center,clampf(.28+.16*heat,0.,1.),Vector2.ONE*k*.55)
+		var tint:=Color("fff7ac").lerp(Color("f3911f"),clampf(heat*.74,0.,1.)).lerp(Color("5f2814"),clampf((heat-.92)*1.58,0.,1.))
+		for j in 3:
+			var y: float=(j-1)*11.
+			var width: float=32.+5.*sin(float(j)*PI/2.)
+			var visible_sauce:=1. if j<int(turn) else .15
+			_line(center+Vector2(-width,y+5)*k,center+Vector2(width,y-5)*k,Color(tint,visible_sauce),6.*k)
+		Dish.butter(self,center+Vector2(18.,-27.)*k,k*maxf(.26,.8-heat*.4))
+	elif meal=="tasting" and course==2:
+		var r:=57.*k
+		_disk(center,r,Color("a33329"))
+		_disk(center,r*.92,Color("fb6e48").lerp(Color("613025"),heat))
+		for i in 5:
+			var ray:=Vector2.from_angle(TAU*i/5)
+			_disk(center+ray*r*.5,r*.25,Color("e84729"))
+			_disk(center+ray*r*.57,r*.09,Color("ffdf91"))
+		for i in 3:
+			var delta:=Vector2(-r*.38+i*r*.38,0)
+			var line:=Vector2(.18,.67)*r
+			for angle in [0.,deg_to_rad(turn)]:
+				_line(center+(delta-line).rotated(angle),center+(delta+line).rotated(angle),Color(Color("48201c"),clampf(heat*2.,0,1)),5.*k)
+	elif meal=="house":Dish.patty(self,center,k,heat,deg_to_rad(turn))
+	else:
+		cut_rotation=deg_to_rad(turn)
+		_draw_cut(center,heat,Vector2.ONE*.75*k)
+		cut_rotation=0.
+
+func _guide(center: Vector2,radius: float,k: float,gold: Color) -> void:
+	var bright:=Color("62f2bd")
+	if technique=="baste":
+		var dx:=Vector2.RIGHT*radius*.81
+		for direction in [-1,1]:
+			var p: Vector2=center+dx*direction
+			_disk(p,8.,INK)
+			_disk(p,5.5,bright if direction!=butter_side else PAPER)
+		draw_dashed_line(center-dx,center+dx,PAPER,2.,6.,true,true)
+		Dish.spoon(self,center+dx*spoon_x,k,.26)
+		return
+	var angle:=absf(turn_degrees)
+	var onion:=technique=="onion"
+	var goal:=180. if onion else 90.
+	var shade:=bright if absf(angle-goal)<=(16. if onion else 8.) else gold
+	draw_arc(center,radius,PI,TAU,40,Color("1e262b"),7.,true)
+	draw_arc(center,radius,PI,PI+deg_to_rad(angle),40,shade,4.,true)
+	_disk(center+Vector2.from_angle(PI+deg_to_rad(goal))*radius,7.,bright)
+	_disk(center+Vector2.from_angle(PI+deg_to_rad(angle))*radius,5.,PAPER)
+	if onion:
+		var direction:=Vector2.from_angle(rim_angle)
+		Dish.spoon(self,center+direction*radius*.58,k,1. if direction.y>0. else .33)
+
+func _technique_status(style: String,held: bool) -> void:
+	var message:=style
+	var color:=INK
+	if held:
+		var degrees:=roundi(absf(turn_degrees))
+		match technique:
+			"baste":
+				message="%d / 3   ·   Sweeps"%degrees
+				if degrees==3:color=SEA
+				if degrees>3:color=RED
+			"onion":
+				message="%d° / 180°   ·   Stir"%degrees
+				if degrees>=164:color=SEA
+			_:
+				var perfect:=absi(degrees-90)<=8
+				message=("%d°   ·   Crosshatched" if perfect else "%d°   /   90°   ·   Drag ↔")%degrees
+				if perfect:color=SEA
+	_text(Rect2(710,210,240,43),message,18,color)
 
 func _draw_sear() -> void:
-	var target := int(_game.target)
-	var tolerance := int(_game.tolerance)
-	var held := _down_at >= 0
-	_draw_pan(_elapsed / SEAR_SCALE_MS, held)
-	_box(Rect2(466, 12, 482, 321), Color("fff3db"), 28)
-	var style := "Light sear" if target < 1300 else ("Golden crust" if target < 1700 else "Deep sear")
-	_text(Rect2(466, 21, 482, 52), style, 32)
-	var sample := Vector2(707, 199)
-	_plate(sample, 116)
-	_draw_cut(sample, target / SEAR_SCALE_MS)
-
-	# A single server roll decides whether the cook notices this cut turning.
-	# It never changes the pan's colour progression or the accepted hold time.
-	var rank := clampi(int(_game.get("senseRank", 0)), 0, 3)
-	var roll := clampi(int(_game.get("senseRoll", 50)), 0, 99)
-	var remaining := target - _elapsed
-	var message := "Searing…" if held else ("Submitted" if _done else "Hold to sear")
-	var tint := Color("ffcf72") if held else INK
-	var noticed: bool = not pan_cue.is_empty() if live_grill else roll < SENSE_CHANCE[rank] and remaining >= -tolerance and remaining <= tolerance + SENSE_LEAD_MS[rank]
-	if held and noticed:
-		var on_target := pan_cue == "Ready to turn" if live_grill else remaining <= tolerance
-		message = pan_cue if live_grill else ("Good crust" if on_target else "Almost…")
-		if rank >= 2:
-			tint = Color("fff5c3") if on_target else Color("ffad57")
-		if rank == 3:
-			# Give the strongest cue beside the food, where the player's looking.
-			for side in [-1, 1]:
-				for j in 3:
-					var ray := Vector2.from_angle((j - 1) * .34) * float(side)
-					var origin := Vector2(227, 234) + ray * 109
-					_line(origin, origin + ray * (22 if on_target else 12), tint, 6 if on_target else 4)
-	var button := Rect2(466, 352, 482, 92)
-	_box(button, tint, 31, SEA if _focus(0) else Color.TRANSPARENT, 4)
-	if live_grill:
-		if _done:
-			_text(button, "Turned", 28, PAPER)
-			return
-		if blocked_label:
-			_text(Rect2(466, 359, 482, 42), blocked_label, 26, PAPER)
-			_text(Rect2(466, 400, 482, 32), "You can return the ticket", 18, GREEN)
-			return
-		var title := "Turn now" if held else "Start pan"
-		if buttons[0].disabled:title = "Turning…" if held else "Starting…"
-		_text(Rect2(466, 359, 482, 42), title, 28, INK if held else PAPER)
-		_text(Rect2(466, 400, 482, 32), message if held else "Match the crust on the plate", 18, INK if held else GREEN)
-		if held:
-			var strip := Rect2(61, 366, 332, 60)
-			var checked := Time.get_ticks_msec() < _check_until
-			var label := "Last check   ·   " + _last_check if checked else "Check crust   ·   F  /  tap pan"
-			_box(strip, GREEN if checked else PAPER, 24, SEA if _focus(1) else INK, 3)
-			_text(strip, label, 20, RED if checked and _last_check == "Overdone" else INK)
-		return
-	if _done:
-		_text(button, message, 28, PAPER)
-		return
-	_text(Rect2(466, 359, 482, 40), message, 27, INK if held else PAPER)
-	_text(Rect2(466, 398, 482, 33), "Check   ·   F  /  right-click  /  second finger", 18, INK if held else GREEN)
-	if held and Time.get_ticks_msec() < _check_until:
-		var report := Rect2(61, 366, 332, 60)
-		var fill := GREEN if _last_check == "Ready" else PAPER
-		_box(report, fill, 24, INK, 3)
-		_text(report, "Last check   ·   " + _last_check, 21, RED if _last_check == "Overdone" else INK)
-
-func _draw_pan(heat: float, held: bool) -> void:
-	_box(Rect2(12, 12, 430, 432), Color("e0f1f3"), 30)
-	var pos := Vector2(227, 234)
-	_disk(pos, 183, Color("60899c"))
-	_disk(pos, 175, Color("203945"))
-	for i in 24:
-		var ray := Vector2.from_angle(i * TAU / 24.)
-		_line(pos + ray * 151, pos + ray * (170 + 3 * sin(i + 51 * heat)), Color("ff9544") if held else Color("648697"), 10)
-	_line(pos + Vector2(94, -103), pos + Vector2(173, -180), INK, 44)
-	_line(pos + Vector2(94, -108), pos + Vector2(173, -185), Color("50758b"), 31)
-	_line(pos + Vector2(156, -168), pos + Vector2(171, -183), INK, 10)
-	_disk(pos, 155, Color("112c3d"))
-	_disk(pos, 151, Color("91b1be"))
-	_disk(pos, 145, Color("223f50"))
-	_disk(pos, 128, Color("182f40"))
-	draw_arc(pos, 135, 1.15, 2.5, 35, Color("4f7180"), 5, true)
-	for i in 18:
-		var ray := Vector2.from_angle(i * 2.4)
-		var p := pos + ray * (104 + 13 * sin(i))
-		_disk(p, 2.5 + 1.7 * sin(heat * 68 + i), Color("e9b55a"))
-	_draw_cut(pos, heat)
-	var garnish: Array=_game.get("recipe",{}).get("garnish",[0,0,1])
-	_ingredient(int(garnish[0]), pos + Vector2(69, 67), .46, .1)
-	_ingredient(int(garnish[1]), pos + Vector2(27, 91), .36, -.3)
-	_ingredient(int(garnish[2]), pos + Vector2(-46, -79), .52, -.2)
-	if held:
-		var smoke := smoothstep(.18, .89, heat)
-		var steam := Color(PAPER, .21 + smoke * .39).lerp(Color("887564cf"), smoothstep(.7, .97, heat))
-		for i in 3:
-			var points := PackedVector2Array()
-			for j in 18:
-				points.append(pos + Vector2((i - 1) * 45 + 6 * sin(j * .5 + 19 * heat), -42 - (3 + 2.5 * smoke) * j))
-			draw_polyline(points, steam, 3 + smoke * 5, true)
+	var target:=int(_game.target)
+	var held:=_down_at>=0
+	var tolerance:=int(_game.tolerance)
+	var recipe: Dictionary=_game.get("recipe",{})
+	var meal: String=recipe.get("id","house")
+	var course:=int(recipe.get("course",1))
+	var rank:=clampi(int(_game.get("senseRank",0)),0,3)
+	var remaining:=target-_elapsed
+	var cue:=pan_cue
+	if not live_grill and held and int(_game.get("senseRoll",100))<SENSE_CHANCE[rank] and remaining>=-tolerance and remaining<=tolerance+SENSE_LEAD_MS[rank]:
+		cue="Ready to turn" if remaining<=tolerance else "Almost ready"
+	var checked:=held and Time.get_ticks_msec()<_check_until
+	var charcoal:=Color("152934")
+	var gold:=Color("ffd483")
+	_box(Rect2(9,8,687,438),charcoal,28)
+	var title:="Shared grill" if live_grill else "Practice grill"
+	_text(Rect2(23,12,208,40),title,23,PAPER)
+	_text(Rect2(230,12,238,40),"%d burners"%grill.size(),17,Color("adc5d2"))
+	if grill.size()>PAGE:_text(grill_next.get_rect(),"Next burners   ›",17,gold)
+	if grill.is_empty():_text(Rect2(20,85,665,266),"No working burners",24,PAPER)
+	for i in mini(PAGE,grill.size()-grill_page*PAGE):
+		var index:=grill_page*PAGE+i
+		var slot: Dictionary=grill[index]
+		var rect:=grill_rect(i)
+		var mine: bool=slot.focus
+		var cooking: bool=held if mine else slot.has("owner")
+		var highlight:=live_grill and buttons.size()>i+3 and _focus(i+3)
+		var edge:=gold if mine else (Color("78d9ce") if highlight else Color("516a76"))
+		var center:=rect.get_center()
+		var scale_factor:=minf(rect.size.x/207.,rect.size.y/165.)
+		_box(rect,Color("3d332f") if cooking else Color("21333c"),17,edge,4 if mine else 2)
+		for j in 12:
+			var x:=rect.position.x+rect.size.x*(j+1)/13.
+			_line(Vector2(x,rect.position.y+36),Vector2(x,rect.end.y-35),Color("6b4d39") if cooking else Color("2e434a"),5)
+			_line(Vector2(x-1,rect.position.y+36),Vector2(x-1,rect.end.y-35),Color("a17c61") if cooking else Color("465960"),1.4)
+		var tag: String=str(slot.get("table",""))
+		var cook: String="Selected" if mine else str(slot.get("owner",""))
+		var top:="#%d   %s   %s"%[index+1,tag,cook]
+		_text(Rect2(rect.position+Vector2(4,3),Vector2(rect.size.x-8,28)),top,15,edge if mine else PAPER)
+		var label: String="Free" if not slot.get("disabled") else "Offline"
+		var menu: Dictionary=slot.get("menu",{})
+		var code: String=meal if mine else menu.get("menuId","house")
+		var stage:=course if mine else int(menu.get("course",1))
+		if cooking or mine or slot.get("offer"):
+			var heat:=_elapsed/SEAR_SCALE_MS if mine else (.28 if cooking else 0.)
+			if cooking:
+				for n in 4:
+					var p:=center+Vector2(-58+n*37,12*sin(n*1.7))*scale_factor
+					_disk(p,(13.+sin(Time.get_ticks_msec()/130.+n)*2)*scale_factor,Color("ed95314b"))
+			var method: String=technique if mine else "grill"
+			if not mine and stage==1 and code in ["special","tasting"]:
+				method=["grill","baste","onion"][clampi(int(slot.get("phase",0)),0,2)]
+			var cut_scale:=minf(scale_factor,(rect.size.y-62.)/166.)
+			draw_grill_food(center,heat,cut_scale,code,stage,method,turn_degrees if mine else 0.)
+			if mine:_guide(center,(rect.size.y-68.)*.5,cut_scale,gold)
+			label="Patty" if code=="house" else "Grilled tomato" if stage==2 else "Steak"
+			if method=="baste":label="Butter baste"
+			if method=="onion":label="Onions"
+			if slot.get("offer"):label="Open "+label.to_lower()
+			if mine and held and (checked or cue):label=_last_check if checked else cue
+			if not mine and slot.get("cue"):label=slot.cue
+		_text(Rect2(rect.position.x+3,rect.end.y-32,rect.size.x-6,27),label,15,gold if mine or slot.get("cue") else GREEN)
+	_box(Rect2(707,8,245,255),Color("fff3db"),25)
+	var style: String=recipe.get("crust","Light sear" if target<1300 else ("Golden crust" if target<1700 else "Deep sear"))
+	var aim: String={"grill":"Match this crust","baste":"Match the glaze","onion":"Match the onions"}[technique]
+	_text(Rect2(709,12,241,39),aim,19,MUTED)
+	_plate(Vector2(830,130),78)
+	var sample_turn: float={"grill":90.,"baste":3.,"onion":180.}[technique]
+	draw_grill_food(Vector2(830,130),target/SEAR_SCALE_MS,.82,meal,course,technique,sample_turn)
+	if technique=="baste":style="Golden butter"
+	if technique=="onion":style="Amber onions"
+	_technique_status(style,held)
+	var sample:=Rect2(711,275,237,60)
+	_box(sample,GREEN if checked else ICE,20,SEA if checked else Color.TRANSPARENT)
+	_text(sample,_last_check if checked else "Check food   ·   F",18,RED if checked and _last_check=="Overdone" else INK)
+	var action:=Rect2(711,347,237,96)
+	_box(action,gold if held else SEA,24,INK if _focus(0) else Color.TRANSPARENT,3)
+	var caption:=action_caption(held)
+	if blocked_label:caption=blocked_label
+	if _done:caption="Submitted"
+	_text(Rect2(712,353,235,45),caption,21,INK if held else PAPER)
+	var note: String=cue if held and cue else ("Drag or use ← →" if held else aim)
+	_text(Rect2(712,395,235,36),note,16,INK if held else GREEN)
 
 # Draw the order and the pan from the same recipe. Grill marks widen with
 # heat so players can compare the crust even when hues are hard to distinguish.
-func _draw_cut(pos: Vector2, heat: float) -> void:
+func _draw_cut(pos: Vector2, heat: float, factor:=Vector2.ONE,plated:=false) -> void:
 	var brown := clampf(heat / .48, 0, 1)
 	var charred := clampf((heat - .48) / .4, 0, 1)
 	var meat := Color("de6960").lerp(Color("e9963b"), brown).lerp(Color("513125"), charred)
-	draw_set_transform(pos, -.46 + _variant * .11)
+	draw_set_transform(pos, -.28 + _variant * .11+cut_rotation,factor)
 	var cut := [-102, 5, -95, -37, -62, -65, -20, -69, 52, -57, 91, -34, 103, -4, 91, 41, 66, 57, 32, 59, -16, 47, -59, 60, -88, 49]
 	_shape(cut, Color("762e21"))
 	_shape([-98, 3, -91, -36, -58, -61, -25, -65, 50, -53, 86, -33, 98, -3, 86, 36, 63, 50, 29, 53, -18, 42, -59, 54, -85, 41], Color("ffcc91").lerp(Color("83452e"), brown * .6 + charred * .4))
@@ -550,6 +936,10 @@ func _draw_cut(pos: Vector2, heat: float) -> void:
 		var x := -65 + i * 25
 		var border := absf(float(i) - 2.5) * 7
 		_line(Vector2(x - 13, -42 + border), Vector2(x + 13, 38 - border), Color(Color("3e2119"), .64 * brown + .36 * charred), 2 + 6 * brown + 8 * charred)
+	if plated or absf(sin(cut_rotation))>.1:
+		for i in 4:
+			var y: float=-27.+i*17.
+			_line(Vector2(-69,y+9),Vector2(68,y-9),Color(Color("3e2119"),.85*brown*(1. if plated else absf(sin(cut_rotation)))),2+5*brown)
 	for i in 26:
 		_disk(Vector2(76 * sin(i * 2.1), 30 * cos(i * 4.4)), 1.8, Color("ffe7b8") if i % 2 else Color("492822"))
 	draw_set_transform(Vector2.ZERO)

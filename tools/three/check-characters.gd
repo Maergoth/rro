@@ -103,7 +103,11 @@ func create(i: int) -> bool:
 	var train=game.career_view.training_view
 	train.role_buttons[DUTIES[i]].pressed.emit()
 	train.preset_buttons[0].pressed.emit()
+	if train.strengths or train.choices or not train.next.disabled:return fail("Path automatically allocated points")
+	for key in train.stat_buttons.keys():train.stat_buttons[key].pressed.emit()
 	train.next.pressed.emit()
+	if not train.save.disabled:return fail("Skill point already spent")
+	train.nodes[train.suggested_skill].pressed.emit()
 	train.save.pressed.emit()
 	if not await wait_for(func():return is_instance_valid(game.car_picker),"commute"):return false
 	var choice=game.car_picker
@@ -124,12 +128,14 @@ func create(i: int) -> bool:
 	var store=game.current_editor.guide.loadout
 	if int(store.shop.wallet.cashCents)!=1000000-spent-debit:return fail("Draft commute cost incorrect")
 	if i==0:
+		store.controls.back.pressed.emit()
 		store.buttons["earring-pair"].pressed.emit()
 		store.current_action.pressed.emit()
 		if not await wait_for(func():return not store.busy,"buy accessory"):return false
 		store.current_action.pressed.emit()
 		if not await wait_for(func():return not store.busy,"wear accessory"):return false
 		if not "earring-pair" in store.state.equipped:return fail("First character failed to equip an accessory")
+		store.back()
 		debit=1000000-store.shop.wallet.cashCents
 	if not await roster_count(maxi(1,i)):return false
 	if i==0 and reply.characters[0].appearance.creator:return fail("Saved before checkout")

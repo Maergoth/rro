@@ -5,6 +5,8 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {foundRestaurant,getFurnitureEffects} from "../dist/server/layout-service.js";
 import {LiveService} from "../dist/server/live-service.js";
+import {restaurantMenu,setMenu} from "../dist/server/menu.js";
+import {forecast,audience} from "../dist/server/menu-demand.js";
 import {schedule} from "../dist/server/operations.js";
 import {operatingResult,supplyPressureFor} from "../dist/server/settlement.js";
 import {activeEvents,adjustedDemand} from "../dist/server/calendar.js";
@@ -40,11 +42,12 @@ function market(t){
   t.after(()=>{live.stop();db.close();});
   const owner=signup(db,registry,{username:"marketcafe",displayName:"Cafe",email:"market@example.invalid",password:"abc123456!"}).account;
   const regionId="us-mid-atlantic";
-  const {id}=foundRestaurant(db,registry,owner,{name:"Market Cafe",regionId,site:69,finance:true});
+  const {id}=foundRestaurant(db,registry,owner,{name:"Market Cafe",regionId,finance:true});
   const region=db.prepare("SELECT * FROM regions WHERE id=?").get(regionId);
   const fx=getFurnitureEffects(db,registry,id);
-  const terms={demand:adjustedDemand(region.demand,activeEvents(registry,today)),costIndex:region.cost_index,
-    supplyPressure:supplyPressureFor(JSON.parse(region.resources_json)),revenueBonus:fx.serviceModifiers.revenue,hours:1};
+  const location=live.listWorld().countries.flatMap(c=>c.regions).find(r=>r.id===regionId).sites.find(s=>s.id===id).location;
+  const terms={demand:adjustedDemand(region.demand,activeEvents(registry,today)),costIndex:location.costIndex,
+    supplyPressure:supplyPressureFor(location.resources),revenueBonus:fx.serviceModifiers.revenue,hours:1};
   const treasury=()=>db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(id).treasury_cents;
   const advance=()=>{
     t.mock.timers.setTime(today+86400000);
@@ -55,13 +58,26 @@ function market(t){
 }
 
 test("unattended opening uses regular service costs and the furnished kitchen's cleaning workload",t=>{
-  const {terms,fx,treasury,advance}=market(t);
+  const {db,id,terms,fx,treasury,advance}=market(t);
+  const plan=forecast(restaurantMenu(db,id),audience(db,id,registry)).plans.find(p=>p.id==="standard");
   const before=treasury(),day=advance();
   assert.equal(day.source,"npc");
   const expected=operatingResult({...terms,quality:80,covers:day.covers});
-  assert.equal(day.revenue,expected.revenue);
-  assert.equal(day.expenses,expected.operatingCost+Math.round(fx.cleaningWorkload*30)+fx.inventory.repairReserveCentsPerShift);
+  const extras=Math.round((plan.check-plan.base)*day.covers/3);
+  assert.ok(extras>0);
+  assert.equal(day.revenue,expected.revenue+extras);
+  assert.equal(day.expenses,expected.operatingCost+Math.round(fx.cleaningWorkload*30)+Math.round(extras*.8));
   assert.equal(treasury(),before+day.revenue-day.expenses-day.passive);
+});
+
+test("an unattended premium menu loses guests who cannot afford the cheapest pairing",t=>{
+  const {db,id,owner,terms,advance}=market(t);
+  const menu=setMenu(db,id,owner.characterId,{mains:["tasting"],drinks:["sunset"],bulk:false,pricing:"premium"});
+  const plan=forecast(menu,audience(db,id,registry)).plans.find(p=>p.id==="premium");
+  const day=advance();
+  assert.ok(day.covers>0 && day.covers<=Math.round(90*plan.reach/100));
+  const base=operatingResult({...terms,covers:day.covers,quality:80});
+  assert.equal(day.revenue,base.revenue+300*day.covers+Math.round(3700*day.covers/3));
 });
 
 test("daily report counts paid service recovery and order supplies once and reconciles the shift ledger",t=>{

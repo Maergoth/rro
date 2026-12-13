@@ -11,7 +11,7 @@ From the repository root run `godot --path artwork/3d res://fitting.tscn`. Appen
 | Source | What to edit |
 | --- | --- |
 | [portraits.py](../tools/three/portraits.py) and [facepaint.py](../tools/three/facepaint.py) | Twenty head sculpts and twenty hairstyles. The nose, brow ridge, lips and jaw form a continuous skin surface. The eyelids, brow hairs, nostrils, lip edges and freckles use UV paint. Keep the silhouette clear at profile. |
-| [wardrobe.py](../tools/three/wardrobe.py) and [index.json](../artwork/3d/wardrobe/index.json) | Generate the rig, separate garments, shared seam vertices, named shape keys and 61 hashed GLBs. The index also lists the default visible collections for Blender. |
+| [wardrobe.py](../tools/three/wardrobe.py) and [index.json](../artwork/3d/wardrobe/index.json) | Generate the rig, separate garments, shared seam vertices, named shape keys and 69 hashed GLBs. The index also lists the default visible collections for Blender. |
 | [appearance.gd](../artwork/3d/appearance.gd) | Swatches, two clothing colors, facial hair, field ranges and the default appearance. Both builds can wear every head and haircut. The skin swatch also drives the neckline, arms, ears and hands. |
 | [wardrobe.gd](../artwork/3d/wardrobe.gd) | The equipment resolver, compatible skin checks, single skeleton, changeable build, head scale and pose application. |
 | [fitting.gd](../artwork/3d/fitting.gd) and [atelier.gd](../artwork/3d/atelier.gd) | The camera, preview controls, per-instance palette and cel shader. The shader uses UV maps embedded inside the head GLBs. |
@@ -40,9 +40,9 @@ The reference run checked 576 equipment changes and 420 face and hair pairs. The
 
 To rebuild the creator, save manual edits separately. Run `blender --background --factory-startup --python-exit-code 1 --python tools/three/wardrobe.py` in a clean checkout. It replaces the GLBs and manifest and writes `release/RRO-Fine-Contour.blend`. Run the checks above and `node tools/three/check.mjs`. Reopen the saved file, verify packed textures and collections, and update the copy under `artwork/source` with the same revision as the GLBs.
 
-### Next client work
+### Character integration
 
-The signup creator, standalone studio and 3D shift now share the modular presenter. Slot choices and dyes persist through SQLite. The rig is a replaceable test fixture. Preserve the painted artwork and stable identifiers. Check [the new gameplay handoff](OPERATIONS.md) before editing. Retarget seating, equipment and station contacts to the eventual production character, and test the exact role kit during turns, interruption, reconnect and late join.
+The signup creator, standalone studio and 3D shift share the modular presenter. Creator choices stay local until completion. Persist completed slot choices and dyes through SQLite. Preserve the painted artwork and stable identifiers when revising the rig. Check [the gameplay handoff](OPERATIONS.md) before editing. Retest seating, equipment contacts, interruption, reconnect and late join.
 
 ## First five minutes
 
@@ -60,21 +60,22 @@ The signup creator, standalone studio and 3D shift now share the modular present
 | --- | ---: | --- |
 | F001–F229 | 458 | Standard and alternate designs for every placeable furniture and equipment definition. Both designs use the same definition, price, footprint and stats. |
 | B001–B047 | 47 | Twelve floors, six wall finishes with solid, regular door, service door, window and arch versions, then five utilities. |
-| I001–I045 | 45 | 31 bone-mounted items and 14 freestanding consumables. Keep the inventory icons in the UI. |
+| I001–I045 | 45 | 31 mounts and 14 freestanding consumables. Six base items belong to the personal shop and 39 belong to the restaurant closet. |
+| I046–I059 | 0 | Seven purple and seven orange editions reuse existing notebook, pen or shoe art. Resolve `artId` before loading a model. |
 | P001–P036 | 36 | World, service, course and event props. P015 represents a course. Individual recipes can reuse that model until they receive their own artwork. |
 | C001–C020 | 20 | Four staff appearances in each of five uniform silhouettes. Six palettes are applied at runtime. |
 | T001 | 1 | Kitchen tongs, a station prop excluded from purchasable inventory. |
-| P037–P076 and V001–V010 | 0 | Activity symbols, skill badges and earlier 2D graphics remain in the image library. |
+| P037–P079 and V001–V010 | 0 | Activity symbols, skill badges, seasonal images and 2D graphics remain in the image library. |
 
-The catalog includes 377 modeled entries in the 427-entry directory, 229 alternate designs and T001. Run `node tools/three/families.mjs` after directory changes. It creates [61 comparison groups](../artwork/3d/families.json), including 30 six-collection furniture families. Future recipes, staff actions and effects need their own production entries.
+The [444-entry directory](../artwork/directory.html) contains 377 base entries with dedicated 3D art, 14 limited editions that reuse art and 53 2D entries. Add 229 alternate furniture designs and T001 to the base models for 607 GLBs. The separate [supplier catalog](../artwork/3d/operations/index.json) has 264 families with six variants each. Run `node tools/three/families.mjs` after directory changes to regenerate [61 comparison groups](../artwork/3d/families.json), including 30 six-collection furniture families.
 
 Use `id` to join the relevant gameplay table. Use `key` for model lookup, for example `F001` and `F001-alt` both resolve to `table-two`. A placed object's unique identifier is separate. Store a validated visual variant with the placement. Missing values on old saves mean `standard`. Derive the art lookup locally. The server should never accept a file path or a cost supplied by the client. Map construction through the surface, wall style and opening type, or utility ID. See [catalog.mjs](../tools/three/catalog.mjs) for the exact ordering.
 
-## Integration order for RRO-501 and RRO-502
+## Game integration
 
 ### 1. Load assets and reproduce the studio camera
 
-- `npm run stage:models` runs in the normal build. [stage.mjs](../tools/three/stage.mjs) verifies catalog hashes and copies 607 catalog GLBs, 61 wardrobe modules and 264 supplier GLBs as `.bin` files to the ignored `apps/client-godot/runtime3d/data` directory. It rewrites the staged index and copies the shared presenter scripts. The export filter includes the data and index. Keep Blender sources, review shots and studio controls outside the PCK.
+- `npm run stage:models` runs in the normal build. [stage.mjs](../tools/three/stage.mjs) verifies catalog hashes and copies 607 catalog GLBs, 69 wardrobe modules and 264 supplier GLBs as `.bin` files to the ignored `apps/client-godot/runtime3d/data` directory. It rewrites the staged index and copies the shared presenter scripts. The export filter includes the data and index. Keep Blender sources, review shots and studio controls outside the PCK.
 - [library.gd](../artwork/3d/library.gd) reads raw buffers using `GLTFDocument` and caches up to 22 templates. The studio keeps `models/.gdignore` to avoid a second import. Test the exported game on a machine without the checkout.
 - Preserve linear vertex colors and the studio's Compatibility renderer conversion for painted materials. Keep floor textures and mipmaps, separate dye materials, metal roughness and emission. Check both light and dark palettes. Share immutable meshes. Apply staff colors through per-instance surface overrides. Load assets on demand, reuse floor meshes and measure frame times before selecting a cache size.
 - Enter a shift with staged assets. [iso_room.gd](../apps/client-godot/scripts/iso_room.gd) reads presences, equipment, layout, walls and incidents from the shift snapshot. Turn with Q and E, middle-drag to pan, scroll to zoom and press Home to reset. Match 45° azimuth and 30° elevation for a 2:1 floor diamond. [site_editor.gd](../apps/client-godot/scripts/site_editor.gd) projects edits onto that same floor plane. Test with `node tools/three/try-restaurant.mjs --test --design --render`. Check that the east and south edges expand along the correct axes after rotating and that furniture and parking use the same occupied space as the server.
@@ -89,11 +90,13 @@ For a top-left grid placement with a positive row axis toward Godot +Z, a rotate
 
 There are **155 seats per design** across 40 dining definitions and eight desks. A desk interaction gives staff one working position without changing advertised dining capacity. Seating targets follow the convention `<key>_Seat01` and the zero-based array `seats[0]`. At full slide the pelvis belongs 0.085 m above the marker, over a 0.410 m seat. Use the catalog's `hipBackMetres` to compensate for the pelvis travel in the clip.
 
+The [server reservation](../apps/server/src/live-service.ts) binds each party to one whole `object_instances.id` through `party_tables`. Use `party.tableObjectId` and `iso_room.placed` to find it. The label can be reused after departure. [Floor visits](../apps/server/src/floor-visits.ts) supply a marker over the footprint and an approach cell beside it. The [live diner presenter](../apps/client-godot/scripts/live_diners.gd) uses the published entrance, collision map and catalog seat offsets for individual NPC positions.
+
 - Give the model and actor a common parent when calling `place_guest`. For other hierarchies convert through global space. `slide` runs from zero at entry to one when seated. The `tag` identifies a moving chair. `park` is the occupied offset, `pull` the extra pullback, and `access` the signed side-entry offset for a fixed bench. Apply these in the seat's rotated basis. Leave the table fixed and restore the chair's neutral transform after departure.
 - Treat `footprint` as the existing snap and pricing contract. It can be smaller than the visible object or swept movement. Include the backrest, knees, booth ends and chair pullback in clearance checks. Reserve an accessible approach cell and test the sweep against walls, neighboring furniture and occupied seats. Reject blocked approaches before starting the clip. For booths, fill the deepest reachable positions first and leave a route out.
-- Make the server own a claim keyed by placement ID and seat index. Check reachability, access and competing claims atomically. Replicate the transition, start tick, occupant and final seat. On late join sample at elapsed server time. Handle interruption, reconnect, timeout, layout edits and release exactly once. Never free a seat just because a camera turns or a mesh unloads.
+- The server admits a party to the smallest reachable, functioning free table with enough seats. A full room turns away visiting groups and leaves NPCs available to another restaurant. An occupied table cannot be sold or moved. Individual chair selection remains a client presentation detail. Reconstruct guest poses from party membership after reconnect.
 
-The seven-second studio loop is a pose reference. In gameplay, walk to entry, face the seat, then start the transition. Hold the seated state until departure is authorized. Sample server time for remote actors. Blend between actions and control walking speed from actual distance traveled.
+The seven-second studio loop is a pose reference. In the live room, test the walk from the street through the entrance, position at the seat, show drinks and plates as service advances, and follow the returning route at departure. An older party without a table must wait for an assignment. Never draw a pin on empty floor.
 
 | Frames at 24 fps | Action |
 | --- | --- |
@@ -106,7 +109,7 @@ The seven-second studio loop is a pose reference. In gameplay, walk to entry, fa
 
 The catalog rigs have 16 bones, including an apron joint, and five sampled actions named `Idle`, `Walk`, `Sit`, `Seated` and `Stand`. See [rig.py](../tools/three/rig.py) for their rest proportions. [motion.gd](../artwork/3d/motion.gd) binds equipment to hand targets and solves the arm links. [work.gd](../artwork/3d/work.gd) defines the station-local targets and timing. Try F133 and press A to cycle prep, plating and garnish. Test F027 for flipping, F034 for washing, F024 for entering an order and F005 for a bell. Check contacts at both extremes of the loop. The procedural station clips run in the studio.
 
-Use one presenter in `main.gd`, `inventory_panel.gd` and the restaurant. The inventory can render the same actor in a portrait SubViewport with a fixed camera and the existing 2D slots. Resolve the authoritative four-slot loadout for the active role. Call `tint` for the two uniform colors and `attach` for wearable entries. Each named part binds through a BoneAttachment3D and the inverse global rest transform. Shoes and gloves can span multiple bones. Track all links per slot and remove them before replacing an item. Consumables have no attachment. Test I003, I017 and I019 together, swap shoes, remove gear and reconnect a second player.
+Resolve the two personal slots for the active role through `inventory-service.ts`. The [house closet](../apps/server/src/closet.ts) tracks one borrowed physical copy separately. Use the [equipment map](ART_INVENTORY.md#base-artwork-and-ownership) for source slots and the edition aliases. Test shoes with a notebook or pen and an appropriate borrowed tool. Verify returning a tool, leaving a shift and reconnecting. Consumables have no permanent attachment. Each wearable binds through `BoneAttachment3D` and the inverse global rest transform. Remove every linked part when replacing shoes or gloves.
 
 ## Verification and delivery
 
@@ -123,7 +126,7 @@ godot --path artwork/3d
 
 The [Node check](../tools/three/check.mjs) runs inside `validate:art`. It reconciles IDs, geometry buffers, hashes, embedded images, footprints, attachment names and actions. The [Godot test](../artwork/3d/validate.gd) loaded 607 models, 835 meshes, 20 rigs, 31 wearable items and T001. All 1,240 seated transforms passed. Maximum foot drift was 0.259 mm. The seven action types passed 106 station and action combinations at 49 samples each. The in-memory shift fixture checked 1,632 screen-to-floor projections, appearance changes, actor removal and the overhead switch. It does not test network replication.
 
-**Before enabling the new view by default**, review all 458 furniture designs from all four sides. Inspect F003, F004, F054, F063, F066, F075 and F215 with several occupants. Try a blocked exit, simultaneous claims, an interrupted departure, opposite camera angles and a late join. Confirm wearables on every uniform and check old saves, upgrade prices, floor effects and condition tints. Repeat tests on two clients and an exported Windows build away from the source tree. Record the commit, export hash, GPU, frame times, screenshots and remaining defects. The transform test cannot detect mesh intersections or prove multiplayer behavior.
+Review all 458 furniture designs from all four sides after projection or scale changes. Inspect F003, F004, F054, F063, F066, F075 and F215 with several occupants. Try a blocked exit, simultaneous claims, an interrupted departure, opposite camera angles and a late join. Confirm wearables, condition tints and old saves. Run `node --test tests/floor-visits.test.mjs` after a server build to check reachable seating, turnover, collision and starter upgrades. Repeat visual tests on two clients and an exported Windows build away from the source tree. Record the commit, export hash, GPU, frame times, screenshots and remaining defects.
 
 ## Rebuild the source art
 

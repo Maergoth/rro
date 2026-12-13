@@ -19,8 +19,6 @@ var selected:=-1
 var base: Panel
 var info: Label
 var spend: Button
-var practice: Button
-var drills
 var busy:=false
 var options: Dictionary={}
 var columns: Dictionary={}
@@ -48,12 +46,6 @@ func setup(parent) -> void:
 			role_id=node.role
 			root_id=node.key
 	render()
-
-func practice_role() -> void:
-	if busy or is_instance_valid(drills):return
-	drills=preload("res://scripts/practice.gd").new()
-	Atlas.place(self,drills,Rect2(0,0,1600,900))
-	drills.setup(ui,role_id)
 
 func choose_role(id: String) -> void:
 	if busy:return
@@ -99,7 +91,6 @@ func render() -> void:
 	base.mouse_filter=Control.MOUSE_FILTER_STOP
 	ui.label(base,Rect2(44,21,476,58),"Skill tree",37,BLUE,900)
 	ui.label(base,Rect2(272,23,887,58),"Every 100 XP in a skill earns 1 point to spend in that tree.",20,MID,660)
-	practice=ui.button(base,Rect2(1169,24,209,53),"Practice",practice_role,GOLD,BLUE,19)
 	ui.button(base,Rect2(1396,24,53,53),"",ui.game.load_bootstrap,PALE,BLUE,16,"close")
 	var roles: Array=ui.data.character.training.roles
 	for i in roles.size():
@@ -114,7 +105,11 @@ func render() -> void:
 	for i in group.size():
 		add_column(group[i],i)
 	var tree: Panel=ui.panel(base,Rect2(37,295,848,476),PALE,32)
-	ui.label(tree,Rect2(29,12,794,49),"Start at the top of either path. Select a skill to see what it does.",19,BLUE,730)
+	var stat: String=current.statId.capitalize()
+	var tip: String="Learn any skill here and %s will help more with this work."%stat
+	if current.perks.any(func(perk):return perk.level>0):
+		tip="You’ve learned a skill here. Extra %s improves your work in this tree."%stat
+	ui.label(tree,Rect2(29,12,794,49),tip,18,BLUE,730)
 	add_paths(tree,current)
 	var details: Panel=ui.panel(base,Rect2(905,295,546,476),NAVY,32)
 	if selected<0:earning_guide(details,current)

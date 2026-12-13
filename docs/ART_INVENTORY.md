@@ -1,20 +1,20 @@
 # Art inventory and binding map
 
-Use the [production list](../planning/SPRITE_LIST.md) to find each furniture or inventory image and the [art specification](SPRITE_SPEC.md) to place it. This companion maps the visual references outside that list. Counts describe **definitions and states**. For delivered files and test evidence, see the [README](../README.md). Proposed art keys below are design references only. Keep them out of save data.
+Start with the [browsable item directory](../artwork/directory.html) for 444 entries and the [model handoff](MODEL_HANDOFF.md) for Blender, Godot and animation. The [sprite list](../planning/SPRITE_LIST.md) and [art specification](SPRITE_SPEC.md) document the 2D reference set. Save gameplay IDs. Resolve model and icon keys from those IDs at display time.
 
 Source filenames refer to the [core pack](../packages/game-data/core/), [server](../apps/server/src/) or [Godot scripts](../apps/client-godot/scripts/). The [manifest](../packages/game-data/manifest.json) selects packs. Section numbers refer to the [game design document](GAME_DESIGN_DOCUMENT.md).
 
 ## 1. Counting rules and current bindings
 
 - `furniture.json` has 16 definitions, `furniture-production.json` adds 210 and [seasonal furniture](../packages/game-data/seasonal/summer-street-fair/furniture.json) adds 3. The 229 objects comprise 40 Dining, 39 Service, 50 Kitchen, 39 Utility, 27 Decor, 20 Storage and 14 Office.
-- The target is 229 overhead images, 1,832 isometric views (229 objects × two styles × four directions) and 45 upright inventory icons, or 2,106 images. Attachments, construction and UI are tracked separately.
-- For each asset ID, resolve `artwork/isometric/<assetId>/<rotation>.png` or `artwork/isometric/<assetId>/alt-<rotation>.png`. Use 0, 90, 180 or 270 for the rotation. Both designs share a footprint and gameplay definition.
-- `restaurant_floor.gd::texture_for` resolves the asset ID then the furniture ID under `res://assets/objects/generated/`. `inventory_panel.gd::make_icon` normalizes periods and slashes in `iconId` to hyphens in `res://assets/items/`. Empty slots use initials. Isometric pictures require a projection-aware renderer.
+- [The 3D catalog](../artwork/3d/models/catalog.json) has 607 GLBs. Its 458 furniture models share 229 gameplay IDs. For a placement, use the definition ID to find the model and its footprint. Use the instance ID for occupancy, fittings, wear and selection.
+- [The supplier index](../artwork/3d/operations/index.json) has 264 families, including 12 personal garage models, 7 fleet models, 13 parking entries and 11 restroom entries. Each GLB offers Patchwork, Service and Signature in Line and Arc styles. The 1,584 variants are indexed separately from the main directory.
+- The 2D set contains 229 overhead furniture images, 1,832 isometric views and 45 base gear icons. Resolve `artwork/isometric/<assetId>/<rotation>.png` or `alt-<rotation>.png` for the four quarter turns. A limited edition inherits its icon and mesh from `artId`.
 - The ten original SVGs in [assets](../apps/client-godot/assets/) include eight furniture fallbacks `objects/{dish-machine,host-stand,plant,prep-table,range,service-station,table-four,table-two}.svg`, a spill `objects/spill.svg` and the brand mark `ui/rro-mark.svg`. `draw_incident` uses circles.
 
 ## 2. Construction and rooms
 
-`construction.json`, `layout-service.ts`, `builder_palette.gd` and `restaurant_floor.gd` define the placement rules. The starting 24 × 16 grid stores 0.5 m cells. Preserve persisted grid units independently of artistic scale. The overhead renderer uses colored cells and lines. These 18 asset IDs exist in data.
+The [server layout](../apps/server/src/layout-service.ts) and [Godot room](../apps/client-godot/scripts/iso_room.gd) use 0.5 m cells. A furnished starter is 24 × 16. Its public door opens north at (2, 0). An east-facing divider at x = 13 spans all rows, with a two-cell service opening at y = 7 and 8. Render the actual `layout.walls`, `layout.entrance` and `layout.collision` so custom builds and expansions stay aligned. The following 18 finishes have stable IDs.
 
 | Finish | ID | Art key | Charge | Visual cue |
 |---|---|---|---|---|
@@ -51,13 +51,13 @@ The [construction manifest](../planning/construction-manifest.json) maps 152 fil
 
 **Utilities.** `power`, `gas`, `water`, `drain`, `ventilation`. Use five distinguishable symbols with labels. Keep utility availability separate from the decorative finish.
 
-**Rooms.** Seed tags are `dining`, `kitchen` and `storage`. Expansion adds `unassigned`. Room labels are open-ended. §9.1 calls for kitchen stations, pass and service, dirty/clean dish sides, host and waiting area, dining sections, storage and walk-in, bathrooms, office, entrances/exits, accessible paths and sanitation zones. Combine floors, signs and fixtures. The catalog has no dedicated bathroom fixtures.
+**Rooms** use `dining`, `kitchen`, `storage` and `unassigned` on expansion. The furnished room has two two-tops, four tables for four including a booth, and two six-seat banquettes. Read `party.tableObjectId` to find the reserved model. Draw the visit marker at its center and route the worker to the free edge in `checkSpots`. A customer without an assigned table gets no table pin. See [floor-visits.ts](../apps/server/src/floor-visits.ts) and [the floor tests](../tests/floor-visits.test.mjs).
 
-**Overlays.** Preserve `operational`, `worn` and `broken` indicators over each collection. A taped Essential counter can be fully repaired. Share artwork for selection, placement, drag and rotation. Render invalid footprints, edge snaps, affordability, repair, resale, expansion and pending confirmation separately.
+**Condition and placement** use `operational` for new objects and `placed` after ordinary service. Worn objects continue to work. Broken or disabled objects supply no usable table or burner. Keep condition separate from cosmetic tier, and show blocked doorways, rotation, occupied footprints and cost before committing.
 
 ## 3. Avatar and equipment attachments
 
-`appearance.json` supplies `classic`, `apron`, `chef-coat`, `manager-jacket`, `utility`. Five silhouettes and six paired palettes give 30 preset combinations before free color selection. `main.gd::show_character` exposes two color pickers and an outfit selector. The preview, live avatar and guest party markers currently use procedural shapes.
+The live [creator](../apps/client-godot/scripts/creator.gd) uses the [Fine Contour wardrobe](../artwork/3d/wardrobe/index.json). Both builds share 20 numbered faces, 20 hair models plus a shaved option, skin swatches, two hair colors and two clothing colors. The final head scale is 150%. The six palettes below belong to the original studio uniform comparison set.
 
 | Palette | Primary | Secondary |
 |---|---|---|
@@ -68,11 +68,11 @@ The [construction manifest](../planning/construction-manifest.json) maps 152 fil
 | `cream` | `#e7ddc5` | `#4d5a4e` |
 | `plum` | `#5e345f` | `#d2a24c` |
 
-The [character manifest](../planning/character-manifest.json) maps four body and hair variants (`person` 0–3) across the five silhouettes. Each of the 20 bases has six precolored uniforms with views `0`, `90`, `180`, `270` and `front`. These 600 images live at `artwork/characters/<outfit>-<person>/<palette>-<view>.png`. Use `front` for a portrait, never as a fifth floor direction. These are still poses. The current color pickers permit additional colors beyond the six renders.
+The [character manifest](../planning/character-manifest.json) maps 600 reference poses in `artwork/characters/<outfit>-<person>/<palette>-<view>.png`. Use `front` for portraits. The live 3D presenter attaches garments and equipment to a shared skeleton.
 
-For future free tinting, keep primary fabric and secondary trim masks off skin, hair, footwear and tools. Align the midpoint between feet across facings. Preserve the chosen silhouette on role changes. Review rest, walking, turning, reaching, carrying, putting away and sitting. These are proposed pose checks. No face or hair catalog exists in the pack.
+Check the same actor at rest, walking, turning, carrying, sitting and standing. Swap a head and garment independently. Confirm hair dyes leave skin untouched and the clothing channels follow each equipped piece. Changing a duty must preserve the character’s chosen build and style.
 
-`roles.json` supplies seven role identities. `role-equipment.json` binds 28 slots, four per role. Guests have a separate visit context.
+`roles.json` supplies seven role identities. Each row lists the four authored slot IDs. `inventory-service.ts` filters personal loadouts to two slots per role. Restaurant loans use a separate reservation. Guests have their own visit context.
 
 | Role | Identity | Branch IDs | Slot IDs |
 |---|---|---|---|
@@ -84,11 +84,11 @@ For future free tinting, keep primary fabric and secondary trim masks off skin, 
 | `cook` | ◒ `#ef7d4d` | `stations`, `mise`, `tempo` | `cook-station`, `cook-precision`, `cook-attire`, `cook-utility` |
 | `host-busser` | ◆ `#a5b66f` | `door`, `room`, `support` | `host-desk`, `host-reset`, `host-attire`, `host-utility` |
 
-### All 31 equippable objects and 14 consumables
+### Base artwork and ownership
 
-Use [I001–045](../planning/SPRITE_LIST.md) for inventory icon paths. For world gear, find `gear` on the matching person and outfit, then select the exact item ID and view. The 20 bases × 31 objects × 5 views produce 3,100 lookups. Of those, 484 explicitly return `occluded: true` and need no draw. The remaining 2,616 visible lookups reuse 734 PNGs in `artwork/characters/gear/`. Uniform color leaves the body silhouette unchanged, so no palette multiplier applies to the gear files.
+[I001–I045](../planning/SPRITE_LIST.md) cover 31 wearable or held models and 14 consumable icons. **Six are regular personal shop items** — I001 and I002 shoes, I008 candy, I013 Pocket Notebook, I016 Balanced Service Pen and I020 mints. The other 39 belong in the restaurant closet. The owner or manager buys stock with house funds. Each employee may borrow one available copy. Returning it or leaving the shift releases it. The `restaurantOnly` flag and [closet service](../apps/server/src/closet.ts) govern availability.
 
-Subtract each layer’s `anchorPx` from the same projected origin before drawing. A fully hidden layer is valid. Never substitute a mirrored view or an inventory icon. The table gives each [authored mount](../tools/art/character.mjs) in local model coordinates. A dash means there is no equippable overlay. The final column describes a possible later interaction pose or single-use cue.
+The table records source rig mounts and slot compatibility. Restaurant tools use their original mount when borrowed. For 2D reference overlays, read the character manifest’s `gear` entry and subtract `anchorPx` from the projected origin. An `occluded` result means no draw. For live gear, match `artId` against the catalog.
 
 | Ref | Item ID | Type | Valid slots | Mount | Future interaction |
 |---|---|---|---|---|---|
@@ -104,7 +104,7 @@ Subtract each layer’s `anchorPx` from the same projected origin before drawing
 | I010 | `owner-leather-ledger` | equipment | `owner-portfolio` | Hand −X | Hand or desktop |
 | I011 | `owner-operations-tablet` | equipment | `owner-tech` | Hand +X | Two hands |
 | I012 | `owner-lease-calculator` | equipment | `owner-accessory` | Chest +X | Hand or desk |
-| I013 | `owner-tasting-notebook` | equipment | `owner-portfolio` | Hand −X | Notebook in hand |
+| I013 | `owner-tasting-notebook` | equipment | `manager-reference`, `owner-portfolio`, `server-order`, `dish-utility`, `chef-reference`, `cook-utility`, `host-utility` | Hand −X | Notebook in hand |
 | I014 | `owner-networking-cards` | consumable | — | — | Card hand-off |
 | I015 | `owner-market-scout-pass` | consumable | — | — | Pass held briefly |
 | I016 | `server-click-pen` | equipment | `server-order` | Chest −X | Hand or pocket |
@@ -138,31 +138,45 @@ Subtract each layer’s `anchorPx` from the same projected origin before drawing
 | I044 | `host-sanitizer-caddy-refill` | consumable | — | — | Refill at caddy |
 | I045 | `host-guest-activity-pack` | consumable | — | — | Guest hand-off pack |
 
-The two footwear choices compete for one slot within each role. Gauntlets compete with shoes in `dish-protective`, and the glove competes with shoes in `cook-attire`. A tray and order pad may coexist, but draw only what the pose can carry. Clear held props on interruption, swap, unequip, disconnect and consumption. `inventory-service.ts` remains authoritative for ownership and slots.
+### Limited editions I046–I059
+
+Resolve each edition through [work-gear.ts](../apps/server/src/work-gear.ts). The purchase ID, price, role effect and monthly cost stay with the edition. Only the icon and mesh use the base ID. The standard off-duty shop carries green and blue items. Purple and orange editions come through qualifying shift offers or limited global stock.
+
+| Role | Purple edition | Orange edition |
+|---|---|---|
+| Manager | I046 Rush Hour Journal | I047 Lucky Laces |
+| Owner | I048 Carbon Copy Notebook | I049 Founder’s Oxfords |
+| Server | I050 Regular’s Lucky Pen | I051 Orbit Shoes |
+| Dishwasher | I052 High Tide Journal | I053 Turbine Shoes |
+| Chef | I054 Sampler’s Notebook | I055 Lucky Penny Loafers |
+| Cook | I056 Line Cook’s Sketchbook | I057 Hot Streak Sneakers |
+| Host / Busser | I058 Gilt Pocket Journal | I059 Cloudstep Shoes |
+
+I050 uses I016. The six other purple editions use I013. All seven orange editions use I002. Clear held props on return, interruption, swap or disconnect. Purchases and monthly upkeep are separate from action scoring.
 
 ## 4. World, styles and season
 
-`world.json` supplies coordinates and flags to `world_globe.gd`. The live globe uses geometric land, ocean, latitude lines and markers with idle, hover and selection states. `main.gd` builds region lists. §§4 and 20 call for visible logistics, supply vehicles, sanitation infrastructure, concepts and temporary markets. Use movable transparent markers.
+The world globe leads to 13 district maps. [Neighborhood](../apps/client-godot/scripts/neighborhood.gd) draws a marker for each occupied site or available listing. Use `market.cells`, `sites` and the selected cell’s coordinates for previews. `capacity` is the total number of addresses. Weekly availability can be smaller.
 
-| Country ID | Country | Region ID | Region | Licenses | Seed houses |
+| Country ID | Country | Region ID | Region | Addresses | Seed houses |
 |---|---|---|---|---|---|
-| `us` | United States | `us-mid-atlantic` | Mid-Atlantic | 12 | 4 |
-| `us` | United States | `us-pacific-northwest` | Pacific Northwest | 8 | 2 |
-| `us` | United States | `us-gulf-coast` | Gulf Coast | 9 | 2 |
-| `ca` | Canada | `ca-great-lakes` | Great Lakes | 8 | 2 |
-| `ca` | Canada | `ca-british-columbia` | British Columbia | 7 | 1 |
-| `mx` | Mexico | `mx-central` | Central Highlands | 9 | 2 |
-| `mx` | Mexico | `mx-yucatan` | Yucatán Coast | 7 | 1 |
-| `gb` | United Kingdom | `gb-london` | Greater London | 11 | 2 |
-| `gb` | United Kingdom | `gb-northwest` | North West | 8 | 1 |
-| `fr` | France | `fr-idf` | Île-de-France | 10 | 2 |
-| `fr` | France | `fr-provence` | Provence | 8 | 1 |
-| `jp` | Japan | `jp-kanto` | Kantō | 10 | 2 |
-| `jp` | Japan | `jp-kansai` | Kansai | 8 | 1 |
+| `us` | United States | `us-mid-atlantic` | Mid-Atlantic | 70 | 14 |
+| `us` | United States | `us-pacific-northwest` | Pacific Northwest | 50 | 10 |
+| `us` | United States | `us-gulf-coast` | Gulf Coast | 45 | 9 |
+| `ca` | Canada | `ca-great-lakes` | Great Lakes | 40 | 8 |
+| `ca` | Canada | `ca-british-columbia` | British Columbia | 35 | 7 |
+| `mx` | Mexico | `mx-central` | Central Highlands | 60 | 12 |
+| `mx` | Mexico | `mx-yucatan` | Yucatán Coast | 40 | 8 |
+| `gb` | United Kingdom | `gb-london` | Greater London | 70 | 14 |
+| `gb` | United Kingdom | `gb-northwest` | North West | 35 | 7 |
+| `fr` | France | `fr-idf` | Île-de-France | 60 | 12 |
+| `fr` | France | `fr-provence` | Provence | 40 | 8 |
+| `jp` | Japan | `jp-kanto` | Kantō | 70 | 14 |
+| `jp` | Japan | `jp-kansai` | Kansai | 35 | 7 |
 
 ### Seed restaurants
 
-The [world data](../packages/game-data/core/world.json) assigns 130 NPC restaurants to 650 addresses in 13 regions. The current district view draws shared building symbols. Five proposed exterior markers use `map-{heritage,modern,diner,natural,industrial}`. Bind each name, style and concept by restaurant ID.
+The [world data](../packages/game-data/core/world.json) assigns 130 NPC restaurants to 650 addresses across 13 regions. Bind each name, style and concept by restaurant ID. Read live staff, open shifts and nearby opponents from current world data.
 
 | Region | House ID | Name | Concept | Style |
 |---|---|---|---|---|
@@ -305,11 +319,11 @@ The [world data](../packages/game-data/core/world.json) assigns 130 NPC restaura
 
 ## 5. Service, food and incidents
 
-`live-service.ts::PARTY_CHAIN` has 12 linked activities. The order is arrival dialogue, greeting, beverage discovery, menu interview, seat order, heat control, plate inspection, delivery by seat, two-bite check, dessert/check read, split payment and reset. Current party states include `waiting`, `ordering`, `dining` and `departed`. A rivalry request can set `custom-request` as a phase.
+[The live service chain](../apps/server/src/live-service.ts) starts with arrival, greeting and drinks. Take the order, prepare the ingredients, cook, plate and deliver. Multi-course orders repeat prep through delivery for the next course. Then check back, handle dessert or another request, settle the bill and reset the table. See [Activities](ACTIVITIES.md) for paid training, extra orders and handoff rules.
 
 Guest occasions are quick meal, business dinner, birthday, date night and regular visit. Traits are patient, menu-curious, time-sensitive, quiet and high-touch. Represent party size, table, patience, satisfaction and service status independently of the character. Use visible interaction cues alongside dialogue.
 
-The following are proposed reusable art keys for §§8–12 and 20. No recipe, supplier lot, ingredient, vehicle, container or per-dish asset registry is present. Do not infer a dish count from restaurant names.
+Use [menu.ts](../apps/server/src/menu.ts) for meal components and drink recipes and [service-pass.ts](../apps/server/src/service-pass.ts) for prepared plates. The visual states below are an art checklist. Some states remain planned.
 
 | Proposed key or family | Visual states and gameplay meaning |
 |---|---|
@@ -326,19 +340,19 @@ The following are proposed reusable art keys for §§8–12 and 20. No recipe, s
 | `service-work-pin` | Available, claimed, handed off, late, done. Communicate action range and readiness separately. |
 | `incident-spill` | Live incident type spill. Show location, hazard, containment and recovery without hiding objects. |
 
-§12 also names contamination, temperature, damage, chemical setup, handwashing, tool separation, sanitation grades, waste, pests, inspector load, water events, allergies, fire, harassment, accessibility and injury. These are scenario concepts. Use a shared severity indicator plus explicit text, avoiding reliance on red alone. Only a spill currently has its own positioned incident creation path.
+The live [floor event layer](../apps/client-godot/scripts/floor_events.gd) displays triggered work, including spills, dish backlog and waste. Use text and recognizable props to distinguish jobs, even without color. Broader inspection, contamination, injury and sanitation events remain design concepts.
 
 ## 6. UI, work and progression
 
-`main.gd` owns login, region selection, home, work search, region restaurants, shift, guest panel, shift summary, restaurant management, founding, inventory, character and skills. `task_panel.gd` owns the work queue and actions. `builder_palette.gd` owns floor, wall and furniture catalogs. `inventory_panel.gd` owns the role shop and loadout. Keep labels and prices in UI controls. §§20–21 call for dark teal surfaces, tomato actions, mustard emphasis, warm paper, legible type, accessible focus cues, non-color feedback and reduced motion.
+`main.gd` routes career screens. `task_panel.gd` manages work selection, `activity_round.gd` opens a chosen station, `builder_palette.gd` supplies construction catalogs and `work_gear.gd` formats equipment cards. Keep labels, quantities, prices, keyboard focus and selection feedback legible at all supported display scales.
 
 `rivalry.ts` defines five guest requests `special-request`, `allergy-declaration`, `split-check`, `impatient-pace`, `tasting-menu`. The five dimensions are `timing-window`, `precision`, `memory-order`, `coordination-handoff`, `interruptions`. The three intensities are `light`, `focused`, `expert`. Give the target, cost, counterplay and result their own readable state.
 
 ### Activity map
 
-`activities.json` defines 89 activities. Their 267 phases share 12 animated panel patterns in `minigame_stage.gd` across lanes `now`, `next`, `prevent`, `admin`. The table preserves complete IDs. The current controlled and risky actions are separate buttons.
+The live [activity reference](ACTIVITIES.md) maps 89 activity IDs to 17 games. See [activity_round.gd](../apps/client-godot/scripts/activity_round.gd) for station routing. Wash and spill use continuous strokes. Rack and trash use three drag targets. Maintenance requires fitting and turning a part. Plating and traying use components from the order. The table below retains the original 12 design categories for source-art lookup.
 
-| Panel | Live drawing | Count | Activity IDs |
+| Source category | Prototype drawing | Count | Activity IDs |
 |---|---|---|---|
 | `dialogue` | Three connected conversation steps | 10 | `manager-guest-recovery`, `manager-coaching-intervention`, `owner-vendor-negotiation`, `owner-community-hosting`, `server-contextual-greeting`, `server-beverage-discovery`, `server-menu-interview`, `server-recovery-conversation`, `chef-kitchen-coaching`, `host-busser-arrival-dialogue` |
 | `orchestration` | Five queue bars | 9 | `manager-operations-board`, `manager-seating-throttle`, `manager-incident-command`, `server-course-conductor`, `dishwasher-pit-priority`, `chef-ticket-rail`, `chef-refire-recovery`, `cook-mise-plan`, `host-busser-seating-graph` |
@@ -353,7 +367,7 @@ The following are proposed reusable art keys for §§8–12 and 20. No recipe, s
 | `process` | Gauge and needle | 9 | `dishwasher-machine-setup`, `dishwasher-cycle-cadence`, `dishwasher-preventative-maintenance`, `chef-pickup-orchestration`, `cook-heat-control`, `cook-allergy-lane`, `cook-pickup-sync`, `host-busser-reset-sequence`, `host-busser-spill-containment` |
 | `construction` | Clearance grid | 4 | `owner-menu-engineering`, `owner-site-expansion`, `cook-station-setup`, `host-busser-table-combine` |
 
-`task-modes.json` describes ten prototype modes. §8 and [role design](ROLE_GAMEPLAY_OPEN_SHIFTS.md) expand these into workstation concepts. Keep those entries distinct from the 12 current grammar functions.
+`task-modes.json` describes ten prototype modes. Use [role design](ROLE_GAMEPLAY_OPEN_SHIFTS.md) to trace their original workstation concepts.
 
 | Mode ID | Renderer | GDD workstation |
 |---|---|---|
@@ -382,7 +396,7 @@ The following are proposed reusable art keys for §§8–12 and 20. No recipe, s
 
 ### All progression nodes
 
-`attributes.json` defines `composure`, `coordination`, `palate`, `stamina`, `memory`, `empathy`, `organization`, `mechanical`. `content.ts` expands `role-progression.json` in place of the short role samples. Render 4 fundamentals and 3 branches of 8 per role. The resulting 196 nodes can share a locked, available and learned treatment plus prerequisite connectors. The six sample skills on each `roles.json` entry add no extra nodes.
+The five shared stats are stamina, intellect, dexterity, charisma and luck. Each role has a fundamentals path and three named branches. The 196 passive skills below plus 14 active abilities make 210 specializations across 28 paths. `skillWeb` provides prerequisites, ranks and linked stats. Label action progress **XP** and spendable currency **skill points**.
 
 | Role | Track | Skill IDs |
 |---|---|---|

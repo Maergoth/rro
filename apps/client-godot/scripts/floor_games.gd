@@ -150,43 +150,48 @@ func order() -> void:
 
 func order_from_menu(recipe: Dictionary) -> void:
 	const Art=preload("res://scripts/menu_editor.gd")
-	var drinks:=round_id==2
-	var sides:=round_id==1
-	var desired:=int(recipe.drinkIndex if drinks else recipe.mainIndex)
-	var names: Array=["House plate","Chef’s special","Tasting menu"]
-	var clues: Array=["Steak","Steak strips","Steak trio"]
-	var art_ids: Array=["house","special","tasting"]
-	instruction="Match the guest’s cut and side to the main on their order."
-	var request: String="I’d like the "+str(recipe.cut).to_lower()+" with "+recipe.side+"."
-	var part:="MAIN"
+	var part: String=recipe.get("orderPart",["main","side","drink"][round_id])
+	var drinks:=part=="drink"
+	var sides:=part=="side"
+	var names: Array=recipe.get("options",[])
+	var art_ids: Array=recipe.get("optionIds",[])
+	# Old stored orders from before per-ticket menu options.
+	if names.is_empty():
+		names=["Orange fizz","Berry cooler","Lime soda","Plain soda","Sunset cocktail"] if drinks else ["Tomato","Herb butter","Caramelized onion"] if sides else ["House burger","Butter-basted steak","Onion steak duo"]
+		art_ids=["orange","berry","lime","soda","sunset"] if drinks else ["house","special","tasting"]
+	var request: String="I’d like the "+str(recipe.cut).to_lower()+" with "+str(recipe.side).to_lower()+"."
+	instruction="Match the guest’s main and side to the menu."
 	if sides:
-		names=["Caprese","Red relish","Olive salad"]
-		clues=["Tomato and cheese","Onion and tomato","Olives and basil"]
-		part="SIDE"
-		request="Which side goes with the "+recipe.name+"?"
-		instruction="Match the side on the ticket to its ingredients."
+		request="Which side comes with the "+str(recipe.name).to_lower()+"?"
+		instruction="Confirm the side for the guest’s main."
 	elif drinks:
-		names=["Orange fizz","Berry cooler","Lime soda"]
-		clues=["320 ml","240 ml","390 ml"]
-		art_ids=["orange","berry","lime"]
-		part="DRINK"
-		request="I’ll have a "+recipe.drink+" with that."
-		instruction="Confirm the drink that goes on this ticket."
-	banner("guest","GUEST ORDER    /    "+part,"“"+request+"”")
-	for i in 3:
-		var j:=posmod(desired+offset(i)*(1+spin%2),3)
-		var tile:=station(i,names[j],clues[j],PALE)
+		request="Could I have a "+str(recipe.drink).to_lower()+", please?"
+		instruction="Take the drink order so the bar can start mixing."
+	banner("guest","GUEST ORDER    /    "+part.to_upper(),"“"+request+"”")
+	var count:=names.size()
+	var width:=minf(302.,(936.-(count-1)*12.)/count)
+	var span:=width+12.
+	for i in count:
+		var id: String=art_ids[i]
+		var center:=480.+(i-.5*(count-1))*span
+		var tile:=choice(i,Rect2(center-width*.5,140,width,286),PALE)
+		var title:=label(tile,Rect2(8,181,width-16,56),names[i],19 if count>3 else 22)
+		title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		var clue: String={"house":"Tomato","special":"Herb butter","tasting":"Caramelized onion"}.get(id,"")
+		if drinks:clue={"orange":"Citrus","berry":"Berries","lime":"Lime","soda":"Sparkling","sunset":"Cocktail"}.get(id,"")
+		if sides:clue={"house":"House burger","special":"Butter-basted steak","tasting":"Onion steak duo"}.get(id,"")
+		label(tile,Rect2(5,238,width-10,32),clue,16,MID,640)
 		var art
 		if drinks:
 			art=Art.Glass.new()
-			art.drink=art_ids[j]
-			UI.place(tile,art,Rect2(83,28,80,80))
+			art.drink=id
+			UI.place(tile,art,Rect2(width*.5-68,27,80,80))
 			art.scale=Vector2(1.7,1.7)
 		else:
 			art=Art.Plate.new()
-			art.dish=art_ids[j]
+			art.dish=id
 			art.side_only=sides
-			UI.place(tile,art,Rect2(72,20,100,100))
+			UI.place(tile,art,Rect2(width*.5-78,20,100,100))
 			art.scale=Vector2(1.57,1.57)
 		art.mouse_filter=Control.MOUSE_FILTER_IGNORE
 

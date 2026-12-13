@@ -16,13 +16,26 @@ function burnLevel(challenge:Challenge) {
 }
 
 export function panScale(challenge:Challenge) {
+  // Burgers allow a long flip window. Butter and onion need quick work.
+  // Premium tickets also cap the rate by their step deadline.
+  const recipe=challenge.recipe;
+  const rate=recipe?.action==="baste" || recipe?.action==="onion"?2:
+    recipe?.course===2?4:recipe?.id==="tasting"?5:recipe?.id==="special"?6:NORMAL_SCALE;
   return challenge.timeLimitMs
-    ? Math.min(NORMAL_SCALE, challenge.timeLimitMs / burnLevel(challenge))
-    : NORMAL_SCALE;
+    ? Math.min(rate, challenge.timeLimitMs / burnLevel(challenge))
+    : rate;
 }
 
 export function panHeat(challenge:Challenge, started:number, now:number) {
   return Math.max(0, Math.min(5000, Math.floor((now-started)/panScale(challenge))));
+}
+
+// Distance turned by the cook. Either quarter-turn produces the same marks.
+export function panRotation(value:unknown) {
+  if(value===undefined)return 0;
+  if(!Number.isInteger(value)||Number(value)<0||Number(value)>180)
+    throw new ApiError(400,"Rotate the cut between 0 and 180 degrees.");
+  return Number(value);
 }
 
 // Deadlines start at claim. Waiting to put food on the stove never extends
@@ -62,10 +75,10 @@ export function startPan(db:Database, registry:ContentRegistry, shift:string, wo
 export function leavePan(db:Database, shift:string, worker:string, payload:Record<string,unknown>) {
   const taskId = String(payload.taskId??"");
   if (!Number.isInteger(payload.phase) || !db.prepare(`UPDATE service_tasks
-    SET context_json=json_set(context_json,'$.panAttended',json('false'))
+    SET context_json=json_set(context_json,'$.panAttended',json('false'),'$.panRotation',?)
     WHERE id=? AND service_shift_id=? AND state='claimed' AND claimed_by_character_id=?
       AND phase_index=? AND json_extract(context_json,'$.panAt') IS NOT NULL`)
-    .run(taskId,shift,worker,Number(payload.phase)).changes)
+    .run(panRotation(payload.rotation),taskId,shift,worker,Number(payload.phase)).changes)
     throw new ApiError(409,"That pan is no longer cooking.");
   return {taskId,panActive:true,panAway:true};
 }

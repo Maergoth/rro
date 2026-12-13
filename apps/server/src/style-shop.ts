@@ -4,7 +4,7 @@ import {requireStartingCar} from "./starting-car.js";
 import {itemMonthlyCents} from "./ratings.js";
 import {ApiError, type Database} from "./types.js";
 
-type Purchase = {id:string, label:string, priceCents:number,
+type Purchase = {id:string, label:string, priceCents:number, rating?:{stat:string,value:number},
   effect:string, applies:"party"|"controlled"|"house"|"controlled-party"|"risk"|"controlled-house", bonus:number};
 type Clothing = Purchase & {kind:"clothes", field:"top"|"legs"|"shoes", value:number};
 type Accessory = Purchase & {kind:"accessory", slot:string, w:number, h:number};
@@ -12,15 +12,27 @@ const columns=4, rows=3;
 
 const clothes:Clothing[] = [
   {id:"top-1", kind:"clothes", field:"top", value:1, label:"Casual overshirt", priceCents:9500,
-    applies:"controlled", bonus:1, effect:"+1 score per controlled action"},
-  {id:"top-2", kind:"clothes", field:"top", value:2, label:"Denim shirt", priceCents:6500,
-    applies:"risk", bonus:1, effect:"+1 score per risky action"},
+    applies:"controlled", bonus:1, effect:"Helps with careful work"},
+  {id:"top-2", kind:"clothes", field:"top", value:2, label:"Spill-resistant denim", priceCents:6500, rating:{stat:"charisma",value:8},
+    applies:"risk", bonus:1, effect:"+8 Charisma rating · Low upkeep"},
   {id:"legs-1", kind:"clothes", field:"legs", value:1, label:"Chinos", priceCents:5000,
-    applies:"party", bonus:1, effect:"+1 score per guest task phase"},
+    applies:"party", bonus:1, effect:"Helps you serve guests"},
   {id:"shoes-1", kind:"clothes", field:"shoes", value:1, label:"Court shoes", priceCents:7500,
-    applies:"house", bonus:1, effect:"+1 score per house task phase"},
+    applies:"house", bonus:1, effect:"Helps with work around the house"},
 ];
 const accessories:Accessory[] = [
+  {id:"cologne",kind:"accessory",slot:"scent",label:"Bergamot cologne",priceCents:6200,w:1,h:2,
+    applies:"party",bonus:1,rating:{stat:"charisma",value:12},effect:"+12 Charisma rating · Guest service"},
+  {id:"socks",kind:"accessory",slot:"socks",label:"Cushioned socks",priceCents:1400,w:1,h:1,
+    applies:"house",bonus:0,rating:{stat:"stamina",value:8},effect:"+8 Stamina rating"},
+  {id:"compression-socks",kind:"accessory",slot:"socks",label:"Marathon socks",priceCents:3100,w:1,h:1,
+    applies:"house",bonus:0,rating:{stat:"stamina",value:13},effect:"+13 Stamina rating"},
+  {id:"charm",kind:"accessory",slot:"bracelet",label:"Clover bracelet",priceCents:4700,w:2,h:1,
+    applies:"house",bonus:0,rating:{stat:"luck",value:12},effect:"+12 Luck rating"},
+  {id:"hand-cream",kind:"accessory",slot:"cream",label:"Grip balm",priceCents:2600,w:1,h:1,
+    applies:"house",bonus:0,rating:{stat:"dexterity",value:8},effect:"+8 Dexterity rating"},
+  {id:"puzzle-book",kind:"accessory",slot:"book",label:"Pocket crosswords",priceCents:2200,w:1,h:2,
+    applies:"house",bonus:0,rating:{stat:"intellect",value:10},effect:"+10 Intellect rating"},
   {id:"earring-single", kind:"accessory", slot:"ears", label:"Single earring", priceCents:1800, w:1, h:1,
     applies:"party", bonus:1, effect:"+1 score per guest task phase"},
   {id:"earring-pair", kind:"accessory", slot:"ears", label:"Earring pair", priceCents:3800, w:2, h:1,
@@ -36,7 +48,7 @@ const accessories:Accessory[] = [
   {id:"timer", kind:"accessory", slot:"timer", label:"Timer", priceCents:5400, w:2, h:1,
     applies:"controlled-house", bonus:2, effect:"+2 on controlled house actions"},
 ];
-export const styleCatalog = [...clothes, ...accessories].map(item=>({...item,monthlyCents:itemMonthlyCents(item.priceCents)}));
+export const styleCatalog = [...clothes, ...accessories].map(item=>({...item,monthlyCents:item.id==="top-2"?Math.round(itemMonthlyCents(item.priceCents)/2):itemMonthlyCents(item.priceCents)}));
 const byId=new Map(styleCatalog.map(item=>[item.id,item]));
 
 // Run once for pre-shop worlds. Previously selected styles remain available after
@@ -166,6 +178,21 @@ export function changeStyle(db:Database,id:string,body:Record<string,unknown>):v
   look[item.field]=action==="equip"?item.value:0;
   const patch=creatorPatch(look);
   db.prepare("UPDATE characters SET creator_json=?,hair_style=?,skin_tone=? WHERE id=?").run(patch.record,patch.hairStyle,patch.skinTone,id);
+}
+
+// Ratings join ordinary equipment before weighting. Stored items stay inert.
+export function styleRatings(db:Database,id:string){
+  const result:Record<string,number>={};
+  const rows=db.prepare(`SELECT i.item_id,i.slot,c.creator_json FROM style_items i
+    JOIN characters c ON c.id=i.character_id WHERE i.character_id=?`).all(id);
+  const look=rows[0]?.creator_json ? JSON.parse(String(rows[0].creator_json)) : {};
+  for(const row of rows){
+    const item=byId.get(String(row.item_id));
+    if(!item?.rating || (item.kind==="clothes" ? look[item.field]!==item.value : row.slot!==item.slot))continue;
+    const {stat,value}=item.rating;
+    result[stat]=(result[stat]??0)+value;
+  }
+  return result;
 }
 
 export function accessoryScore(db:Database,id:string,party:boolean,controlled:boolean):number {

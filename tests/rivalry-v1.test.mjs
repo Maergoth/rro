@@ -1,3 +1,4 @@
+import { visualAnswer } from "./visual-inputs.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -396,9 +397,9 @@ test("a rival pays for a timed request, staff win a cash bonus and one ordinary 
     for (let phase = 0; phase < 3; phase += 1) {
       const current = live.snapshot(shift.id).tasks.find((task) => task.id === targetTask.id);
       assert.ok(current);
-      const { sequence, target, timeLimitMs } = current.challenge;
+      const { timeLimitMs } = current.challenge;
       assert.equal(timeLimitMs, 7000);
-      const inputs = sequence.length ? sequence : [target];
+      const inputs = visualAnswer(current.challenge);
       finalResult = live.handleCommand(staff, { id: `staff-action-${phase}`, type: "task.action", shiftId: shift.id,
         payload: { taskId: targetTask.id, action: current.phase.actions[0], phase, inputs } });
       assert.equal(finalResult.rivalry.scorePenalty, 0);

@@ -154,7 +154,7 @@ func add_card(entry: Dictionary) -> void:
 	var suffix: String=" / tile" if entry.tool=="floor" else " / edge" if entry.category=="Walls" else ""
 	var upkeep: int=scores.get("upkeepCents",item.get("upkeepCents",0))
 	var detail: String=("From " if patio else "")+site.cash(price)+suffix
-	if upkeep>0:detail+="    ·    "+site.cash(upkeep)+" / shift"
+	if upkeep>0:detail+="    ·    "+site.cash(upkeep)+" / month"
 	var tile:=UI.button(cards,Rect2(),"",entry.callback)
 	tiles[entry.tool+"/"+entry.id]=tile
 	tile.set_meta("price",price)

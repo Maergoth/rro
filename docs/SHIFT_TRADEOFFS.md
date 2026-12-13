@@ -11,6 +11,8 @@ A short-staffed café has $500 to refit the twelve cells in front of its hot lin
 - Live movement is 2 cells per second with swept checks every 0.2 cells or less. The server currently schedules a four-hour shift. Compare real 60-minute periods, independent of the 4× in-game clock.
 - [Role equipment](../packages/game-data/core/role-equipment.json) defines 31 tools and 14 consumables. [Inventory service](../apps/server/src/inventory-service.ts) checks ownership, purchases, slots and uses. It records consumable effects. These effects and the new fatigue model have no current live scoring path.
 
+- The [live menu](CAREER.md#choose-which-order-to-save) controls workload. For floor tests hold prices, rating, regional demand and seats constant. Compare a burger and plain soda (one pour and one grill step) with the onion steak duo and Sunset cocktail (three pours, three heat steps, then a grilled tomato course). Record attempts and accepted parties separately. Premium adds $3 to the check and can turn away guests before they enter. The order weights depend on budget and available pairs.
+
 ## Material cards
 
 Prices are current dollars per cell or edge. **Walk** changes employee speed. **Moving** and **Standing** change fatigue gained in that state. **Flow** changes guest route speed. All four columns use percentage points. Positive effort and positive noise are drawbacks. **Wet** is an extra speed penalty in percentage points while the cell is wet. **Wear** is points per real hour at reference traffic. S and A are sanitation and ambience ratings from the floor pack. Wall entries are proposed offsets. Compare tradeoffs at the positions where the staff and guests actually spend time.
@@ -75,7 +77,7 @@ Fnext = clamp(F + activeMinutes × rate × factor − 4 × breakMinutes, 0, 100)
 fatiguePenalty = clamp(ceil((F − 45) / 10), 0, 5)
 ```
 
-Use personal gear comfort here. Restaurant furniture comfort already affects guests. Only stamina affects the new effort factor. Preserve the original role-weighted contribution from composure, coordination, palate, stamina, memory, empathy, organization and mechanical sense. Keep role proficiency and unlocked skills separate from temporary fatigue.
+Use personal gear comfort here. Restaurant furniture comfort already affects guests. The `stamina` field belongs to this disabled experiment. Leave it at its fixture value of 55. The playable game uses Stamina, Intellect, Dexterity, Charisma and Luck to rate work across all seven duties. Enabling fatigue would require a separate balance pass.
 
 ### 3. Conversation, cleaning and reviews
 
@@ -108,7 +110,7 @@ Read an active item only from server-owned role slots. Use one matched positive 
 |---|---|---|
 | `manager-operations` | Service Grid Clipboard ($18) · `manager-operations-board` · `taskPlanning` +4 | Single-Ear Floor Radio ($89) · `manager-incident-command` · `incidentResponse` +4 |
 | `manager-reference` | Floor Plan Folio ($46) · `manager-seating-throttle` · `seatingForecast` +5 | Service Recovery Cards ($54) · `manager-guest-recovery` · `guestDeescalation` +4 |
-| `owner-portfolio` | House Leather Ledger ($39) · `owner-cash-runway` · `cashflowVisibility` +5 | Concept Tasting Notebook ($62) · `owner-menu-engineering` · `menuInsight` +5 |
+| `owner-portfolio` | House Leather Ledger ($39) · `owner-cash-runway` · `cashflowVisibility` +5 | Pocket Notebook ($62) · `owner-menu-engineering` · `menuInsight` +5 |
 | `server-order` | Balanced Service Pen ($9) · `server-seat-order` · `orderEntrySpeed` +4 | Waterproof Order Pad ($38) · `server-allergy-confirmation` · `orderAccuracy` +7 |
 | `server-carry` | Double-Hinge Waiter's Corkscrew ($44) · `server-beverage-discovery` · `bottleService` +8 | High-Grip Cork Tray ($68) · `server-tray-route` · `carryControl` +6 |
 | `dish-wash` | Focused Pre-Rinse Nozzle ($76) · `dishwasher-soil-treatment` · `soilRemoval` +8 | Silicone Rack Hook ($24) · `dishwasher-rack-geometry` · `rackRecovery` +6 |
@@ -146,7 +148,7 @@ Use one final score clamp. `existingRawPhaseScore` is the current 87 controlled 
 
 ## Decisions worth testing
 
-1. **Standing all hour.** At stamina 55 with no gear or nearby wall, the 12-cell concrete strip costs $144 and gives `60 × 0.78 × 1.16 = 54.29` fatigue. Quarry costs $264 and gives 51.95. Rubber costs $432 and gives 37.44. Concrete and quarry each cost one late-hour score point at that mark. Rubber costs none. A five-minute relieved break instead of standing the final five minutes on concrete yields 29.76. Someone must cover the line.
+1. **Standing all hour.** With the test fixture at its baseline and no gear or nearby wall, the 12-cell concrete strip costs $144 and gives `60 × 0.78 × 1.16 = 54.29` fatigue. Quarry costs $264 and gives 51.95. Rubber costs $432 and gives 37.44. Concrete and quarry each cost one late-hour score point at that mark. Rubber costs none. A five-minute relieved break instead of standing the final five minutes on concrete yields 29.76. Someone must cover the line.
 2. **A wet delivery route.** Twenty terrazzo cells cost $1,440. With $35 economy shoes the wet speed modifier is `4 + 1 − (9 − 6) = +2%`. With $128 compression shoes it is `4 + 3 − 9 = −2%`. The same dry route flips to +5% and +7%. Compression also reduces effort by nine points while economy shoes add two. Compare $360 vinyl and $440 quarry on the same route. The owner and runner spend from different accounts.
 3. **A quieter booth or a clearer aisle.** Four oak panels cost $460 versus $580 for glass or $140 for plaster. Beside fresh walnut, one adjacent oak wall gives noise −11, capped ambience +8, sanitation −5 and flow +1%. Glass gives noise −3, ambience +8, sanitation −5 and flow +7%. Oak earns the full +0.20 ambience review adjustment. Glass earns +0.15. Both require 110 work units per reset.
 4. **A small dining room.** A $778 Essential Family Four-Top seats four with cleanability 10 and ambience 2. The $1,058 Reclaimed equivalent has four seats, cleanability 2 and ambience 10. The $1,566 Precision variant actually seats five with cleanability 6 and ambience 4. Use `stats.seats`, even when the product name says four. Existing per-shift upkeep is $3.36, $4.68 and $6.83 respectively. Put a $490 Essential divider between a noisy section and a table for up to four points of relief. It consumes two cells and may lengthen the runner’s route.

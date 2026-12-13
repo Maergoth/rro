@@ -15,7 +15,7 @@ import { train, training } from "../dist/server/training.js";
 
 const reg = loadContent();
 const credentials = { username:"starter_ranks", email:"ranks@example.invalid", displayName:"River", password:"Training123!" };
-const draft = (...skills) => ({starter:true, points:1, strengths:["memory","memory","coordination","empathy","stamina"], skills});
+const draft = (...skills) => ({starter:true, points:1, strengths:["intellect","intellect","dexterity","charisma","stamina"], skills});
 const pour = "server-timing-1";
 const drinks = "server/timing";
 const points = (db,id) => db.prepare("SELECT skill_points FROM characters WHERE id=?").get(id).skill_points;
@@ -71,6 +71,8 @@ test("each duty offers four roots and creation accepts only one passive rank", t
       const skill = role.skills[a].id;
       const profile = train(db,reg,alt.characterId,draft(skill));
       const traits = profile.roles.find(r => r.id===role.id);
+      assert.equal(traits.label,role.label);
+      if (role.id==="owner") assert.match(profile.classLabel,/^Owner( · |$)/);
       assert.equal(traits.spent,1);
       assert.equal(traits.branch==="",a===0);
       assert.deepEqual(ranks(db,alt.characterId),new Map([[skill,1]]));
@@ -130,7 +132,7 @@ test("two-point saves preserve stacked starter ranks and previous stat choices",
   db.exec("DELETE FROM application_meta WHERE key='single_starter_skill'; INSERT INTO application_meta VALUES('starter_ranks','1')");
   db.prepare("UPDATE characters SET skill_points=2 WHERE id=?").run(rookie);
   db.prepare("UPDATE skill_unlocks SET ranks=2 WHERE character_id=?").run(id);
-  db.prepare("UPDATE character_attributes SET value=5+(attribute_id IN ('memory','empathy')) WHERE character_id=?").run(id);
+  db.prepare("UPDATE character_attributes SET value=5+(attribute_id IN ('intellect','charisma')) WHERE character_id=?").run(id);
   db.close();
   db=createDatabase(path,reg);
   assert.equal(points(db,rookie),1);
@@ -162,6 +164,6 @@ test("the retired unlock route cannot bypass either budget, and bootstrap return
   const {character}=await (await request("bootstrap")).json();
   assert.equal(character.skillPoints,0);
   assert.deepEqual(character.unlockedSkills.map(s=>[s.skillId,s.ranks]),[[pour,1]]);
-  assert.equal(character.attributes.find(a=>a.attributeId==="memory").value,7);
+  assert.equal(character.attributes.find(a=>a.attributeId==="intellect").value,7);
   assert.equal(character.attributes.reduce((total,a)=>total+a.value-5,0),5);
 });

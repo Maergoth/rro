@@ -6005,16 +6005,22 @@
     {
       "sequence": 13,
       "id": "owner-tasting-notebook",
-      "name": "Concept Tasting Notebook",
+      "name": "Pocket Notebook",
       "iconId": "role-equipment.owner.concept-tasting-notebook",
       "kind": "equipment",
       "qualityTier": "specialist",
       "allowedRoleIds": [
-        "owner"
+        "manager",
+        "owner",
+        "server",
+        "dishwasher",
+        "chef",
+        "cook",
+        "host-busser"
       ],
       "output": "apps/client-godot/assets/items/role-equipment-owner-concept-tasting-notebook.png",
       "status": "generated",
-      "promptBrief": "Single isolated inventory icon of Concept Tasting Notebook for a polished restaurant role-equipment UI; clear silhouette at 64px, tactile professional materials, no text, letters, hands, people, border, room, or unrelated props; centered on a transparent background with clear margins."
+      "promptBrief": "Single isolated inventory icon of Pocket Notebook for a polished restaurant role-equipment UI; clear silhouette at 64px, tactile professional materials, no text, letters, hands, people, border, room, or unrelated props; centered on a transparent background with clear margins."
     },
     {
       "sequence": 14,
@@ -6108,7 +6114,13 @@
       "kind": "consumable",
       "qualityTier": "basic",
       "allowedRoleIds": [
-        "server"
+        "manager",
+        "owner",
+        "server",
+        "dishwasher",
+        "chef",
+        "cook",
+        "host-busser"
       ],
       "output": "apps/client-godot/assets/items/role-equipment-server-unscented-palate-mints.png",
       "status": "generated",

@@ -1,3 +1,4 @@
+import { visualAnswer } from "./visual-inputs.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {randomUUID} from "node:crypto";
@@ -38,7 +39,7 @@ test("a single 1 Hz input packet can claim and resolve three local steps with on
   let snapshots=0;
   live.on("snapshot",()=>snapshots++);
   const commands=[input("task.claim",{taskId,visual:true},900),
-    ...task.steps.map(({challenge,actions},phase)=>input("task.action",{taskId,phase,action:actions[0],inputs:[challenge.target]},700-300*phase))];
+    ...task.steps.map(({challenge,actions},phase)=>input("task.action",{taskId,phase,action:actions[0],inputs:visualAnswer(challenge)},700-300*phase))];
   const answers=send(commands);
   assert.equal(snapshots,1);
   assert.deepEqual(answers.map(a=>a.commandId),commands.map(c=>c.id));

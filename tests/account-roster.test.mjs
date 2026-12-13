@@ -21,7 +21,7 @@ import {WebSocket} from "ws";
 
 const reg=loadContent();
 const credentials={username:"account_roster",password:"TestCrew1904!",email:"crew@example.invalid",displayName:"Finley"};
-const starter={starter:true,points:1,strengths:["coordination","coordination","composure","stamina","palate"],
+const starter={starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
   skills:["cook-fundamental-1"]};
 const creator={head:2,hair:6,tone:2,beard:0,top:0,apron:2,legs:0,shoes:0,
   primary:"333333",secondary:"222222",hair_primary:"abcdef",hair_secondary:"123456",broad:true,earrings:false,towel:false};
@@ -120,7 +120,7 @@ test("roster checkout is atomic, binds only this session and rejects another acc
 });
 
 test("one wallet pays both workers' personal costs monthly, receives wages and survives individual resets",t=>{
-  t.mock.timers.enable({apis:["Date"],now:Date.parse("2027-01-10T15:00:00Z")});
+  t.mock.timers.enable({apis:["Date"],now:Date.parse("2027-01-01T05:00:00Z")});
   const db=createDatabase(":memory:",reg);
   t.after(()=>db.close());
   const {account:first}=signup(db,reg,credentials);

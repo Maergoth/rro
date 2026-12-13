@@ -58,10 +58,20 @@ unique(roleEquipment.items.map((value) => value.iconId), "Role equipment icon");
 unique(roleEquipment.slots.map((value) => value.id), "Role equipment slot");
 unique(construction.surfaces.map((value) => value.id), "Surface");
 unique(attributes.map((value) => value.id), "Attribute");
+const statIds = ["stamina", "intellect", "dexterity", "charisma", "luck"];
+assert.deepEqual(attributes.map(a => a.id), statIds);
 
 const baseRoles = roles.filter((role) => role.kind === "base");
 assert.deepEqual(baseRoles.map((role) => role.id).sort(), ["chef", "cook", "dishwasher", "host-busser", "manager", "owner", "server"]);
 for (const role of baseRoles) {
+  assert.deepEqual(Object.keys(role.attributeWeights).sort(), [...statIds].sort(), role.id);
+  const weights = Object.values(role.attributeWeights);
+  assert.ok(weights.every(w => w > 0) && Math.abs(weights.reduce((sum, w) => sum + w, 0) - 1) < 1e-6, role.id);
+  assert.ok(statIds.includes(role.fundamentalStatId), role.id);
+  for (const branch of role.branches) {
+    assert.ok(branch.description?.trim() && statIds.includes(branch.statId)
+      && statIds.includes(branch.secondaryStatId) && branch.statId !== branch.secondaryStatId, role.id + "/" + branch.id);
+  }
   const tree = progression.roles.find((entry) => entry.roleId === role.id);
   assert.ok(tree, `${role.id} needs generated progression.`);
   const skills = tree.fundamentals.length + Object.values(tree.branches).flat().length;
@@ -69,16 +79,17 @@ for (const role of baseRoles) {
   const roleActivities = activities.filter((activity) => activity.roleId === role.id);
   assert.ok(roleActivities.length >= 10, `${role.id} needs at least ten continuous activities.`);
   const equipmentChoices = roleEquipment.items.filter((item) => item.allowedRoleIds.includes(role.id));
-  const starter = allEquipment.filter(item=>item.allowedRoleIds.includes(role.id) && item.requiredRoleLevel===1);
+  const starter = allEquipment.filter(item=>!item.restaurantOnly && item.allowedRoleIds.includes(role.id) && item.requiredRoleLevel===1);
   assert.deepEqual([...new Set(starter.map(item=>item.rarity))].sort(),["blue","green","orange","purple"]);
   assert.ok(starter.some(item=>item.kind==="consumable" && !item.lootOnly),role.id+" needs a starter consumable.");
+  assert.ok(starter.filter(item=>item.rarity==="blue").length>=2,role.id+" needs two blue personal rewards.");
   const rewards=starter.filter(item=>item.lootOnly);
   assert.equal(rewards.length,2);
   for(const item of rewards) {
     assert.ok(item.equipSlots.some(slot=>roleEquipment.roleSlots[role.id].includes(slot)),item.id);
     assert.ok(role.attributeWeights[Object.keys(item.roleStats[role.id])[0]]>0,item.id);
   }
-  assert.ok(equipmentChoices.length >= 9, `${role.id} needs at least nine personal equipment/consumable choices.`);
+  assert.ok(equipmentChoices.length >= 9, `${role.id} needs at least nine choices across the shop and restaurant closet.`);
   assert.equal((roleEquipment.roleSlots[role.id] ?? []).length, 4, `${role.id} needs four persistent loadout slots.`);
 }
 assert.equal(baseRoles.length, 7);
@@ -87,6 +98,11 @@ assert.equal(activities.length, 89);
 assert.equal(roleEquipment.schemaVersion, 1);
 assert.equal(roleEquipment.items.length, 45);
 assert.equal(allEquipment.length,59);
+const restaurantTools = allEquipment.filter(item=>item.restaurantOnly);
+const personalShop = allEquipment.filter(item=>!item.restaurantOnly && !item.lootOnly);
+assert.equal(restaurantTools.length,39);
+assert.equal(personalShop.length,6);
+assert.ok(allEquipment.filter(item=>item.lootOnly).every(item=>!item.restaurantOnly && personalShop.some(art=>art.id===item.artId)));
 assert.ok(allEquipment.some(i=>i.rarity==="orange" && i.priceCents<3000));
 assert.equal(roleEquipment.items.filter((item) => item.kind === "equipment").length, 31);
 assert.equal(roleEquipment.items.filter((item) => item.kind === "consumable").length, 14);
@@ -156,4 +172,4 @@ for (const event of events) {
   assert.ok(Date.parse(event.startsAt) < Date.parse(event.endsAt));
 }
 
-console.log(JSON.stringify({ ok: true, countries: world.length, regions: regions.length, seededRestaurants: restaurants.length, capacity, occupancy: restaurants.length / capacity, roles: baseRoles.length, skills: 196, activities: activities.length, furniture: furniture.length, roleEquipment: allEquipment.length, shopItems: roleEquipment.items.length, shiftRewards: roleEquipment.shiftRewards.length, surfaces: construction.surfaces.length, events: events.length }, null, 2));
+console.log(JSON.stringify({ ok: true, countries: world.length, regions: regions.length, seededRestaurants: restaurants.length, capacity, occupancy: restaurants.length / capacity, roles: baseRoles.length, skills: 196, activities: activities.length, furniture: furniture.length, roleEquipment: allEquipment.length, shopItems: personalShop.length, restaurantTools: restaurantTools.length, shiftRewards: roleEquipment.shiftRewards.length, surfaces: construction.surfaces.length, events: events.length }, null, 2));

@@ -3,21 +3,21 @@ import {transaction} from "./database.js";
 import {createHash} from "node:crypto";
 import {ApiError,type Database} from "./types.js";
 
-// Offer age is a fixed condition grade, independent of real-world calendar age.
-// Newer vehicles cost more up front. Their quoted monthly rate stays with the car.
+// The introductory discount affects only the purchase price. Condition and
+// monthly maintenance come from the same variant as in the regular garage.
 const offers=[
-  {sku:"puddlejumper-city-car-01",priceCents:180_000,age:15},
-  {sku:"boardwalk-surf-wagon-00",priceCents:255_000,age:13},
-  {sku:"nightshift-street-coupe-00",priceCents:320_000,age:11},
-  {sku:"redline-muscle-coupe-00",priceCents:390_000,age:9},
-  {sku:"switchback-rally-hatch-00",priceCents:450_000,age:6},
-  {sku:"highpass-trail-suv-00",priceCents:500_000,age:5},
-  {sku:"riviera-open-speedster-00",priceCents:550_000,age:4},
-  {sku:"stardust-finned-cruiser-00",priceCents:675_000,age:3},
-  {sku:"comet-electric-fastback-00",priceCents:800_000,age:2},
-  {sku:"meridian-grand-tourer-00",priceCents:965_000,age:1},
-  {sku:"vesper-wedge-supercar-01",priceCents:1_280_000,age:0},
-  {sku:"zenith-track-special-01",priceCents:1_850_000,age:0}
+  {sku:"puddlejumper-city-car-00",priceCents:280_000},
+  {sku:"boardwalk-surf-wagon-00",priceCents:425_000},
+  {sku:"highpass-trail-suv-00",priceCents:640_000},
+  {sku:"stardust-finned-cruiser-00",priceCents:800_000},
+  {sku:"comet-electric-fastback-00",priceCents:970_000},
+  {sku:"redline-muscle-coupe-00",priceCents:1_350_000},
+  {sku:"nightshift-street-coupe-00",priceCents:1_650_000},
+  {sku:"switchback-rally-hatch-00",priceCents:1_950_000},
+  {sku:"riviera-open-speedster-00",priceCents:2_300_000},
+  {sku:"meridian-grand-tourer-00",priceCents:3_000_000},
+  {sku:"vesper-wedge-supercar-01",priceCents:6_500_000},
+  {sku:"zenith-track-special-01",priceCents:10_500_000}
 ];
 
 function firstSeed(db:Database,id:string) {
@@ -48,18 +48,18 @@ export function previewNewCars(reg:ContentRegistry,cash:number,seed:string) {
   const draw=(count:number,eligible:(o:typeof picks[number])=>boolean)=>{
     for(const row of picks.filter(o=>!selected.has(o) && eligible(o)).slice(0,count))selected.add(row);
   };
-  // Include two realistic purchases, an aspirational model and three wildcards.
+  // Two old daily drivers, two midrange choices and two aspirational models.
   // On a depleted wallet, include every affordable model up to two.
   draw(2,o=>o.priceCents<=Math.min(cash,450_000));
   draw(2-selected.size,o=>o.priceCents<=450_000);
-  draw(1,o=>o.priceCents>1_000_000);
-  draw(6-selected.size,o=>o.priceCents<=1_000_000);
-  return Array.from(selected).sort((a,b)=>a.priceCents-b.priceCents).map(({sku,age,priceCents})=>{
+  draw(2,o=>o.priceCents>450_000 && o.priceCents<=1_000_000);
+  draw(2,o=>o.priceCents>1_000_000);
+  return Array.from(selected).sort((a,b)=>a.priceCents-b.priceCents).map(({sku,priceCents})=>{
     for(const item of reg.supplies){
       if(item.bay!=="personal")continue;
       const v=item.variants.find(variant=>variant.key===sku);
-      if(v)return {sku,age,priceCents,label:item.name,form:v.stats.form!,function:v.stats.function!,
-        listCents:v.priceCents,monthlyCents:1000+age*1100,deliveryCents:v.stats.upkeepCents!};
+      if(v)return {sku,age:v.stats.age!,priceCents,label:item.name,form:v.stats.form!,function:v.stats.function!,
+        listCents:v.priceCents,monthlyCents:v.stats.monthlyCents!};
     }
     throw new Error("Missing personal vehicle "+sku);
   });
@@ -93,7 +93,7 @@ export function buyStartingCar(db:Database,reg:ContentRegistry,id:string,body:Re
     const debit=db.prepare("UPDATE characters SET cash_cents=cash_cents-? WHERE id=? AND cash_cents>=?")
       .run(car.priceCents,id,car.priceCents);
     if(!debit.changes)throw new ApiError(409,"You don't have enough cash for this car.");
-    db.prepare("INSERT INTO personal_vehicles(character_id,sku,selected) VALUES(?,?,1)").run(id,car.sku);
+    db.prepare("INSERT INTO personal_vehicles(character_id,sku,selected,monthly_cents) VALUES(?,?,1,?)").run(id,car.sku,car.monthlyCents);
     db.prepare("UPDATE starting_car_offers SET sku=?,price_cents=? WHERE character_id=?").run(car.sku,car.priceCents,id);
     db.prepare(`INSERT INTO starting_car_terms(character_id,seed,balance_cents,monthly_cents,age_years)
       VALUES(?,?,0,?,?) ON CONFLICT(character_id) DO UPDATE SET monthly_cents=excluded.monthly_cents,age_years=excluded.age_years`)

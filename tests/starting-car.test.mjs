@@ -12,7 +12,7 @@ import {assertCanShop} from "../dist/server/style-shop.js";
 import {train} from "../dist/server/training.js";
 
 const registry=loadContent();
-const training={starter:true,points:1,strengths:["coordination","coordination","composure","stamina","palate"],
+const training={starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
   skills:["cook-fundamental-1"]};
 const signupBody={username:"garage_test",email:"cars@example.invalid",displayName:"Scout",password:"Restaurant2026!"};
 
@@ -51,7 +51,7 @@ test("a starting transport choice follows training and selects a real personal v
   await request("character/style-shop",{action:"continue"},409);
   await request("crew",{action:"solo"},409);
   await request(route,{sku:"highpass-trail-suv-01"},400);
-  const unavailable=previewNewCars(registry,255000,"another").concat(previewNewCars(registry,1000000,"test61"))
+  const unavailable=previewNewCars(registry,425000,"test02").concat(previewNewCars(registry,1000000,"test61"))
     .find(c=>!choices.some(offered=>offered.sku===c.sku));
   await request(route,{sku:unavailable.sku},400);
   assert.deepEqual((await character()).startingCar,initial.startingCar);
@@ -101,7 +101,7 @@ test("existing builds remain playable, a fresh restart earns a new offer",t=>{
 });
 
 test("walking costs nothing on any balance and an exact budget buys the city car",t=>{
-  for(const [cash,sku] of [[179999,null],[1000000,null],[180000,"puddlejumper-city-car-01"]]){
+  for(const [cash,sku] of [[279999,null],[1000000,null],[280000,"puddlejumper-city-car-00"]]){
     const db=createDatabase(":memory:",registry);
     t.after(()=>db.close());
     const id=signup(db,registry,signupBody).account.characterId;
@@ -126,14 +126,33 @@ test("walking costs nothing on any balance and an exact budget buys the city car
 
 test("offers vary by draft and are stable across reloads with two budget cars and lower maintenance on newer models",()=>{
   const lots=new Set();
+  const stock=new Map();
   for(let i=0;i<64;i++) {
     const choices=previewNewCars(registry,1000000,"sample"+i);
     assert.deepEqual(choices,previewNewCars(registry,1000000,"sample"+i));
     assert.equal(new Set(choices.map(c=>c.sku)).size,6);
-    assert.ok(choices[1].priceCents<=1000000);
-    assert.ok(previewNewCars(registry,255000,"sample"+i)[1].priceCents<=255000);
+    assert.equal(choices.filter(c=>c.priceCents<=450000).length,2);
+    assert.equal(choices.filter(c=>c.priceCents<=1000000).length,4);
+    assert.ok(previewNewCars(registry,425000,"sample"+i)[1].priceCents<=425000);
+    for(const choice of choices){
+      const family=registry.supplies.find(item=>item.variants.some(v=>v.key===choice.sku));
+      const variant=family.variants.find(v=>v.key===choice.sku);
+      assert.equal(variant.stats.monthlyCents,choice.monthlyCents);
+      assert.equal(variant.stats.age,choice.age);
+      assert.equal(choice.monthlyCents,2500+400*choice.age+50*choice.age**2);
+      assert(!("deliveryCents" in choice));
+      assert(choice.priceCents<variant.priceCents);
+      stock.set(family.recipe,choice);
+    }
     for(let j=1;j<choices.length;j++)assert.ok(choices[j].monthlyCents<choices[j-1].monthlyCents);
     lots.add(JSON.stringify(choices));
   }
   assert.ok(lots.size>20);
+  assert.equal(stock.size,12);
+  assert.deepEqual([...stock].filter(([,c])=>c.priceCents<=450000).map(([id,c])=>[id,c.priceCents,c.age,c.monthlyCents]),
+    [["mini",280000,25,43750],["woody",425000,19,28150]]);
+  for(const wing of ["tuner","rally","wedge","hyper"])assert(stock.get(wing).priceCents>=1_650_000);
+  // The cheap city car wins on cash today, the newer wagon wins over a year.
+  const annual=c=>c.priceCents+12*c.monthlyCents;
+  assert(annual(stock.get("mini"))>annual(stock.get("woody")));
 });

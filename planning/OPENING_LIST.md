@@ -2,20 +2,22 @@
 
 The additional supplier catalog covers 264 families and 1584 models. See [operations.json](../packages/game-data/operations.json) for exact prices in cents, stat values, motion IDs and capacities. The first price is the cheapest variant. Dimensions are nominal in metres. The earlier furniture, surfaces, staff equipment and station catalogs remain in [the production inventory](SPRITE_LIST.md).
 
-Vehicles have two ratings out of ten and a single Upkeep cost. It comes out of delivery proceeds, or out of the shift budget for display pieces. Form adds a percentage point per level to other deliveries while parked. Function determines which work a vehicle can handle and how quickly it returns. Neighbourhood jobs require 1, offices 4, weddings 7 and chilled orders 10. Display cars have Function 0. The table lists base ratings. On most vehicles Arc favors Form and Line favors Function. The supplier shows all six choices side by side. Tabletop pieces use Form for ambience and Function for service. On tools, the second rating describes a burden. Both vehicle ratings are benefits. These values are game balance proposals except where the gameplay handoff specifies an active effect.
+Upkeep is billed at month-end, prorated for time owned. Personal cars have fixed monthly rates based on age. Form plus Function gives the percentage bonus to personal XP for the first hour of a shift. Function determines eligible deliveries and return time. Neighbourhood jobs require 1, offices 4, weddings 7 and chilled orders 10. Personal drivers keep 70% of the route fee and the restaurant keeps 30%. Fleet deliveries pay the full fee to the restaurant. Only signs and dedicated display pieces boost route fees. Display cars have Function 0.
+
+The table lists base ratings. On most vehicles Arc favors Form and Line favors Function. The supplier shows all six choices side by side. Tabletop pieces use Form for ambience and Function for service. On tools, the second rating describes a burden. These values are game balance proposals except where the gameplay handoff specifies an active effect.
 
 Code | Department | Item | Size | From | First rating | Second rating | Upkeep | Action | Active slot
 ---|---|---|---:|---:|---|---|---|---|---
-O001 | Fleet | Cargo bicycle | 1.83 | $155 | Form 1 | Function 2 | $0.65/trip | ride | fleet
-O002 | Fleet | Insulated delivery scooter | 1.92 | $625 | Form 2 | Function 3 | $1.55/trip | ride | fleet
-O003 | Fleet | Courier hatchback | 3.8 | $1850 | Form 2 | Function 5 | $2.85/trip | drive | fleet
-O004 | Fleet | Catering van | 4.8 | $3400 | Form 2 | Function 7 | $4.85/trip | drive | fleet
-O005 | Fleet | Refrigerated truck | 5.6 | $4900 | Form 1 | Function 10 | $8.20/trip | drive | fleet
-O006 | Fleet | Market pickup | 4.6 | $2900 | Form 3 | Function 6 | $4.60/trip | drive | fleet
-O007 | Fleet | Mobile food truck | 6.2 | $6300 | Form 4 | Function 7 | $6.95/trip | drive | fleet
-O008 | Parking | Display roadster | 4.1 | $2750 | Form 6 | Function 0 | $4.30/shift | park | display
-O009 | Parking | Valet sedan | 4.6 | $2450 | Form 4 | Function 0 | $2.45/shift | park | display
-O010 | Parking | Vintage station wagon | 4.5 | $2200 | Form 5 | Function 0 | $3.10/shift | park | display
+O001 | Fleet | Cargo bicycle | 1.83 | $155 | Form 1 | Function 2 | $1.55/month | ride | fleet
+O002 | Fleet | Insulated delivery scooter | 1.92 | $625 | Form 2 | Function 3 | $6.25/month | ride | fleet
+O003 | Fleet | Courier hatchback | 3.8 | $1850 | Form 2 | Function 5 | $18.50/month | drive | fleet
+O004 | Fleet | Catering van | 4.8 | $3400 | Form 2 | Function 7 | $34.00/month | drive | fleet
+O005 | Fleet | Refrigerated truck | 5.6 | $4900 | Form 1 | Function 10 | $49.00/month | drive | fleet
+O006 | Fleet | Market pickup | 4.6 | $2900 | Form 3 | Function 6 | $29.00/month | drive | fleet
+O007 | Fleet | Mobile food truck | 6.2 | $6300 | Form 4 | Function 7 | $63.00/month | drive | fleet
+O008 | Parking | Display roadster | 4.1 | $2750 | Form 6 | Function 0 | $27.50/month | park | display
+O009 | Parking | Valet sedan | 4.6 | $2450 | Form 4 | Function 0 | $24.50/month | park | display
+O010 | Parking | Vintage station wagon | 4.5 | $2200 | Form 5 | Function 0 | $22.00/month | park | display
 O011 | Parking | Marked parking bay | 5 | $48 | curbAppeal | lotSpace | — | place | bay
 O012 | Parking | Accessible parking bay | 5 | $85 | curbAppeal | lotSpace | — | place | bay
 O013 | Parking | Wheel stop | 1.65 | $28 | curbAppeal | lotSpace | — | place | front
@@ -23,31 +25,31 @@ O014 | Parking | Bollard | 1.05 | $50 | curbAppeal | lotSpace | — | place | si
 O015 | Parking | Parking barrier | 3.2 | $290 | curbAppeal | lotSpace | — | raise | Preview
 O016 | Parking | Parking meter | 1.25 | $180 | curbAppeal | lotSpace | — | tap | side
 O017 | Parking | EV charger | 1.55 | $590 | curbAppeal | lotSpace | — | plug | side
-O018 | Parking | Bicycle rack | 1.8 | $95 | Form 1 | Function 4 | $0.18/shift | place | Free placement
-O019 | Parking | Parking lamp | 3.6 | $285 | Form 3 | Function 3 | $0.46/shift | glow | Free placement
-O020 | Parking | Pickup zone sign | 1.95 | $45 | curbAppeal | lotSpace | — | place | sign
-O021 | Street and entry | Chalkboard menu | 1.18 | $32 | walkIns | upkeep | — | place | sign
-O022 | Street and entry | Street marquee | 2.6 | $195 | walkIns | upkeep | — | glow | sign
-O023 | Street and entry | Projecting shop sign | 1.1 | $110 | walkIns | upkeep | — | glow | sign
-O024 | Street and entry | Open sign | 0.75 | $38 | walkIns | upkeep | — | glow | sign
-O025 | Street and entry | Direction sign | 1.86 | $46 | walkIns | upkeep | — | place | sign
-O026 | Street and entry | Sidewalk flag | 2.34 | $58 | walkIns | upkeep | — | sway | sign
+O018 | Parking | Bicycle rack | 1.8 | $95 | Form 1 | Function 4 | $0.18/month | place | Free placement
+O019 | Parking | Parking lamp | 3.6 | $285 | Form 3 | Function 3 | $0.46/month | glow | Free placement
+O020 | Parking | Pickup zone sign | 1.95 | $45 | curbAppeal | lotSpace | $0.45/month | place | sign
+O021 | Street and entry | Chalkboard menu | 1.18 | $32 | walkIns | upkeep | $0.32/month | place | sign
+O022 | Street and entry | Street marquee | 2.6 | $195 | walkIns | upkeep | $1.95/month | glow | sign
+O023 | Street and entry | Projecting shop sign | 1.1 | $110 | walkIns | upkeep | $1.10/month | glow | sign
+O024 | Street and entry | Open sign | 0.75 | $38 | walkIns | upkeep | $0.38/month | glow | sign
+O025 | Street and entry | Direction sign | 1.86 | $46 | walkIns | upkeep | $0.46/month | place | sign
+O026 | Street and entry | Sidewalk flag | 2.34 | $58 | walkIns | upkeep | $0.58/month | sway | sign
 O027 | Street and entry | Window awning | 2.85 | $260 | walkIns | upkeep | — | extend | Preview
 O028 | Street and entry | Queue stanchion | 1.6 | $60 | walkIns | upkeep | — | place | Preview
-O029 | Street and entry | Waiting bench | 1.85 | $115 | Form 2 | Function 4 | $0.25/shift | sit | Free placement
+O029 | Street and entry | Waiting bench | 1.85 | $115 | Form 2 | Function 4 | $0.25/month | sit | Free placement
 O030 | Street and entry | Opening hours clock | 0.47 | $23 | walkIns | upkeep | — | tick | Preview
 O031 | Street and entry | Self check in kiosk | 1.42 | $450 | walkIns | upkeep | — | tap | Preview
 O032 | Street and entry | Umbrella stand | 1.3 | $55 | walkIns | upkeep | — | place | Preview
 O033 | Street and entry | Mailbox | 0.48 | $35 | walkIns | upkeep | — | open | Preview
 O034 | Street and entry | Door chime | 0.18 | $12 | walkIns | upkeep | — | press | Preview
-O035 | Patio | Patio umbrella | 2.5 | $145 | Form 4 | Function 2 | $0.34/shift | sway | Free placement
-O036 | Patio | Patio heater | 2.18 | $180 | Form 2 | Function 5 | $0.76/shift | glow | Free placement
+O035 | Patio | Patio umbrella | 2.5 | $145 | Form 4 | Function 2 | $0.34/month | sway | Free placement
+O036 | Patio | Patio heater | 2.18 | $180 | Form 2 | Function 5 | $0.76/month | glow | Free placement
 O037 | Patio | Misting fan | 0.65 | $60 | comfort | weatherWear | — | spin | Preview
 O038 | Patio | Patio rail | 1.9 | $65 | comfort | weatherWear | — | place | Preview
 O039 | Patio | Lantern | 0.4 | $34 | comfort | weatherWear | — | glow | Preview
 O040 | Patio | Festoon lights | 3.1 | $46 | comfort | weatherWear | — | glow | Preview
 O041 | Patio | Pet water bowl | 0.24 | $8 | comfort | weatherWear | — | pour | Preview
-O042 | Patio | Outdoor ash bin | 0.9 | $48 | Form 1 | Function 4 | $0.22/shift | empty | Free placement
+O042 | Patio | Outdoor ash bin | 0.9 | $48 | Form 1 | Function 4 | $0.22/month | empty | Free placement
 O043 | Patio | Condiment trolley | 1.1 | $88 | comfort | weatherWear | — | roll | Preview
 O044 | Receiving | Dock ramp | 1.6 | $170 | restockSpeed | storageSpace | — | place | Preview
 O045 | Receiving | Hand truck | 1.22 | $68 | restockSpeed | storageSpace | — | roll | Preview
@@ -149,10 +151,10 @@ O140 | Dining room | Coat tree | 1.77 | $49 | guestComfort | turnoverTime | — 
 O141 | Dining room | Table number stand | 0.92 | $25 | guestComfort | turnoverTime | — | place | Preview
 O142 | Dining room | Menu folder | 0.34 | $6 | guestComfort | turnoverTime | — | read | Preview
 O143 | Dining room | Linen napkin | 0.44 | $2 | guestComfort | turnoverTime | — | place | Preview
-O144 | Dining room | Table candle | 0.2 | $5 | Form 4 | Function 1 | $0.45/shift | glow | tabletop
-O145 | Dining room | Bud vase | 0.27 | $10 | Form 5 | Function 1 | $0.70/shift | place | tabletop
-O146 | Dining room | Salt and pepper set | 0.17 | $6 | Form 1 | Function 4 | $0.12/shift | shake | tabletop
-O147 | Dining room | Sauce caddy | 0.26 | $11 | Form 2 | Function 5 | $0.36/shift | lift | tabletop
+O144 | Dining room | Table candle | 0.2 | $5 | Form 4 | Function 1 | $0.45/month | glow | tabletop
+O145 | Dining room | Bud vase | 0.27 | $10 | Form 5 | Function 1 | $0.70/month | place | tabletop
+O146 | Dining room | Salt and pepper set | 0.17 | $6 | Form 1 | Function 4 | $0.12/month | shake | tabletop
+O147 | Dining room | Sauce caddy | 0.26 | $11 | Form 2 | Function 5 | $0.36/month | lift | tabletop
 O148 | Dining room | Dinner plate | 0.29 | $5 | guestComfort | turnoverTime | — | serve | Preview
 O149 | Dining room | Side plate | 0.19 | $3 | guestComfort | turnoverTime | — | serve | Preview
 O150 | Dining room | Soup bowl | 0.225 | $4 | guestComfort | turnoverTime | — | serve | Preview
@@ -180,31 +182,31 @@ O171 | Orders and dispatch | Loyalty stamp | 0.115 | $10 | orderAccuracy | suppl
 O172 | Warewashing | Dish rack | 0.55 | $26 | washSpeed | waterUse | — | lift | Preview
 O173 | Warewashing | Bus tub | 0.56 | $13 | washSpeed | waterUse | — | lift | Preview
 O174 | Warewashing | Dish return cart | 1.26 | $82 | washSpeed | waterUse | — | roll | Preview
-O175 | Warewashing | Plate scraper | 0.19 | $5 | washSpeed | waterUse | $2/pass | scrub | clean
-O176 | Warewashing | Dish brush | 0.31 | $5 | washSpeed | waterUse | $2/pass | scrub | clean
-O177 | Warewashing | Scrub sponge | 0.135 | $2 | washSpeed | waterUse | $2/pass | scrub | clean
-O178 | Warewashing | Scouring pad | 0.16 | $3 | washSpeed | waterUse | $2/pass | scrub | clean
+O175 | Warewashing | Plate scraper | 0.19 | $5 | washSpeed | waterUse | $0.05/month | scrub | clean
+O176 | Warewashing | Dish brush | 0.31 | $5 | washSpeed | waterUse | $0.05/month | scrub | clean
+O177 | Warewashing | Scrub sponge | 0.135 | $2 | washSpeed | waterUse | $0.02/month | scrub | clean
+O178 | Warewashing | Scouring pad | 0.16 | $3 | washSpeed | waterUse | $0.03/month | scrub | clean
 O179 | Warewashing | Dish soap | 0.34 | $8 | washSpeed | waterUse | — | dispense | Preview
 O180 | Warewashing | Rinse aid | 0.37 | $19 | washSpeed | waterUse | — | pour | Preview
 O181 | Warewashing | Soaking tub | 0.38 | $19 | washSpeed | waterUse | — | open | Preview
 O182 | Warewashing | Test strip vial | 0.14 | $7 | washSpeed | waterUse | — | scan | Preview
 O183 | Warewashing | Glass drying stand | 0.67 | $29 | washSpeed | waterUse | — | place | Preview
-O184 | Cleaning | String mop | 1.5 | $11 | sanitation | fatigue | $2/pass | mop | clean
-O185 | Cleaning | Microfiber mop | 1.42 | $19 | sanitation | fatigue | $2/pass | mop | clean
+O184 | Cleaning | String mop | 1.5 | $11 | sanitation | fatigue | $0.11/month | mop | clean
+O185 | Cleaning | Microfiber mop | 1.42 | $19 | sanitation | fatigue | $0.19/month | mop | clean
 O186 | Cleaning | Wringer bucket | 0.84 | $32 | sanitation | fatigue | — | roll | Preview
-O187 | Cleaning | Push broom | 1.52 | $9 | sanitation | fatigue | $2/pass | sweep | clean
-O188 | Cleaning | Dustpan | 0.47 | $6 | sanitation | fatigue | $2/pass | sweep | clean
-O189 | Cleaning | Window squeegee | 0.57 | $9 | sanitation | fatigue | $2/pass | wipe | clean
-O190 | Cleaning | Upright vacuum | 1.21 | $82 | sanitation | fatigue | $2/pass | vacuum | clean
-O191 | Cleaning | Wet dry vacuum | 0.94 | $125 | sanitation | fatigue | $2/pass | vacuum | clean
-O192 | Cleaning | Floor scrubber | 1.13 | $280 | sanitation | fatigue | $2/pass | spin | clean
-O193 | Cleaning | Cleaning cloth | 0.32 | $3 | sanitation | fatigue | $2/pass | wipe | clean
+O187 | Cleaning | Push broom | 1.52 | $9 | sanitation | fatigue | $0.09/month | sweep | clean
+O188 | Cleaning | Dustpan | 0.47 | $6 | sanitation | fatigue | $0.06/month | sweep | clean
+O189 | Cleaning | Window squeegee | 0.57 | $9 | sanitation | fatigue | $0.09/month | wipe | clean
+O190 | Cleaning | Upright vacuum | 1.21 | $82 | sanitation | fatigue | $0.82/month | vacuum | clean
+O191 | Cleaning | Wet dry vacuum | 0.94 | $125 | sanitation | fatigue | $1.25/month | vacuum | clean
+O192 | Cleaning | Floor scrubber | 1.13 | $280 | sanitation | fatigue | $2.80/month | spin | clean
+O193 | Cleaning | Cleaning cloth | 0.32 | $3 | sanitation | fatigue | $0.03/month | wipe | clean
 O194 | Cleaning | Sanitizer spray | 0.29 | $4 | sanitation | fatigue | — | spray | Preview
 O195 | Cleaning | Glass cleaner | 0.32 | $6 | sanitation | fatigue | — | spray | Preview
 O196 | Cleaning | Degreaser | 0.38 | $12 | sanitation | fatigue | — | pour | Preview
 O197 | Cleaning | Sanitizer pail | 0.33 | $7 | sanitation | fatigue | — | lift | Preview
 O198 | Cleaning | Wet floor sign | 0.68 | $12 | sanitation | fatigue | — | place | Preview
-O199 | Cleaning | Ceiling duster | 0.89 | $7 | sanitation | fatigue | $2/pass | wipe | clean
+O199 | Cleaning | Ceiling duster | 0.89 | $7 | sanitation | fatigue | $0.07/month | wipe | clean
 O200 | Cleaning | Rubber gloves | 0.32 | $5 | sanitation | fatigue | — | lift | Preview
 O201 | Waste and linen | Dumpster | 1.98 | $245 | wasteControl | handlingTime | — | open | Preview
 O202 | Waste and linen | Recycling bin | 1.04 | $65 | wasteControl | handlingTime | — | roll | Preview
@@ -258,18 +260,18 @@ O249 | Team and office | Dining speaker | 0.42 | $52 | morale | overhead | — |
 O250 | Team and office | Break room sofa | 1.94 | $159 | morale | overhead | — | sit | Preview
 O251 | Team and office | Water cooler | 1.15 | $95 | morale | overhead | — | pour | Preview
 O252 | Team and office | Lunch box | 0.33 | $9 | morale | overhead | — | open | Preview
-O253 | Personal garage | Vesper wedge supercar | 4.45 | $16900 | Form 7 | Function 2 | $9.20/trip | drive | personal
-O254 | Personal garage | Meridian grand tourer | 4.62 | $13300 | Form 6 | Function 3 | $6.40/trip | drive | personal
-O255 | Personal garage | Riviera open speedster | 3.91 | $9200 | Form 7 | Function 1 | $7.50/trip | drive | personal
-O256 | Personal garage | Redline muscle coupe | 4.84 | $8450 | Form 5 | Function 3 | $8.20/trip | drive | personal
-O257 | Personal garage | Zenith track special | 4.69 | $24500 | Form 8 | Function 1 | $11.20/trip | drive | personal
-O258 | Personal garage | Switchback rally hatch | 4.08 | $7600 | Form 4 | Function 4 | $4.45/trip | drive | personal
-O259 | Personal garage | Nightshift street coupe | 4.37 | $6800 | Form 5 | Function 2 | $5.25/trip | drive | personal
-O260 | Personal garage | Comet electric fastback | 4.72 | $11500 | Form 5 | Function 4 | $2.25/trip | drive | personal
-O261 | Personal garage | Puddlejumper city car | 3.26 | $1650 | Form 1 | Function 3 | $1.70/trip | drive | personal
-O262 | Personal garage | Boardwalk surf wagon | 4.83 | $4950 | Form 4 | Function 5 | $4.80/trip | drive | personal
-O263 | Personal garage | Highpass trail SUV | 4.52 | $8650 | Form 3 | Function 6 | $6.45/trip | drive | personal
-O264 | Personal garage | Stardust finned cruiser | 5.19 | $10750 | Form 6 | Function 2 | $7.60/trip | drive | personal
+O253 | Personal garage | Vesper wedge supercar | 4.45 | $65000 | Form 8 | Function 2 | $41.50/month | drive | personal
+O254 | Personal garage | Meridian grand tourer | 4.62 | $34500 | Form 7 | Function 3 | $49.00/month | drive | personal
+O255 | Personal garage | Riviera open speedster | 3.91 | $26500 | Form 7 | Function 2 | $57.50/month | drive | personal
+O256 | Personal garage | Redline muscle coupe | 4.84 | $15500 | Form 6 | Function 3 | $89.00/month | drive | personal
+O257 | Personal garage | Zenith track special | 4.69 | $108000 | Form 9 | Function 1 | $29.50/month | drive | personal
+O258 | Personal garage | Switchback rally hatch | 4.08 | $22500 | Form 4 | Function 4 | $67.00/month | drive | personal
+O259 | Personal garage | Nightshift street coupe | 4.37 | $19000 | Form 6 | Function 3 | $77.50/month | drive | personal
+O260 | Personal garage | Comet electric fastback | 4.72 | $11500 | Form 5 | Function 4 | $101.50/month | drive | personal
+O261 | Personal garage | Puddlejumper city car | 3.26 | $3250 | Form 1 | Function 2 | $437.50/month | drive | personal
+O262 | Personal garage | Boardwalk surf wagon | 4.83 | $4950 | Form 2 | Function 4 | $281.50/month | drive | personal
+O263 | Personal garage | Highpass trail SUV | 4.52 | $7500 | Form 3 | Function 5 | $179.00/month | drive | personal
+O264 | Personal garage | Stardust finned cruiser | 5.19 | $9300 | Form 6 | Function 2 | $129.50/month | drive | personal
 
 ## Motion targets
 

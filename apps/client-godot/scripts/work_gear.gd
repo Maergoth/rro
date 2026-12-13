@@ -15,7 +15,7 @@ static func tint(item: Dictionary, bright:=false) -> Color:
 	return GRADES[item.get("rarity","green")][2 if bright else 1]
 
 static func role(id: String) -> String:
-	return "Business" if id=="owner" else "Host / Busser" if id=="host-busser" else id.capitalize()
+	return "Host / Busser" if id=="host-busser" else id.capitalize()
 
 static func roles(item: Dictionary,stock: Dictionary) -> String:
 	if not item.has("allowedRoleIds") or item.allowedRoleIds.size()==stock.roleSlots.size():return "All roles"
@@ -32,7 +32,7 @@ static func slot(item: Dictionary,stock: Dictionary,role_id: String) -> String:
 static func bonus(item: Dictionary,role_id: String) -> String:
 	var boosts: Dictionary=item.roleStats[role_id]
 	var key: String=boosts.keys()[0]
-	var stat: String="Mechanical Sense" if key=="mechanical" else key.capitalize()
+	var stat: String=key.capitalize()
 	return "+%d %s rating   ·   %s" % [boosts[key],stat,role(role_id)]
 
 static func icon(parent: Control,item: Dictionary,rect: Rect2) -> TextureRect:

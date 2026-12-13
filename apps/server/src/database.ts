@@ -1,5 +1,8 @@
 import {syncSites} from "./opponents.js";
+import {installHouseStock} from "./house-upkeep.js";
+import {migratePersonalGear} from "./work-gear.js";
 import {migrateStyles} from "./style-shop.js";
+import {migrateVehicleTerms} from "./vehicle-terms.js";
 import {worldDate} from "./calendar.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -142,6 +145,14 @@ CREATE TABLE IF NOT EXISTS personal_statements (
   items_json TEXT NOT NULL,
   PRIMARY KEY(character_id,generation,period)
 );
+CREATE TABLE IF NOT EXISTS personal_ownership (
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  source TEXT NOT NULL CHECK(source IN ('style','gear','vehicle')),
+  item_id TEXT NOT NULL,
+  occurred_at INTEGER NOT NULL,
+  delta INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS owned_by_worker ON personal_ownership(character_id,source,item_id,occurred_at);
 CREATE TABLE IF NOT EXISTS style_items (
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
   item_id TEXT NOT NULL,
@@ -352,6 +363,7 @@ CREATE TABLE IF NOT EXISTS personal_vehicles (
   sku TEXT NOT NULL,
   selected INTEGER NOT NULL DEFAULT 0,
   parked_at TEXT REFERENCES restaurants(id) ON DELETE SET NULL,
+  monthly_cents INTEGER CHECK(monthly_cents>=0),
   PRIMARY KEY(character_id,sku)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_commuter ON personal_vehicles(character_id) WHERE selected=1;
@@ -574,6 +586,12 @@ CREATE TABLE IF NOT EXISTS parties (
 );
 
 CREATE INDEX IF NOT EXISTS market_visits ON parties(party_kind,created_at,service_shift_id);
+
+CREATE TABLE IF NOT EXISTS party_tables (
+  party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+  object_id TEXT NOT NULL REFERENCES object_instances(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS party_table_object ON party_tables(object_id);
 CREATE TABLE IF NOT EXISTS service_tasks (
   id TEXT PRIMARY KEY,
   service_shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
@@ -670,6 +688,19 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS practice_drills (
+  example TEXT PRIMARY KEY,
+  service_shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  request_id TEXT NOT NULL,
+  request_json TEXT NOT NULL,
+  role_id TEXT NOT NULL,
+  sample_json TEXT NOT NULL,
+  safety INTEGER NOT NULL,
+  result_json TEXT,
+  UNIQUE(service_shift_id,character_id,request_id)
+);
+
 CREATE TABLE IF NOT EXISTS command_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   service_shift_id TEXT,
@@ -749,6 +780,69 @@ function migrateRoster(db:Database) {
   }
 }
 
+// Merge only the points invested above each old stat's base. One character
+// can have points in several old stats that now share a single destination.
+function migrateAttributes(db:Database) {
+  if (db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('compact_attributes','1')").run().changes) {
+    // A legacy starter had two 75s and otherwise 50s. Random rolls could
+    // include incidental 75s. Leave existing 5–10 allocations alone.
+    db.exec(`UPDATE character_attributes AS a SET value=CASE WHEN a.value=75 AND saved.picked THEN 6 ELSE 5 END
+      FROM (SELECT character_id, sum(value=75)=2 AND sum(value NOT IN (50,75))=0 AS picked
+        FROM character_attributes GROUP BY character_id HAVING max(value)>10) AS saved
+      WHERE a.character_id=saved.character_id`);
+  }
+  if (!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('universal_attributes','1')").run().changes) return;
+  const replacements = {
+    coordination:"dexterity", mechanical:"dexterity",
+    memory:"intellect", organization:"intellect", palate:"intellect",
+    empathy:"charisma", composure:"luck"
+  };
+  const merge = db.prepare(`INSERT INTO character_attributes(character_id,attribute_id,value,potential)
+    SELECT character_id,?,value,potential FROM character_attributes WHERE attribute_id=?
+    ON CONFLICT(character_id,attribute_id) DO UPDATE SET
+      value=character_attributes.value+excluded.value-5,
+      potential=max(character_attributes.potential,excluded.potential)`);
+  const remove = db.prepare("DELETE FROM character_attributes WHERE attribute_id=?");
+  for (const [from,to] of Object.entries(replacements)) {
+    merge.run(to,from);
+    remove.run(from);
+  }
+  const fill = db.prepare("INSERT OR IGNORE INTO character_attributes(character_id,attribute_id,value) SELECT id,?,5 FROM characters");
+  // Stamina already has its final ID. Keep any existing allocation intact.
+  for (const stat of new Set(["stamina",...Object.values(replacements)])) fill.run(stat);
+}
+
+// Track changes in unit count in the transaction that acquires or releases
+// the item. Equipping, moving, parking or selecting it never adds a unit.
+function trackPersonalOwnership(db:Database) {
+  db.function("ownership_time_ms",()=>Date.now());
+  const first=db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('personal_ownership_v1','1')").run().changes;
+  for(const [table,source,key] of [
+    ["style_items","style","item_id"],["character_inventory","gear","item_id"],["personal_vehicles","vehicle","sku"]
+  ] as const) {
+    const stack=source==="gear";
+    // Existing stacks have an acquisition date. Older style and garage
+    // records have no purchase time, so carry them in as opening balances.
+    if(first)db.exec(`INSERT INTO personal_ownership
+      SELECT character_id,'${source}',${key},${stack?"acquired_at,quantity":"0,1"} FROM ${table}`);
+    db.exec(`
+      CREATE TEMP TRIGGER ${source}_acquired AFTER INSERT ON main.${table} BEGIN
+        INSERT INTO personal_ownership VALUES(NEW.character_id,'${source}',NEW.${key},
+          ${stack?"NEW.acquired_at,NEW.quantity":"ownership_time_ms(),1"});
+      END;
+      CREATE TEMP TRIGGER ${source}_released AFTER DELETE ON main.${table}
+      WHEN EXISTS(SELECT 1 FROM personal_ownership WHERE character_id=OLD.character_id) BEGIN
+        INSERT INTO personal_ownership VALUES(OLD.character_id,'${source}',OLD.${key},
+          ownership_time_ms(),-${stack?"OLD.quantity":"1"});
+      END;`);
+  }
+  db.exec(`CREATE TEMP TRIGGER gear_quantity AFTER UPDATE OF quantity ON main.character_inventory
+    WHEN NEW.quantity<>OLD.quantity BEGIN
+      INSERT INTO personal_ownership VALUES(NEW.character_id,'gear',NEW.item_id,
+        NEW.updated_at,NEW.quantity-OLD.quantity);
+    END;`);
+}
+
 export function createDatabase(path: string, registry: ContentRegistry): Database {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
@@ -768,6 +862,12 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (!db.prepare("SELECT 1 FROM pragma_table_info('characters') WHERE name='creator_json'").get()) {
     db.exec("ALTER TABLE characters ADD COLUMN creator_json TEXT");
   }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='pricing'").get())
+    db.exec("ALTER TABLE restaurant_menus ADD COLUMN pricing TEXT NOT NULL DEFAULT 'standard'");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='price_delta'").get())
+    db.exec("ALTER TABLE party_orders ADD COLUMN price_delta INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='budget_cents'").get())
+    db.exec("ALTER TABLE party_orders ADD COLUMN budget_cents INTEGER");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='bulk'").get()) {
     db.exec("ALTER TABLE party_orders ADD COLUMN bulk INTEGER NOT NULL DEFAULT 0");
   }
@@ -776,6 +876,9 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   }
   if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='drink_id'").get()) {
     db.exec("ALTER TABLE party_orders ADD COLUMN drink_id TEXT NOT NULL DEFAULT 'orange'");
+  }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='offered_drinks_json'").get()) {
+    db.exec(`ALTER TABLE party_orders ADD COLUMN offered_drinks_json TEXT NOT NULL DEFAULT '["orange","berry","lime"]'`);
   }
   try {
     db.exec("PRAGMA journal_mode = WAL;");
@@ -786,6 +889,7 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   const current = db.prepare("SELECT value FROM application_meta WHERE key = 'schema_version'").get() as { value?: string } | undefined;
   if (current && current.value !== "1") throw new Error(`This server only supports the clean V1 database schema; found ${current.value}.`);
   migrateRoster(db);
+  transaction(db,()=>migrateVehicleTerms(db,registry));
   transaction(db, () => {
     // Old unlocks were single ranks. Keep earned tree points and finished
     // builds intact, and shrink only the unused starting budget.
@@ -798,15 +902,7 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
         AND NOT EXISTS (SELECT 1 FROM action_perks WHERE character_id=characters.id)`).run(STARTER_SKILL_POINTS);
     }
   });
-  transaction(db, () => {
-    // A previous starter had exactly two 75s and otherwise 50s. An unfinished
-    // draft had random values that could include an incidental 75.
-    if (!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('compact_attributes','1')").run().changes) return;
-    db.exec(`UPDATE character_attributes AS a SET value=CASE WHEN a.value=75 AND saved.picked THEN 6 ELSE 5 END
-      FROM (SELECT character_id, sum(value=75)=2 AND sum(value NOT IN (50,75))=0 AS picked
-        FROM character_attributes GROUP BY character_id) AS saved
-      WHERE a.character_id=saved.character_id`);
-  });
+  transaction(db,()=>migrateAttributes(db));
   db.prepare("INSERT OR IGNORE INTO application_meta (key, value) VALUES ('schema_version', '1')").run();
   db.prepare("INSERT OR REPLACE INTO application_meta (key, value) VALUES ('content_hash', ?)").run(registry.manifest.contentHash);
   // Existing saves start with the current month. No retroactive penalties.
@@ -815,6 +911,8 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   // A pre-existing world can have unsettled career months before personal upkeep launched.
   db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('personal_upkeep_since',?)").run(String(worldDate().period));
   transaction(db,()=>migrateStyles(db));
+  transaction(db,()=>trackPersonalOwnership(db));
+  transaction(db,()=>{migratePersonalGear(db,registry);installHouseStock(db);});
   seedWorld(db, registry);
   return db;
 }

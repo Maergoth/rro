@@ -19,7 +19,7 @@ try {
   const shift=live.listShifts()[0];
   const {account}=signup(db,content,{username:"service_art",displayName:"Lucia",email:"studio@test.invalid",password:randomUUID()+"A9!"});
   train(db,content,account.characterId,{
-    starter:true,points:1,strengths:["memory","empathy","coordination","composure","stamina"],
+    starter:true,points:1,strengths:["intellect","charisma","dexterity","luck","stamina"],
     skills:["server-timing-1"]
   });
   buyStartingCar(db,content,account.characterId,{walk:true});

@@ -4,14 +4,30 @@ const BIN_LABELS := ["Food scraps","Cans & bottles","General waste"]
 const BIN_PAINT := [Color("268762"), Color("327cac"), Color("585274")]
 const WASTE := [["Apple core","Banana peel","Carrot tops"],["Soda can","Glass bottle","Soup can"],["Broken mug","Snack wrapper","Used glove"]]
 const PARTS := ["Drive gear","Pump impeller","Mesh filter"]
-const FLOOR := [Color("af653c"),Color("cd4f76"),Color("4fa3c8")]
 const AMBER := Color("ffb84d")
+const Sorter=preload("res://scripts/drag_sort.gd")
+const SOCKET:=Vector2(280,267)
+const ALIGN:=-PI*.5
+const ZONE:=.25
 
 var _order: Array[int] = []
 var _mess := 0
+var sorting:=Sorter.new()
+var held_part:=-1
+var installed:=-1
+var pointer:=Vector2.ZERO
+var angle:=0.
+var rotating:=false
+var last_angle:=0.
+var cursor_part:=0
 
 func setup(challenge: Dictionary, phase: int) -> void:
 	super.setup(challenge,phase)
+	focus_mode=FOCUS_ALL
+	held_part=-1
+	installed=-1
+	rotating=false
+	cursor_part=0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(challenge.seed) + phase*31
 	_order.clear()
@@ -19,80 +35,131 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	var direction := 1 if rng.randi_range(0,1) else -1
 	match _kind:
 		"trash":
-			instruction = "Sort the item into the right bin."
+			instruction = "Drag each item into its bin. Drop when the lid opens."
+			sorting.setup(challenge.sequence if challenge.sequence else [challenge.target],65,Rect2(57,157,242,205),302)
 			for i in 3:
 				var bin := posmod(_mess + direction*(i-_target),3)
 				_order.append(bin)
-				var b := _button(Rect2(50+302*i,159,256,287),BIN_LABELS[bin])
-				b.pressed.connect(_choose.bind(i))
 		"maintenance":
-			instruction = "Match the missing part in the service panel to a replacement."
+			instruction = "Drag the matching part into the socket, then turn its pointer to green."
+			angle=ALIGN+direction*rng.randf_range(1.35,2.74)
 			for i in 3:
 				var part := posmod(_mess + direction*(i-_target),3)
 				_order.append(part)
-				var b := _button(Rect2(586,15+148*i,364,135),PARTS[part])
-				b.pressed.connect(_choose.bind(i))
-		"spill":
-			instruction = "Wipe the spills in number order. Beat the clock for a better score."
-			var floor_sites := [Vector2(124,118),Vector2(332,121),Vector2(540,119),Vector2(224,328),Vector2(440,328)]
-			for i in 5:
-				var p: Vector2 = floor_sites[i] + Vector2(rng.randf_range(-15,15),rng.randf_range(-28,28))
-				_spots.append(p)
-				var step := _sequence.find(i)
-				var b := _button(Rect2(p - Vector2(85,62),Vector2(170,124)),"Puddle " + str(step+1))
-				b.visible = step >= 0
-				b.pressed.connect(_wipe.bind(i))
 
-func _choose(i: int) -> void:
+func _gui_input(event: InputEvent) -> void:
 	if _done:return
-	get_tree().call_group("rro_audio","play_effect","bin" if _kind=="trash" else "wrench")
-	_inputs.append(i)
+	if _kind=="trash":
+		if sorting.handle(event):
+			accept_event()
+			if sorting.loaded:
+				get_tree().call_group("rro_audio","play_effect","bin")
+				if sorting.next<0:
+					_inputs.assign(sorting.drops)
+					_finish()
+		if event is InputEventMouse:
+			mouse_default_cursor_shape=CURSOR_DRAG if sorting.dragging>=0 else (CURSOR_POINTING_HAND if sorting.hit(event.position)>=0 else CURSOR_ARROW)
+	elif _kind=="maintenance":
+		if event is InputEventKey:
+			if event.pressed and _repair_key(event):accept_event()
+			return
+		if event is InputEventMouseMotion:
+			pointer=event.position
+			if not (event.button_mask&MOUSE_BUTTON_MASK_LEFT):
+				rotating=false
+				held_part=-1
+			elif rotating:_rotate_part()
+			var hot:=_part_at(pointer)>=0 if installed<0 else pointer.distance_to(SOCKET)<=114
+			mouse_default_cursor_shape=CURSOR_DRAG if held_part>=0 or rotating else (CURSOR_POINTING_HAND if hot else CURSOR_ARROW)
+		elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+			pointer=event.position
+			accept_event()
+			if event.pressed:
+				if installed<0:
+					held_part=_part_at(pointer)
+				elif pointer.distance_to(SOCKET)>19 and pointer.distance_to(SOCKET)<=114:
+					rotating=true
+					last_angle=(pointer-SOCKET).angle()
+			elif held_part>=0:
+				if pointer.distance_to(SOCKET)<=92:_install(held_part)
+				held_part=-1
+			elif rotating:
+				_rotate_part()
+				rotating=false
+				_latch()
+
+func _repair_key(event: InputEventKey) -> bool:
+	if event.is_action_pressed("ui_accept"):
+		if installed<0:_install(cursor_part)
+		else:_latch()
+		return true
+	var n:=int(event.keycode in [KEY_RIGHT,KEY_DOWN])-int(event.keycode in [KEY_LEFT,KEY_UP])
+	if n==0:return false
+	if installed<0:cursor_part=posmod(cursor_part+n,3)
+	else:angle+=deg_to_rad(10.*n)
+	return true
+
+func _part_at(pos:Vector2) -> int:
+	for i in 3:
+		if Rect2(586,15+148*i,364,135).has_point(pos):return i
+	return -1
+
+func _install(i:int) -> void:
+	installed=i
+	get_tree().call_group("rro_audio","play_effect","wrench")
+
+func _rotate_part() -> void:
+	if pointer.distance_to(SOCKET)<14:return
+	var current:=(pointer-SOCKET).angle()
+	angle+=angle_difference(last_angle,current)
+	last_angle=current
+
+func _aligned() -> bool:
+	return absf(angle_difference(angle,ALIGN))<=ZONE
+
+func _latch() -> void:
+	if installed<0 or not _aligned():return
+	angle=ALIGN
+	get_tree().call_group("rro_audio","play_effect","wrench")
+	_inputs.append(installed)
 	_finish()
 
-func _wipe(i: int) -> void:
-	if _done:return
-	get_tree().call_group("rro_audio","play_effect","splash")
-	var step := _inputs.size()
-	_effects.append({"p":_spots[i],"time":_time,"ok":i==_sequence[step]})
-	buttons[_sequence[step]].disabled = true
-	_inputs.append(i)
-	if _inputs.size() == _sequence.size():_finish()
-	else:queue_redraw()
-
-func _hover(i: int) -> bool:
-	return not _done and (buttons[i].is_hovered() or buttons[i].has_focus())
+func _item(i:int) -> String:
+	return WASTE[_order[sorting.items[i]]][(_variant+i)%3]
 
 func _draw() -> void:
 	match _kind:
 		"trash":_trash()
 		"maintenance":_repair()
-		"spill":_spill()
 
 func _trash() -> void:
 	_round(Rect2(0,0,960,460),Color("ddf1ed"),26)
 	_round(Rect2(0,286,960,174),Color("c3dfe0"),26)
 	for i in 7:
 		draw_line(Vector2(480+(i-3)*117,286),Vector2(480+(i-3)*155,460),Color("b1d4d6"),3)
-	_round(Rect2(167,13,626,130),SHADOW,44)
-	_round(Rect2(167,8,626,130),PAPER,44)
-	var item: String = WASTE[_mess][_variant]
-	_label("SORT THIS ITEM",349,53,376,16,SEA)
-	_label(item,338,102,398,33,INK,true)
-	var drift := 3.0*sin(_time*3.2)
-	draw_set_transform(Vector2(275,73+drift),-.14)
-	_waste(item)
-	draw_set_transform(Vector2.ZERO,0.0)
+	for i in sorting.items.size():
+		var p:=sorting.source(i)
+		var card:=Rect2(p.x-144,7,288,132)
+		_round(Rect2(card.position+Vector2(0,5),card.size),SHADOW,24)
+		var selected:=has_focus() and sorting.next==i
+		_round(card,PAPER,24,SEA if selected else Color.TRANSPARENT,3)
+		if sorting.drops[i]!=-1:
+			_label(BIN_LABELS[ _order[sorting.drops[i]] ],card.position.x,81,288,20,SEA)
+		elif sorting.dragging!=i:
+			var item:=_item(i)
+			_label(item,card.position.x,123,288,19,INK)
+			draw_set_transform(p+Vector2(0,-9+sin(_time*3.2+i)*2),-.14,Vector2.ONE*.86)
+			_waste(item)
+			draw_set_transform(Vector2.ZERO,0)
 	for i in 3:
 		var category := _order[i]
 		var fill: Color = BIN_PAINT[category]
-		var chosen: bool = _done and _inputs[0] == i
-		var raised := _hover(i) or chosen
+		var raised:=sorting.over==i
 		var x := 178+i*302
 		draw_set_transform(Vector2(x,291),0)
 		_oval(Vector2(0,136),113,13,SHADOW)
 		if raised:
-			var glow: Color = RED if chosen and i != _target else MINT
-			_round(Rect2(-123,-132,246,282),glow,35)
+			_round(Rect2(-123,-132,246,282),MINT,35)
 		for side in [-1,1]:
 			draw_circle(Vector2(side*69,114),23,INK,true,-1,true)
 			draw_circle(Vector2(side*69,114),10,Color("96b2be"),true,-1,true)
@@ -115,10 +182,10 @@ func _trash() -> void:
 				draw_line(Vector2(-5,7),Vector2(-9,-8),PAPER,3,true)
 			1:
 				for j in 3:
-					var angle := TAU*j/3
-					draw_arc(Vector2.ZERO,24,angle,angle+1.5,20,fill,7,true)
-					var p := Vector2.from_angle(angle+1.5)*24
-					var d := Vector2.from_angle(angle+1.5)
+					var arrow := TAU*j/3
+					draw_arc(Vector2.ZERO,24,arrow,arrow+1.5,20,fill,7,true)
+					var p := Vector2.from_angle(arrow+1.5)*24
+					var d := Vector2.from_angle(arrow+1.5)
 					draw_colored_polygon(PackedVector2Array([p-11*d,p+11*d,p+14*d.rotated(PI*.5)]),fill)
 			2:
 				_round(Rect2(-17,-14,34,39),fill,6)
@@ -126,6 +193,12 @@ func _trash() -> void:
 				_round(Rect2(-9,-28,18,7),fill,3)
 				for j in [-8,0,8]:draw_line(Vector2(j,-7),Vector2(j,17),PAPER,3)
 		_label(BIN_LABELS[category],-99,88,198,21,PAPER)
+		for n in sorting.drops.count(i):draw_circle(Vector2(-16+16*n,102),5,MINT)
+		draw_set_transform(Vector2.ZERO,0)
+	if sorting.dragging>=0:
+		_oval(sorting.point+Vector2(0,33),44,13,SHADOW)
+		draw_set_transform(sorting.point,.08)
+		_waste(_item(sorting.dragging))
 		draw_set_transform(Vector2.ZERO,0)
 
 func _waste(item: String) -> void:
@@ -224,20 +297,41 @@ func _repair() -> void:
 	draw_circle(Vector2(280,267),86,INK,true,-1,true)
 	draw_arc(Vector2(280,267),86,0,TAU,72,lamp,3,true)
 	var pulse := .5 + .5*sin(_time*4)
-	draw_set_transform(Vector2(280,267),0,Vector2.ONE*1.65)
-	_part(_mess,not correct,pulse)
+	var fitted:=installed>=0
+	var hot:=held_part>=0 and pointer.distance_to(SOCKET)<=92
+	if hot:draw_arc(SOCKET,88,0,TAU,72,MINT,9,true)
+	draw_set_transform(SOCKET,angle-ALIGN if fitted else 0.,Vector2.ONE*1.52)
+	_part(_order[installed] if fitted else _mess,not fitted,pulse)
 	draw_set_transform(Vector2.ZERO,0)
+	if fitted:
+		draw_arc(SOCKET,88,ALIGN-ZONE,ALIGN+ZONE,24,MINT,14,true)
+		var tip:=Vector2.from_angle(angle)
+		var pointer_color:Color=MINT if _aligned() else AMBER
+		draw_line(SOCKET+tip*52,SOCKET+tip*91,INK,15,true)
+		draw_line(SOCKET+tip*52,SOCKET+tip*91,pointer_color,8,true)
+		draw_circle(SOCKET+tip*83,10,PAPER,true,-1,true)
+		draw_circle(SOCKET+tip*83,6,INK)
+	_round(Rect2(104,378,352,37),INK,9)
+	var status:="Fit the matching part"
+	if fitted:status="Release to lock" if _aligned() else "Turn the pointer into green"
+	if _done:status="Washer ready" if correct else "Wrong replacement"
+	_label(status,104,403,352,18,PAPER)
 	for i in 3:
-		var selected: bool = _done and _inputs[0] == i
-		var highlight: Color = SEA if _hover(i) else Color("b4d7de")
-		if selected:highlight = SEA if correct else RED
+		var selected:=i==installed or i==held_part
+		var hover:=installed<0 and (_part_at(pointer)==i or (has_focus() and cursor_part==i))
+		var highlight: Color=SEA if hover or selected else Color("b4d7de")
+		if _done and selected and not correct:highlight=RED
 		var y := 15+i*148
 		_round(Rect2(586,y+5,364,135),SHADOW,26)
-		_round(Rect2(586,y,364,135),ICE if _hover(i) else PAPER,26,highlight,3)
+		_round(Rect2(586,y,364,135),ICE if hover or selected else PAPER,26,highlight,3)
 		draw_set_transform(Vector2(656,y+67),0)
-		_part(_order[i],false,0.0)
+		_part(_order[i],selected,0.0)
 		draw_set_transform(Vector2.ZERO,0)
 		_label(PARTS[_order[i]],710,y+75,222,22)
+	if held_part>=0:
+		draw_set_transform(pointer,0,Vector2.ONE*(1.52 if hot else 1.24))
+		_part(_order[held_part],false,0.)
+		draw_set_transform(Vector2.ZERO,0)
 
 func _part(kind: int, socket: bool, pulse: float) -> void:
 	var color: Color = [AMBER,Color("70ccd5"),Color("c090cf")][kind]
@@ -248,8 +342,8 @@ func _part(kind: int, socket: bool, pulse: float) -> void:
 			var points := PackedVector2Array()
 			for j in 8:
 				for k in 4:
-					var angle := TAU*(j*.125+k*.03125)
-					points.append(Vector2.from_angle(angle)*(46 if k in [1,2] else 35))
+					var tooth := TAU*(j*.125+k*.03125)
+					points.append(Vector2.from_angle(tooth)*(46 if k in [1,2] else 35))
 			draw_colored_polygon(points,base)
 			points.append(points[0])
 			draw_polyline(points,edge,3,true)
@@ -273,76 +367,3 @@ func _part(kind: int, socket: bool, pulse: float) -> void:
 			for x in [-10,0,10]:
 				draw_line(Vector2(x,-26),Vector2(x,26),edge,2,true)
 			for y in [-44,33]:_round(Rect2(-35,y,70,11),edge,4)
-
-func _spill() -> void:
-	_round(Rect2(0,0,661,460), Color("79a5af"),24)
-	for row in 6:
-		for col in 8:
-			var tint := Color("d5e9e7") if (row+col)%2 else Color("b8d9de")
-			_round(Rect2(4+82*col,4+76*row,79,73),tint,6)
-			draw_line(Vector2(13+col*82,10+row*76),Vector2(75+col*82,10+row*76),GLINT,2)
-	var wins := 0
-	for step in _sequence.size():
-		var i: int = _sequence[step]
-		var p: Vector2 = _spots[i]
-		var past := step < _inputs.size()
-		var next := step == _inputs.size()
-		if past and _inputs[step] == i:
-			wins += 1
-			for j in 4:
-				draw_line(p+Vector2(-50,-12+j*12),p+Vector2(38,-31+j*12),GLINT,7,true)
-			_spark(p + Vector2(23,-26),16,PAPER)
-			_spark(p + Vector2(-18,19),10,PAPER)
-			continue
-		var paint: Color = FLOOR[_variant]
-		var pool := PackedVector2Array()
-		for j in 68:
-			var a := j * TAU / 68
-			var r := .88+.08*cos(a*4+i*3.)+.12*sin(a*5+i)
-			pool.append(p + Vector2.from_angle(a)*Vector2(85,57)*r)
-		draw_colored_polygon(pool,paint)
-		pool.append(pool[0])
-		draw_polyline(pool,paint.darkened(.22),3,true)
-		for j in 6:
-			var q: Vector2 = p + Vector2.from_angle(i + j*TAU/6)*Vector2(85,61)
-			_oval(q,5+j%3,4+j%2,paint)
-		draw_arc(p+Vector2(-10,0),34,3.2,4.25,12,GLINT,5,true)
-		draw_arc(p+Vector2(18,0),37,.07,.85,12,GLINT,5,true)
-		if next:
-			draw_arc(p,44+sin(_time*7)*5,0,TAU,48,MINT,4,true)
-		var fill: Color = RED if past else MINT if next else ICE if _hover(i) else INK
-		draw_circle(p,29,fill,true,-1,true)
-		draw_arc(p,29,0,TAU,44,INK if next else PAPER,3,true)
-		_label("×" if past else str(step+1),p.x-25,p.y+10,50,28,INK if next or (_hover(i) and not past) else PAPER)
-	for fx in _effects:
-		var f := clampf((_time-float(fx.time))/.44,0.,1.)
-		var p: Vector2 = fx.p
-		if fx.ok:
-			draw_set_transform(p+Vector2(-60+130*f,sin(f*TAU)*16),-.35)
-			for j in 12:
-				draw_line(Vector2(-38+j*7,0),Vector2(-40+j*7,34+sin(j*11.)*6),PAPER,6,true)
-			_round(Rect2(-43,-7,86,17),SEA,6,INK,2)
-			_round(Rect2(-5,-109,10,103),AMBER,4,INK)
-			draw_set_transform(Vector2.ZERO,0)
-		else:draw_arc(p,32+f*27,0,TAU,48,RED,4,true)
-	# Folding wet floor sign and progress lights.
-	draw_set_transform(Vector2(810,153),0)
-	_oval(Vector2(10,100),104,12,SHADOW)
-	_poly([31,-101,49,-101,95,103,70,103],Color("bf7426"))
-	_poly([-52,-104,49,-104,71,102,42,102,39,86,-43,86,-46,102,-77,102],Color("ffd44f"))
-	_round(Rect2(-31,-89,62,14),PAPER,7)
-	_poly([0,-58,49,27,-49,27],INK)
-	_poly([0,-49,41,22,-41,22],Color("fff2a1"))
-	draw_circle(Vector2(-7,-17),7,INK,true,-1,true)
-	draw_polyline(PackedVector2Array([Vector2(-7,-8),Vector2(7,9),Vector2(23,0)]),INK,6,true)
-	draw_line(Vector2(-19,4),Vector2(14,-13),INK,4,true)
-	draw_line(Vector2(6,8),Vector2(-11,15),INK,5,true)
-	_label("WET FLOOR",-66,63,132,17,INK)
-	draw_set_transform(Vector2.ZERO,0)
-	_label(["Coffee","Berry juice","Water"][_variant],670,310,280,30,INK,true)
-	_label("%d of %d clean" % [wins,_sequence.size()],670,354,280,22,SEA)
-	for i in _sequence.size():
-		var tint: Color = ICE if i >= _inputs.size() else MINT if _inputs[i] == _sequence[i] else Color("ffa689")
-		_round(Rect2(810+(i-_sequence.size()*.5)*43,385,36,14),tint,7)
-	var remaining: float = maxf(0.0,_tolerance*.001 - _time)
-	_label("%.1f s left" % remaining if remaining>0 else "Keep mopping!",670,435,280,19)

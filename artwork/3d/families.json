@@ -13,9 +13,9 @@
         "stats": {
           "Form": 2,
           "Function": 3,
-          "Upkeep": "$1.44 / shift"
+          "Upkeep": "$1.44 / month"
         },
-        "upkeep": "$1.44 / shift"
+        "upkeep": "$1.44 / month"
       },
       {
         "key": "F047",
@@ -27,9 +27,9 @@
         "stats": {
           "Form": 3,
           "Function": 5,
-          "Upkeep": "$1.94 / shift"
+          "Upkeep": "$1.94 / month"
         },
-        "upkeep": "$1.94 / shift",
+        "upkeep": "$1.94 / month",
         "durability": 68
       },
       {
@@ -42,9 +42,9 @@
         "stats": {
           "Form": 3,
           "Function": 3,
-          "Upkeep": "$2.08 / shift"
+          "Upkeep": "$2.08 / month"
         },
-        "upkeep": "$2.08 / shift"
+        "upkeep": "$2.08 / month"
       },
       {
         "key": "F052",
@@ -56,9 +56,9 @@
         "stats": {
           "Form": 8,
           "Function": 2,
-          "Upkeep": "$2.70 / shift"
+          "Upkeep": "$2.70 / month"
         },
-        "upkeep": "$2.70 / shift",
+        "upkeep": "$2.70 / month",
         "durability": 64
       },
       {
@@ -71,9 +71,9 @@
         "stats": {
           "Form": 3,
           "Function": 6,
-          "Upkeep": "$2.94 / shift"
+          "Upkeep": "$2.94 / month"
         },
-        "upkeep": "$2.94 / shift",
+        "upkeep": "$2.94 / month",
         "durability": 82
       },
       {
@@ -86,9 +86,9 @@
         "stats": {
           "Form": 8,
           "Function": 4,
-          "Upkeep": "$3.22 / shift"
+          "Upkeep": "$3.22 / month"
         },
-        "upkeep": "$3.22 / shift",
+        "upkeep": "$3.22 / month",
         "durability": 72
       },
       {
@@ -101,9 +101,9 @@
         "stats": {
           "Form": 5,
           "Function": 5,
-          "Upkeep": "$3.37 / shift"
+          "Upkeep": "$3.37 / month"
         },
-        "upkeep": "$3.37 / shift",
+        "upkeep": "$3.37 / month",
         "durability": 92
       },
       {
@@ -116,9 +116,9 @@
         "stats": {
           "Form": 8,
           "Function": 4,
-          "Upkeep": "$3.46 / shift"
+          "Upkeep": "$3.46 / month"
         },
-        "upkeep": "$3.46 / shift",
+        "upkeep": "$3.46 / month",
         "durability": 74
       },
       {
@@ -131,9 +131,9 @@
         "stats": {
           "Form": 5,
           "Function": 4,
-          "Upkeep": "$3.94 / shift"
+          "Upkeep": "$3.94 / month"
         },
-        "upkeep": "$3.94 / shift",
+        "upkeep": "$3.94 / month",
         "durability": 75
       }
     ]
@@ -152,9 +152,9 @@
         "stats": {
           "Form": 2,
           "Function": 4,
-          "Upkeep": "$2.48 / shift"
+          "Upkeep": "$2.48 / month"
         },
-        "upkeep": "$2.48 / shift"
+        "upkeep": "$2.48 / month"
       },
       {
         "key": "F053",
@@ -166,9 +166,9 @@
         "stats": {
           "Form": 4,
           "Function": 6,
-          "Upkeep": "$3.36 / shift"
+          "Upkeep": "$3.36 / month"
         },
-        "upkeep": "$3.36 / shift",
+        "upkeep": "$3.36 / month",
         "durability": 72
       },
       {
@@ -181,9 +181,9 @@
         "stats": {
           "Form": 9,
           "Function": 3,
-          "Upkeep": "$4.68 / shift"
+          "Upkeep": "$4.68 / month"
         },
-        "upkeep": "$4.68 / shift",
+        "upkeep": "$4.68 / month",
         "durability": 68
       },
       {
@@ -196,9 +196,9 @@
         "stats": {
           "Form": 4,
           "Function": 7,
-          "Upkeep": "$5.11 / shift"
+          "Upkeep": "$5.11 / month"
         },
-        "upkeep": "$5.11 / shift",
+        "upkeep": "$5.11 / month",
         "durability": 86
       },
       {
@@ -211,9 +211,9 @@
         "stats": {
           "Form": 9,
           "Function": 4,
-          "Upkeep": "$5.58 / shift"
+          "Upkeep": "$5.58 / month"
         },
-        "upkeep": "$5.58 / shift",
+        "upkeep": "$5.58 / month",
         "durability": 76
       },
       {
@@ -226,9 +226,9 @@
         "stats": {
           "Form": 9,
           "Function": 4,
-          "Upkeep": "$6.00 / shift"
+          "Upkeep": "$6.00 / month"
         },
-        "upkeep": "$6.00 / shift",
+        "upkeep": "$6.00 / month",
         "durability": 78
       },
       {
@@ -241,9 +241,9 @@
         "stats": {
           "Form": 7,
           "Function": 4,
-          "Upkeep": "$6.16 / shift"
+          "Upkeep": "$6.16 / month"
         },
-        "upkeep": "$6.16 / shift",
+        "upkeep": "$6.16 / month",
         "durability": 92
       },
       {
@@ -256,9 +256,9 @@
         "stats": {
           "Form": 6,
           "Function": 5,
-          "Upkeep": "$6.83 / shift"
+          "Upkeep": "$6.83 / month"
         },
-        "upkeep": "$6.83 / shift",
+        "upkeep": "$6.83 / month",
         "durability": 79
       }
     ]
@@ -277,9 +277,9 @@
         "stats": {
           "Form": 7,
           "Function": 7,
-          "Upkeep": "$6.13 / shift"
+          "Upkeep": "$6.13 / month"
         },
-        "upkeep": "$6.13 / shift",
+        "upkeep": "$6.13 / month",
         "durability": 76
       },
       {
@@ -292,9 +292,9 @@
         "stats": {
           "Form": 10,
           "Function": 4,
-          "Upkeep": "$8.54 / shift"
+          "Upkeep": "$8.54 / month"
         },
-        "upkeep": "$8.54 / shift",
+        "upkeep": "$8.54 / month",
         "durability": 72
       },
       {
@@ -307,9 +307,9 @@
         "stats": {
           "Form": 8,
           "Function": 8,
-          "Upkeep": "$9.32 / shift"
+          "Upkeep": "$9.32 / month"
         },
-        "upkeep": "$9.32 / shift",
+        "upkeep": "$9.32 / month",
         "durability": 90
       },
       {
@@ -322,9 +322,9 @@
         "stats": {
           "Form": 10,
           "Function": 5,
-          "Upkeep": "$10.18 / shift"
+          "Upkeep": "$10.18 / month"
         },
-        "upkeep": "$10.18 / shift",
+        "upkeep": "$10.18 / month",
         "durability": 80
       },
       {
@@ -337,9 +337,9 @@
         "stats": {
           "Form": 10,
           "Function": 5,
-          "Upkeep": "$10.95 / shift"
+          "Upkeep": "$10.95 / month"
         },
-        "upkeep": "$10.95 / shift",
+        "upkeep": "$10.95 / month",
         "durability": 82
       },
       {
@@ -352,9 +352,9 @@
         "stats": {
           "Form": 10,
           "Function": 6,
-          "Upkeep": "$12.46 / shift"
+          "Upkeep": "$12.46 / month"
         },
-        "upkeep": "$12.46 / shift",
+        "upkeep": "$12.46 / month",
         "durability": 83
       }
     ]
@@ -373,9 +373,9 @@
         "stats": {
           "Form": 3,
           "Function": 5,
-          "Upkeep": "$0.97 / shift"
+          "Upkeep": "$0.97 / month"
         },
-        "upkeep": "$0.97 / shift",
+        "upkeep": "$0.97 / month",
         "durability": 64
       },
       {
@@ -388,9 +388,9 @@
         "stats": {
           "Form": 3,
           "Function": 7,
-          "Upkeep": "$1.02 / shift"
+          "Upkeep": "$1.02 / month"
         },
-        "upkeep": "$1.02 / shift",
+        "upkeep": "$1.02 / month",
         "durability": 78
       },
       {
@@ -403,9 +403,9 @@
         "stats": {
           "Form": 8,
           "Function": 2,
-          "Upkeep": "$1.35 / shift"
+          "Upkeep": "$1.35 / month"
         },
-        "upkeep": "$1.35 / shift",
+        "upkeep": "$1.35 / month",
         "durability": 60
       },
       {
@@ -418,9 +418,9 @@
         "stats": {
           "Form": 3,
           "Function": 6,
-          "Upkeep": "$1.47 / shift"
+          "Upkeep": "$1.47 / month"
         },
-        "upkeep": "$1.47 / shift",
+        "upkeep": "$1.47 / month",
         "durability": 78
       },
       {
@@ -433,9 +433,9 @@
         "stats": {
           "Form": 8,
           "Function": 3,
-          "Upkeep": "$1.61 / shift"
+          "Upkeep": "$1.61 / month"
         },
-        "upkeep": "$1.61 / shift",
+        "upkeep": "$1.61 / month",
         "durability": 68
       },
       {
@@ -448,9 +448,9 @@
         "stats": {
           "Form": 8,
           "Function": 3,
-          "Upkeep": "$1.73 / shift"
+          "Upkeep": "$1.73 / month"
         },
-        "upkeep": "$1.73 / shift",
+        "upkeep": "$1.73 / month",
         "durability": 70
       },
       {
@@ -463,9 +463,9 @@
         "stats": {
           "Form": 5,
           "Function": 4,
-          "Upkeep": "$1.97 / shift"
+          "Upkeep": "$1.97 / month"
         },
-        "upkeep": "$1.97 / shift",
+        "upkeep": "$1.97 / month",
         "durability": 71
       },
       {
@@ -478,9 +478,9 @@
         "stats": {
           "Form": 6,
           "Function": 4,
-          "Upkeep": "$2.25 / shift"
+          "Upkeep": "$2.25 / month"
         },
-        "upkeep": "$2.25 / shift",
+        "upkeep": "$2.25 / month",
         "durability": 92
       }
     ]
@@ -499,9 +499,9 @@
         "stats": {
           "Form": 4,
           "Function": 4,
-          "Upkeep": "$3.76 / shift"
+          "Upkeep": "$3.76 / month"
         },
-        "upkeep": "$3.76 / shift"
+        "upkeep": "$3.76 / month"
       },
       {
         "key": "F071",
@@ -513,9 +513,9 @@
         "stats": {
           "Form": 7,
           "Function": 5,
-          "Upkeep": "$4.81 / shift"
+          "Upkeep": "$4.81 / month"
         },
-        "upkeep": "$4.81 / shift",
+        "upkeep": "$4.81 / month",
         "durability": 70
       },
       {
@@ -528,9 +528,9 @@
         "stats": {
           "Form": 5,
           "Function": 4,
-          "Upkeep": "$5.04 / shift"
+          "Upkeep": "$5.04 / month"
         },
-        "upkeep": "$5.04 / shift"
+        "upkeep": "$5.04 / month"
       },
       {
         "key": "F076",
@@ -542,9 +542,9 @@
         "stats": {
           "Form": 10,
           "Function": 2,
-          "Upkeep": "$6.70 / shift"
+          "Upkeep": "$6.70 / month"
         },
-        "upkeep": "$6.70 / shift",
+        "upkeep": "$6.70 / month",
         "durability": 66
       },
       {
@@ -557,9 +557,9 @@
         "stats": {
           "Form": 7,
           "Function": 6,
-          "Upkeep": "$7.31 / shift"
+          "Upkeep": "$7.31 / month"
         },
-        "upkeep": "$7.31 / shift",
+        "upkeep": "$7.31 / month",
         "durability": 84
       },
       {
@@ -572,9 +572,9 @@
         "stats": {
           "Form": 10,
           "Function": 3,
-          "Upkeep": "$7.99 / shift"
+          "Upkeep": "$7.99 / month"
         },
-        "upkeep": "$7.99 / shift",
+        "upkeep": "$7.99 / month",
         "durability": 74
       },
       {
@@ -587,9 +587,9 @@
         "stats": {
           "Form": 10,
           "Function": 3,
-          "Upkeep": "$8.59 / shift"
+          "Upkeep": "$8.59 / month"
         },
-        "upkeep": "$8.59 / shift",
+        "upkeep": "$8.59 / month",
         "durability": 76
       },
       {
@@ -602,9 +602,9 @@
         "stats": {
           "Form": 9,
           "Function": 5,
-          "Upkeep": "$9.78 / shift"
+          "Upkeep": "$9.78 / month"
         },
-        "upkeep": "$9.78 / shift",
+        "upkeep": "$9.78 / month",
         "durability": 77
       },
       {
@@ -617,9 +617,9 @@
         "stats": {
           "Form": 10,
           "Function": 4,
-          "Upkeep": "$11.55 / shift"
+          "Upkeep": "$11.55 / month"
         },
-        "upkeep": "$11.55 / shift",
+        "upkeep": "$11.55 / month",
         "durability": 92
       }
     ]
@@ -638,9 +638,9 @@
         "stats": {
           "Form": 1,
           "Function": 3,
-          "Upkeep": "$1.92 / shift"
+          "Upkeep": "$1.92 / month"
         },
-        "upkeep": "$1.92 / shift"
+        "upkeep": "$1.92 / month"
       },
       {
         "key": "F077",
@@ -652,9 +652,9 @@
         "stats": {
           "Form": 3,
           "Function": 7,
-          "Upkeep": "$2.85 / shift"
+          "Upkeep": "$2.85 / month"
         },
-        "upkeep": "$2.85 / shift",
+        "upkeep": "$2.85 / month",
         "durability": 72
       },
       {
@@ -667,9 +667,9 @@
         "stats": {
           "Form": 8,
           "Function": 4,
-          "Upkeep": "$3.97 / shift"
+          "Upkeep": "$3.97 / month"
         },
-        "upkeep": "$3.97 / shift",
+        "upkeep": "$3.97 / month",
         "durability": 68
       },
       {
@@ -682,9 +682,9 @@
         "stats": {
           "Form": 3,
           "Function": 8,
-          "Upkeep": "$4.33 / shift"
+          "Upkeep": "$4.33 / month"
         },
-        "upkeep": "$4.33 / shift",
+        "upkeep": "$4.33 / month",
         "durability": 86
       },
       {
@@ -697,9 +697,9 @@
         "stats": {
           "Form": 8,
           "Function": 5,
-          "Upkeep": "$4.73 / shift"
+          "Upkeep": "$4.73 / month"
         },
-        "upkeep": "$4.73 / shift",
+        "upkeep": "$4.73 / month",
         "durability": 76
       },
       {
@@ -712,9 +712,9 @@
         "stats": {
           "Form": 8,
           "Function": 5,
-          "Upkeep": "$5.09 / shift"
+          "Upkeep": "$5.09 / month"
         },
-        "upkeep": "$5.09 / shift",
+        "upkeep": "$5.09 / month",
         "durability": 78
       },
       {
@@ -727,9 +727,9 @@
         "stats": {
           "Form": 5,
           "Function": 6,
-          "Upkeep": "$5.79 / shift"
+          "Upkeep": "$5.79 / month"
         },
-        "upkeep": "$5.79 / shift",
+        "upkeep": "$5.79 / month",
         "durability": 79
       },
       {
@@ -742,9 +742,9 @@
         "stats": {
           "Form": 4,
           "Function": 7,
-          "Upkeep": "$8.08 / shift"
+          "Upkeep": "$8.08 / month"
         },
-        "upkeep": "$8.08 / shift",
+        "upkeep": "$8.08 / month",
         "durability": 92
       }
     ]
@@ -763,9 +763,9 @@
         "stats": {
           "Form": 1,
           "Function": 4,
-          "Upkeep": "$3.12 / shift"
+          "Upkeep": "$3.12 / month"
         },
-        "upkeep": "$3.12 / shift"
+        "upkeep": "$3.12 / month"
       },
       {
         "key": "F083",
@@ -777,9 +777,9 @@
         "stats": {
           "Form": 2,
           "Function": 7,
-          "Upkeep": "$4.56 / shift"
+          "Upkeep": "$4.56 / month"
         },
-        "upkeep": "$4.56 / shift",
+        "upkeep": "$4.56 / month",
         "durability": 74
       },
       {
@@ -792,9 +792,9 @@
         "stats": {
           "Form": 7,
           "Function": 4,
-          "Upkeep": "$6.35 / shift"
+          "Upkeep": "$6.35 / month"
         },
-        "upkeep": "$6.35 / shift",
+        "upkeep": "$6.35 / month",
         "durability": 70
       },
       {
@@ -807,9 +807,9 @@
         "stats": {
           "Form": 3,
           "Function": 8,
-          "Upkeep": "$6.93 / shift"
+          "Upkeep": "$6.93 / month"
         },
-        "upkeep": "$6.93 / shift",
+        "upkeep": "$6.93 / month",
         "durability": 88
       },
       {
@@ -822,9 +822,9 @@
         "stats": {
           "Form": 7,
           "Function": 5,
-          "Upkeep": "$7.58 / shift"
+          "Upkeep": "$7.58 / month"
         },
-        "upkeep": "$7.58 / shift",
+        "upkeep": "$7.58 / month",
         "durability": 78
       },
       {
@@ -837,9 +837,9 @@
         "stats": {
           "Form": 8,
           "Function": 6,
-          "Upkeep": "$8.14 / shift"
+          "Upkeep": "$8.14 / month"
         },
-        "upkeep": "$8.14 / shift",
+        "upkeep": "$8.14 / month",
         "durability": 80
       },
       {
@@ -852,9 +852,9 @@
         "stats": {
           "Form": 4,
           "Function": 7,
-          "Upkeep": "$9.27 / shift"
+          "Upkeep": "$9.27 / month"
         },
-        "upkeep": "$9.27 / shift",
+        "upkeep": "$9.27 / month",
         "durability": 81
       },
       {
@@ -867,9 +867,9 @@
         "stats": {
           "Form": 4,
           "Function": 7,
-          "Upkeep": "$10.10 / shift"
+          "Upkeep": "$10.10 / month"
         },
-        "upkeep": "$10.10 / shift",
+        "upkeep": "$10.10 / month",
         "durability": 92
       }
     ]
@@ -888,9 +888,9 @@
         "stats": {
           "Form": 3,
           "Function": 4,
-          "Upkeep": "$3.52 / shift"
+          "Upkeep": "$3.52 / month"
         },
-        "upkeep": "$3.52 / shift"
+        "upkeep": "$3.52 / month"
       },
       {
         "key": "F089",
@@ -902,9 +902,9 @@
         "stats": {
           "Form": 3,
           "Function": 5,
-          "Upkeep": "$5.78 / shift"
+          "Upkeep": "$5.78 / month"
         },
-        "upkeep": "$5.78 / shift",
+        "upkeep": "$5.78 / month",
         "durability": 66
       },
       {
@@ -917,9 +917,9 @@
         "stats": {
           "Form": 2,
           "Function": 4,
-          "Upkeep": "$6.60 / shift"
+          "Upkeep": "$6.60 / month"
         },
-        "upkeep": "$6.60 / shift"
+        "upkeep": "$6.60 / month"
       },
       {
         "key": "F094",
@@ -931,9 +931,9 @@
         "stats": {
           "Form": 8,
           "Function": 2,
-          "Upkeep": "$8.04 / shift"
+          "Upkeep": "$8.04 / month"
         },
-        "upkeep": "$8.04 / shift",
+        "upkeep": "$8.04 / month",
         "durability": 62
       },
       {
@@ -946,9 +946,9 @@
         "stats": {
           "Form": 5,
           "Function": 6,
-          "Upkeep": "$8.21 / shift"
+          "Upkeep": "$8.21 / month"
         },
-        "upkeep": "$8.21 / shift",
+        "upkeep": "$8.21 / month",
         "durability": 92
       },
       {
@@ -961,9 +961,9 @@
         "stats": {
           "Form": 4,
           "Function": 6,
-          "Upkeep": "$8.78 / shift"
+          "Upkeep": "$8.78 / month"
         },
-        "upkeep": "$8.78 / shift",
+        "upkeep": "$8.78 / month",
         "durability": 80
       },
       {
@@ -976,9 +976,9 @@
         "stats": {
           "Form": 8,
           "Function": 4,
-          "Upkeep": "$9.60 / shift"
+          "Upkeep": "$9.60 / month"
         },
-        "upkeep": "$9.60 / shift",
+        "upkeep": "$9.60 / month",
         "durability": 70
       },
       {
@@ -991,9 +991,9 @@
         "stats": {
           "Form": 9,
           "Function": 4,
-          "Upkeep": "$10.31 / shift"
+          "Upkeep": "$10.31 / month"
         },
-        "upkeep": "$10.31 / shift",
+        "upkeep": "$10.31 / month",
         "durability": 72
       },
       {
@@ -1006,9 +1006,9 @@
         "stats": {
           "Form": 5,
           "Function": 4,
-          "Upkeep": "$11.74 / shift"
+          "Upkeep": "$11.74 / month"
         },
-        "upkeep": "$11.74 / shift",
+        "upkeep": "$11.74 / month",
         "durability": 73
       }
     ]
@@ -1027,9 +1027,9 @@
         "stats": {
           "Form": 1,
           "Function": 7,
-          "Upkeep": "$3.95 / shift"
+          "Upkeep": "$3.95 / month"
         },
-        "upkeep": "$3.95 / shift",
+        "upkeep": "$3.95 / month",
         "durability": 63
       },
       {
@@ -1042,9 +1042,9 @@
         "stats": {
           "Form": 2,
           "Function": 6,
-          "Upkeep": "$4.08 / shift"
+          "Upkeep": "$4.08 / month"
         },
-        "upkeep": "$4.08 / shift",
+        "upkeep": "$4.08 / month",
         "durability": 78
       },
       {
@@ -1057,9 +1057,9 @@
         "stats": {
           "Form": 6,
           "Function": 4,
-          "Upkeep": "$5.51 / shift"
+          "Upkeep": "$5.51 / month"
         },
-        "upkeep": "$5.51 / shift",
+        "upkeep": "$5.51 / month",
         "durability": 59
       },
       {
@@ -1072,9 +1072,9 @@
         "stats": {
           "Form": 2,
           "Function": 8,
-          "Upkeep": "$6.01 / shift"
+          "Upkeep": "$6.01 / month"
         },
-        "upkeep": "$6.01 / shift",
+        "upkeep": "$6.01 / month",
         "durability": 77
       },
       {
@@ -1087,9 +1087,9 @@
         "stats": {
           "Form": 6,
           "Function": 5,
-          "Upkeep": "$6.57 / shift"
+          "Upkeep": "$6.57 / month"
         },
-        "upkeep": "$6.57 / shift",
+        "upkeep": "$6.57 / month",
         "durability": 67
       },
       {
@@ -1102,9 +1102,9 @@
         "stats": {
           "Form": 7,
           "Function": 5,
-          "Upkeep": "$7.06 / shift"
+          "Upkeep": "$7.06 / month"
         },
-        "upkeep": "$7.06 / shift",
+        "upkeep": "$7.06 / month",
         "durability": 69
       },
       {
@@ -1117,9 +1117,9 @@
         "stats": {
           "Form": 3,
           "Function": 6,
-          "Upkeep": "$8.04 / shift"
+          "Upkeep": "$8.04 / month"
         },
-        "upkeep": "$8.04 / shift",
+        "upkeep": "$8.04 / month",
         "durability": 70
       }
     ]
@@ -1138,9 +1138,9 @@
         "stats": {
           "Form": 1,
           "Function": 9,
-          "Upkeep": "$2.99 / shift"
+          "Upkeep": "$2.99 / month"
         },
-        "upkeep": "$2.99 / shift",
+        "upkeep": "$2.99 / month",
         "durability": 78
       },
       {
@@ -1153,9 +1153,9 @@
         "stats": {
           "Form": 6,
           "Function": 6,
-          "Upkeep": "$4.17 / shift"
+          "Upkeep": "$4.17 / month"
         },
-        "upkeep": "$4.17 / shift",
+        "upkeep": "$4.17 / month",
         "durability": 74
       },
       {
@@ -1168,9 +1168,9 @@
         "stats": {
           "Form": 2,
           "Function": 10,
-          "Upkeep": "$4.55 / shift"
+          "Upkeep": "$4.55 / month"
         },
-        "upkeep": "$4.55 / shift",
+        "upkeep": "$4.55 / month",
         "durability": 92
       },
       {
@@ -1183,9 +1183,9 @@
         "stats": {
           "Form": 6,
           "Function": 7,
-          "Upkeep": "$4.97 / shift"
+          "Upkeep": "$4.97 / month"
         },
-        "upkeep": "$4.97 / shift",
+        "upkeep": "$4.97 / month",
         "durability": 82
       },
       {
@@ -1198,9 +1198,9 @@
         "stats": {
           "Form": 7,
           "Function": 7,
-          "Upkeep": "$5.34 / shift"
+          "Upkeep": "$5.34 / month"
         },
-        "upkeep": "$5.34 / shift",
+        "upkeep": "$5.34 / month",
         "durability": 84
       },
       {
@@ -1213,9 +1213,9 @@
         "stats": {
           "Form": 3,
           "Function": 8,
-          "Upkeep": "$6.08 / shift"
+          "Upkeep": "$6.08 / month"
         },
-        "upkeep": "$6.08 / shift",
+        "upkeep": "$6.08 / month",
         "durability": 85
       }
     ]
@@ -1234,9 +1234,9 @@
         "stats": {
           "Form": 1,
           "Function": 6,
-          "Upkeep": "$9.60 / shift"
+          "Upkeep": "$9.60 / month"
         },
-        "upkeep": "$9.60 / shift"
+        "upkeep": "$9.60 / month"
       },
       {
         "key": "F107",
@@ -1248,9 +1248,9 @@
         "stats": {
           "Form": 1,
           "Function": 8,
-          "Upkeep": "$13.50 / shift"
+          "Upkeep": "$13.50 / month"
         },
-        "upkeep": "$13.50 / shift",
+        "upkeep": "$13.50 / month",
         "durability": 75
       },
       {
@@ -1263,9 +1263,9 @@
         "stats": {
           "Form": 6,
           "Function": 5,
-          "Upkeep": "$18.80 / shift"
+          "Upkeep": "$18.80 / month"
         },
-        "upkeep": "$18.80 / shift",
+        "upkeep": "$18.80 / month",
         "durability": 71
       },
       {
@@ -1278,9 +1278,9 @@
         "stats": {
           "Form": 1,
           "Function": 9,
-          "Upkeep": "$20.51 / shift"
+          "Upkeep": "$20.51 / month"
         },
-        "upkeep": "$20.51 / shift",
+        "upkeep": "$20.51 / month",
         "durability": 89
       },
       {
@@ -1293,9 +1293,9 @@
         "stats": {
           "Form": 6,
           "Function": 6,
-          "Upkeep": "$22.43 / shift"
+          "Upkeep": "$22.43 / month"
         },
-        "upkeep": "$22.43 / shift",
+        "upkeep": "$22.43 / month",
         "durability": 79
       },
       {
@@ -1308,9 +1308,9 @@
         "stats": {
           "Form": 6,
           "Function": 6,
-          "Upkeep": "$24.11 / shift"
+          "Upkeep": "$24.11 / month"
         },
-        "upkeep": "$24.11 / shift",
+        "upkeep": "$24.11 / month",
         "durability": 81
       },
       {
@@ -1323,9 +1323,9 @@
         "stats": {
           "Form": 3,
           "Function": 7,
-          "Upkeep": "$27.44 / shift"
+          "Upkeep": "$27.44 / month"
         },
-        "upkeep": "$27.44 / shift",
+        "upkeep": "$27.44 / month",
         "durability": 82
       },
       {
@@ -1338,9 +1338,9 @@
         "stats": {
           "Form": 2,
           "Function": 8,
-          "Upkeep": "$29.18 / shift"
+          "Upkeep": "$29.18 / month"
         },
-        "upkeep": "$29.18 / shift",
+        "upkeep": "$29.18 / month",
         "durability": 92
       }
     ]
@@ -1359,9 +1359,9 @@
         "stats": {
           "Form": 1,
           "Function": 7,
-          "Upkeep": "$11.83 / shift"
+          "Upkeep": "$11.83 / month"
         },
-        "upkeep": "$11.83 / shift",
+        "upkeep": "$11.83 / month",
         "durability": 73
       },
       {
@@ -1374,9 +1374,9 @@
         "stats": {
           "Form": 6,
           "Function": 4,
-          "Upkeep": "$16.47 / shift"
+          "Upkeep": "$16.47 / month"
         },
-        "upkeep": "$16.47 / shift",
+        "upkeep": "$16.47 / month",
         "durability": 69
       },
       {
@@ -1389,9 +1389,9 @@
         "stats": {
           "Form": 1,
           "Function": 8,
-          "Upkeep": "$17.97 / shift"
+          "Upkeep": "$17.97 / month"
         },
-        "upkeep": "$17.97 / shift",
+        "upkeep": "$17.97 / month",
         "durability": 87
       },
       {
@@ -1404,9 +1404,9 @@
         "stats": {
           "Form": 6,
           "Function": 6,
-          "Upkeep": "$19.65 / shift"
+          "Upkeep": "$19.65 / month"
         },
-        "upkeep": "$19.65 / shift",
+        "upkeep": "$19.65 / month",
         "durability": 77
       },
       {
@@ -1419,9 +1419,9 @@
         "stats": {
           "Form": 6,
           "Function": 6,
-          "Upkeep": "$21.12 / shift"
+          "Upkeep": "$21.12 / month"
         },
-        "upkeep": "$21.12 / shift",
+        "upkeep": "$21.12 / month",
         "durability": 79
       },
       {
@@ -1434,9 +1434,9 @@
         "stats": {
           "Form": 3,
           "Function": 7,
-          "Upkeep": "$24.04 / shift"
+          "Upkeep": "$24.04 / month"
         },
-        "upkeep": "$24.04 / shift",
+        "upkeep": "$24.04 / month",
         "durability": 80
       },
       {
@@ -1449,9 +1449,9 @@
         "stats": {
           "Form": 2,
           "Function": 8,
-          "Upkeep": "$24.61 / shift"
+          "Upkeep": "$24.61 / month"
         },
-        "upkeep": "$24.61 / shift",
+        "upkeep": "$24.61 / month",
         "durability": 92
       }
     ]
@@ -1470,9 +1470,9 @@
         "stats": {
           "Form": 0,
           "Function": 9,
-          "Upkeep": "$8.98 / shift"
+          "Upkeep": "$8.98 / month"
         },
-        "upkeep": "$8.98 / shift",
+        "upkeep": "$8.98 / month",
         "durability": 80
       },
       {
@@ -1485,9 +1485,9 @@
         "stats": {
           "Form": 5,
           "Function": 6,
-          "Upkeep": "$12.50 / shift"
+          "Upkeep": "$12.50 / month"
         },
-        "upkeep": "$12.50 / shift",
+        "upkeep": "$12.50 / month",
         "durability": 76
       },
       {
@@ -1500,9 +1500,9 @@
         "stats": {
           "Form": 1,
           "Function": 10,
-          "Upkeep": "$13.63 / shift"
+          "Upkeep": "$13.63 / month"
         },
-        "upkeep": "$13.63 / shift",
+        "upkeep": "$13.63 / month",
         "durability": 94
       },
       {
@@ -1515,9 +1515,9 @@
         "stats": {
           "Form": 5,
           "Function": 8,
-          "Upkeep": "$14.92 / shift"
+          "Upkeep": "$14.92 / month"
         },
-        "upkeep": "$14.92 / shift",
+        "upkeep": "$14.92 / month",
         "durability": 84
       },
       {
@@ -1530,9 +1530,9 @@
         "stats": {
           "Form": 2,
           "Function": 8,
-          "Upkeep": "$14.76 / shift"
+          "Upkeep": "$14.76 / month"
         },
-        "upkeep": "$14.76 / shift",
+        "upkeep": "$14.76 / month",
         "durability": 78
       },
       {
@@ -1545,9 +1545,9 @@
         "stats": {
           "Form": 6,
           "Function": 7,
-          "Upkeep": "$16.03 / shift"
+          "Upkeep": "$16.03 / month"
         },
-        "upkeep": "$16.03 / shift",
+        "upkeep": "$16.03 / month",
         "durability": 86
       },
       {
@@ -1560,9 +1560,9 @@
         "stats": {
           "Form": 2,
           "Function": 8,
-          "Upkeep": "$18.25 / shift"
+          "Upkeep": "$18.25 / month"
         },
-        "upkeep": "$18.25 / shift",
+        "upkeep": "$18.25 / month",
         "durability": 87
       }
     ]
@@ -1581,9 +1581,9 @@
         "stats": {
           "Form": 0,
           "Function": 7,
-          "Upkeep": "$10.30 / shift"
+          "Upkeep": "$10.30 / month"
         },
-        "upkeep": "$10.30 / shift",
+        "upkeep": "$10.30 / month",
         "durability": 67
       },
       {
@@ -1596,9 +1596,9 @@
         "stats": {
           "Form": 4,
           "Function": 4,
-          "Upkeep": "$14.33 / shift"
+          "Upkeep": "$14.33 / month"
         },
-        "upkeep": "$14.33 / shift",
+        "upkeep": "$14.33 / month",
         "durability": 63
       },
       {
@@ -1611,9 +1611,9 @@
         "stats": {
           "Form": 0,
           "Function": 8,
-          "Upkeep": "$15.65 / shift"
+          "Upkeep": "$15.65 / month"
         },
-        "upkeep": "$15.65 / shift",
+        "upkeep": "$15.65 / month",
         "durability": 81
       },
       {
@@ -1626,9 +1626,9 @@
         "stats": {
           "Form": 4,
           "Function": 5,
-          "Upkeep": "$17.11 / shift"
+          "Upkeep": "$17.11 / month"
         },
-        "upkeep": "$17.11 / shift",
+        "upkeep": "$17.11 / month",
         "durability": 71
       },
       {
@@ -1641,9 +1641,9 @@
         "stats": {
           "Form": 5,
           "Function": 5,
-          "Upkeep": "$18.39 / shift"
+          "Upkeep": "$18.39 / month"
         },
-        "upkeep": "$18.39 / shift",
+        "upkeep": "$18.39 / month",
         "durability": 73
       },
       {
@@ -1656,9 +1656,9 @@
         "stats": {
           "Form": 1,
           "Function": 6,
-          "Upkeep": "$20.93 / shift"
+          "Upkeep": "$20.93 / month"
         },
-        "upkeep": "$20.93 / shift",
+        "upkeep": "$20.93 / month",
         "durability": 74
       }
     ]
@@ -1677,9 +1677,9 @@
         "stats": {
           "Form": 1,
           "Function": 4,
-          "Upkeep": "$5.28 / shift"
+          "Upkeep": "$5.28 / month"
         },
-        "upkeep": "$5.28 / shift"
+        "upkeep": "$5.28 / month"
       },
       {
         "key": "F131",
@@ -1691,9 +1691,9 @@
         "stats": {
           "Form": 2,
           "Function": 8,
-          "Upkeep": "$6.81 / shift"
+          "Upkeep": "$6.81 / month"
         },
-        "upkeep": "$6.81 / shift",
+        "upkeep": "$6.81 / month",
         "durability": 82
       },
       {
@@ -1706,9 +1706,9 @@
         "stats": {
           "Form": 7,
           "Function": 6,
-          "Upkeep": "$9.48 / shift"
+          "Upkeep": "$9.48 / month"
         },
-        "upkeep": "$9.48 / shift",
+        "upkeep": "$9.48 / month",
         "durability": 78
       },
       {
@@ -1721,9 +1721,9 @@
         "stats": {
           "Form": 2,
           "Function": 10,
-          "Upkeep": "$10.34 / shift"
+          "Upkeep": "$10.34 / month"
         },
-        "upkeep": "$10.34 / shift",
+        "upkeep": "$10.34 / month",
         "durability": 96
       },
       {
@@ -1736,9 +1736,9 @@
         "stats": {
           "Form": 7,
           "Function": 7,
-          "Upkeep": "$11.31 / shift"
+          "Upkeep": "$11.31 / month"
         },
-        "upkeep": "$11.31 / shift",
+        "upkeep": "$11.31 / month",
         "durability": 86
       },
       {
@@ -1751,9 +1751,9 @@
         "stats": {
           "Form": 7,
           "Function": 7,
-          "Upkeep": "$12.16 / shift"
+          "Upkeep": "$12.16 / month"
         },
-        "upkeep": "$12.16 / shift",
+        "upkeep": "$12.16 / month",
         "durability": 88
       },
       {
@@ -1766,9 +1766,9 @@
         "stats": {
           "Form": 4,
           "Function": 8,
-          "Upkeep": "$13.84 / shift"
+          "Upkeep": "$13.84 / month"
         },
-        "upkeep": "$13.84 / shift",
+        "upkeep": "$13.84 / month",
         "durability": 89
       },
       {
@@ -1781,9 +1781,9 @@
         "stats": {
           "Form": 3,
           "Function": 8,
-          "Upkeep": "$16.99 / shift"
+          "Upkeep": "$16.99 / month"
         },
-        "upkeep": "$16.99 / shift",
+        "upkeep": "$16.99 / month",
         "durability": 92
       }
     ]
@@ -1802,9 +1802,9 @@
         "stats": {
           "Form": 1,
           "Function": 4,
-          "Upkeep": "$7.52 / shift"
+          "Upkeep": "$7.52 / month"
         },
-        "upkeep": "$7.52 / shift"
+        "upkeep": "$7.52 / month"
       },
       {
         "key": "F137",
@@ -1816,9 +1816,9 @@
         "stats": {
           "Form": 2,
           "Function": 7,
-          "Upkeep": "$8.89 / shift"
+          "Upkeep": "$8.89 / month"
         },
-        "upkeep": "$8.89 / shift",
+        "upkeep": "$8.89 / month",
         "durability": 70
       },
       {
@@ -1831,9 +1831,9 @@
         "stats": {
           "Form": 7,
           "Function": 4,
-          "Upkeep": "$12.39 / shift"
+          "Upkeep": "$12.39 / month"
         },
-        "upkeep": "$12.39 / shift",
+        "upkeep": "$12.39 / month",
         "durability": 66
       },
       {
@@ -1846,9 +1846,9 @@
         "stats": {
           "Form": 2,
           "Function": 8,
-          "Upkeep": "$13.52 / shift"
+          "Upkeep": "$13.52 / month"
         },
-        "upkeep": "$13.52 / shift",
+        "upkeep": "$13.52 / month",
         "durability": 84
       },
       {
@@ -1861,9 +1861,9 @@
         "stats": {
           "Form": 7,
           "Function": 6,
-          "Upkeep": "$14.78 / shift"
+          "Upkeep": "$14.78 / month"
         },
-        "upkeep": "$14.78 / shift",
+        "upkeep": "$14.78 / month",
         "durability": 74
       },
       {
@@ -1876,9 +1876,9 @@
         "stats": {
           "Form": 7,
           "Function": 6,
-          "Upkeep": "$15.89 / shift"
+          "Upkeep": "$15.89 / month"
         },
-        "upkeep": "$15.89 / shift",
+        "upkeep": "$15.89 / month",
         "durability": 76
       },
       {
@@ -1891,9 +1891,9 @@
         "stats": {
           "Form": 4,
           "Function": 7,
-          "Upkeep": "$18.08 / shift"
+          "Upkeep": "$18.08 / month"
         },
-        "upkeep": "$18.08 / shift",
+        "upkeep": "$18.08 / month",
         "durability": 77
       },
       {
@@ -1906,9 +1906,9 @@
         "stats": {
           "Form": 3,
           "Function": 8,
-          "Upkeep": "$18.06 / shift"
+          "Upkeep": "$18.06 / month"
         },
-        "upkeep": "$18.06 / shift",
+        "upkeep": "$18.06 / month",
         "durability": 92
       }
     ]
@@ -1927,9 +1927,9 @@
         "stats": {
           "Form": 1,
           "Function": 8,
-          "Upkeep": "$19.21 / shift"
+          "Upkeep": "$19.21 / month"
         },
-        "upkeep": "$19.21 / shift",
+        "upkeep": "$19.21 / month",
         "durability": 65
       },
       {
@@ -1942,9 +1942,9 @@
         "stats": {
           "Form": 6,
           "Function": 5,
-          "Upkeep": "$26.75 / shift"
+          "Upkeep": "$26.75 / month"
         },
-        "upkeep": "$26.75 / shift",
+        "upkeep": "$26.75 / month",
         "durability": 61
       },
       {
@@ -1957,9 +1957,9 @@
         "stats": {
           "Form": 1,
           "Function": 9,
-          "Upkeep": "$29.20 / shift"
+          "Upkeep": "$29.20 / month"
         },
-        "upkeep": "$29.20 / shift",
+        "upkeep": "$29.20 / month",
         "durability": 79
       },
       {
@@ -1972,9 +1972,9 @@
         "stats": {
           "Form": 6,
           "Function": 6,
-          "Upkeep": "$31.92 / shift"
+          "Upkeep": "$31.92 / month"
         },
-        "upkeep": "$31.92 / shift",
+        "upkeep": "$31.92 / month",
         "durability": 69
       },
       {
@@ -1987,9 +1987,9 @@
         "stats": {
           "Form": 6,
           "Function": 6,
-          "Upkeep": "$34.31 / shift"
+          "Upkeep": "$34.31 / month"
         },
-        "upkeep": "$34.31 / shift",
+        "upkeep": "$34.31 / month",
         "durability": 71
       },
       {
@@ -2002,9 +2002,9 @@
         "stats": {
           "Form": 3,
           "Function": 7,
-          "Upkeep": "$39.05 / shift"
+          "Upkeep": "$39.05 / month"
         },
-        "upkeep": "$39.05 / shift",
+        "upkeep": "$39.05 / month",
         "durability": 72
       }
     ]
@@ -2023,9 +2023,9 @@
         "stats": {
           "Form": 1,
           "Function": 6,
-          "Upkeep": "$11.00 / shift"
+          "Upkeep": "$11.00 / month"
         },
-        "upkeep": "$11.00 / shift"
+        "upkeep": "$11.00 / month"
       },
       {
         "key": "F149",
@@ -2037,9 +2037,9 @@
         "stats": {
           "Form": 0,
           "Function": 8,
-          "Upkeep": "$16.98 / shift"
+          "Upkeep": "$16.98 / month"
         },
-        "upkeep": "$16.98 / shift",
+        "upkeep": "$16.98 / month",
         "durability": 71
       },
       {
@@ -2052,9 +2052,9 @@
         "stats": {
           "Form": 5,
           "Function": 6,
-          "Upkeep": "$23.65 / shift"
+          "Upkeep": "$23.65 / month"
         },
-        "upkeep": "$23.65 / shift",
+        "upkeep": "$23.65 / month",
         "durability": 67
       },
       {
@@ -2067,9 +2067,9 @@
         "stats": {
           "Form": 0,
           "Function": 10,
-          "Upkeep": "$25.81 / shift"
+          "Upkeep": "$25.81 / month"
         },
-        "upkeep": "$25.81 / shift",
+        "upkeep": "$25.81 / month",
         "durability": 85
       },
       {
@@ -2082,9 +2082,9 @@
         "stats": {
           "Form": 5,
           "Function": 7,
-          "Upkeep": "$28.22 / shift"
+          "Upkeep": "$28.22 / month"
         },
-        "upkeep": "$28.22 / shift",
+        "upkeep": "$28.22 / month",
         "durability": 75
       },
       {
@@ -2097,9 +2097,9 @@
         "stats": {
           "Form": 5,
           "Function": 7,
-          "Upkeep": "$30.33 / shift"
+          "Upkeep": "$30.33 / month"
         },
-        "upkeep": "$30.33 / shift",
+        "upkeep": "$30.33 / month",
         "durability": 77
       },
       {
@@ -2112,9 +2112,9 @@
         "stats": {
           "Form": 2,
           "Function": 7,
-          "Upkeep": "$34.52 / shift"
+          "Upkeep": "$34.52 / month"
         },
-        "upkeep": "$34.52 / shift",
+        "upkeep": "$34.52 / month",
         "durability": 78
       },
       {
@@ -2127,9 +2127,9 @@
         "stats": {
           "Form": 1,
           "Function": 8,
-          "Upkeep": "$35.10 / shift"
+          "Upkeep": "$35.10 / month"
         },
-        "upkeep": "$35.10 / shift",
+        "upkeep": "$35.10 / month",
         "durability": 92
       }
     ]
@@ -2148,9 +2148,9 @@
         "stats": {
           "Form": 0,
           "Function": 10,
-          "Upkeep": "$6.59 / shift"
+          "Upkeep": "$6.59 / month"
         },
-        "upkeep": "$6.59 / shift",
+        "upkeep": "$6.59 / month",
         "durability": 84
       },
       {
@@ -2163,9 +2163,9 @@
         "stats": {
           "Form": 5,
           "Function": 7,
-          "Upkeep": "$9.18 / shift"
+          "Upkeep": "$9.18 / month"
         },
-        "upkeep": "$9.18 / shift",
+        "upkeep": "$9.18 / month",
         "durability": 80
       },
       {
@@ -2178,9 +2178,9 @@
         "stats": {
           "Form": 1,
           "Function": 10,
-          "Upkeep": "$10.01 / shift"
+          "Upkeep": "$10.01 / month"
         },
-        "upkeep": "$10.01 / shift",
+        "upkeep": "$10.01 / month",
         "durability": 98
       },
       {
@@ -2193,9 +2193,9 @@
         "stats": {
           "Form": 5,
           "Function": 8,
-          "Upkeep": "$10.96 / shift"
+          "Upkeep": "$10.96 / month"
         },
-        "upkeep": "$10.96 / shift",
+        "upkeep": "$10.96 / month",
         "durability": 88
       },
       {
@@ -2208,9 +2208,9 @@
         "stats": {
           "Form": 6,
           "Function": 8,
-          "Upkeep": "$11.77 / shift"
+          "Upkeep": "$11.77 / month"
         },
-        "upkeep": "$11.77 / shift",
+        "upkeep": "$11.77 / month",
         "durability": 90
       },
       {
@@ -2223,9 +2223,9 @@
         "stats": {
           "Form": 1,
           "Function": 10,
-          "Upkeep": "$12.03 / shift"
+          "Upkeep": "$12.03 / month"
         },
-        "upkeep": "$12.03 / shift",
+        "upkeep": "$12.03 / month",
         "durability": 78
       },
       {
@@ -2238,9 +2238,9 @@
         "stats": {
           "Form": 2,
           "Function": 9,
-          "Upkeep": "$13.40 / shift"
+          "Upkeep": "$13.40 / month"
         },
-        "upkeep": "$13.40 / shift",
+        "upkeep": "$13.40 / month",
         "durability": 91
       }
     ]
@@ -2259,9 +2259,9 @@
         "stats": {
           "Form": 1,
           "Function": 4,
-          "Upkeep": "$2.16 / shift"
+          "Upkeep": "$2.16 / month"
         },
-        "upkeep": "$2.16 / shift"
+        "upkeep": "$2.16 / month"
       },
       {
         "key": "F161",
@@ -2273,9 +2273,9 @@
         "stats": {
           "Form": 0,
           "Function": 10,
-          "Upkeep": "$2.29 / shift"
+          "Upkeep": "$2.29 / month"
         },
-        "upkeep": "$2.29 / shift",
+        "upkeep": "$2.29 / month",
         "durability": 87
       },
       {
@@ -2288,9 +2288,9 @@
         "stats": {
           "Form": 4,
           "Function": 8,
-          "Upkeep": "$3.19 / shift"
+          "Upkeep": "$3.19 / month"
         },
-        "upkeep": "$3.19 / shift",
+        "upkeep": "$3.19 / month",
         "durability": 83
       },
       {
@@ -2303,9 +2303,9 @@
         "stats": {
           "Form": 0,
           "Function": 10,
-          "Upkeep": "$3.49 / shift"
+          "Upkeep": "$3.49 / month"
         },
-        "upkeep": "$3.49 / shift",
+        "upkeep": "$3.49 / month",
         "durability": 100
       },
       {
@@ -2318,9 +2318,9 @@
         "stats": {
           "Form": 4,
           "Function": 9,
-          "Upkeep": "$3.80 / shift"
+          "Upkeep": "$3.80 / month"
         },
-        "upkeep": "$3.80 / shift",
+        "upkeep": "$3.80 / month",
         "durability": 91
       },
       {
@@ -2333,9 +2333,9 @@
         "stats": {
           "Form": 4,
           "Function": 9,
-          "Upkeep": "$4.09 / shift"
+          "Upkeep": "$4.09 / month"
         },
-        "upkeep": "$4.09 / shift",
+        "upkeep": "$4.09 / month",
         "durability": 93
       },
       {
@@ -2348,9 +2348,9 @@
         "stats": {
           "Form": 1,
           "Function": 10,
-          "Upkeep": "$4.65 / shift"
+          "Upkeep": "$4.65 / month"
         },
-        "upkeep": "$4.65 / shift",
+        "upkeep": "$4.65 / month",
         "durability": 94
       }
     ]
@@ -2369,9 +2369,9 @@
         "stats": {
           "Form": 1,
           "Function": 3,
-          "Upkeep": "$2.72 / shift"
+          "Upkeep": "$2.72 / month"
         },
-        "upkeep": "$2.72 / shift"
+        "upkeep": "$2.72 / month"
       },
       {
         "key": "F167",
@@ -2383,9 +2383,9 @@
         "stats": {
           "Form": 1,
           "Function": 8,
-          "Upkeep": "$3.42 / shift"
+          "Upkeep": "$3.42 / month"
         },
-        "upkeep": "$3.42 / shift",
+        "upkeep": "$3.42 / month",
         "durability": 76
       },
       {
@@ -2398,9 +2398,9 @@
         "stats": {
           "Form": 6,
           "Function": 5,
-          "Upkeep": "$4.77 / shift"
+          "Upkeep": "$4.77 / month"
         },
-        "upkeep": "$4.77 / shift",
+        "upkeep": "$4.77 / month",
         "durability": 72
       },
       {
@@ -2413,9 +2413,9 @@
         "stats": {
           "Form": 1,
           "Function": 9,
-          "Upkeep": "$5.19 / shift"
+          "Upkeep": "$5.19 / month"
         },
-        "upkeep": "$5.19 / shift",
+        "upkeep": "$5.19 / month",
         "durability": 90
       },
       {
@@ -2428,9 +2428,9 @@
         "stats": {
           "Form": 6,
           "Function": 6,
-          "Upkeep": "$5.68 / shift"
+          "Upkeep": "$5.68 / month"
         },
-        "upkeep": "$5.68 / shift",
+        "upkeep": "$5.68 / month",
         "durability": 80
       },
       {
@@ -2443,9 +2443,9 @@
         "stats": {
           "Form": 6,
           "Function": 6,
-          "Upkeep": "$6.11 / shift"
+          "Upkeep": "$6.11 / month"
         },
-        "upkeep": "$6.11 / shift",
+        "upkeep": "$6.11 / month",
         "durability": 82
       },
       {
@@ -2458,9 +2458,9 @@
         "stats": {
           "Form": 3,
           "Function": 7,
-          "Upkeep": "$6.95 / shift"
+          "Upkeep": "$6.95 / month"
         },
-        "upkeep": "$6.95 / shift",
+        "upkeep": "$6.95 / month",
         "durability": 83
       }
     ]
@@ -2479,9 +2479,9 @@
         "stats": {
           "Form": 1,
           "Function": 9,
-          "Upkeep": "$2.60 / shift"
+          "Upkeep": "$2.60 / month"
         },
-        "upkeep": "$2.60 / shift",
+        "upkeep": "$2.60 / month",
         "durability": 69
       },
       {
@@ -2494,9 +2494,9 @@
         "stats": {
           "Form": 6,
           "Function": 6,
-          "Upkeep": "$3.62 / shift"
+          "Upkeep": "$3.62 / month"
         },
-        "upkeep": "$3.62 / shift",
+        "upkeep": "$3.62 / month",
         "durability": 65
       },
       {
@@ -2509,9 +2509,9 @@
         "stats": {
           "Form": 2,
           "Function": 10,
-          "Upkeep": "$3.95 / shift"
+          "Upkeep": "$3.95 / month"
         },
-        "upkeep": "$3.95 / shift",
+        "upkeep": "$3.95 / month",
         "durability": 83
       },
       {
@@ -2524,9 +2524,9 @@
         "stats": {
           "Form": 6,
           "Function": 8,
-          "Upkeep": "$4.32 / shift"
+          "Upkeep": "$4.32 / month"
         },
-        "upkeep": "$4.32 / shift",
+        "upkeep": "$4.32 / month",
         "durability": 73
       },
       {
@@ -2539,9 +2539,9 @@
         "stats": {
           "Form": 7,
           "Function": 8,
-          "Upkeep": "$4.64 / shift"
+          "Upkeep": "$4.64 / month"
         },
-        "upkeep": "$4.64 / shift",
+        "upkeep": "$4.64 / month",
         "durability": 75
       },
       {
@@ -2554,9 +2554,9 @@
         "stats": {
           "Form": 3,
           "Function": 8,
-          "Upkeep": "$5.29 / shift"
+          "Upkeep": "$5.29 / month"
         },
-        "upkeep": "$5.29 / shift",
+        "upkeep": "$5.29 / month",
         "durability": 76
       },
       {
@@ -2569,9 +2569,9 @@
         "stats": {
           "Form": 3,
           "Function": 9,
-          "Upkeep": "$5.45 / shift"
+          "Upkeep": "$5.45 / month"
         },
-        "upkeep": "$5.45 / shift",
+        "upkeep": "$5.45 / month",
         "durability": 78
       }
     ]
@@ -2590,9 +2590,9 @@
         "stats": {
           "Form": 0,
           "Function": 10,
-          "Upkeep": "$2.77 / shift"
+          "Upkeep": "$2.77 / month"
         },
-        "upkeep": "$2.77 / shift",
+        "upkeep": "$2.77 / month",
         "durability": 86
       },
       {
@@ -2605,9 +2605,9 @@
         "stats": {
           "Form": 2,
           "Function": 9,
-          "Upkeep": "$3.22 / shift"
+          "Upkeep": "$3.22 / month"
         },
-        "upkeep": "$3.22 / shift",
+        "upkeep": "$3.22 / month",
         "durability": 78
       },
       {
@@ -2620,9 +2620,9 @@
         "stats": {
           "Form": 5,
           "Function": 7,
-          "Upkeep": "$3.86 / shift"
+          "Upkeep": "$3.86 / month"
         },
-        "upkeep": "$3.86 / shift",
+        "upkeep": "$3.86 / month",
         "durability": 82
       },
       {
@@ -2635,9 +2635,9 @@
         "stats": {
           "Form": 0,
           "Function": 10,
-          "Upkeep": "$4.22 / shift"
+          "Upkeep": "$4.22 / month"
         },
-        "upkeep": "$4.22 / shift",
+        "upkeep": "$4.22 / month",
         "durability": 100
       },
       {
@@ -2650,9 +2650,9 @@
         "stats": {
           "Form": 5,
           "Function": 9,
-          "Upkeep": "$4.60 / shift"
+          "Upkeep": "$4.60 / month"
         },
-        "upkeep": "$4.60 / shift",
+        "upkeep": "$4.60 / month",
         "durability": 90
       },
       {
@@ -2665,9 +2665,9 @@
         "stats": {
           "Form": 5,
           "Function": 9,
-          "Upkeep": "$4.95 / shift"
+          "Upkeep": "$4.95 / month"
         },
-        "upkeep": "$4.95 / shift",
+        "upkeep": "$4.95 / month",
         "durability": 92
       },
       {
@@ -2680,9 +2680,9 @@
         "stats": {
           "Form": 2,
           "Function": 9,
-          "Upkeep": "$5.63 / shift"
+          "Upkeep": "$5.63 / month"
         },
-        "upkeep": "$5.63 / shift",
+        "upkeep": "$5.63 / month",
         "durability": 93
       }
     ]
@@ -2701,9 +2701,9 @@
         "stats": {
           "Form": 0,
           "Function": 9,
-          "Upkeep": "$4.54 / shift"
+          "Upkeep": "$4.54 / month"
         },
-        "upkeep": "$4.54 / shift",
+        "upkeep": "$4.54 / month",
         "durability": 78
       },
       {
@@ -2716,9 +2716,9 @@
         "stats": {
           "Form": 1,
           "Function": 9,
-          "Upkeep": "$4.73 / shift"
+          "Upkeep": "$4.73 / month"
         },
-        "upkeep": "$4.73 / shift",
+        "upkeep": "$4.73 / month",
         "durability": 78
       },
       {
@@ -2731,9 +2731,9 @@
         "stats": {
           "Form": 5,
           "Function": 6,
-          "Upkeep": "$6.32 / shift"
+          "Upkeep": "$6.32 / month"
         },
-        "upkeep": "$6.32 / shift",
+        "upkeep": "$6.32 / month",
         "durability": 74
       },
       {
@@ -2746,9 +2746,9 @@
         "stats": {
           "Form": 0,
           "Function": 10,
-          "Upkeep": "$6.90 / shift"
+          "Upkeep": "$6.90 / month"
         },
-        "upkeep": "$6.90 / shift",
+        "upkeep": "$6.90 / month",
         "durability": 92
       },
       {
@@ -2761,9 +2761,9 @@
         "stats": {
           "Form": 5,
           "Function": 8,
-          "Upkeep": "$7.54 / shift"
+          "Upkeep": "$7.54 / month"
         },
-        "upkeep": "$7.54 / shift",
+        "upkeep": "$7.54 / month",
         "durability": 82
       },
       {
@@ -2776,9 +2776,9 @@
         "stats": {
           "Form": 5,
           "Function": 7,
-          "Upkeep": "$8.11 / shift"
+          "Upkeep": "$8.11 / month"
         },
-        "upkeep": "$8.11 / shift",
+        "upkeep": "$8.11 / month",
         "durability": 84
       },
       {
@@ -2791,9 +2791,9 @@
         "stats": {
           "Form": 2,
           "Function": 8,
-          "Upkeep": "$9.23 / shift"
+          "Upkeep": "$9.23 / month"
         },
-        "upkeep": "$9.23 / shift",
+        "upkeep": "$9.23 / month",
         "durability": 85
       }
     ]
@@ -2812,9 +2812,9 @@
         "stats": {
           "Form": 2,
           "Function": 9,
-          "Upkeep": "$2.70 / shift"
+          "Upkeep": "$2.70 / month"
         },
-        "upkeep": "$2.70 / shift",
+        "upkeep": "$2.70 / month",
         "durability": 75
       },
       {
@@ -2827,9 +2827,9 @@
         "stats": {
           "Form": 7,
           "Function": 6,
-          "Upkeep": "$3.76 / shift"
+          "Upkeep": "$3.76 / month"
         },
-        "upkeep": "$3.76 / shift",
+        "upkeep": "$3.76 / month",
         "durability": 71
       },
       {
@@ -2842,9 +2842,9 @@
         "stats": {
           "Form": 2,
           "Function": 10,
-          "Upkeep": "$4.10 / shift"
+          "Upkeep": "$4.10 / month"
         },
-        "upkeep": "$4.10 / shift",
+        "upkeep": "$4.10 / month",
         "durability": 89
       },
       {
@@ -2857,9 +2857,9 @@
         "stats": {
           "Form": 7,
           "Function": 7,
-          "Upkeep": "$4.48 / shift"
+          "Upkeep": "$4.48 / month"
         },
-        "upkeep": "$4.48 / shift",
+        "upkeep": "$4.48 / month",
         "durability": 79
       },
       {
@@ -2872,9 +2872,9 @@
         "stats": {
           "Form": 3,
           "Function": 7,
-          "Upkeep": "$4.60 / shift"
+          "Upkeep": "$4.60 / month"
         },
-        "upkeep": "$4.60 / shift",
+        "upkeep": "$4.60 / month",
         "durability": 78
       },
       {
@@ -2887,9 +2887,9 @@
         "stats": {
           "Form": 7,
           "Function": 7,
-          "Upkeep": "$4.82 / shift"
+          "Upkeep": "$4.82 / month"
         },
-        "upkeep": "$4.82 / shift",
+        "upkeep": "$4.82 / month",
         "durability": 81
       },
       {
@@ -2902,9 +2902,9 @@
         "stats": {
           "Form": 4,
           "Function": 8,
-          "Upkeep": "$5.49 / shift"
+          "Upkeep": "$5.49 / month"
         },
-        "upkeep": "$5.49 / shift",
+        "upkeep": "$5.49 / month",
         "durability": 82
       }
     ]
@@ -2923,9 +2923,9 @@
         "stats": {
           "Form": 4,
           "Function": 7,
-          "Upkeep": "$2.11 / shift"
+          "Upkeep": "$2.11 / month"
         },
-        "upkeep": "$2.11 / shift",
+        "upkeep": "$2.11 / month",
         "durability": 72
       },
       {
@@ -2938,9 +2938,9 @@
         "stats": {
           "Form": 9,
           "Function": 4,
-          "Upkeep": "$2.93 / shift"
+          "Upkeep": "$2.93 / month"
         },
-        "upkeep": "$2.93 / shift",
+        "upkeep": "$2.93 / month",
         "durability": 68
       },
       {
@@ -2953,9 +2953,9 @@
         "stats": {
           "Form": 5,
           "Function": 6,
-          "Upkeep": "$3.18 / shift"
+          "Upkeep": "$3.18 / month"
         },
-        "upkeep": "$3.18 / shift",
+        "upkeep": "$3.18 / month",
         "durability": 92
       },
       {
@@ -2968,9 +2968,9 @@
         "stats": {
           "Form": 5,
           "Function": 8,
-          "Upkeep": "$3.20 / shift"
+          "Upkeep": "$3.20 / month"
         },
-        "upkeep": "$3.20 / shift",
+        "upkeep": "$3.20 / month",
         "durability": 86
       },
       {
@@ -2983,9 +2983,9 @@
         "stats": {
           "Form": 9,
           "Function": 5,
-          "Upkeep": "$3.50 / shift"
+          "Upkeep": "$3.50 / month"
         },
-        "upkeep": "$3.50 / shift",
+        "upkeep": "$3.50 / month",
         "durability": 76
       },
       {
@@ -2998,9 +2998,9 @@
         "stats": {
           "Form": 10,
           "Function": 5,
-          "Upkeep": "$3.76 / shift"
+          "Upkeep": "$3.76 / month"
         },
-        "upkeep": "$3.76 / shift",
+        "upkeep": "$3.76 / month",
         "durability": 78
       },
       {
@@ -3013,9 +3013,9 @@
         "stats": {
           "Form": 6,
           "Function": 6,
-          "Upkeep": "$4.28 / shift"
+          "Upkeep": "$4.28 / month"
         },
-        "upkeep": "$4.28 / shift",
+        "upkeep": "$4.28 / month",
         "durability": 79
       }
     ]
@@ -3034,9 +3034,9 @@
         "stats": {
           "Form": 7,
           "Function": 3,
-          "Upkeep": "$2.35 / shift"
+          "Upkeep": "$2.35 / month"
         },
-        "upkeep": "$2.35 / shift",
+        "upkeep": "$2.35 / month",
         "durability": 54
       },
       {
@@ -3049,9 +3049,9 @@
         "stats": {
           "Form": 5,
           "Function": 2,
-          "Upkeep": "$2.98 / shift"
+          "Upkeep": "$2.98 / month"
         },
-        "upkeep": "$2.98 / shift",
+        "upkeep": "$2.98 / month",
         "durability": 92
       },
       {
@@ -3064,9 +3064,9 @@
         "stats": {
           "Form": 4,
           "Function": 3,
-          "Upkeep": "$2.88 / shift"
+          "Upkeep": "$2.88 / month"
         },
-        "upkeep": "$2.88 / shift"
+        "upkeep": "$2.88 / month"
       },
       {
         "key": "F208",
@@ -3078,9 +3078,9 @@
         "stats": {
           "Form": 10,
           "Function": 0,
-          "Upkeep": "$3.26 / shift"
+          "Upkeep": "$3.26 / month"
         },
-        "upkeep": "$3.26 / shift",
+        "upkeep": "$3.26 / month",
         "durability": 50
       },
       {
@@ -3093,9 +3093,9 @@
         "stats": {
           "Form": 7,
           "Function": 3,
-          "Upkeep": "$3.56 / shift"
+          "Upkeep": "$3.56 / month"
         },
-        "upkeep": "$3.56 / shift",
+        "upkeep": "$3.56 / month",
         "durability": 68
       },
       {
@@ -3108,9 +3108,9 @@
         "stats": {
           "Form": 10,
           "Function": 1,
-          "Upkeep": "$3.89 / shift"
+          "Upkeep": "$3.89 / month"
         },
-        "upkeep": "$3.89 / shift",
+        "upkeep": "$3.89 / month",
         "durability": 58
       },
       {
@@ -3123,9 +3123,9 @@
         "stats": {
           "Form": 10,
           "Function": 1,
-          "Upkeep": "$4.19 / shift"
+          "Upkeep": "$4.19 / month"
         },
-        "upkeep": "$4.19 / shift",
+        "upkeep": "$4.19 / month",
         "durability": 60
       },
       {
@@ -3138,9 +3138,9 @@
         "stats": {
           "Form": 9,
           "Function": 1,
-          "Upkeep": "$4.76 / shift"
+          "Upkeep": "$4.76 / month"
         },
-        "upkeep": "$4.76 / shift",
+        "upkeep": "$4.76 / month",
         "durability": 61
       }
     ]
@@ -3159,9 +3159,9 @@
         "stats": {
           "Form": 4,
           "Function": 2,
-          "Upkeep": "$1.76 / shift"
+          "Upkeep": "$1.76 / month"
         },
-        "upkeep": "$1.76 / shift"
+        "upkeep": "$1.76 / month"
       },
       {
         "key": "F041",
@@ -3173,9 +3173,9 @@
         "stats": {
           "Form": 5,
           "Function": 5,
-          "Upkeep": "$2.76 / shift"
+          "Upkeep": "$2.76 / month"
         },
-        "upkeep": "$2.76 / shift",
+        "upkeep": "$2.76 / month",
         "durability": 92
       },
       {
@@ -3188,9 +3188,9 @@
         "stats": {
           "Form": 5,
           "Function": 6,
-          "Upkeep": "$3.64 / shift"
+          "Upkeep": "$3.64 / month"
         },
-        "upkeep": "$3.64 / shift",
+        "upkeep": "$3.64 / month",
         "durability": 60
       },
       {
@@ -3203,9 +3203,9 @@
         "stats": {
           "Form": 10,
           "Function": 3,
-          "Upkeep": "$5.07 / shift"
+          "Upkeep": "$5.07 / month"
         },
-        "upkeep": "$5.07 / shift",
+        "upkeep": "$5.07 / month",
         "durability": 56
       },
       {
@@ -3218,9 +3218,9 @@
         "stats": {
           "Form": 5,
           "Function": 7,
-          "Upkeep": "$5.53 / shift"
+          "Upkeep": "$5.53 / month"
         },
-        "upkeep": "$5.53 / shift",
+        "upkeep": "$5.53 / month",
         "durability": 74
       },
       {
@@ -3233,9 +3233,9 @@
         "stats": {
           "Form": 10,
           "Function": 4,
-          "Upkeep": "$6.05 / shift"
+          "Upkeep": "$6.05 / month"
         },
-        "upkeep": "$6.05 / shift",
+        "upkeep": "$6.05 / month",
         "durability": 64
       },
       {
@@ -3248,9 +3248,9 @@
         "stats": {
           "Form": 10,
           "Function": 4,
-          "Upkeep": "$6.50 / shift"
+          "Upkeep": "$6.50 / month"
         },
-        "upkeep": "$6.50 / shift",
+        "upkeep": "$6.50 / month",
         "durability": 66
       },
       {
@@ -3263,9 +3263,9 @@
         "stats": {
           "Form": 7,
           "Function": 5,
-          "Upkeep": "$7.40 / shift"
+          "Upkeep": "$7.40 / month"
         },
-        "upkeep": "$7.40 / shift",
+        "upkeep": "$7.40 / month",
         "durability": 67
       }
     ]
@@ -3284,9 +3284,9 @@
         "stats": {
           "Form": 4,
           "Function": 7,
-          "Upkeep": "$3.82 / shift"
+          "Upkeep": "$3.82 / month"
         },
-        "upkeep": "$3.82 / shift",
+        "upkeep": "$3.82 / month",
         "durability": 74
       },
       {
@@ -3299,9 +3299,9 @@
         "stats": {
           "Form": 5,
           "Function": 7,
-          "Upkeep": "$4.19 / shift"
+          "Upkeep": "$4.19 / month"
         },
-        "upkeep": "$4.19 / shift",
+        "upkeep": "$4.19 / month",
         "durability": 78
       },
       {
@@ -3314,9 +3314,9 @@
         "stats": {
           "Form": 9,
           "Function": 4,
-          "Upkeep": "$5.32 / shift"
+          "Upkeep": "$5.32 / month"
         },
-        "upkeep": "$5.32 / shift",
+        "upkeep": "$5.32 / month",
         "durability": 70
       },
       {
@@ -3329,9 +3329,9 @@
         "stats": {
           "Form": 4,
           "Function": 8,
-          "Upkeep": "$5.81 / shift"
+          "Upkeep": "$5.81 / month"
         },
-        "upkeep": "$5.81 / shift",
+        "upkeep": "$5.81 / month",
         "durability": 88
       },
       {
@@ -3344,9 +3344,9 @@
         "stats": {
           "Form": 8,
           "Function": 6,
-          "Upkeep": "$6.35 / shift"
+          "Upkeep": "$6.35 / month"
         },
-        "upkeep": "$6.35 / shift",
+        "upkeep": "$6.35 / month",
         "durability": 78
       },
       {
@@ -3359,9 +3359,9 @@
         "stats": {
           "Form": 9,
           "Function": 6,
-          "Upkeep": "$6.82 / shift"
+          "Upkeep": "$6.82 / month"
         },
-        "upkeep": "$6.82 / shift",
+        "upkeep": "$6.82 / month",
         "durability": 80
       },
       {
@@ -3374,9 +3374,9 @@
         "stats": {
           "Form": 6,
           "Function": 7,
-          "Upkeep": "$7.77 / shift"
+          "Upkeep": "$7.77 / month"
         },
-        "upkeep": "$7.77 / shift",
+        "upkeep": "$7.77 / month",
         "durability": 81
       },
       {
@@ -3389,9 +3389,9 @@
         "stats": {
           "Form": 5,
           "Function": 7,
-          "Upkeep": "$11.23 / shift"
+          "Upkeep": "$11.23 / month"
         },
-        "upkeep": "$11.23 / shift",
+        "upkeep": "$11.23 / month",
         "durability": 92
       }
     ]
@@ -3410,9 +3410,9 @@
         "stats": {
           "Form": 2,
           "Function": 7,
-          "Upkeep": "$2.67 / shift"
+          "Upkeep": "$2.67 / month"
         },
-        "upkeep": "$2.67 / shift",
+        "upkeep": "$2.67 / month",
         "durability": 68
       },
       {
@@ -3425,9 +3425,9 @@
         "stats": {
           "Form": 7,
           "Function": 4,
-          "Upkeep": "$3.73 / shift"
+          "Upkeep": "$3.73 / month"
         },
-        "upkeep": "$3.73 / shift",
+        "upkeep": "$3.73 / month",
         "durability": 64
       },
       {
@@ -3440,9 +3440,9 @@
         "stats": {
           "Form": 2,
           "Function": 8,
-          "Upkeep": "$4.06 / shift"
+          "Upkeep": "$4.06 / month"
         },
-        "upkeep": "$4.06 / shift",
+        "upkeep": "$4.06 / month",
         "durability": 82
       },
       {
@@ -3455,9 +3455,9 @@
         "stats": {
           "Form": 7,
           "Function": 6,
-          "Upkeep": "$4.45 / shift"
+          "Upkeep": "$4.45 / month"
         },
-        "upkeep": "$4.45 / shift",
+        "upkeep": "$4.45 / month",
         "durability": 72
       },
       {
@@ -3470,9 +3470,9 @@
         "stats": {
           "Form": 7,
           "Function": 6,
-          "Upkeep": "$4.78 / shift"
+          "Upkeep": "$4.78 / month"
         },
-        "upkeep": "$4.78 / shift",
+        "upkeep": "$4.78 / month",
         "durability": 74
       },
       {
@@ -3485,9 +3485,9 @@
         "stats": {
           "Form": 4,
           "Function": 7,
-          "Upkeep": "$5.44 / shift"
+          "Upkeep": "$5.44 / month"
         },
-        "upkeep": "$5.44 / shift",
+        "upkeep": "$5.44 / month",
         "durability": 75
       }
     ]
@@ -3506,9 +3506,9 @@
         "stats": {
           "Form": 3,
           "Function": 2,
-          "Upkeep": "$1.56 / shift"
+          "Upkeep": "$1.56 / month"
         },
-        "upkeep": "$1.56 / shift"
+        "upkeep": "$1.56 / month"
       },
       {
         "key": "F039",
@@ -3520,9 +3520,9 @@
         "stats": {
           "Form": 10,
           "Function": 3,
-          "Upkeep": "$9.11 / shift"
+          "Upkeep": "$9.11 / month"
         },
-        "upkeep": "$9.11 / shift",
+        "upkeep": "$9.11 / month",
         "durability": 92
       }
     ]
@@ -3541,9 +3541,9 @@
         "stats": {
           "Form": 1,
           "Function": 9,
-          "Upkeep": "$3.73 / shift"
+          "Upkeep": "$3.73 / month"
         },
-        "upkeep": "$3.73 / shift",
+        "upkeep": "$3.73 / month",
         "durability": 78
       }
     ]
@@ -3562,9 +3562,9 @@
         "stats": {
           "Form": 2,
           "Function": 8,
-          "Upkeep": "$6.18 / shift"
+          "Upkeep": "$6.18 / month"
         },
-        "upkeep": "$6.18 / shift",
+        "upkeep": "$6.18 / month",
         "durability": 92
       }
     ]
@@ -3583,9 +3583,9 @@
         "stats": {
           "Form": 0,
           "Function": 10,
-          "Upkeep": "$4.03 / shift"
+          "Upkeep": "$4.03 / month"
         },
-        "upkeep": "$4.03 / shift",
+        "upkeep": "$4.03 / month",
         "durability": 78
       }
     ]
@@ -3604,9 +3604,9 @@
         "stats": {
           "Form": 5,
           "Function": 4,
-          "Upkeep": "$3.66 / shift"
+          "Upkeep": "$3.66 / month"
         },
-        "upkeep": "$3.66 / shift",
+        "upkeep": "$3.66 / month",
         "durability": 92
       }
     ]
@@ -3625,9 +3625,9 @@
         "stats": {
           "Form": 5,
           "Function": 2,
-          "Upkeep": "$2.76 / shift"
+          "Upkeep": "$2.76 / month"
         },
-        "upkeep": "$2.76 / shift"
+        "upkeep": "$2.76 / month"
       }
     ]
   },
@@ -3638,31 +3638,22 @@
       {
         "key": "I001",
         "title": "Economy Nonslip Shoes",
-        "tier": "Basic",
+        "tier": "Green",
         "price": 3500,
         "line": false,
         "style": "Footwear",
-        "stats": {
-          "Slip Resistance": 6,
-          "Movement Speed": 1,
-          "Comfort": -2
-        },
-        "upkeep": "$0.01 / task"
+        "stats": {},
+        "upkeep": "$0.70 / month each"
       },
       {
         "key": "I002",
         "title": "Compression Service Shoes",
-        "tier": "Premium",
+        "tier": "Blue",
         "price": 12800,
         "line": false,
         "style": "Footwear",
-        "stats": {
-          "Movement Speed": 3,
-          "Fatigue Resistance": 5,
-          "Comfort": 4,
-          "Cleaning Ease": -1
-        },
-        "upkeep": "$0.03 / task"
+        "stats": {},
+        "upkeep": "$2.56 / month each"
       }
     ]
   },
@@ -3673,11 +3664,12 @@
       {
         "key": "I008",
         "title": "Morale Candy Tin",
-        "tier": "Basic",
+        "tier": "Green",
         "price": 650,
         "line": false,
         "style": "Crew Care",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.13 / month each"
       },
       {
         "key": "I009",
@@ -3686,7 +3678,8 @@
         "price": 1450,
         "line": false,
         "style": "Compliance",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.29 / month each"
       },
       {
         "key": "I004",
@@ -3695,12 +3688,8 @@
         "price": 1800,
         "line": false,
         "style": "Operations",
-        "stats": {
-          "Task Planning": 4,
-          "Handoff Clarity": 2,
-          "Movement Speed": -1
-        },
-        "upkeep": "$0.01 / task"
+        "stats": {},
+        "upkeep": "$0.36 / month each"
       },
       {
         "key": "I003",
@@ -3709,12 +3698,8 @@
         "price": 3200,
         "line": false,
         "style": "Utility",
-        "stats": {
-          "Inspection Accuracy": 5,
-          "Visibility": 6,
-          "Hand Availability": -1
-        },
-        "upkeep": "$0.01 / task"
+        "stats": {},
+        "upkeep": "$0.64 / month each"
       },
       {
         "key": "I006",
@@ -3723,12 +3708,8 @@
         "price": 4600,
         "line": false,
         "style": "Reference",
-        "stats": {
-          "Seating Forecast": 5,
-          "Pathing Insight": 5,
-          "Interaction Speed": -1
-        },
-        "upkeep": "$0.01 / task"
+        "stats": {},
+        "upkeep": "$0.92 / month each"
       },
       {
         "key": "I007",
@@ -3737,12 +3718,8 @@
         "price": 5400,
         "line": false,
         "style": "Reference",
-        "stats": {
-          "Recovery Window": 7,
-          "Guest Deescalation": 4,
-          "Improvisation": -2
-        },
-        "upkeep": "$0.08 / task"
+        "stats": {},
+        "upkeep": "$1.08 / month each"
       },
       {
         "key": "I005",
@@ -3751,12 +3728,8 @@
         "price": 8900,
         "line": false,
         "style": "Communications",
-        "stats": {
-          "Handoff Speed": 7,
-          "Incident Response": 4,
-          "Focus": -2
-        },
-        "upkeep": "$0.03 / task"
+        "stats": {},
+        "upkeep": "$1.78 / month each"
       }
     ]
   },
@@ -3771,7 +3744,8 @@
         "price": 900,
         "line": false,
         "style": "Relationships",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.18 / month each"
       },
       {
         "key": "I010",
@@ -3780,12 +3754,8 @@
         "price": 3900,
         "line": false,
         "style": "Finance",
-        "stats": {
-          "Cashflow Visibility": 5,
-          "Vendor Memory": 3,
-          "Calculation Speed": -1
-        },
-        "upkeep": "$0.01 / task"
+        "stats": {},
+        "upkeep": "$0.78 / month each"
       },
       {
         "key": "I015",
@@ -3794,21 +3764,18 @@
         "price": 4200,
         "line": false,
         "style": "Research",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.84 / month each"
       },
       {
         "key": "I013",
-        "title": "Concept Tasting Notebook",
-        "tier": "Specialist",
+        "title": "Pocket Notebook",
+        "tier": "Blue",
         "price": 6200,
         "line": false,
-        "style": "Concept",
-        "stats": {
-          "Concept Coherence": 6,
-          "Menu Insight": 5,
-          "Financial Focus": -1
-        },
-        "upkeep": "$0.12 / task"
+        "style": "Notebook",
+        "stats": {},
+        "upkeep": "$1.24 / month each"
       },
       {
         "key": "I012",
@@ -3817,12 +3784,8 @@
         "price": 7400,
         "line": false,
         "style": "Finance",
-        "stats": {
-          "Lease Accuracy": 8,
-          "Capital Planning": 4,
-          "Creative Risk": -2
-        },
-        "upkeep": "$0.02 / task"
+        "stats": {},
+        "upkeep": "$1.48 / month each"
       },
       {
         "key": "I011",
@@ -3831,12 +3794,8 @@
         "price": 48000,
         "line": false,
         "style": "Technology",
-        "stats": {
-          "Remote Visibility": 9,
-          "Analysis Speed": 7,
-          "Guest Presence": -3
-        },
-        "upkeep": "$0.15 / task"
+        "stats": {},
+        "upkeep": "$9.60 / month each"
       }
     ]
   },
@@ -3847,11 +3806,12 @@
       {
         "key": "I020",
         "title": "Unscented Palate Mints",
-        "tier": "Basic",
+        "tier": "Green",
         "price": 350,
         "line": false,
         "style": "Presentation",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.07 / month each"
       },
       {
         "key": "I021",
@@ -3860,21 +3820,18 @@
         "price": 725,
         "line": false,
         "style": "Recovery",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.15 / month each"
       },
       {
         "key": "I016",
         "title": "Balanced Service Pen",
-        "tier": "Basic",
+        "tier": "Green",
         "price": 900,
         "line": false,
         "style": "Order Taking",
-        "stats": {
-          "Order Entry Speed": 4,
-          "Order Legibility": 3,
-          "Memory Practice": -1
-        },
-        "upkeep": "$0.09 / task"
+        "stats": {},
+        "upkeep": "$0.18 / month each"
       },
       {
         "key": "I017",
@@ -3883,12 +3840,8 @@
         "price": 3800,
         "line": false,
         "style": "Order Taking",
-        "stats": {
-          "Order Accuracy": 7,
-          "Allergy Visibility": 6,
-          "Suggestive Selling": -1
-        },
-        "upkeep": "$0.05 / task"
+        "stats": {},
+        "upkeep": "$0.76 / month each"
       },
       {
         "key": "I018",
@@ -3897,12 +3850,8 @@
         "price": 4400,
         "line": false,
         "style": "Tableside",
-        "stats": {
-          "Bottle Service": 8,
-          "Tableside Confidence": 3,
-          "Carry Capacity": -1
-        },
-        "upkeep": "$0.01 / task"
+        "stats": {},
+        "upkeep": "$0.88 / month each"
       },
       {
         "key": "I019",
@@ -3911,12 +3860,8 @@
         "price": 6800,
         "line": false,
         "style": "Carrying",
-        "stats": {
-          "Spill Resistance": 9,
-          "Carry Control": 6,
-          "Carry Capacity": -3
-        },
-        "upkeep": "$0.02 / task"
+        "stats": {},
+        "upkeep": "$1.36 / month each"
       }
     ]
   },
@@ -3931,7 +3876,8 @@
         "price": 525,
         "line": false,
         "style": "Chemistry",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.11 / month each"
       },
       {
         "key": "I027",
@@ -3940,7 +3886,8 @@
         "price": 1850,
         "line": false,
         "style": "Maintenance",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.37 / month each"
       },
       {
         "key": "I023",
@@ -3949,12 +3896,8 @@
         "price": 2400,
         "line": false,
         "style": "Rack Flow",
-        "stats": {
-          "Rack Recovery": 6,
-          "Breakage Resistance": 4,
-          "Load Speed": -1
-        },
-        "upkeep": "$0.01 / task"
+        "stats": {},
+        "upkeep": "$0.48 / month each"
       },
       {
         "key": "I022",
@@ -3963,12 +3906,8 @@
         "price": 7600,
         "line": false,
         "style": "Washing",
-        "stats": {
-          "Soil Removal": 8,
-          "Water Efficiency": 3,
-          "Splash Control": -3
-        },
-        "upkeep": "$0.02 / task"
+        "stats": {},
+        "upkeep": "$1.52 / month each"
       },
       {
         "key": "I025",
@@ -3977,12 +3916,8 @@
         "price": 11200,
         "line": false,
         "style": "Protective",
-        "stats": {
-          "Heat Resistance": 9,
-          "Chemical Resistance": 8,
-          "Dexterity": -4
-        },
-        "upkeep": "$0.03 / task"
+        "stats": {},
+        "upkeep": "$2.24 / month each"
       },
       {
         "key": "I024",
@@ -3991,12 +3926,8 @@
         "price": 15600,
         "line": false,
         "style": "Chemistry",
-        "stats": {
-          "Sanitation Accuracy": 10,
-          "Chemical Efficiency": 4,
-          "Test Speed": -2
-        },
-        "upkeep": "$0.05 / task"
+        "stats": {},
+        "upkeep": "$3.12 / month each"
       }
     ]
   },
@@ -4011,7 +3942,8 @@
         "price": 875,
         "line": false,
         "style": "Palate",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.18 / month each"
       },
       {
         "key": "I032",
@@ -4020,7 +3952,8 @@
         "price": 1100,
         "line": false,
         "style": "Blade Care",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.22 / month each"
       },
       {
         "key": "I030",
@@ -4029,12 +3962,8 @@
         "price": 6800,
         "line": false,
         "style": "Plating",
-        "stats": {
-          "Plate Appearance": 9,
-          "Garnish Precision": 6,
-          "Plating Speed": -3
-        },
-        "upkeep": "$0.02 / task"
+        "stats": {},
+        "upkeep": "$1.36 / month each"
       },
       {
         "key": "I029",
@@ -4043,12 +3972,8 @@
         "price": 9200,
         "line": false,
         "style": "Precision",
-        "stats": {
-          "Temperature Accuracy": 9,
-          "Food Safety": 5,
-          "Plating Speed": -1
-        },
-        "upkeep": "$0.03 / task"
+        "stats": {},
+        "upkeep": "$1.84 / month each"
       },
       {
         "key": "I031",
@@ -4057,12 +3982,8 @@
         "price": 12400,
         "line": false,
         "style": "Palate",
-        "stats": {
-          "Seasoning Accuracy": 8,
-          "Cross Contamination Resistance": 7,
-          "Carry Weight": -1
-        },
-        "upkeep": "$0.03 / task"
+        "stats": {},
+        "upkeep": "$2.48 / month each"
       },
       {
         "key": "I028",
@@ -4071,12 +3992,8 @@
         "price": 18500,
         "line": false,
         "style": "Blade",
-        "stats": {
-          "Prep Precision": 7,
-          "Cut Speed": 5,
-          "Fatigue Resistance": -1
-        },
-        "upkeep": "$0.05 / task"
+        "stats": {},
+        "upkeep": "$3.70 / month each"
       }
     ]
   },
@@ -4091,7 +4008,8 @@
         "price": 625,
         "line": false,
         "style": "Station Care",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.13 / month each"
       },
       {
         "key": "I039",
@@ -4100,7 +4018,8 @@
         "price": 950,
         "line": false,
         "style": "Safety",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.19 / month each"
       },
       {
         "key": "I034",
@@ -4109,12 +4028,8 @@
         "price": 3600,
         "line": false,
         "style": "Station Tool",
-        "stats": {
-          "Delicate Food Control": 8,
-          "Flip Speed": 4,
-          "Heavy Food Control": -3
-        },
-        "upkeep": "$0.01 / task"
+        "stats": {},
+        "upkeep": "$0.72 / month each"
       },
       {
         "key": "I036",
@@ -4123,12 +4038,8 @@
         "price": 4700,
         "line": false,
         "style": "Organization",
-        "stats": {
-          "Station Organization": 7,
-          "Sauce Access Speed": 5,
-          "Movement Speed": -1
-        },
-        "upkeep": "$0.02 / task"
+        "stats": {},
+        "upkeep": "$0.94 / month each"
       },
       {
         "key": "I035",
@@ -4137,12 +4048,8 @@
         "price": 5900,
         "line": false,
         "style": "Timing",
-        "stats": {
-          "Parallel Timing": 8,
-          "Burn Prevention": 6,
-          "Focus": -2
-        },
-        "upkeep": "$0.02 / task"
+        "stats": {},
+        "upkeep": "$1.18 / month each"
       },
       {
         "key": "I037",
@@ -4151,12 +4058,8 @@
         "price": 13800,
         "line": false,
         "style": "Protective",
-        "stats": {
-          "Cut Resistance": 10,
-          "Prep Confidence": 4,
-          "Dexterity": -3
-        },
-        "upkeep": "$0.03 / task"
+        "stats": {},
+        "upkeep": "$2.76 / month each"
       },
       {
         "key": "T001",
@@ -4178,7 +4081,8 @@
         "price": 475,
         "line": false,
         "style": "Cleaning",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.10 / month each"
       },
       {
         "key": "I045",
@@ -4187,7 +4091,8 @@
         "price": 775,
         "line": false,
         "style": "Guest Care",
-        "stats": {}
+        "stats": {},
+        "upkeep": "$0.16 / month each"
       },
       {
         "key": "I040",
@@ -4196,12 +4101,8 @@
         "price": 2600,
         "line": false,
         "style": "Host Stand",
-        "stats": {
-          "Reservation Recall": 6,
-          "Guest Notes": 4,
-          "Seating Speed": -1
-        },
-        "upkeep": "$0.06 / task"
+        "stats": {},
+        "upkeep": "$0.52 / month each"
       },
       {
         "key": "I042",
@@ -4210,12 +4111,8 @@
         "price": 3100,
         "line": false,
         "style": "Table Reset",
-        "stats": {
-          "Reset Speed": 6,
-          "Table Appearance": 5,
-          "Carry Capacity": -1
-        },
-        "upkeep": "$0.01 / task"
+        "stats": {},
+        "upkeep": "$0.62 / month each"
       },
       {
         "key": "I043",
@@ -4224,12 +4121,8 @@
         "price": 8400,
         "line": false,
         "style": "Bussing",
-        "stats": {
-          "Carry Capacity": 9,
-          "Breakage Resistance": 5,
-          "Drop Off Speed": -3
-        },
-        "upkeep": "$0.02 / task"
+        "stats": {},
+        "upkeep": "$1.68 / month each"
       },
       {
         "key": "I041",
@@ -4238,12 +4131,8 @@
         "price": 36500,
         "line": false,
         "style": "Host Stand",
-        "stats": {
-          "Seating Speed": 9,
-          "Table Forecast": 8,
-          "Guest Warmth": -3
-        },
-        "upkeep": "$0.12 / task"
+        "stats": {},
+        "upkeep": "$7.30 / month each"
       }
     ]
   },

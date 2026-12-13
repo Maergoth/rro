@@ -1,12 +1,10 @@
 import type {Database} from "./types.js";
 
 type Step={visual?:{success:boolean}};
-export function serviceWindow(trait:string, role:string) {
-  if(trait==="patient")return 90000;
-  if(trait==="time-sensitive")return 45000;
-  if(trait==="high-touch")return 60000;
-  if(trait==="menu-curious" && role==="server")return 55000;
-  return 75000;
+export function serviceWindow(trait:string, role:string,rush=false) {
+  const normal=trait==="patient"?90000:trait==="time-sensitive"?45000:trait==="high-touch"?60000
+    :trait==="menu-curious" && role==="server"?55000:75000;
+  return rush?Math.round(normal*.85):normal;
 }
 
 export function lateness(elapsed:number,table:boolean) {
@@ -25,8 +23,8 @@ export function ticketReaction(score:number,history:Step[],overdueMs:number,cent
   return {delta,misses,seconds};
 }
 
-export function nextReputation(rating:number,review:number) {
-  const rate=review<rating ? .15 : .05;
+export function nextReputation(rating:number,review:number,rush=false) {
+  const rate=(review<rating ? .15 : .05)*(rush?2/3:1);
   return Math.round((rating+(review-rating)*rate)*100)/100;
 }
 

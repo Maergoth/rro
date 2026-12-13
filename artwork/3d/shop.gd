@@ -68,7 +68,7 @@ func setup(host, session: Dictionary, connection) -> void:
 
 func select_role(index: int) -> void:
 	role=roles.get_item_metadata(index)
-	goods=stock.items.filter(func(item):return role in item.allowedRoleIds and (not item.get("lootOnly",false) or owned(item.id)>0))
+	goods=stock.items.filter(func(item):return not item.get("restaurantOnly",false) and role in item.allowedRoleIds and (not item.get("lootOnly",false) or owned(item.id)>0))
 	active=0
 	refresh()
 	if not ui.bodies.is_empty():ui.dress()
@@ -128,7 +128,7 @@ func show_item(i: int) -> void:
 	var effects: Dictionary=item.get("useEffects",item.modifiers)
 	var lines:=PackedStringArray()
 	for key in effects:lines.append("%s  %+d"%[str(key).capitalize(),effects[key]])
-	if item.get("upkeepCents",0)>0:lines.append("Upkeep  "+money(item.upkeepCents)+" / task")
+	if item.get("monthlyCents",0)>0:lines.append("Upkeep  "+money(item.monthlyCents)+" / month")
 	stats.text="   ·   ".join(lines)
 	var locked: bool=levels.get(role,1)<item.requiredRoleLevel
 	buy.visible=not item.get("lootOnly",false)

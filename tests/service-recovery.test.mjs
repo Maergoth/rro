@@ -22,7 +22,7 @@ function service(t) {
   }).account;
   const owner = account("Casey");
   const house = foundRestaurant(db,registry,owner,{
-    name:"The Walkway", regionId:"us-mid-atlantic", site:69, finance:true
+    name:"The Walkway", regionId:"us-mid-atlantic", finance:true
   }).id;
   const shiftId = live.openShift(house,owner).id;
   live.join(owner,shiftId,{kind:"employee",roleId:"manager"});

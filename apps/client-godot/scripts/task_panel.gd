@@ -30,12 +30,13 @@ var care_button: Button
 signal care_requested
 var cleanup_button: Button
 var cleanup_only := false
+var show_cover: Button
 var closing := false
 var kitchen_loss := 0
 var all_tasks: Array = []
 signal activity_started(task: Dictionary)
 const Round=preload("res://scripts/activity_round.gd")
-const MAINS={"house":"House plate","special":"Chef’s special","tasting":"Tasting menu"}
+const Menu=preload("res://scripts/menu_editor.gd")
 const EXTRA_STEPS={"cook":"Cook","inspect":"Inspect","deliver":"Deliver"}
 var table_names: Dictionary={}
 var last_queue:=""
@@ -43,6 +44,10 @@ var last_detail:=""
 const BurnerBoard=preload("res://scripts/burner_board.gd")
 var burners: BurnerBoard
 var owns_pan:=false
+const Scores=preload("res://scripts/work_scores.gd")
+var scores: Scores
+var score_toggle: Button
+var scorecard: Dictionary={}
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 10)
@@ -51,7 +56,10 @@ func _ready() -> void:
 	title_label.text = "ROLE WORKBOARD"
 	title_label.add_theme_font_size_override("font_size", 20)
 	title_label.add_theme_color_override("font_color", Color("7fd0b2"))
-	add_child(title_label)
+	var header:=HBoxContainer.new()
+	add_child(header)
+	title_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	header.add_child(title_label)
 	workload_label = Label.new()
 	workload_label.add_theme_font_size_override("font_size", 12)
 	workload_label.add_theme_color_override("font_color", Color("8fa1a1"))
@@ -78,6 +86,28 @@ func _ready() -> void:
 	queue_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	queue_scroll.add_child(queue_box)
 	add_child(queue_scroll)
+	if visual:
+		scores=Scores.new()
+		add_child(scores)
+		scores.hide()
+		show_cover=Button.new()
+		show_cover.toggle_mode=true
+		show_cover.tooltip_text="Include open work from other roles. Preview a ticket before starting."
+		show_cover.toggled.connect(func(_open: bool):
+			score_toggle.button_pressed=false
+			cleanup_only=false
+			filter_tickets())
+		header.add_child(show_cover)
+		score_toggle=Button.new()
+		score_toggle.text="My scores"
+		score_toggle.toggle_mode=true
+		score_toggle.tooltip_text="Review your plates, tables and other work this shift."
+		header.add_child(score_toggle)
+		score_toggle.toggled.connect(func(open: bool):
+			queue_scroll.visible=not open
+			detail_box.visible=not open
+			scores.visible=open
+			scores.refresh(scorecard))
 	add_child(HSeparator.new())
 	detail_box = VBoxContainer.new()
 	detail_box.add_theme_constant_override("separation", 7)
@@ -116,6 +146,9 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 	refresh_workload(snapshot)
 	if visual:
 		all_tasks = tasks
+		scorecard=snapshot.get("scorecard",{})
+		score_toggle.text="My scores  ·  %d%%"%scorecard.average if scorecard.get("count",0) else "My scores"
+		scores.refresh(scorecard)
 		burners.refresh(snapshot.get("kitchen",{}),character_id)
 		owns_pan=burners.by_ticket.values().any(func(pan):return pan.workerId==character_id)
 		var issues:=0
@@ -145,17 +178,31 @@ func show_burners() -> void:
 	burners.visible=not closing and (current_role_id in ["cook","chef"] or owns_pan or selected_task.get("challengeKind")=="sear")
 
 func toggle_cleanup() -> void:
+	score_toggle.button_pressed=false
 	cleanup_only=not cleanup_only
 	filter_tickets()
 
+func for_me(task: Dictionary) -> bool:
+	return task.ownerRoleId==current_role_id or task.claimedByCharacterId==character_id or unanswered(task)
+
+func preview_from_floor(ticket: Dictionary) -> void:
+	score_toggle.button_pressed=false
+	cleanup_only=false
+	if not for_me(ticket):
+		if ticket.context.get("cleanup"):cleanup_only=true
+		else:show_cover.set_pressed_no_signal(true)
+	filter_tickets()
+	select_task(ticket)
+
 func filter_tickets() -> void:
-	var action:="Show all tickets" if cleanup_only else "Show cleanup"
+	var previous: String="All tickets" if show_cover.button_pressed else "My tickets"
+	var action:=previous if cleanup_only else "Show cleanup"
 	if closing:action="Finish up or clock out"
 	if kitchen_loss and not closing:action+="    ·    Kitchen −%d"%kitchen_loss
 	if cleanup_only and not closing:
 		for task in all_tasks:
 			if unanswered(task):
-				action="Show all tickets    ·    %s calling"%table_names.get(task.partyId,"Table")
+				action=previous+"    ·    %s calling"%table_names.get(task.partyId,"Table")
 				break
 	cleanup_button.text=cleanup_button.get_meta("counts")+"\n"+action
 	cleanup_button.disabled=closing
@@ -163,7 +210,12 @@ func filter_tickets() -> void:
 	var tint: Color=UI.GOLD if kitchen_loss or closing else Color("8adac7")
 	cleanup_button.add_theme_color_override("font_color",tint)
 	cleanup_button.add_theme_color_override("font_disabled_color",tint)
-	tasks=all_tasks.filter(func(t):return t.context.get("cleanup")!=null) if cleanup_only or closing else all_tasks
+	var available:=all_tasks.filter(func(t):return not for_me(t) and not t.claimedByCharacterId)
+	show_cover.visible=not closing and not cleanup_only
+	show_cover.text="My role only" if show_cover.button_pressed else "Cover · %d"%available.size()
+	if closing or cleanup_only:tasks=all_tasks.filter(func(t):return t.context.get("cleanup")!=null)
+	elif show_cover.button_pressed:tasks=all_tasks.filter(func(t):return for_me(t) or not t.claimedByCharacterId)
+	else:tasks=all_tasks.filter(for_me)
 	refresh_tickets()
 
 func refresh_tickets() -> void:
@@ -195,8 +247,12 @@ func ticket_before(a: Dictionary,b: Dictionary) -> bool:
 		return a.context.get("respondBy",a.get("dueAt",0))<b.context.get("respondBy",b.get("dueAt",0))
 	return first>second
 
+func drink_name(context: Dictionary) -> String:
+	return Menu.DRINKS.get(context.get("drinkId"),"Drink")
+
 func order_label(context: Dictionary) -> String:
-	var label: String=MAINS.get(context.get("menuId"),"House plate")
+	if context.get("course",1)==2:return "Grilled tomato"
+	var label: String=Menu.MAINS.get(context.get("menuId"),"House burger")
 	return "%s ×%d"%[label,context.quantity] if context.get("quantity",1)>1 else label
 
 func refresh_workload(snapshot: Dictionary) -> void:
@@ -219,7 +275,7 @@ func refresh_workload(snapshot: Dictionary) -> void:
 	workload_label.add_theme_color_override("font_color", Color("80cdb1") if workload < 70 else (Color("efbc54") if workload < 90 else Color("e68b7e")))
 
 func refresh_queue() -> void:
-	var key:=str(closing,cleanup_only,kitchen_loss)
+	var key:=str(closing,cleanup_only,kitchen_loss,show_cover.button_pressed if visual else false)
 	if visual:key+=str(burners.by_ticket)
 	for t in tasks:
 		var ctx: Dictionary=t.get("context",{})
@@ -257,9 +313,11 @@ func refresh_queue() -> void:
 				if task.context.get("orderCents"):prefix+="  $%d"%int(task.context.orderCents/100.)
 				if task.context.get("plate") and task.context.quantity>1:prefix+="  %d/%d"%[task.context.plate,task.context.quantity]
 				if task.context.get("requestNumber"):prefix+="  %d/%d"%[task.context.requestNumber,task.context.requestCount]
-				if task.context.get("expectation") in ["time-sensitive","high-touch"]:prefix+="  Rush"
+				if task.context.get("expectation") in ["time-sensitive","high-touch"]:prefix+="  Demanding"
 				if kitchen_loss and task_role in ["cook","chef"]:marker+="  ·  Kitchen −%d"%kitchen_loss
 				var title: String=Round.TITLES.get(task.get("challengeKind",""),task.label)
+				if task.context.get("event"):title=task.context.event
+				if task.context.get("course",1)>1:prefix+="   ·   Course %d"%task.context.course
 				var extra: String=task.context.get("reorderStage","")
 				if extra=="call":
 					prefix+=" calling" if unanswered(task) else " answered"
@@ -280,7 +338,8 @@ func refresh_queue() -> void:
 					title="Cooking"
 					button.set_meta("sense",task.context.get("panCue",""))
 				button.set_meta("caption","%s   /   %s\n%s"%[prefix,title,"YOURS" if claimed_by==character_id else marker])
-				if not button.has_meta("sense"):button.set_meta("due",task.dueAt)
+				if task.get("challengeKind") in ["scrub","spill"]:button.set_meta("sense","")
+				elif not button.has_meta("sense"):button.set_meta("due",task.dueAt)
 				set_time_left(button)
 			if visual and task.context.get("panCue"):button.add_theme_color_override("font_color",UI.MINT)
 			elif visual and unanswered(task):button.add_theme_color_override("font_color",UI.GOLD)
@@ -294,13 +353,15 @@ func refresh_queue() -> void:
 		queue_box.add_child(button)
 	if tasks.is_empty():
 		var empty := Label.new()
-		empty.text = "The crew queue is clear. Preventive work will arrive shortly."
+		empty.text = "All caught up. Watch the floor for the next arrival."
+		if visual and not closing and not show_cover.button_pressed and not all_tasks.is_empty():
+			empty.text="No work waiting for your role. Choose Cover to help the crew."
 		if closing:empty.text="Cleanup complete. Clock out when you’re ready."
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		queue_box.add_child(empty)
 	title_label.text = "ROLE WORKBOARD  ·  %d OWNED" % owned_count
 	if rehearsal:
-		title_label.text = "Tickets   ·   %d in your role"%owned_count
+		title_label.text = ("Cleanup" if closing or cleanup_only else "Tickets · %d"%tasks.size()) if visual else "Tickets   ·   %d in your role"%owned_count
 		highlight_ticket()
 
 func set_time_left(b: Button) -> void:
@@ -358,12 +419,12 @@ func select_task(task: Dictionary) -> void:
 	if visual:
 		prompt_label.text=Round.TITLES.get(task.get("challengeKind",""),task.label)+"\n"+task.label
 		if task.context.get("menuId"):
-			var drink: String={"orange":"Orange fizz","berry":"Berry cooler","lime":"Lime soda"}.get(task.context.get("drinkId"),"")
+			var drink: String=Menu.DRINKS.get(task.context.get("drinkId"),"") if task.context.get("course",1)==1 else ""
 			prompt_label.text=Round.TITLES[task.challengeKind]+"\n"+order_label(task.context)+(" + "+drink if drink else "")
 		if task.context.get("cleanup"):
 			prompt_label.text=Round.TITLES[task.challengeKind]+"\n"+Round.CLEANUP[task.context.cleanup]
 		elif kitchen_loss and owner_role in ["cook","chef"]:
-			prompt_label.text+="\nCleanup backlog costs %d per step."%kitchen_loss
+			prompt_label.text+="\nThe cleanup backlog is hurting kitchen work."
 		if not task.rivalry:
 			var path: Dictionary=primaries.get(task.get("primary",""),{})
 			consequence_label.text="%s    ·    %d / 100 XP\nFinish all %d steps for +%d XP."%[path.get("label","Practice"),int(path.get("xp",0))%100,task.phaseCount,20 if task.partyId else 10]
@@ -374,14 +435,14 @@ func select_task(task: Dictionary) -> void:
 			if off_role:role_label.text+="   ·   Cover −%d"%cover_costs.get(owner_role,18)
 		if task.context.get("orderCents"):
 			var price:=int(task.context.orderCents)
-			var special: String=task.rivalry.challengeLabel if task.rivalry else {"tasting":"Tasting menu","house":"Extra house plate"}.get(task.context.get("menuId"),"Chef’s special")
+			var special: String=task.rivalry.challengeLabel if task.rivalry else (drink_name(task.context) if task.challengeKind=="pour" else order_label(task.context))
 			prompt_label.text="%s   ·   $%d\n%s"%[special,int(price/100.),Round.TITLES[task.challengeKind]]
 			if task.context.get("requestNumber"):prompt_label.text+="   %d of %d"%[task.context.requestNumber,task.context.requestCount]
 			var cost:="$%.2f supplies    ·    "%(price*.008)
 			consequence_label.text=cost+("2× complaint" if price>=1800 else "1.5× complaint" if price>=800 else "Timed order")
 			if task.rivalry:consequence_label.text+="    ·    "+str(task.rivalry.intensity).capitalize()
 			consequence_label.text+="\nBeat the clock with no misses and a 70+ average."
-			if task.rivalry:consequence_label.text+="\n"+("Spot the mismatched plate before time runs out." if task.challengeKind=="inspect" else str(task.rivalry.counterplay.strategy))
+			if task.rivalry:consequence_label.text+="\n"+("Plate this order before time runs out." if task.challengeKind=="inspect" else str(task.rivalry.counterplay.strategy))
 		if task.context.get("quantity",1)>1:
 			var part:="Plate %d of 2"%task.context.plate if task.context.get("plate") else "Double order"
 			consequence_label.text+="\n"+part+"    ·    Both plates must be ready."
@@ -494,6 +555,7 @@ func show_empty_detail() -> void:
 	for child in action_box.get_children(): child.queue_free()
 
 func play_key(key: int) -> void:
+	if visual and is_instance_valid(scores) and scores.visible:return
 	if tasks.is_empty():return
 	if key==KEY_TAB:
 		var index:=tasks.find_custom(func(t):return t.id==selected_task.get("id"))

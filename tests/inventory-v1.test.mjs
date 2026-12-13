@@ -12,6 +12,7 @@ import { train } from "../dist/server/training.js";
 import { buyStartingCar } from "../dist/server/starting-car.js";
 import { gearForAction } from "../dist/server/gear-stats.js";
 import { personalCosts } from "../dist/server/personal-upkeep.js";
+import { isRestaurantTool, migratePersonalGear } from "../dist/server/work-gear.js";
 import {
   equipInventoryItem,
   unequipInventoryItem,
@@ -33,15 +34,22 @@ test("the role-equipment catalog has durable icon identities and broad role cove
   const baseRoles = registry.content.roles.filter((role) => role.kind === "base");
   assert.equal(catalog.schemaVersion, 1);
   assert.equal(catalog.items.length, 59);
-  const shop=catalog.items.filter(item=>!item.lootOnly);
-  assert.equal(shop.length,45);
-  assert.equal(new Set(shop.map((item) => item.iconId)).size, shop.length);
+  const stock=catalog.items.filter(item=>!item.lootOnly);
+  assert.equal(stock.length,45);
+  assert.equal(stock.filter(item=>!item.restaurantOnly).length,6);
+  assert.equal(new Set(stock.map((item) => item.iconId)).size, stock.length);
   const bonuses = { basic: 8, professional: 10, specialist: 13, premium: 16 };
   for (const item of catalog.items) {
-    const base=shop.find(stock=>stock.id===item.artId);
+    const base=stock.find(source=>source.id===item.artId);
     assert.equal(item.iconId,base.iconId);
-    assert.deepEqual(item.equipSlots,base.equipSlots);
-    assert.deepEqual(item.allowedRoleIds,base.allowedRoleIds);
+    assert.equal(item.restaurantOnly,isRestaurantTool(item.id));
+    assert.equal(item.restaurantOnly,base.restaurantOnly);
+    assert.ok(item.equipSlots.every(id=>base.equipSlots.includes(id)));
+    assert.ok(item.allowedRoleIds.every(id=>base.allowedRoleIds.includes(id)));
+    if (!item.restaurantOnly) {
+      assert.equal(item.upkeepCents,undefined);
+      assert.equal(item.monthlyCents,Math.round(item.priceCents/50));
+    }
     assert.deepEqual(Object.keys(item.roleStats), item.allowedRoleIds);
     for (const [role, stats] of Object.entries(item.roleStats)) {
       const expected=item.lootOnly?{purple:22,orange:30}[item.rarity]:bonuses[item.qualityTier];
@@ -50,16 +58,62 @@ test("the role-equipment catalog has durable icon identities and broad role cove
     }
   }
   const light = registry.roleEquipmentById.get("magnetic-pocket-flashlight");
-  assert.deepEqual(light.roleStats.dishwasher, { mechanical: 10 });
-  assert.deepEqual(light.roleStats.server, { memory: 10 });
+  assert.deepEqual(light.roleStats.dishwasher, { dexterity: 10 });
+  assert.deepEqual(light.roleStats.server, { intellect: 10 });
   for (const role of baseRoles) {
-    const starter=catalog.items.filter(item=>item.allowedRoleIds.includes(role.id) && item.requiredRoleLevel===1);
+    const starter=catalog.items.filter(item=>!item.restaurantOnly && item.allowedRoleIds.includes(role.id) && item.requiredRoleLevel===1);
     assert.deepEqual([...new Set(starter.map(item=>item.rarity))].sort(),["blue","green","orange","purple"]);
     assert.ok(starter.some(item=>item.kind==="consumable"&&!item.lootOnly));
     assert.ok(catalog.roleSlots[role.id]?.length >= 4, `${role.id} has a complete loadout`);
-    assert.ok(catalog.items.filter((item) => item.allowedRoleIds.includes(role.id)).length >= 8, `${role.id} has shop breadth`);
+    assert.ok(starter.filter(item=>!item.lootOnly).length>=4, `${role.id} has personal shop choices`);
     assert.ok(catalog.items.some((item) => item.kind === "consumable" && item.allowedRoleIds.includes(role.id)), `${role.id} has consumables`);
   }
+});
+
+test("the closet never enters a personal sale, reward, loadout, consumable queue or bill",t=>{
+  const reg=loadContent(),db=createDatabase(":memory:",reg);
+  t.after(()=>db.close());
+  const {account}=signup(db,reg,{username:"test_closet",email:"closet@test.invalid",displayName:"Closet",password:"Restaurant2026!"});
+  const id=account.characterId;
+  const before=getInventoryState(db,account);
+  const costs=()=>personalCosts(db,reg,id).totalCents;
+  const initial=costs();
+  const catalog=getInventoryCatalog(db,reg,account);
+  assert.deepEqual(catalog.items.map(item=>item.id),[
+    "economy-nonslip-shoes","compression-service-shoes","manager-morale-candy-tin",
+    "owner-tasting-notebook","server-click-pen","server-palate-mints",
+  ]);
+  assert.deepEqual(catalog.roleSlots.dishwasher,["dish-protective","dish-utility"]);
+  const tools=reg.content.roleEquipment.items.filter(item=>item.restaurantOnly);
+  assert.equal(tools.length,39);
+  for (const item of tools) {
+    const itemId=item.id,roleId=item.allowedRoleIds[0];
+    const body={itemId,roleId,slotId:item.equipSlots[0]??"ignored",restaurantOnly:false};
+    expectApiError(403,()=>purchaseInventoryItem(db,reg,account,body));
+    for(const source of ["world","shift"])
+      expectApiError(403,()=>grantShiftLoot(db,reg,account,itemId,roleId,0,source));
+    db.prepare("INSERT INTO character_inventory VALUES(?,?,1,0,0)").run(id,itemId);
+    expectApiError(403,()=>equipInventoryItem(db,reg,account,body));
+    expectApiError(403,()=>useInventoryItem(db,reg,account,body));
+  }
+  db.prepare("INSERT INTO character_role_loadouts VALUES(?,'dishwasher','dish-wash','dish-high-pressure-nozzle',0)").run(id);
+  db.prepare("INSERT INTO queued_gear(character_id,role_id,item_id,quantity) VALUES(?,'dishwasher','dish-enzymatic-detergent',2)").run(id);
+  assert.deepEqual(getInventoryState(db,account),before);
+  assert.equal(costs(),initial);
+  assert.deepEqual(getInventoryCatalog(db,reg,account),catalog);
+  assert.deepEqual(gearForAction(db,reg,id,"dishwasher").stats,{});
+  // Existing limited editions remain owned when their model and slot change.
+  grantShiftLoot(db,reg,account,"server-orbit-tray","server",0);
+  db.prepare("INSERT INTO character_role_loadouts VALUES(?,'server','server-carry','server-orbit-tray',0)").run(id);
+  const pen={itemId:"server-click-pen",roleId:"server",slotId:"server-order"};
+  purchaseInventoryItem(db,reg,account,pen);
+  equipInventoryItem(db,reg,account,pen);
+  migratePersonalGear(db,reg);
+  migratePersonalGear(db,reg);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM character_inventory").get().n,tools.length+2);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM queued_gear").get().n,0);
+  assert.deepEqual(db.prepare("SELECT item_id FROM character_role_loadouts").all().map(r=>r.item_id),[pen.itemId]);
+  equipInventoryItem(db,reg,account,{itemId:"server-orbit-tray",roleId:"server",slotId:"server-attire"});
 });
 
 test("limited edition spares cost the offer price and monthly upkeep for each copy but grant a single equipped bonus",t=>{
@@ -96,7 +150,7 @@ test("limited edition spares cost the offer price and monthly upkeep for each co
     assert.deepEqual(gearForAction(db,registry,id,roleId).stats,{});
     assert.equal(costs(),monthly+2*item.monthlyCents);
   }
-  assert.equal(catalog().length,59);
+  assert.equal(catalog().length,20);
   const events=db.prepare("SELECT * FROM character_inventory_events WHERE action='purchase'").all();
   assert.equal(events.length,rewards.length*2);
   for(const event of events) {
@@ -129,7 +183,8 @@ test("shift redemption validates price, role, balance and ownership while leavin
   const reg=loadContent(),db=createDatabase(":memory:",reg);
   t.after(()=>db.close());
   const {account}=signup(db,reg,{username:"test_perk",email:"perk@test.invalid",displayName:"Perk",password:"Restaurant2026!"});
-  const itemId="server-waterproof-order-pad",roleId="server",slotId="server-order";
+  const itemId="server-click-pen",roleId="server",slotId="server-order";
+  reg.roleEquipmentById.get(itemId).requiredRoleLevel=2; // Exercise a future gated edition.
   const grant=(price,role=roleId)=>grantShiftLoot(db,reg,account,itemId,role,price);
   expectApiError(409,()=>purchaseInventoryItem(db,reg,account,{itemId,roleId}));
   for (const price of [-1,0.1,Number.NaN,reg.roleEquipmentById.get(itemId).priceCents+1])expectApiError(400,()=>grant(price));
@@ -159,52 +214,52 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
     const initial = getInventoryState(db, auth.account);
     assert.equal(initial.cashCents, 1_000_000);
     train(db, registry, auth.account.characterId, {
-      starter: true, points: 1, strengths: ["memory", "empathy", "coordination", "composure", "stamina"],
+      starter: true, points: 1, strengths: ["intellect", "charisma", "dexterity", "luck", "stamina"],
       skills: ["server-timing-1"],
     },"test61"); // Fixed SUV lot for this receipt test.
     buyStartingCar(db, registry, auth.account.characterId, { sku: "highpass-trail-suv-00" });
 
     const penPurchase = purchaseInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "server", quantity: 1 });
-    assert.equal(penPurchase.cashCents, 499_100);
+    assert.equal(penPurchase.cashCents, 359_100);
     assert.equal(penPurchase.quantity, 1);
     const equipped = equipInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "server", slotId: "server-order" });
     assert.equal(equipped.slotId, "server-order");
 
     db.prepare("UPDATE role_progress SET level = 2 WHERE character_id = ? AND role_id = 'server'").run(auth.account.characterId);
-    purchaseInventoryItem(db, registry, auth.account, { itemId: "server-waterproof-order-pad", roleId: "server" });
-    expectApiError(409, () => equipInventoryItem(db, registry, auth.account, { itemId: "server-waterproof-order-pad", roleId: "server", slotId: "server-order" }));
+    purchaseInventoryItem(db, registry, auth.account, { itemId: "owner-tasting-notebook", roleId: "server" });
+    expectApiError(409, () => equipInventoryItem(db, registry, auth.account, { itemId: "owner-tasting-notebook", roleId: "server", slotId: "server-order" }));
 
     expectApiError(403, () => equipInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "cook", slotId: "cook-station" }));
-    expectApiError(409, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "manager-incident-seal-kit", roleId: "manager" }));
-    expectApiError(403, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "server-palate-mints", roleId: "cook" }));
+    expectApiError(403, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "manager-incident-seal-kit", roleId: "manager" }));
+    expectApiError(403, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "manager-morale-candy-tin", roleId: "cook" }));
     expectApiError(400, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "server-palate-mints", roleId: "server", quantity: "3" }));
     expectApiError(404, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "not-a-real-item", roleId: "server" }));
 
     purchaseInventoryItem(db, registry, auth.account, { itemId: "server-palate-mints", roleId: "server", quantity: 3 });
     const used = useInventoryItem(db, registry, auth.account, { itemId: "server-palate-mints", roleId: "server", quantity: 2 });
     assert.equal(used.remainingQuantity, 1);
-    assert.deepEqual(used.queuedStats, { empathy: 8 });
+    assert.deepEqual(used.queuedStats, { charisma: 8 });
     assert.deepEqual(used.appliedEffects, { guestPresentation: 5, serverComposure: 2 });
     expectApiError(409, () => useInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "server" }));
     expectApiError(409, () => useInventoryItem(db, registry, auth.account, { itemId: "server-palate-mints", roleId: "server", quantity: 2 }));
 
     const validBalance = db.prepare("SELECT cash_cents AS cashCents FROM characters WHERE id = ?").get(auth.account.characterId).cashCents;
     db.prepare("UPDATE characters SET cash_cents = 100 WHERE id = ?").run(auth.account.characterId);
-    expectApiError(409, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "owner-networking-cards", roleId: "owner" }));
+    expectApiError(409, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "economy-nonslip-shoes", roleId: "owner" }));
     assert.equal(db.prepare("SELECT cash_cents AS cashCents FROM characters WHERE id = ?").get(auth.account.characterId).cashCents, 100);
     db.prepare("UPDATE characters SET cash_cents = ? WHERE id = ?").run(validBalance, auth.account.characterId);
 
     db.close();
     db = createDatabase(databasePath, registry);
     const restored = getInventoryState(db, auth.account);
-    assert.equal(restored.cashCents, 494_250);
+    assert.equal(restored.cashCents, 351_850);
     assert.deepEqual(restored.queuedBoosts.map(row => ({ ...row })), [
       { roleId: "server", itemId: "server-palate-mints", quantity: 2 },
     ]);
     assert.deepEqual(restored.ownedItems.map(({ itemId, quantity }) => ({ itemId, quantity })), [
+      { itemId: "owner-tasting-notebook", quantity: 1 },
       { itemId: "server-click-pen", quantity: 1 },
       { itemId: "server-palate-mints", quantity: 1 },
-      { itemId: "server-waterproof-order-pad", quantity: 1 },
     ]);
     assert.deepEqual(restored.loadouts.map(({ roleId, slotId, itemId }) => ({ roleId, slotId, itemId })), [
       { roleId: "server", slotId: "server-order", itemId: "server-click-pen" },
@@ -229,7 +284,7 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
       const catalogResponse = await fetch(`${root}/v1/character/inventory/catalog`, { headers });
       assert.equal(catalogResponse.status, 200);
       const catalog = await catalogResponse.json();
-      assert.equal(catalog.items.length, 45);
+      assert.equal(catalog.items.length, 6);
       assert.equal(catalog.items.find((item) => item.id === "server-palate-mints").ownedQuantity, 1);
 
       const post = (path, body) => fetch(`${root}${path}`, {
@@ -243,7 +298,8 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
       assert.equal((await post("/v1/character/checkout",{revision:setup.character.draftRevision,
         changes:[{kind:"purchase",itemId:"server-palate-mints",roleId:"server"},{kind:"purchase",...injected}]})).status,403);
       assert.deepEqual(getInventoryState(db,auth.account),restored);
-      const purchaseResponse = await post("/v1/character/inventory/purchase", { itemId: "host-sanitizer-caddy-refill", roleId: "host-busser", quantity: 2 });
+      assert.equal((await post("/v1/character/inventory/purchase", { itemId: "host-sanitizer-caddy-refill", roleId: "host-busser", quantity: 2 })).status,403);
+      const purchaseResponse = await post("/v1/character/inventory/purchase", { itemId: "manager-morale-candy-tin", roleId: "manager", quantity: 2 });
       assert.equal(purchaseResponse.status, 201);
       const unequipResponse = await post("/v1/character/inventory/unequip", { roleId: "server", slotId: "server-order" });
       assert.equal(unequipResponse.status, 200);

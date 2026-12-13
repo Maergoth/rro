@@ -92,7 +92,6 @@ func open(position_index: int) -> void:
 	description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var cost: String=screen.money(offer.monthlyCents)+" / month"
 	if item.kind=="consumable":cost+="    ·    Single boost for your next "+Gear.role(role)+" action"
-	elif item.upkeepCents:cost+="    ·    "+screen.money(item.upkeepCents)+" / task while equipped"
 	UI.text(page,Rect2(40,357,591,35),cost,17,MIST,620)
 	UI.block(page,Rect2(39,400,588,1),Color("426480"))
 	display()

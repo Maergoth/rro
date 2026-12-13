@@ -5,12 +5,13 @@ import { signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { LiveService } from "../dist/server/live-service.js";
-import { challengeKind, judgeStep, visualChallenge } from "../dist/server/visual-tasks.js";
+import { challengeKind, judgeStep, phaseCount, visualChallenge } from "../dist/server/visual-tasks.js";
 import { panReading } from "../dist/server/pans.js";
 import { practice } from "../dist/server/practice.js";
+import { visualAnswer as answer } from "./visual-inputs.mjs";
 
 const registry = loadContent();
-const answer = c => c.sequence.length ? c.sequence : [c.target];
+const cleaning = c => ["scrub", "spill"].includes(c.kind);
 const reject = (status, fn) => assert.throws(fn, error => error.status === status);
 const rival = (intensity = "expert", dimension = "precision") => ({
   schemaVersion: 1, status: "active", challengeId: "special-request", dimension, intensity,
@@ -18,7 +19,48 @@ const rival = (intensity = "expert", dimension = "precision") => ({
   source: {}, target: {}, telegraph: {}, counterplay: {}, rewards: {},
 });
 
-test("all activities have a consistent visual game and three distinct server-generated steps", () => {
+test("recipes govern the grill actions and their motor accuracy, including a simpler second course", () => {
+  const ticket={id:"grill",activity_id:"cook-heat-control",owner_role_id:"cook",phase_index:0};
+  for(const [menuId,course,actions] of [
+    ["house",1,["grill"]],["special",1,["grill","baste"]],
+    ["tasting",1,["grill","baste","onion"]],["tasting",2,["grill"]],
+  ]){
+    const meal={menuId,course,drinkId:"soda"};
+    assert.equal(phaseCount(ticket,meal),actions.length);
+    for(const [phase_index,action] of actions.entries()){
+      const c=visualChallenge({...ticket,phase_index},meal);
+      assert.equal(c.recipe.action,action);
+      const input={grill:90,baste:3,onion:180}[action];
+      assert.equal(judgeStep(c,[c.target,input],5000,0).modifier,8);
+      assert.ok(judgeStep(c,[c.target,0],5000,0).modifier<0);
+      reject(400,()=>judgeStep(c,[c.target,action==="baste"?5:181],5000,0));
+    }
+  }
+});
+
+test("the greeting, bar and food tickets use only this table's active options", () => {
+  const table={menuId:"tasting",drinkId:"sunset",offeredMains:["house","tasting"],offeredDrinks:["lime","soda","sunset"]};
+  const server=(activity,phase_index=0)=>({id:"server",activity_id:"server-"+activity,owner_role_id:"server",phase_index});
+  const greeting=server("contextual-greeting"),food=server("seat-order"),bar=server("beverage-discovery");
+  assert.equal(phaseCount(greeting,table),1);
+  assert.equal(phaseCount(food,table),2);
+  assert.equal(phaseCount(food,{...table,practice:true}),3);
+  for(const [drinkId,count] of [["soda",1],["lime",2],["sunset",3]]){
+    assert.equal(phaseCount(bar,{...table,drinkId}),count);
+  }
+  assert.equal(phaseCount({...bar,phase_index:2},{...table,drinkId:"lime"}),3,"finish old live saves");
+  for(const [task,part,ids] of [[greeting,"drink",table.offeredDrinks],[food,"main",table.offeredMains],
+    [server("seat-order",1),"side",table.offeredMains]]){
+    const c=visualChallenge(task,table);
+    assert.equal(c.recipe.orderPart,part);
+    assert.deepEqual(c.recipe.optionIds,ids);
+    assert.equal(c.target,ids.length-1);
+    assert.equal(judgeStep(c,[c.target],500,0).success,true);
+    reject(400,()=>judgeStep(c,[ids.length],500,0));
+  }
+});
+
+test("generic activities without a recipe have three distinct server-generated steps", () => {
   const kinds = new Set();
   for (const activity of registry.content.activities) {
     const task = { id: activity.id, activity_id: activity.id, owner_role_id: activity.roleId };
@@ -29,6 +71,7 @@ test("all activities have a consistent visual game and three distinct server-gen
     for (const phase_index of [0, 1, 2]) {
       const ticket = { ...task, phase_index };
       const c = visualChallenge(ticket, {});
+      if (activity.roleId === "owner") assert.match(c.assist, /^Owner · /);
       assert.equal(c.timeLimitMs, 0);
       assert.equal(c.kind, expected);
       assert.deepEqual(c, visualChallenge(ticket, {}));
@@ -42,9 +85,41 @@ test("all activities have a consistent visual game and three distinct server-gen
         assert.equal(judgeStep(c, [c.target+c.tolerance], 3000, 0).success, true);
         assert.equal(judgeStep(c, [c.target+c.tolerance+1], 3000, 0).success, false);
         reject(400, () => judgeStep(c, [5001], 8000, 0));
-      } else if (["tray","prep","dispatch","scrub","spill","reset"].includes(expected)) {
-        assert.equal(c.tolerance, ["scrub","spill"].includes(expected) ? 5600 : 0);
-        assert.ok((["scrub","spill","reset"].includes(expected) ? [4,5] : [3]).includes(c.sequence.length));
+      } else if (cleaning(c)) {
+        assert.equal(c.tolerance,0);
+        assert.equal(c.scrubRadius,32);
+        assert.ok(c.sequence.length>=100 && c.sequence.length<=315);
+        assert.equal(new Set(c.sequence).size,c.sequence.length);
+        assert.ok(c.sequence.every(p=>Number.isInteger(p) && Math.hypot(p%512-230,Math.floor(p/512)-220)<=145));
+        reject(400,()=>judgeStep(c,[c.sequence[0]],3000,0));
+        assert.equal(judgeStep(c,c.sequence.toReversed(),3000,0).success,true);
+      } else if (expected==="prep") {
+        assert.equal(c.tolerance,18);
+        assert.equal(c.sequence.length,6);
+        assert.equal(c.ingredients.length,3);
+        assert.ok(c.ingredients.every(i=>Number.isInteger(i) && i>=0 && i<5));
+        assert.ok(c.sequence.every(p=>Number.isInteger(p) && p>=0 && p%1024<960 && p<440*1024));
+        reject(400,()=>judgeStep(c,c.ingredients,3000,0));
+        reject(400,()=>judgeStep(c,c.sequence,3000,0));
+        assert.equal(judgeStep(c,answer(c).fill(0),3000,0).success,false);
+      } else if (expected==="inspect" || expected==="tray") {
+        assert.equal(c.tolerance,60);
+        assert.equal(c.sequence.length,1);
+        assert.equal(c.parts.length,1);
+        assert.equal(c.parts[0].kind,(expected==="inspect"?["main","side","garnish"]:["plate","drink","plate"])[phase_index]);
+        assert.equal(judgeStep(c,[0],3000,0).success,false);
+      } else if (["rack","trash"].includes(expected)) {
+        assert.equal(c.sequence.length,3);
+        assert.ok(new Set(c.sequence).size>=2);
+        assert.ok(c.sequence.every(i=>Number.isInteger(i) && i>=0 && i<3));
+        assert.equal(judgeStep(c,c.sequence,3000,0).outcome,"All sorted");
+        const wrong=c.sequence.with(0,(c.sequence[0]+1)%3);
+        assert.equal(judgeStep(c,wrong,3000,0).outcome,"2 of 3 sorted correctly");
+        reject(400,()=>judgeStep(c,[c.target],3000,0));
+        reject(400,()=>judgeStep(c,[1,2,3],3000,0));
+      } else if (["dispatch","reset"].includes(expected)) {
+        assert.equal(c.tolerance, 0);
+        assert.ok((expected==="reset" ? [4,5] : [3]).includes(c.sequence.length));
         assert.equal(new Set(c.sequence).size, c.sequence.length);
         assert.ok(c.sequence.every(index => Number.isInteger(index) && index >= 0 && index <= 4));
         assert.equal(judgeStep(c, c.sequence.map(() => 0), 3000, 0).success, false);
@@ -56,7 +131,7 @@ test("all activities have a consistent visual game and three distinct server-gen
         assert.equal(judgeStep(c, [(c.target + 1) % 3], 3000, 0).modifier, -40);
         reject(400, () => judgeStep(c, [3], 3000, 0));
       }
-      assert.equal(judgeStep(c, answer(c), 3000, 0).modifier, 8);
+      assert.equal(judgeStep(c, answer(c), cleaning(c)?0:3000, 0).modifier, 8);
       for (const bad of [undefined, null, "1", [], [...answer(c), 1], ...[-1,0.5,"1",null,true].map(value => answer(c).map(() => value))]) {
         reject(400, () => judgeStep(c, bad, 3000, 0));
       }
@@ -66,13 +141,94 @@ test("all activities have a consistent visual game and three distinct server-gen
   assert.deepEqual(kinds, new Set(["pour","sear","tray","prep","dispatch","scrub","spill","trash","maintenance","reset","inspect","rack","seat","staff","invoice","budget","order"]));
 });
 
-test("every paid game times all steps without changing the reward for the same correct action", () => {
+test("prep measures line accuracy and coverage independently, allowing either direction and overshoot",()=>{
+  const pack=(x,y=220)=>y*1024+x;
+  const centers=[160,480,800];
+  const horizontal={kind:"prep",sequence:centers.flatMap(x=>[pack(x-90),pack(x+90)]),timeLimitMs:0,tolerance:18};
+  const cut=(half=90,offset=0,middle=offset)=>centers.flatMap(x=>[pack(x-half,220+offset),pack(x,220+middle),pack(x+half,220+offset)]);
+  const grade=(points,resist=0)=>judgeStep(horizontal,points,1000,resist);
+  const exact=grade(cut());
+  assert.equal(exact.success,true);
+  assert.equal(exact.accuracy,100);
+  assert.equal(exact.coverage,100);
+  assert.deepEqual(grade(cut(-90)),exact);
+  assert.deepEqual(grade(cut(150)),exact);
+  const near=grade(cut(90,18));
+  assert.ok(near.success && near.modifier<exact.modifier);
+  assert.equal(near.accuracy,60);
+  assert.equal(near.coverage,100);
+  assert.equal(grade(cut(90,19)).success,false);
+  const short=grade(cut(45));
+  assert.equal(short.success,false);
+  assert.equal(short.accuracy,100);
+  assert.equal(short.coverage,50);
+  assert.equal(grade(cut(72)).success,true);
+  assert.equal(grade(cut(71)).success,false);
+  const zigzag=cut();
+  zigzag[1]=pack(160,290);
+  assert.equal(grade(zigzag).success,false);
+  assert.equal(grade(zigzag,100).modifier,Math.floor(grade(zigzag).modifier/2));
+  assert.equal(grade(zigzag,100).softened,true);
+  zigzag[1]=pack(40);
+  assert.equal(grade(zigzag).success,false);
+  for(const invalid of [960,1023,440*1024,1.5,null,"10"]){
+    const points=cut();
+    points[0]=invalid;
+    reject(400,()=>grade(points));
+  }
+});
+
+test("each dish directs one to three cuts through its actual ingredients",()=>{
+  const task={id:"prep",activity_id:"cook-knife-prep",owner_role_id:"cook",phase_index:0};
+  for(const [menuId,ingredients] of [["house",[0]],["special",[0,1]],["tasting",[2,3,1]]]){
+    const order=visualChallenge(task,{menuId});
+    assert.deepEqual(order.ingredients,ingredients);
+    const inputs=answer(order);
+    assert.equal(inputs.length,ingredients.length*3);
+    assert.equal(judgeStep(order,inputs,1500,0).accuracy,100);
+    if(ingredients.length>1)
+      assert.equal(judgeStep(order,inputs.slice(3).concat(inputs.slice(0,3)),1500,0).success,false);
+    for(let i=0;i<ingredients.length;i++){
+      const start=order.sequence[2*i],end=order.sequence[2*i+1];
+      assert.equal((start+end)/2,220*1024+480+320*(i-(ingredients.length-1)/2));
+    }
+  }
+});
+
+test("plating and tray drops match the ordered components in position and quantity",()=>{
+  const meal={menuId:"tasting",drinkId:"berry",quantity:2,includeDrink:false};
+  const plate=visualChallenge({id:"pass",owner_role_id:"chef",activity_id:"chef-plate-inspection",phase_index:1},meal);
+  assert.deepEqual(plate.parts.map(p=>p.label),["Caramelized onion","Caramelized onion"]);
+  const grade=positions=>judgeStep(plate,positions,1000,0);
+  const exact=grade(plate.sequence);
+  assert.equal(exact.modifier,8);
+  assert.equal(exact.coverage,100);
+  assert.equal(exact.accuracy,100);
+  assert.equal(grade(plate.sequence.map(p=>p+60)).success,true);
+  const partial=grade([plate.sequence[0]+61,plate.sequence[1]]);
+  assert.equal(partial.coverage,50);
+  assert.equal(partial.success,false);
+  assert.equal(grade(plate.sequence.toReversed()).coverage,0);
+  for(const invalid of [[0],[0,960],[0,440*1024],[0,0,0]])reject(400,()=>grade(invalid));
+  const tray=ctx=>visualChallenge({id:"serve",owner_role_id:"server",activity_id:"server-delivery-seat-match",phase_index:1},ctx);
+  assert.equal(tray(meal).parts[0].kind,"tray");
+  assert.equal(tray({...meal,includeDrink:true}).parts[0].label,"Berry cooler");
+  assert.equal(tray({...meal,includeDrink:true,course:2}).parts[0].kind,"tray");
+  assert.equal(tray({...meal,includeDrink:true,reorderStage:"deliver"}).parts[0].kind,"tray");
+});
+
+test("rivals time ordinary games but cannot put a deadline on cleaning", () => {
   for (const activity of registry.content.activities) {
     for (const phase_index of [0, 1, 2]) {
       const task = { id: activity.id, activity_id: activity.id, owner_role_id: activity.roleId, phase_index };
       const ordinary = visualChallenge(task, {});
       for (const [level, limit] of [["light", 9000], ["focused", 7000], ["expert", 5000]]) {
         const challenge = visualChallenge(task, { rivalry: rival(level) });
+        if (cleaning(challenge)) {
+          assert.deepEqual(challenge,ordinary);
+          assert.equal(judgeStep(challenge,answer(challenge),600000,0).success,true);
+          continue;
+        }
         assert.equal(challenge.timeLimitMs, limit);
         assert.match(challenge.assist, /per step/);
         const inputs = answer(ordinary);
@@ -95,6 +251,11 @@ test("order prices tighten NPC and rival timers and narrow only hold accuracy", 
     const hold = ["pour", "sear"].includes(ordinary.kind);
     for (const [orderCents, tier] of [[0,0], [500,0], [799,0], [800,1], [1200,1], [1799,1], [1800,2], [2500,2]]) {
       const npc = visualChallenge(task, { orderCents });
+      if (cleaning(ordinary)) {
+        assert.deepEqual(npc,ordinary);
+        assert.deepEqual(visualChallenge(task,{orderCents,rivalry:rival()}),ordinary);
+        continue;
+      }
       assert.equal(npc.timeLimitMs, tier ? 11000 - 750 * tier : 0);
       assert.equal(npc.tolerance, ordinary.tolerance - (hold ? tier * 15 : 0));
       const paid = visualChallenge(task, { orderCents, rivalry: rival() });
@@ -103,6 +264,36 @@ test("order prices tighten NPC and rival timers and narrow only hold accuracy", 
       const timed = visualChallenge(task, { orderCents, rivalry: rival("focused", "timing-window") });
       assert.equal(timed.timeLimitMs, 7000 - 750 * tier);
       assert.equal(timed.tolerance, npc.tolerance);
+    }
+  }
+});
+
+test("sponge coverage is radial and unordered, with a continuous speed bonus and no failure cutoff", () => {
+  const point=(x,y)=>y*512+x;
+  const ticket={id:"marks",owner_role_id:"dishwasher",activity_id:"dishwasher-soil-treatment",phase_index:0};
+  const base=visualChallenge(ticket,{});
+  for (const rank of [0,1,2,3]) {
+    const c=visualChallenge(ticket,{visualScrubRank:rank});
+    assert.deepEqual(c.sequence,base.sequence);
+    const r=32+8*rank;
+    assert.equal(c.scrubRadius,r);
+    const sample=point(230,220);
+    const marks={...c,sequence:[point(230-r,220),point(230+r,220),point(230,220+r)]};
+    assert.equal(judgeStep(marks,[sample],1500,0).modifier,4);
+    reject(400,()=>judgeStep(marks,[point(231,220)],0,100));
+    reject(400,()=>judgeStep(marks,[point(230,219)],0,0));
+    const offset={...c,sequence:[point(230+r,221)]};
+    reject(400,()=>judgeStep(offset,[sample],0,0));
+    for (const bad of [point(460,0),point(511,439),point(0,440),-1,null,true,0.5]) {
+      reject(400,()=>judgeStep(marks,[sample,bad],0,0));
+    }
+    // A fully covered plate remains a success even after several minutes.
+    const work=Math.ceil(c.sequence.length/9)*500;
+    for (const [elapsed,modifier] of [[0,8],[work/3,6],[work,4],[3*work,2],[600000,0]]) {
+      const result=judgeStep(c,c.sequence,elapsed,100);
+      assert.equal(result.success,true);
+      assert.equal(result.softened,false);
+      assert.equal(result.modifier,modifier);
     }
   }
 });
@@ -153,6 +344,28 @@ test("the server judges expensive orders by its clock and starts a fresh timer o
   const good = send("task.action", { taskId, phase: 1, inputs: answer(next.challenge) });
   assert.equal(good.success, true);
   assert.equal(good.challengeModifier, 8);
+});
+
+test("an expert duel allows every timed steak step even with heat faster than the practice clock",t=>{
+  const {db,ticket,claim,send,read}=crew(t);
+  const taskId=ticket("cook-heat-control");
+  db.prepare("UPDATE service_tasks SET context_json=? WHERE id=?")
+    .run(JSON.stringify({menuId:"tasting",orderCents:2500,rivalry:rival()}),taskId);
+  claim(taskId);
+  for(let phase=0;phase<3;phase++){
+    const {challenge}=read(taskId);
+    const {panScale}=send("kitchen.start",{taskId,phase});
+    const elapsed=Math.ceil(challenge.target*panScale);
+    assert.ok(elapsed<challenge.timeLimitMs);
+    if(phase>0){
+      assert.ok(elapsed+250<challenge.target);
+      reject(400,()=>judgeStep(challenge,answer(challenge),elapsed,0));
+    }
+    t.mock.timers.tick(elapsed);
+    const result=send("kitchen.turn",{taskId,phase,rotation:answer(challenge)[1]});
+    assert.equal(result.challengeModifier,8);
+    assert.equal(result.completed,phase===2);
+  }
 });
 
 test("a pour needs an explicit start, validates elapsed time and accepts each phase once", t => {
@@ -215,7 +428,7 @@ test("release preserves prior work, prevents takeover and cannot downgrade a vis
   reject(409, () => send("task.action", { taskId, phase: 1, inputs: answer(next) }));
   reject(409, () => send("task.claim", { taskId, visual: false }, other));
   assert.deepEqual(claim(taskId, other).challenge, next);
-  assert.equal(send("task.action", { taskId, phase: 1, inputs: [1,1,1] }, other).success, false);
+  assert.equal(send("task.action", { taskId, phase: 1, inputs: [1] }, other).success, false);
   live.leave(other, shift.id);
   assert.equal(read(taskId).state, "open");
   assert.equal(claim(taskId, worker).phaseIndex, 2);
@@ -226,14 +439,23 @@ test("release preserves prior work, prevents takeover and cannot downgrade a vis
   assert.ok(end.score < step.score);
 });
 
-test("scrub timing uses the server clock and NPC handoff only completes outstanding phases", t => {
-  const { db, live, shift, send, ticket, claim } = crew(t);
+test("unfinished plates cannot advance, slow cleaning has no lateness penalty, and NPCs finish only outstanding phases", t => {
+  const { db, live, shift, send, ticket, claim, read } = crew(t);
   const taskId = ticket("dishwasher-soil-treatment");
+  db.prepare("UPDATE service_tasks SET due_at=? WHERE id=?").run(Date.now()-60000,taskId);
+  reject(409,()=>send("task.claim",{taskId}));
+  reject(409,()=>send("task.action",{taskId,phase:0,action:read(taskId).phase.actions[0]}));
   const { challenge } = claim(taskId);
-  t.mock.timers.tick(challenge.tolerance + 1);
+  assert.equal(read(taskId).dueAt,undefined);
+  assert.equal(read(taskId).elapsedMs,undefined);
+  t.mock.timers.tick(Math.ceil(challenge.sequence.length/9)*500);
+  reject(400,()=>send("task.action",{taskId,phase:0,inputs:[challenge.target]}));
+  assert.equal(read(taskId).actionCount,0);
   const first = send("task.action", { taskId, phase: 0, inputs: answer(challenge), elapsed: 1 });
   assert.equal(first.success, true);
-  assert.equal(first.challengeModifier, -10);
+  assert.equal(first.challengeModifier,4);
+  assert.equal(first.score,87+4+first.attributeBonus+first.furnitureModifier+first.accessoryBonus+
+    first.proficiency-first.rolePenalty-first.pressure);
   send("task.release", { taskId });
   live.simulateNpc(shift.id);
   const task = db.prepare("SELECT * FROM service_tasks WHERE id=?").get(taskId);
@@ -291,40 +513,55 @@ test("pour and scrub ranks follow the worker from preview to practice to a live 
   const preview = (id, person) => live.view(live.snapshot(shift.id), person.characterId).tasks.find(t => t.id === id);
   for (const [kind,roleId,activity,base,extra] of [
     ["pour","server","pour-setup",230,80],
-    ["scrub","dishwasher","soil-treatment",5600,1200],
-    ["spill","dishwasher","breakage-containment",5600,1200],
+    ["scrub","dishwasher","soil-treatment",32,24],
+    ["spill","dishwasher","breakage-containment",32,24],
   ]) {
     const pour = kind === "pour";
-    const drill = { kind, roleId };
-    const { example, started, challenge } = practice(db, registry, worker.characterId, drill);
-    const inputsAt = (c, offset) => pour ? [c.target+c.tolerance+offset] : c.sequence;
-    assert.equal(challenge.tolerance, base+extra);
-    t.mock.timers.tick(pour ? 3000 : challenge.tolerance);
-    const check = offset => practice(db, registry, worker.characterId, {
-      ...drill, example, started:started-offset, inputs:inputsAt(challenge,offset),
-    });
-    assert.equal(check(0).modifier, 8);
-    assert.ok(check(1).modifier < 0);
+    const field = pour ? "tolerance" : "scrubRadius";
+    const drill = { kind, roleId, shiftId:shift.id, ...(pour ? {menuId:"house",drinkId:"orange"} : {}) };
+    const startDrill = () => practice(db, registry, worker.characterId, {...drill,requestId:randomUUID()});
+    const { example, started, challenge } = startDrill();
+    const inputsAt = (c, offset) => pour ? [...(c.mix?[c.sequence[0]]:[]),c.target+c.tolerance+offset] : offset ? [c.target] : c.sequence;
+    assert.equal(challenge[field], base+extra);
+    t.mock.timers.tick(pour ? 3000 : Math.ceil(challenge.sequence.length/9)*500);
+    const check = inputs => practice(db, registry, worker.characterId, {...drill, example, started, inputs});
+    if (!pour) reject(400,()=>check(inputsAt(challenge,1)));
+    assert.equal(check(inputsAt(challenge,0)).modifier, pour ? 8 : 4);
+    if (pour) {
+      const retry = startDrill();
+      t.mock.timers.tick(3000);
+      assert.ok(practice(db,registry,worker.characterId,{...drill,example:retry.example,inputs:inputsAt(retry.challenge,1)}).modifier<0);
+    }
 
     const taskId = ticket(roleId+"-"+activity);
     if (pour) db.prepare("UPDATE service_tasks SET context_json=? WHERE id=?")
       .run(JSON.stringify({ orderCents: 1800, rivalry:rival() }),taskId);
     const normal = pour ? base-60-30 : base;
     const ready = preview(taskId,worker);
-    assert.ok(ready.steps.every(s => s.challenge.tolerance===normal+extra));
-    assert.equal(preview(taskId,other).steps[0].challenge.tolerance,normal);
+    assert.ok(ready.steps.every(s => s.challenge[field]===normal+extra));
+    assert.equal(preview(taskId,other).steps[0].challenge[field],normal);
     const start = claim(taskId).challenge;
     assert.deepEqual(start,ready.steps[0].challenge);
     assert.equal(start.timeLimitMs, pour ? 3500 : 0);
     assert.deepEqual(read(taskId).challenge,start);
-    t.mock.timers.tick(pour ? 3000 : start.tolerance);
-    assert.equal(send("task.action",{taskId,phase:0,inputs:inputsAt(start,0)}).challengeModifier,8);
+    if (!pour) {
+      db.prepare(`UPDATE service_tasks SET context_json=json_set(
+        json_remove(context_json,'$.visualScrubRank'),'$.visualScrubMs',400) WHERE id=?`).run(taskId);
+      assert.deepEqual(read(taskId).challenge,start); // Recalculate from the worker's learned ranks.
+    }
+    t.mock.timers.tick(pour ? 3000 : Math.ceil(start.sequence.length/9)*500);
+    assert.equal(send("task.action",{taskId,phase:0,inputs:inputsAt(start,0)}).challengeModifier,pour ? 8 : 4);
     send("task.release",{taskId});
     const next = claim(taskId,other).challenge;
-    assert.equal(next.tolerance,normal);
+    assert.equal(next[field],normal);
     assert.equal(next.target,ready.steps[1].challenge.target);
-    t.mock.timers.tick(pour ? 3000 : normal+1);
-    assert.ok(send("task.action",{taskId,phase:1,inputs:inputsAt(next,1)},other).challengeModifier<0);
+    t.mock.timers.tick(pour ? 3000 : 30000);
+    const act = offset=>send("task.action",{taskId,phase:1,inputs:inputsAt(next,offset)},other);
+    if (pour) assert.ok(act(1).challengeModifier<0);
+    else {
+      reject(400,()=>act(1));
+      assert.equal(act(0).success,true);
+    }
     send("task.release",{taskId},other);
     assert.deepEqual(claim(taskId).challenge,ready.steps[2].challenge);
     send("task.release",{taskId});
@@ -361,8 +598,12 @@ test("opener, finish and correct apply per rank to the matching role and step", 
     const taskId = ticket(activity);
     claim(taskId);
     for (const phase of [0,1,2]) {
-      const inputs = answer(read(taskId).challenge).slice();
-      if (phase===1) inputs[0]=(inputs[0]+1)%3;
+      const challenge=read(taskId).challenge;
+      const inputs = answer(challenge).slice();
+      if (phase===1) {
+        if(challenge.kind==="prep")inputs.fill(0);
+        else inputs[0]=(inputs[0]+1)%(challenge.sequence.length?5:3);
+      }
       const result = send("task.action",{taskId,phase,inputs});
       assert.equal(result.success,phase!==1);
       assert.equal(result.proficiency,expected[phase],activity+" step "+phase);
@@ -407,6 +648,18 @@ test("sensing checks are per pan, stable on polling, and do not gate hands-on re
       }
     }
   }
+});
+
+test("a quarter turn improves the sear without rescuing a badly timed flip",()=>{
+  const ticket={kind:"sear",target:1500,tolerance:230,sequence:[],timeLimitMs:0};
+  const grade=(rotation,duration=1500)=>judgeStep(ticket,[duration,rotation],2000,0);
+  assert.equal(grade(90).modifier,8);
+  assert.match(grade(97).outcome,/Crosshatched/);
+  assert.equal(grade(0).modifier,-6);
+  assert.ok(grade(45).modifier>grade(0).modifier);
+  assert.ok(grade(120).modifier<grade(90).modifier);
+  assert.equal(grade(90,1900).success,false);
+  for(const bad of [-1,NaN,181,3.14])reject(400,()=>grade(bad));
 });
 
 test("an attended sear uses the server clock, validates the phase and records the chosen action",t=>{

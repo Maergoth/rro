@@ -441,7 +441,7 @@ These live under `apps/client-godot/assets/items/`. Inventory icons stay upright
 | I010 | House Leather Ledger | `owner-leather-ledger` | equipment | basic | $39.00 | `role-equipment-owner-house-leather-ledger.png` |
 | I011 | Operations Tablet | `owner-operations-tablet` | equipment | premium | $480.00 | `role-equipment-owner-operations-tablet.png` |
 | I012 | Lease Scenario Calculator | `owner-lease-calculator` | equipment | professional | $74.00 | `role-equipment-owner-lease-scenario-calculator.png` |
-| I013 | Concept Tasting Notebook | `owner-tasting-notebook` | equipment | specialist | $62.00 | `role-equipment-owner-concept-tasting-notebook.png` |
+| I013 | Pocket Notebook | `owner-tasting-notebook` | equipment | specialist | $62.00 | `role-equipment-owner-concept-tasting-notebook.png` |
 | I014 | Letterpress Networking Cards | `owner-networking-cards` | consumable | professional | $9.00 | `role-equipment-owner-letterpress-networking-cards.png` |
 | I015 | Local Market Scout Pass | `owner-market-scout-pass` | consumable | specialist | $42.00 | `role-equipment-owner-local-market-scout-pass.png` |
 
@@ -613,7 +613,7 @@ Verify 3,100 lookups across people, outfits and views. Shared files and fully hi
 | I010 | House Leather Ledger | `owner-leather-ledger` | `owner-portfolio` |
 | I011 | Operations Tablet | `owner-operations-tablet` | `owner-tech` |
 | I012 | Lease Scenario Calculator | `owner-lease-calculator` | `owner-accessory` |
-| I013 | Concept Tasting Notebook | `owner-tasting-notebook` | `owner-portfolio` |
+| I013 | Pocket Notebook | `owner-tasting-notebook` | `manager-reference`, `owner-portfolio`, `server-order`, `dish-utility`, `chef-reference`, `cook-utility`, `host-utility` |
 | I016 | Balanced Service Pen | `server-click-pen` | `server-order` |
 | I017 | Waterproof Order Pad | `server-waterproof-order-pad` | `server-order` |
 | I018 | Double-Hinge Waiter's Corkscrew | `server-waiters-corkscrew` | `server-carry` |

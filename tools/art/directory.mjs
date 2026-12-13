@@ -1,4 +1,6 @@
-import {equipmentUpkeep,furnitureUpkeep,furnitureRatings,floorRatings} from "../../apps/server/src/ratings.ts";
+import {itemMonthlyCents,furnitureUpkeep,furnitureRatings,floorRatings} from "../../apps/server/src/ratings.ts";
+import {compileWorkItems} from "../../apps/server/src/work-gear.ts";
+import {gearStats} from "../../apps/server/src/gear-stats.ts";
 // Run from the project root. Refresh library.js first when catalog definitions change.
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -25,7 +27,7 @@ for(const o of objects){
   const f=pack.find(x=>x.id===o.id);
   const collection=f.tags.find(t=>t.startsWith("collection:"))?.split(":")[1];
   const ratings=furnitureRatings(f.stats);
-  const fields={"Ratings":{Form:ratings.form,Function:ratings.function,Upkeep:money(furnitureUpkeep(f))+" / shift"},"Placement":{Footprint:o.w+" × "+o.d+" cells",Style:o.style,Utilities:join(f.utilities||[])||"None listed",Collection:collection?words(collection):f.packLabel||"Launch"},"Restaurant stats":nice(o.stats)};
+  const fields={"Ratings":{Form:ratings.form,Function:ratings.function,Upkeep:money(furnitureUpkeep(f))+" / month"},"Placement":{Footprint:o.w+" × "+o.d+" cells",Style:o.style,Utilities:join(f.utilities||[])||"None listed",Collection:collection?words(collection):f.packLabel||"Launch"},"Restaurant stats":nice(o.stats)};
   if(f.roleEffects)fields["Role effects"]=nice(f.roleEffects);
   if(f.upkeepCents!=null)fields["Maintenance"]={Repair:money(f.repairCostCents),Durability:f.durability,"Wear per shift":f.wearPerShift,"Breakage horizon":f.breakageHorizonShifts+" shifts"};
   add({code:code("F",o.n),name:o.name,id:o.id,kind:"Furniture",group:o.category,price:o.costCents,tier:words(o.tier),tag:o.style,roles:Object.keys(f.roleEffects||{}),
@@ -33,12 +35,25 @@ for(const o of objects){
     img:o.standard[0][0],views:views(o.standard),alt:views(o.alternate),top:o.top,fields,
     keys:[queue[o.n-1].assetId,f.eventId,...f.tags,o.w+"x"+o.d,collection].join(" ")});
 }
-for(const i of items){
-  const consumable=i.kind==="consumable",ss=i.equipSlots.map(x=>slots.find(s=>s.id===x).label);
-  const fields={Inventory:{"Used by":i.allowedRoleIds.length===7?"All seven roles":join(i.allowedRoleIds),"Role level":i.requiredRoleLevel,Category:words(i.category),
-    ...(consumable?{"Stack limit":i.stackLimit}:{Upkeep:money(equipmentUpkeep(i))+" / task",Slot:[...new Set(ss)].join(", "),...(i.durability!=null?{Durability:i.durability}:{})})},
-    [consumable?"Use effects":"Equipment modifiers"]:nice(i.useEffects??i.modifiers)};
-  add({code:code("I",i.n),id:i.id,name:i.name,kind:"Inventory",group:consumable?"Consumables":"Equipment",price:i.priceCents,tier:words(i.qualityTier),
+const roleMap=new Map(core("roles").map(role=>[role.id,role]));
+const editions=core("role-equipment").shiftRewards;
+for(const [index,i] of compileWorkItems(items,editions).entries()){
+  const consumable=i.kind==="consumable";
+  const group=i.restaurantOnly?"Restaurant closet":i.lootOnly?"Limited editions":"Personal shop";
+  const bonuses=gearStats(i,roleMap);
+  const fields={Inventory:{
+    Source:i.lootOnly?"Shift offers and World shop":group,
+    "Paid by":i.restaurantOnly?"Restaurant":"Character",
+    Upkeep:money(itemMonthlyCents(i.priceCents))+" / month each",
+    Type:consumable?"Consumable":"Equipment",
+    ...(i.restaurantOnly?{Loan:"One item per worker"}:consumable?{"Stack limit":i.stackLimit}:
+      {Slot:[...new Set(i.equipSlots.map(x=>slots.find(s=>s.id===x).label))].join(", ")}),
+  },[consumable?"Next action bonus":"Equipped bonus"]:Object.fromEntries(Object.entries(bonuses).map(([role,stats])=>{
+    const [stat,value]=Object.entries(stats)[0];
+    return [words(role),"+"+value+" "+words(stat)];
+  }))};
+  if(!consumable)assert.ok(characters.every(c=>c.gear.some(g=>g.id===i.artId)),i.id);
+  add({code:code("I",index+1),id:i.id,artId:i.artId,name:i.name,kind:"Inventory",group,price:i.priceCents,tier:words(i.restaurantOnly?i.qualityTier:i.rarity),
     tag:words(i.category),roles:i.allowedRoleIds,img:i.icon,wear:!consumable,note:i.description,fields,keys:[i.iconId,...i.tags,...i.equipSlots].join(" ")});
 }
 function material(r,wall=false){
@@ -83,7 +98,7 @@ for(const [i,path] of files.filter(f=>f.endsWith(".svg")).entries()){
 // The first page samples the different departments. Catalog ordering remains available.
 const feature=["F057","F065","F111","I019","F229","F004","F048","F158","F007","I002","B008","C008","F203","F014","P015","F218","F015","F011","F227","I017","F073","F082","F030","F228"];
 const data={rows,characters,palettes,roles:Object.keys(roles),feature};
-assert.equal(new Set(rows.map(x=>x.code)).size,430);
+assert.equal(new Set(rows.map(x=>x.code)).size,430+editions.length);
 const paths=new Set(rows.flatMap(x=>[x.img,x.top,...(x.views||[]),...(x.alt||[])]).filter(Boolean));
 for(const c of characters)for(const v of [...c.uniforms,...c.gear].flatMap(x=>x.views))if(v)paths.add(v[0]);
 assert.deepEqual([...paths].sort(),files);

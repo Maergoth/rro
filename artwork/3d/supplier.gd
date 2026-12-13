@@ -264,7 +264,7 @@ func describe() -> void:
 	var away: bool=delivery is Dictionary and delivery.vehicle!=null
 	price.text=chosen.name+"   ·   "+Store.money(v.priceCents)
 	if stats.has("form"):
-		info.text="Form  %d / 10     ·     Function  %d / 10\nUpkeep  %s / %s"%[stats.form,stats.function,Store.money(stats.upkeepCents),"shift" if display or chosen.get("socket")=="tabletop" or chosen.has("ground") else "trip"]
+		info.text="Form  %d / 10     ·     Function  %d / 10\nUpkeep  %s / month"%[stats.form,stats.function,Store.money(stats.get("monthlyCents",stats.get("upkeepCents",0)))]
 		var access: String="Chilled, weddings, office & lunch" if stats.function==10 else "Weddings, office & lunch" if stats.function>=7 else "Office & lunch" if stats.function>=4 else "Lunch" if stats.function else "Display only"
 		if chosen.has("ground"):info.text+="\nOutdoor ambience and service"
 		elif chosen.get("socket")=="tabletop":info.text+="\nAmbience and service at one four-top"
@@ -280,7 +280,7 @@ func describe() -> void:
 	if chosen.has("socket"):
 		note.text="Select a four-top in Restaurant studio" if chosen.socket=="tabletop" else "Select a parking anchor in Restaurant studio"
 	if chosen.has("ground"):note.text="Drag from the outdoor tray in Restaurant studio"
-	if personal:note.text="Driver keeps 70% less upkeep. The restaurant receives 30%." if live else "Buy in Personal garage. Drive to work and take a route without a fleet vehicle."
+	if personal:note.text="Driver keeps 70%. The restaurant receives 30%." if live else "Buy in Personal garage. Drive to work and take a route without a fleet vehicle."
 	if chosen.contact and not single:note.text+="\nInspect selection to see the grip."
 	buy.visible=live and not active and not (away and fleet)
 	buy.text="Set active" if owned else "Buy for "+Store.money(v.priceCents)
@@ -299,8 +299,8 @@ func describe() -> void:
 		var valid: bool=stats.function>=route.required
 		task.disabled=pending or not valid
 		var seconds:=roundi(route.seconds*(105.-stats.function*5.)/100.)
-		task.text="Send  ·  %s net  ·  %d s"%[Store.money(route.payout-stats.upkeepCents),seconds] if valid else "Requires Function %d"%route.required
-	else:task.text="Clean   ·   $2"
+		task.text="Send  ·  %s net  ·  %d s"%[Store.money(route.payout),seconds] if valid else "Requires Function %d"%route.required
+	else:task.text="Clean"
 	order.text="" if not active else "Active   ·   "+v.tier+" "+v.style
 
 	if personal and active:
@@ -429,9 +429,9 @@ func refresh() -> void:
 		b.add_theme_font_size_override("font_size",14)
 		b.tooltip_text=""
 		if v.stats.has("form"):
-			b.text+="\nForm %d  ·  Function %d  ·  Upkeep %s"%[v.stats.form,v.stats.function,Store.money(v.stats.upkeepCents)]
+			b.text+="\nForm %d  ·  Function %d  ·  Upkeep %s"%[v.stats.form,v.stats.function,Store.money(v.stats.get("monthlyCents",v.stats.get("upkeepCents",0)))]
 			b.add_theme_font_size_override("font_size",12)
-			b.tooltip_text="Upkeep per shift" if chosen.bay=="display" or chosen.get("socket")=="tabletop" or chosen.has("ground") else "Upkeep per trip"
+			b.tooltip_text="Monthly upkeep, prorated for time owned"
 		elif not chosen.has("socket"):b.text+="     +%d"%v.stats[chosen.benefit]
 		tint(b,i==variation)
 		b.size=Vector2(minf(cw-32,247),40)

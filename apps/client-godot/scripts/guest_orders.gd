@@ -3,14 +3,14 @@ extends VBoxContainer
 const UI=preload("res://scripts/atlas_ui.gd")
 const REQUESTS=[
 	["allergy-declaration","Allergy protocol",5,""],
-	["special-request","Chef’s special",8,"special"],
+	["special-request","Butter-basted steak",8,"special"],
 	["split-check","Split check",12,""],
 	["impatient-pace","Faster service",18,""],
-	["tasting-menu","Tasting menu",25,"tasting"]
+	["tasting-menu","Onion steak duo",25,"tasting"]
 ]
 const LEVELS=[["light","Light",1.0],["focused","Focused",1.6],["expert","Expert",2.4]]
-const DISHES:={"house":["House plate",8],"special":["Chef’s special",8],"tasting":["Tasting menu",25]}
-const STAGES:={"call":"Server call","cook":"In the kitchen","inspect":"Chef inspection","deliver":"On the way"}
+const DISHES:={"house":["House burger",8],"special":["Butter-basted steak",8],"tasting":["Onion steak duo",25]}
+const STAGES:={"call":"Server call","prep":"Preparing ingredients","cook":"In the kitchen","inspect":"Chef inspection","deliver":"On the way"}
 var game
 var more_tab: Button
 var challenge_tab: Button
@@ -332,7 +332,7 @@ func quote(_choice:=0) -> void:
 			preview.text+="\nTwo tickets at $%.2f each use both requests."%unit
 			purchase.text="Confirm two for $%.2f"%(2.*unit)
 		else:
-			preview.text="Choose a new special or tasting menu for two, or switch to one dish."
+			preview.text="Choose either steak for two, or switch to one dish."
 			purchase.text="Two dishes unavailable"
 	purchase.disabled=locked or target.selected<0 or request.is_item_disabled(request.selected) or retry_at>Time.get_ticks_msec() or (pair and not eligible)
 

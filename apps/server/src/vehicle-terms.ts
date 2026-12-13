@@ -1,0 +1,43 @@
+import type {ContentRegistry} from "./content.js";
+import {vehicleMonthlyCents} from "./ratings.js";
+import type {Database} from "./types.js";
+
+// Preserve existing purchases when upgrading a garage that computed its
+// monthly bill from the old list price. A starter's signed quote takes priority.
+export function migrateVehicleTerms(db:Database,reg:ContentRegistry) {
+  if(db.prepare("SELECT 1 FROM pragma_table_info('personal_vehicles') WHERE name='monthly_cents'").get())return;
+  db.exec("ALTER TABLE personal_vehicles ADD COLUMN monthly_cents INTEGER CHECK(monthly_cents>=0)");
+  const oldBase:Record<string,number>={
+    wedge:16900,gt:13300,speedster:9200,muscle:8450,hyper:24500,rally:7600,
+    tuner:6800,comet:11500,mini:1650,woody:4950,trail:8650,tailfin:10750
+  };
+  const owned=new Set(db.prepare("SELECT DISTINCT sku FROM personal_vehicles").all().map(row=>String(row.sku)));
+  const lock=db.prepare(`UPDATE personal_vehicles SET monthly_cents=COALESCE((
+    SELECT t.monthly_cents FROM starting_car_offers o JOIN starting_car_terms t ON t.character_id=o.character_id
+    WHERE o.character_id=personal_vehicles.character_id AND o.sku=personal_vehicles.sku),?) WHERE sku=?`);
+  for(const item of reg.supplies){
+    if(item.bay!=="personal"||!oldBase[item.recipe])continue;
+    for(const variant of item.variants){
+      if(!owned.has(variant.key))continue;
+      const tier=Number(variant.key.at(-2)),arc=variant.key.endsWith("1");
+      const oldPrice=Math.round(oldBase[item.recipe]!* [1,1.85,3.8][tier]!*(arc?1.14:1)*100);
+      lock.run(vehicleMonthlyCents(oldPrice),variant.key);
+    }
+  }
+}
+
+export function vehicleTerms(db:Database,reg:ContentRegistry,id:string,sku:string) {
+  const row=db.prepare(`SELECT COALESCE(t.monthly_cents,v.monthly_cents) AS monthly_cents,t.age_years
+    FROM personal_vehicles v LEFT JOIN starting_car_offers o ON o.character_id=v.character_id AND o.sku=v.sku
+    LEFT JOIN starting_car_terms t ON t.character_id=o.character_id
+    WHERE v.character_id=? AND v.sku=?`).get(id,sku);
+  for(const item of reg.supplies){
+    if(item.bay!=="personal")continue;
+    const variant=item.variants.find(v=>v.key===sku);
+    if(!variant)continue;
+    const age=row?.age_years;
+    const condition=age==null?variant.tier+" "+variant.style:age===0?"New":age+" yr";
+    return {label:item.name+" · "+condition,monthlyCents:Number(row?.monthly_cents??variant.stats.monthlyCents)};
+  }
+  return null;
+}

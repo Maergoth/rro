@@ -16,6 +16,8 @@ function fixture() {
   live.ensureNpcShifts();
   const auth = signup(db, registry, { username: `crew_${Date.now()}_${Math.floor(Math.random() * 9999)}`, email: `crew_${Date.now()}_${Math.floor(Math.random() * 9999)}@test.invalid`, displayName: "Crew Tester", password: "Production!234" });
   const shift = live.listShifts()[0];
+  live.createTask(shift.id,"server-contextual-greeting",null,null,{});
+  live.createTask(shift.id,"cook-knife-prep",null,null,{});
   const restaurant = db.prepare("SELECT id, region_id FROM restaurants WHERE id = (SELECT restaurant_id FROM service_shifts WHERE id = ?)").get(shift.id);
   db.prepare("INSERT INTO employments (id, character_id, restaurant_id, region_id, role_id, hired_at) VALUES (?, ?, ?, ?, ?, ?)").run(randomUUID(), auth.account.characterId, restaurant.id, restaurant.region_id, "server", Date.now());
   return { registry, db, live, account: auth.account, shift };
@@ -50,18 +52,18 @@ test("presence includes only the active role's visible gear, and removes it on u
 test("a limited edition keeps its own gameplay ID and bonus while wearing the compatible model",t=>{
   const {registry, db, live, account, shift}=fixture();
   t.after(()=>{live.stop();db.close()});
-  const roleId="server",itemId="server-orbit-tray",slotId="server-carry";
+  const roleId="server",itemId="server-orbit-tray",slotId="server-attire";
   const item=registry.roleEquipmentById.get(itemId);
   grantShiftLoot(db,registry,account,itemId,roleId,item.priceCents);
   equipInventoryItem(db,registry,account,{itemId,roleId,slotId});
   const {snapshot}=live.join(account,shift.id,{kind:"employee",roleId});
   const wearer=snapshot.presences.find(p=>p.characterId===account.characterId);
-  assert.deepEqual(wearer.equippedItemIds,["server-cork-tray"]);
+  assert.deepEqual(wearer.equippedItemIds,["compression-service-shoes"]);
   assert.equal(getInventoryState(db,account).loadouts[0].itemId,itemId);
   const task=snapshot.tasks.find(task=>task.ownerRoleId===roleId);
   const step=live.handleCommand(account,{id:randomUUID(),type:"task.action",shiftId:shift.id,
     payload:{taskId:task.id,action:task.phase.actions[0]}});
-  assert.deepEqual(step.gearStats,{coordination:30});
+  assert.deepEqual(step.gearStats,{dexterity:30});
 });
 
 test("wearing a pen improves the weighted score only while equipped and leaves the underlying attributes alone", t => {
@@ -70,7 +72,7 @@ test("wearing a pen improves the weighted score only while equipped and leaves t
   const pen = { itemId: "server-click-pen", roleId: "server", slotId: "server-order" };
   const skills = registry.roleById.get("server").skills;
   train(db, registry, account.characterId, { starter: true, points: 1,
-    strengths: ["memory", "coordination", "coordination", "coordination", "coordination"], skills: [skills[4].id] });
+    strengths: ["intellect", "dexterity", "dexterity", "dexterity", "dexterity"], skills: [skills[4].id] });
   purchaseInventoryItem(db, registry, account, pen);
   const { snapshot } = live.join(account, shift.id, { kind: "employee", roleId: "server" });
   const taskId = snapshot.tasks.find(task => task.ownerRoleId === "server").id;
@@ -83,8 +85,8 @@ test("wearing a pen improves the weighted score only while equipped and leaves t
   const worn = step();
   unequipInventoryItem(db, registry, account, pen);
   const stored = step();
-  assert.deepEqual(worn.gearStats, { memory: 8 });
-  // One Memory and four Coordination points contribute 5.25. The pen adds
+  assert.deepEqual(worn.gearStats, { intellect: 8 });
+  // One Intellect and four Dexterity points contribute 5.25. The pen adds
   // 0.4 before the single final round, so +5 becomes +6 while equipped.
   assert.equal(bare.attributeBonus, 5);
   assert.equal(worn.attributeBonus, 6);
@@ -96,7 +98,7 @@ test("wearing a pen improves the weighted score only while equipped and leaves t
   assert.equal(worn.score, bare.score + 1);
   assert.equal(stored.score, bare.score);
   assert.deepEqual(stored.gearStats, {});
-  assert.equal(db.prepare("SELECT value FROM character_attributes WHERE character_id=? AND attribute_id='memory'").get(account.characterId).value, 6);
+  assert.equal(db.prepare("SELECT value FROM character_attributes WHERE character_id=? AND attribute_id='intellect'").get(account.characterId).value, 6);
 });
 
 test("queued consumables follow the task role, survive rollback, and spend once per successful action", t => {
@@ -122,7 +124,7 @@ test("queued consumables follow the task role, survive rollback, and spend once 
   db.exec("DROP TRIGGER refuse_step");
   assert.equal(queued(), 2);
   const step = live.handleCommand(account, cover);
-  assert.deepEqual(step.gearStats, { memory: 8, empathy: 8 });
+  assert.deepEqual(step.gearStats, { intellect: 8, charisma: 8 });
   assert.equal(step.attributeBonus, 1);
   assert.equal(queued(), 1);
   live.handleCommand(account, cover);
@@ -130,7 +132,7 @@ test("queued consumables follow the task role, survive rollback, and spend once 
   assert.deepEqual(live.handleCommand(account, command("server")).gearStats, step.gearStats);
   assert.equal(queued(), 0);
   const empty = live.handleCommand(account, command("server"));
-  assert.deepEqual(empty.gearStats, { memory: 8 });
+  assert.deepEqual(empty.gearStats, { intellect: 8 });
   assert.equal(empty.attributeBonus, 0);
   live.leave(account, shift.id);
   useInventoryItem(db, registry, account, mints);

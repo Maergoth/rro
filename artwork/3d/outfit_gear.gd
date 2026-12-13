@@ -11,8 +11,9 @@ func _init(shared=null) -> void:
 		if entry.key.begins_with("I") and entry.get("wearable",false):ids[entry.id]=entry.key
 
 func prepare(look: Dictionary, kit: Array) -> void:
-	if "economy-nonslip-shoes" in kit:look.shoes=0
-	if "compression-service-shoes" in kit:look.shoes=1
+	look.work_shoes=""
+	if "economy-nonslip-shoes" in kit:look.work_shoes="clogs"
+	if "compression-service-shoes" in kit:look.work_shoes="work_sneakers"
 	if "server-cork-tray" in kit:look.tray=true
 	elif kit.size()>0:look.tray=false
 

@@ -1,11 +1,14 @@
 import {ApiError,type Database,type AuthenticatedAccount} from "./types.js";
 import type {ContentRegistry} from "./content.js";
 import {newId,transaction} from "./database.js";
-import {worldDate,dateLabel,midnight,activeEvents,adjustedDemand} from "./calendar.js";
+import {worldDate,dateLabel,midnight,activeEvents} from "./calendar.js";
+import {marketTerms} from "./market.js";
+import {localDraw,neighborhood,pressure} from "./market-sites.js";
 import {closeMonths} from "./career.js";
 import {property,impact} from "./plots.js";
-import {displayUpkeep} from "./supplier.js";
 import {getFurnitureEffects} from "./layout-service.js";
+import {restaurantMenu} from "./menu.js";
+import {audience,forecast} from "./menu-demand.js";
 import {operatingResult,STAFF_QUALITY,supplyPressureFor} from "./settlement.js";
 
 function openingMask(db:Database,id:string){
@@ -60,13 +63,14 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
   const regions=db.prepare(`SELECT DISTINCT g.id,g.demand,g.cost_index,g.resources_json FROM regions g JOIN restaurants r
     ON r.region_id=g.id WHERE r.status='active' AND r.opened_at<? AND r.is_npc=0`).all(end);
   for(const region of regions){
-    const houses=db.prepare(`SELECT r.id,r.is_npc,r.build_width,r.rating,r.sanitation FROM restaurants r
+    const houses=db.prepare(`SELECT r.id,r.is_npc,r.build_width,r.rating,r.sanitation,d.cell FROM restaurants r
+      JOIN district_sites d ON d.restaurant_id=r.id
       WHERE r.status='active' AND r.region_id=? AND r.opened_at<? ORDER BY r.id`).all(region.id!,end);
     const used=db.prepare(`SELECT COALESCE(SUM(p.size),0) n FROM parties p JOIN service_shifts s ON s.id=p.service_shift_id
       JOIN restaurants r ON r.id=s.restaurant_id WHERE r.region_id=? AND r.is_npc=0 AND p.party_kind='npc'
       AND p.created_at>=? AND p.created_at<?`).get(region.id!,start,end);
-    const demand=adjustedDemand(Number(region.demand),events);
-    const supplyPressure=supplyPressureFor(JSON.parse(String(region.resources_json)));
+    const terms=marketTerms(region,events);
+    const demand=terms.demand;
     const pool=Math.max(0,12*(24+Math.floor(demand*.6))-Number(used?.n??0));
     let total=0;
     const plans=houses.map(r=>{
@@ -75,26 +79,38 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
       const live=!r.is_npc&&!!db.prepare(`SELECT 1 FROM service_shifts WHERE restaurant_id=? AND opened_at<?
         AND (closed_at IS NULL OR closed_at>?) LIMIT 1`).get(id,end,start);
       const source=live?"crew":available?"npc":"closed";
-      const plot=property(db,id);
-      const weight=source==="npc"?Math.max(.01,Number(r.rating)**2*(.5+Number(r.sanitation)/200)*impact(plot).arrivalRate):0;
-      total+=weight;
-      return {id,seed:!!r.is_npc,source,weight,plot};
+      const area={...neighborhood(terms,Number(r.cell)),rating:Number(r.rating)};
+      // Simulate the house menu only on an unattended day. Seeded rivals
+      // use the regional default and compete for the unclaimed customers.
+      const menu=!r.is_npc && source==="npc"?restaurantMenu(db,id):null;
+      const plan=menu?forecast(menu,audience(db,id,reg,start)).plans.find(p=>p.id===menu.pricing):undefined;
+      return {id,seed:!!r.is_npc,source,area,sanitation:Number(r.sanitation),weight:0,plan};
     });
-    for(const {id,seed,source,weight,plot} of plans){
+    const rivals=plans.filter(p=>p.source==="npc").map(p=>p.area);
+    for(const p of plans)if(p.source==="npc"){
+      const draw=localDraw({demand:p.area.demand,competition:pressure(p.area,rivals)});
+      const reach=p.plan?(p.plan.id==="value"?1.15:1)*p.plan.reach/100:1;
+      p.weight=reach*Math.max(.01,p.area.rating**2*(.5+p.sanitation/200)*impact(property(db,p.id)).arrivalRate*draw);
+      total+=p.weight;
+    }
+    for(const {id,seed,source,weight,area,plan} of plans){
       if(seed)continue;
       const crew=source==="crew",staffed=source==="npc";
       const fx=getFurnitureEffects(db,reg,id);
-      const daily=plot.upkeepCents+displayUpkeep(db,reg,id)+Math.round(fx.inventory.upkeepCentsPerShift);
-      let covers=staffed?Math.min(90,Math.floor(pool*weight/total)):0;
+      let covers=staffed?Math.min(Math.round(90*(plan?.reach??100)/100),Math.floor(pool*weight/Math.max(total,.01))):0;
       let revenue=0,expenses=0;
       if(staffed){
-        const base=operatingResult({covers,hours:1,demand,costIndex:Number(region.cost_index),
-          supplyPressure,quality:STAFF_QUALITY,revenueBonus:fx.serviceModifiers.revenue});
+        const base=operatingResult({covers,hours:1,demand,costIndex:area.costIndex,
+          supplyPressure:supplyPressureFor(area.resources),quality:STAFF_QUALITY,revenueBonus:fx.serviceModifiers.revenue});
         const cleaning=Math.round(Math.min(500,Math.max(0,fx.cleaningWorkload))*30);
-        revenue=base.revenue;
-        expenses=base.operatingCost+cleaning+Math.round(fx.inventory.repairReserveCentsPerShift);
+        // Like the live ledger, bill the base per diner and limit extras to
+        // one order per party. Daily simulation uses three diners per party.
+        const extras=plan?Math.round(Math.max(0,plan.check-plan.base)*covers/3):0;
+        revenue=base.revenue+covers*(plan?.change??0)+extras;
+        expenses=base.operatingCost+cleaning+Math.round(.8*extras);
       }
-      let passive=daily;
+      // Asset upkeep posts once at the calendar close, independent of shifts.
+      let passive=0;
       if(crew){
         // Actual revenue and expenses were posted on shift settlement.
         const totals=db.prepare(`SELECT COALESCE(SUM(CASE WHEN l.category='shift-revenue' THEN l.amount_cents ELSE 0 END),0) income,
@@ -105,17 +121,9 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
         revenue=Number(totals.income);expenses=Number(totals.costs);passive=Number(totals.passive);
         covers=Number(db.prepare(`SELECT COALESCE(SUM(p.size),0) n FROM parties p JOIN service_shifts s ON s.id=p.service_shift_id
           WHERE s.restaurant_id=? AND s.closed_at>? AND s.closed_at<=? AND p.departed_at IS NOT NULL`).get(id,start,end)?.n??0);
-        // A shift spanning midnight has no receipts until it ends. The previous
-        // date still carries its own fixed costs, exactly once.
-        if(!db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND closed_at>? AND closed_at<=? AND state='closed' LIMIT 1").get(id,start,end)){
-          passive=daily;
-          db.prepare("UPDATE restaurants SET treasury_cents=treasury_cents-? WHERE id=?").run(passive,id);
-          if(passive)db.prepare(`INSERT INTO ledger_entries (id,restaurant_id,category,amount_cents,reference_type,reference_id,created_at)
-            VALUES(?,?,'passive-upkeep',?,'date',?,?)`).run(newId("ledger"),id,-passive,dateLabel(day),end-1);
-        }
       }else{
-        db.prepare("UPDATE restaurants SET treasury_cents=treasury_cents+? WHERE id=?").run(revenue-expenses-passive,id);
-        for(const [category,amount] of [["npc-sales",revenue],["npc-service",-expenses],["passive-upkeep",-passive]] as const){
+        db.prepare("UPDATE restaurants SET treasury_cents=treasury_cents+? WHERE id=?").run(revenue-expenses,id);
+        for(const [category,amount] of [["npc-sales",revenue],["npc-service",-expenses]] as const){
           if(amount)db.prepare(`INSERT INTO ledger_entries (id,restaurant_id,category,amount_cents,reference_type,reference_id,created_at)
             VALUES(?,?,?,?,'date',?,?)`).run(newId("ledger"),id,category,amount,dateLabel(day),end-1);
         }

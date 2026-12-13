@@ -1,6 +1,7 @@
 import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
 import { assertOffClock, clockedIn } from "./style-shop.js";
+import { isRestaurantTool, personalRoleSlots } from "./work-gear.js";
 import { ApiError, type AuthenticatedAccount, type Database, type RoleEquipmentDefinition } from "./types.js";
 
 const MAX_PURCHASE_QUANTITY = 99;
@@ -26,6 +27,7 @@ function positiveInteger(body: Record<string, unknown>, key: string, fallback: n
 function itemDefinition(registry: ContentRegistry, itemId: string): RoleEquipmentDefinition {
   const item = registry.roleEquipmentById.get(itemId);
   if (!item) throw new ApiError(404, "Inventory item not found.");
+  if (item.restaurantOnly) throw new ApiError(403, "This item belongs in the restaurant supply closet.");
   return item;
 }
 
@@ -82,9 +84,10 @@ export function getInventoryState(db: Database, account: AuthenticatedAccount): 
     cashCents: character.cashCents,
     clockedIn: clockedIn(db,account.characterId),
     activeRoleId: character.activeRoleId,
-    ownedItems,
-    loadouts: equipped,
-    queuedBoosts: db.prepare("SELECT role_id AS roleId, item_id AS itemId, quantity FROM queued_gear WHERE character_id=? ORDER BY id").all(account.characterId),
+    ownedItems: ownedItems.filter(row=>!isRestaurantTool(String(row.itemId))),
+    loadouts: equipped.filter(row=>!isRestaurantTool(String(row.itemId))),
+    queuedBoosts: db.prepare("SELECT role_id AS roleId, item_id AS itemId, quantity FROM queued_gear WHERE character_id=? ORDER BY id")
+      .all(account.characterId).filter(row=>!isRestaurantTool(String(row.itemId))),
   };
 }
 
@@ -98,12 +101,16 @@ export function getInventoryCatalog(db: Database, registry: ContentRegistry, acc
   const ownedRows = db.prepare("SELECT item_id AS itemId, quantity FROM character_inventory WHERE character_id = ?").all(account.characterId) as Array<{ itemId: string; quantity: number }>;
   const quantities = new Map(ownedRows.map((row) => [row.itemId, row.quantity]));
   const levels = new Map(roleProgress.map((row) => [row.roleId, row.level]));
+  const catalog = registry.content.roleEquipment;
+  const items = catalog.items.filter(item => !item.restaurantOnly && (!item.lootOnly || quantities.has(item.id)));
+  const roleSlots = personalRoleSlots(catalog.roleSlots, items);
+  const visible = new Set(Object.values(roleSlots).flat());
   return {
-    schemaVersion: registry.content.roleEquipment.schemaVersion,
-    slots: registry.content.roleEquipment.slots,
-    roleSlots: registry.content.roleEquipment.roleSlots,
+    schemaVersion: catalog.schemaVersion,
+    slots: catalog.slots.filter(slot=>visible.has(slot.id)),
+    roleSlots,
     roleProgress,
-    items: registry.content.roleEquipment.items.filter(item=>!item.lootOnly || quantities.has(item.id)).map((item) => ({
+    items: items.map((item) => ({
       ...item,
       ownedQuantity: quantities.get(item.id) ?? 0,
       eligibleRoleIds: item.allowedRoleIds.filter((roleId) => (levels.get(roleId) ?? 0) >= item.requiredRoleLevel),
@@ -214,7 +221,7 @@ export function unequipInventoryItem(
   return transaction(db, () => {
     const equipped = db.prepare("SELECT item_id AS itemId FROM character_role_loadouts WHERE character_id = ? AND role_id = ? AND slot_id = ?")
       .get(account.characterId, roleId, slotId) as { itemId: string } | undefined;
-    if (!equipped) throw new ApiError(404, "That equipment slot is already empty.");
+    if (!equipped || isRestaurantTool(equipped.itemId)) throw new ApiError(404, "That equipment slot is already empty.");
     db.prepare("DELETE FROM character_role_loadouts WHERE character_id = ? AND role_id = ? AND slot_id = ?")
       .run(account.characterId, roleId, slotId);
     recordEvent(db, account.characterId, equipped.itemId, roleId, "unequip", 0, 0, { slotId });

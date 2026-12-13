@@ -30,6 +30,7 @@ var map_button: Button
 var first_home:=false
 var controls: Dictionary={}
 var home: Dictionary
+const ServiceClock=preload("res://scripts/regional_clock.gd")
 var sheet: Control
 var loot_card
 var world_shop
@@ -149,7 +150,29 @@ func _process(delta: float) -> void:
 	refreshing=true
 	game.api.get_json("/v1/world",func(ok: bool,result: Dictionary,_code: int):
 		refreshing=false
-		if ok and result.calendar!=data.world.calendar:game.load_bootstrap())
+		if not ok:return
+		if result.calendar!=data.world.calendar:
+			game.load_bootstrap()
+			return
+		var clocks:={}
+		for country in result.countries:
+			for r in country.regions:clocks[r.id]=r.get("service",{})
+		var service_changed:=false
+		for country in data.world.countries:
+			for r in country.regions:
+				if clocks.has(r.id) and clocks[r.id]!=r.get("service",{}):
+					r.service=clocks[r.id]
+					service_changed=true
+		if not service_changed:return
+		if is_instance_valid(details):choose(market)
+		if is_instance_valid(controls.get("local_clock")):show_local_clock()
+		if is_instance_valid(team_room):team_room.refresh_forecast())
+
+func show_local_clock() -> void:
+	var service: Dictionary=home.get("service",{})
+	controls.local_clock.text=ServiceClock.headline(service) if service else "MY CAREER"
+	controls.local_clock.mouse_filter=Control.MOUSE_FILTER_STOP
+	controls.local_clock.tooltip_text=ServiceClock.details(service)
 
 func world() -> void:
 	globe=WorldGlobe.new()
@@ -157,9 +180,9 @@ func world() -> void:
 	globe.country_selected.connect(show_nation)
 	globe.region_selected.connect(choose)
 	UI.place(self,globe,Rect2(0,100,885,676))
-	for i in 3:
-		var zoom:=button(self,Rect2(42,526+i*62,50,50),"",globe.recenter if i==2 else globe.magnify.bind(1.22 if i==0 else .82),WHITE,SEA,18,["plus","minus","locate"][i])
-		zoom.tooltip_text=["Zoom in","Zoom out","Recenter"][i]
+	for i in 2:
+		var zoom:=button(self,Rect2(42,526+i*62,50,50),"",globe.magnify.bind(1.22 if i==0 else .82),WHITE,SEA,18,["plus","minus"][i])
+		zoom.tooltip_text=["Zoom in","Zoom out"][i]
 	var strip:=panel(self,Rect2(53,781,787,77),WHITE,39,true)
 	var left:=12
 	for id in WorldGlobe.ORDER:
@@ -216,7 +239,7 @@ func choose(entry: Dictionary) -> void:
 	UI.place(self,details,Rect2(927,265,573,470))
 	UI.flag(details,nation.id,6,14,39)
 	label(details,Rect2(61,1,300,53),nation.name,25,BLUE,790)
-	for col in [["Region",22,220],["Demand",241,100],["Cost",339,81],["Free sites",423,110]]:
+	for col in [["Region",22,220],["Demand",241,100],["Cost",339,81],["For sale",423,110]]:
 		label(details,Rect2(col[1],70,col[2],27),col[0],16,MID,700,HORIZONTAL_ALIGNMENT_LEFT if col[0]=="Region" else CENTER)
 	region_rows.clear()
 	var y:=106
@@ -225,15 +248,18 @@ func choose(entry: Dictionary) -> void:
 		var tile:=button(details,Rect2(0,y,573,63),"",choose.bind(r))
 		region_rows[r.id]=tile
 		UI.skin(tile,Color("d7f7ee") if on else PALE,Color("21b597") if on else Color.TRANSPARENT,Color("c3efe9"),23)
-		label(tile,Rect2(22,0,221,63),r.name,20,BLUE,800)
-		for col in [[r.demand,241,100],[r.costIndex,339,81],[int(r.capacity)-int(r.restaurantCount),423,110]]:
+		var service: Dictionary=r.get("service",{})
+		label(tile,Rect2(22,3,221,32),r.name,20,BLUE,800)
+		label(tile,Rect2(22,33,221,24),str(service.get("localTime",""))+("   ·   Rush" if service.get("rush",false) else "   ·   Focus"),15,SEA,700)
+		tile.tooltip_text=ServiceClock.details(service)
+		for col in [[r.demand,241,100],[r.costIndex,339,81],[preload("res://scripts/neighborhood.gd").listings(r).size(),423,110]]:
 			label(tile,Rect2(col[1],0,col[2],63),str(int(col[0])),20,SEA if on else BLUE,780,CENTER)
 		if on:UI.mark(tile,"check",528,19,24,SEA)
 		y+=74
 	var count:int=entry.sites.filter(func(h):return h.npc).size()
 	var foot:=panel(details,Rect2(0,338,573,118),Color("edf6fe"),25)
 	label(foot,Rect2(21,9,535,38),"%d NPC rivals   ·   %d restaurants open"%[count,entry.sites.filter(func(h):return h.serving).size()],19,BLUE,800)
-	var hint:=label(foot,Rect2(21,47,535,58),"Demand brings guests. Lower costs leave more to spend. Gray countries are closed for now.",17,MID,550)
+	var hint:=label(foot,Rect2(21,47,535,58),ServiceClock.forecast(entry.get("service",{})),17,MID,550)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	pick.text="    "+("Settle in " if first_home else "Explore ")+market.name
 
@@ -271,7 +297,8 @@ func dashboard() -> void:
 	label(tag,Rect2(81,5,301,38),chara.name,26,BLUE,840)
 	label(tag,Rect2(82,39,300,28),"%s   ·   Lv %d"%[chara.training.classLabel,chara.level],16,SEA)
 	var right:=panel(self,Rect2(819,134,699,622),WHITE,48,true)
-	label(right,Rect2(44,28,342,31),"MY CAREER",16,SEA,830)
+	controls.local_clock=label(right,Rect2(44,28,355,31),"",16,SEA,830)
+	show_local_clock()
 	label(right,Rect2(42,61,354,54),home.name,34,DEEP,850)
 	label(right,Rect2(410,28,246,31),"WALLET",16,SEA,830,HORIZONTAL_ALIGNMENT_RIGHT)
 	controls.shared_cash=label(right,Rect2(393,61,263,54),money(chara.cashCents),31,DEEP,840,HORIZONTAL_ALIGNMENT_RIGHT)
@@ -280,9 +307,8 @@ func dashboard() -> void:
 	label(work,Rect2(108,15,493,43),"Work with friends" if not job else job.restaurantName,27,BLUE,850)
 	label(work,Rect2(109,55,500,30),"Start a crew, join one or find a job" if not job else str(job.roleId).capitalize()+"   ·   %.1f rating"%job.rating,17,MID,590)
 	if job:
-		controls.work=button(work,Rect2(22,97,152,52),"Clock in",game.clock_in_to_job.bind(job),LIME,BLUE,19)
-		controls.train_menu=button(work,Rect2(185,97,140,52),"Training",open_menu_training.bind(job.restaurantId,job.restaurantName),WHITE,SEA)
-		controls.team=button(work,Rect2(336,97,137,52),"Group up",open_team)
+		controls.work=button(work,Rect2(22,97,215,52),"Clock in",game.clock_in_to_job.bind(job),LIME,BLUE,19)
+		controls.team=button(work,Rect2(248,97,225,52),"Group up",open_team)
 		button(work,Rect2(484,97,124,52),"Quit job",confirm_quit,WHITE,CORAL)
 	else:
 		controls.team=button(work,Rect2(25,98,284,51),"Group up",open_team,LIME,BLUE,19,"player")
@@ -295,10 +321,7 @@ func dashboard() -> void:
 	label(shop,Rect2(108,55,506,30),caption,17,MID,600)
 	if has_business:
 		controls.owner=button(shop,Rect2(24,98,194,53),"My restaurant",game.navigate_to.bind(game.show_my_restaurant),AMBER)
-		if job and job.restaurantId==business.id:
-			controls.edit_menu=button(shop,Rect2(232,98,150,53),"Edit menu",game.open_menu.bind(business.id),WHITE,SEA)
-		else:
-			controls.train_house=button(shop,Rect2(232,98,150,53),"Training",open_menu_training.bind(business.id,business.name),WHITE,SEA)
+		controls.edit_menu=button(shop,Rect2(232,98,150,53),"Edit menu",game.open_menu.bind(business.id),WHITE,SEA)
 		controls.hours=button(shop,Rect2(396,98,209,53),"Open today" if data.opening.open else "Closed today",hours)
 		controls.hours.tooltip_text="Edit opening days and date overrides"
 	else:
@@ -595,12 +618,6 @@ func open_training() -> void:
 	training_view=preload("res://scripts/training.gd").new() if data.character.training.starter else preload("res://scripts/mastery.gd").new()
 	UI.place(parent,training_view,Rect2(0,0,1600,900))
 	training_view.setup(self)
-
-func open_menu_training(house: String,venue: String) -> void:
-	var parent:=overlay()
-	training_view=preload("res://scripts/menu_training.gd").new()
-	UI.place(parent,training_view,Rect2(0,0,1600,900))
-	training_view.setup_menu(self,house,venue)
 
 func open_team(house:="",initial:="server",owner:=false,duration:=1) -> void:
 	var parent:=overlay()

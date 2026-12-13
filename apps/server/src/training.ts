@@ -1,36 +1,49 @@
 import {STARTER_SKILL_POINTS,STARTER_STAT_POINTS,transaction} from "./database.js";
-import {BASE_ATTRIBUTE} from "./attributes.js";
+import {BASE_ATTRIBUTE,characterAttributes} from "./attributes.js";
 import {offerStartingCar} from "./starting-car.js";
-import {ApiError,type Database,type RoleDefinition} from "./types.js";
+import {ApiError,type Database} from "./types.js";
 import type {ContentRegistry} from "./content.js";
 
-import {ranks,primaryLabel} from "./mastery.js";
-export const dutyName=(role:RoleDefinition)=>role.id==="owner"?"Business":role.label;
+import {ranks,primaryLabel,roleTrees} from "./mastery.js";
 
-
-export function training(db:Database,reg:ContentRegistry,id:string){
+export function training(db:Database,reg:ContentRegistry,id:string,
+  attributeValues:ReturnType<typeof characterAttributes> = characterAttributes(db,id)){
+  // Only permanent investments power a learned tree. Gear contributes to the
+  // separate role-wide attribute calculation, never to this bonus or Luck.
+  const invested=new Map(attributeValues.map(a=>[a.attributeId,Math.max(0,a.value-BASE_ATTRIBUTE)]));
+  const luck=invested.get("luck")??0;
   const character=db.prepare("SELECT xp,skill_points FROM characters WHERE id=?").get(id)!;
   const unlocks=ranks(db,id);
-  const additional=db.prepare("SELECT node,spent FROM action_progress WHERE character_id=?").all(id);
+  const spending=new Map(db.prepare("SELECT node,spent FROM action_progress WHERE character_id=?").all(id)
+    .map(r=>[String(r.node),Number(r.spent)]));
   const base=new Map(db.prepare("SELECT skill_id,ranks FROM skill_unlocks WHERE character_id=?").all(id).map(r=>[String(r.skill_id),Number(r.ranks)]));
   const roles=reg.content.roles.filter(r=>r.kind==="base").map(role=>{
     const learned=role.skills.filter(s=>unlocks.has(s.id));
-    const cost=(branch?:string)=>role.skills.reduce((sum,s)=>sum+((!branch||s.branch===branch)?s.cost*(base.get(s.id)??0):0),0)
-      +additional.reduce((sum,row)=>sum+((branch?row.node===role.id+"/"+branch:String(row.node).startsWith(role.id+"/"))?Number(row.spent):0),0);
-    const spent=cost();
-    const focus=role.branches.map(b=>({label:primaryLabel(role.id,b.id,b.label),points:cost(b.id)})).sort((a,b)=>b.points-a.points);
+    // Starter ranks are separate from earned points. The latter include
+    // active abilities and are already counted once in action_progress.
+    for(const skill of learned){
+      const key=role.id+"/"+(skill.branch??"fundamentals");
+      spending.set(key,(spending.get(key)??0)+skill.cost*(base.get(skill.id)??0));
+    }
+    const treeBonus:Record<string,number>={};
+    let spent=0;
+    const focus=roleTrees(role).map(b=>{
+      const key=role.id+"/"+b.id;
+      const points=spending.get(key)??0;
+      spent+=points;
+      treeBonus[key]=points>0 ? invested.get(b.statId)??0 : 0;
+      return {id:b.id,label:primaryLabel(role.id,b.id,b.label),points};
+    }).filter(b=>b.id!=="fundamentals").sort((a,b)=>b.points-a.points);
     const branch=focus[0] && focus[0].points>(focus[1]?.points??0) ? focus[0].label : "";
     const effects:Record<string,number>={};
     for(const s of learned)effects[s.effect.type]=(effects[s.effect.type]??0)+(unlocks.get(s.id)??0);
     const count=(kind:string)=>effects[kind]??0;
-    // Spending determines the class label only. Bonuses come from the
-    // individual perks the player chose, never from a level or total spend.
-    return {id:role.id,label:dutyName(role),spent,branch,
+    return {id:role.id,label:role.label,spent,branch,treeBonus,
       score:count("capstone"),controlled:count("speed"),risk:2*count("capacity"),
       opener:2*count("opener"),finish:2*count("finish"),correct:count("correct"),
-      pourMs:40*count("pour"),scrubMs:400*count("scrub"),
+      pourMs:40*count("pour"),scrubRank:count("scrub"),
       late:2*count("stress"),miss:2*(count("safety")+count("recovery")),
-      resist:count("safety"),cover:Math.max(0,18-count("handoff")-3*count("cross-training"))};
+      resist:luck+count("safety"),cover:Math.max(0,18-count("handoff")-3*count("cross-training"))};
   });
   const sorted=roles.slice().sort((a,b)=>b.spent-a.spent);
   const best=sorted[0]!;

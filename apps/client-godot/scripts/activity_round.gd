@@ -2,6 +2,7 @@ extends Control
 ## Created exclusively by Start activity. A snapshot may update a round the
 ## player already opened, but can never create one or change the ticket ID.
 const UI=preload("res://scripts/atlas_ui.gd")
+const Scores=preload("res://scripts/work_scores.gd")
 const INK=Color("103e5d")
 const MINT=Color("9af1d2")
 const WHITE=Color("fbfeff")
@@ -12,15 +13,15 @@ const URGENCY={
 	"Coming up":1,"Due now":2,"Behind":3
 }
 const CLEANUP={
-	"dishes":"Better scores wash more dishes.",
+	"dishes":"Wash a load to clear the backlog.",
 	"trash":"Better scores clear more waste.",
 	"spills":"Clear a spill to ease kitchen pressure.",
 	"maintenance":"Restore the washer to ease kitchen pressure."
 }
 const TITLES={
 	"seat":"Find a table","reset":"Clear the table","order":"Take the order","tray":"Load the tray",
-	"pour":"Pour drinks","scrub":"Wash the dishes","rack":"Sort the rack","prep":"Prep the order",
-	"sear":"Work the grill","inspect":"Check the plates","staff":"Call for help","dispatch":"Direct the rush",
+	"pour":"Bartender · Mix a drink","scrub":"Wash the dishes","rack":"Sort the rack","prep":"Prep the order",
+	"sear":"Work the grill","inspect":"Plate the order","staff":"Call for help","dispatch":"Direct the rush",
 	"invoice":"Check the delivery","budget":"Plan an upgrade",
 	"spill":"Mop a spill","maintenance":"Fix the washer","trash":"Sort the trash"
 }
@@ -50,12 +51,16 @@ var finished:=false
 var received:=false
 var pending_inputs: Dictionary={}
 var claim_pending:=""
+var focused_ticket: Dictionary={}
+var order_title: Label
 
 static func make_station(kind: String) -> Control:
 	var file: String="floor_games"
-	if kind in ["pour","scrub","tray"]:file="service_games"
-	elif kind in ["prep","sear","inspect","rack"]:file="kitchen_games"
-	elif kind in ["trash","maintenance","spill"]:file="cleanup_games"
+	if kind in ["scrub","spill"]:file="wash_station"
+	elif kind in ["inspect","tray"]:file="pass_station"
+	elif kind=="pour":file="service_games"
+	elif kind in ["prep","sear","rack"]:file="kitchen_games"
+	elif kind in ["trash","maintenance"]:file="cleanup_games"
 	return load("res://scripts/"+file+".gd").new()
 
 func setup(host,task: Dictionary) -> void:
@@ -69,7 +74,7 @@ func setup(host,task: Dictionary) -> void:
 	panel=Panel.new()
 	panel.add_theme_stylebox_override("panel",UI.box(WHITE,Color.TRANSPARENT,43))
 	UI.place(self,panel,Rect2(278,51,1044,798))
-	var role: String="Business" if task.ownerRoleId=="owner" else task.ownerRoleId.capitalize()
+	var role: String=task.ownerRoleId.capitalize()
 	UI.mark(panel,task.ownerRoleId,39,36,51,SEA)
 	var heading: String=TITLES.get(task.get("challengeKind",""),task.label)
 	UI.text(panel,Rect2(111,20,620,53),heading,35,INK,850)
@@ -77,10 +82,10 @@ func setup(host,task: Dictionary) -> void:
 	if task.context.get("menuId"):
 		var table: String=game.current_task_panel.table_names.get(task.partyId,"House")
 		var dish: String=game.current_task_panel.order_label(task.context)
-		var drink: String={"orange":"Orange fizz","berry":"Berry cooler","lime":"Lime soda"}.get(task.context.get("drinkId"),"")
+		var drink: String=game.current_task_panel.drink_name(task.context) if task.context.get("drinkId") and task.context.get("course",1)==1 else ""
 		subtitle=table+"    /    "+dish+("    +    "+drink if drink else "")
 	if task.context.get("orderCents"):subtitle+="    ·    $%.2f order"%(task.context.orderCents/100.)
-	UI.text(panel,Rect2(113,69,622,35),subtitle,18,SEA,720)
+	order_title=UI.text(panel,Rect2(113,69,622,35),subtitle,18,SEA,720)
 	countdown=UI.text(panel,Rect2(548,19,208,56),"",22,SEA,850,CENTER)
 	release=UI.button(panel,Rect2(773,34,231,56),"Return ticket",return_ticket,18)
 	UI.skin(release,INK,INK,Color("225c79"),27)
@@ -93,7 +98,7 @@ func setup(host,task: Dictionary) -> void:
 	var footer:=Panel.new()
 	UI.place(panel,footer,Rect2(26,648,992,123))
 	footer.add_theme_stylebox_override("panel",UI.box(INK,Color.TRANSPARENT,26))
-	result=UI.text(footer,Rect2(26,9,714,50),"",20,MINT,780)
+	result=UI.text(footer,Rect2(26,7,730,52),"",18,MINT,780)
 	effect=UI.text(footer,Rect2(26,56,724,59),"",17,WHITE,600)
 	effect.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	risk=UI.button(footer,Rect2(761,32,205,57),"Controlled",toggle_risk,18)
@@ -178,6 +183,7 @@ func send_pan(operation: String) -> void:
 	workspace.buttons[0].disabled=true
 	workspace.queue_redraw()
 	var payload:={"taskId":task_id,"phase":phase}
+	if pan_active:payload.rotation=roundi(absf(workspace.turn_degrees))
 	if operation=="turn":payload.action=phase_actions[int(risky)]
 	stepping_away=operation=="leave"
 	if operation=="start":help.text="Starting your pan…"
@@ -188,6 +194,28 @@ func send_pan(operation: String) -> void:
 func cook_pan() -> void:
 	if not pan_active and not game.latest_snapshot.get("kitchen",{}).get("available"):return
 	send_pan("turn" if pan_active else "start")
+
+func sync_grill() -> void:
+	if not is_instance_valid(workspace) or not workspace.has_method("sync_grill"):return
+	workspace.sync_grill(game.latest_snapshot.get("kitchen",{}),game.latest_snapshot.get("tasks",[]),
+		game.bootstrap.character.id,task_id,game.current_task_panel.table_names)
+
+func select_grill_food(ticket: Dictionary) -> void:
+	if finished or waiting or claim_pending or ticket.id==task_id:return
+	if ticket.context.get("panActive"):
+		if ticket.claimedByCharacterId!=game.bootstrap.character.id:return
+		waiting=true
+		release.disabled=true
+		focused_ticket=ticket.duplicate()
+		command=game.realtime.send_command("kitchen.focus",game.current_shift_id,{
+			"from":task_id,"fromPhase":phase,"taskId":ticket.id,"phase":ticket.phaseIndex,
+			"rotation":roundi(absf(workspace.turn_degrees))})
+		return
+	if ticket.get("claimedByCharacterId"):return
+	# Leave the burner occupied and its clock running, then open the next
+	# recipe explicitly selected from the grill. It still needs a free slot.
+	return_ticket()
+	game.call_deferred("begin_activity",ticket)
 
 func update_burners() -> void:
 	if waiting or pan_active or not pan_tip.visible or not is_instance_valid(workspace):return
@@ -218,7 +246,9 @@ func style_risk() -> void:
 
 func snapshot(tasks: Array) -> void:
 	if finished:return
+	if is_instance_valid(workspace) and workspace.has_method("set_orders"):workspace.set_orders(game.latest_snapshot.get("pass",[]),task_id)
 	watch_other_tickets(tasks)
+	sync_grill()
 	for task in tasks:
 		if task.id!=task_id:continue
 		# A snapshot can be older than receipts for steps in the preceding
@@ -247,8 +277,25 @@ func snapshot(tasks: Array) -> void:
 		game.show_status("This ticket is no longer available.")
 		close()
 
+func wash_status() -> void:
+	var work: Dictionary=game.latest_snapshot.get("cleanup",{})
+	countdown.text=""
+	if work.is_empty() or not last_seen.context.get("cleanup"):return
+	var dishes:=int(work.dishes)
+	var spills:=int(work.spills)
+	result.text="%d dirty dish%s   ·   %d spill%s"%[dishes,"" if dishes==1 else "es",spills,"" if spills==1 else "s"]
+	if work.penalty>0:
+		result.text+="   ·   Kitchen backed up"
+	if work.perMinuteCents>0:
+		effect.text="Overtime so far   $%.2f     ·     $%.2f per minute while %d on duty"%[work.overtimeCents/100.,work.perMinuteCents/100.,work.workers]
+	else:
+		effect.text="The kitchen slows down as dirty dishes and spills pile up." if not work.penalty else "The backlog is hurting the cooks’ work. Finish this load to help."
+
 func _process(_delta: float) -> void:
 	if not received or waiting or finished or not is_instance_valid(countdown):return
+	if last_seen.challenge.kind in ["scrub","spill"]:
+		wash_status()
+		return
 	# A timed input is separate from a ticket's due time or food readiness.
 	var kitchen: bool=last_seen.context.has("kitchenSense")
 	if kitchen and (not deadline_ms or last_seen.challenge.kind=="sear"):
@@ -290,9 +337,13 @@ func display_step() -> void:
 	if challenge.kind=="sear":
 		workspace.live_grill=true
 		workspace.pan_pressed.connect(cook_pan)
+		workspace.food_selected.connect(select_grill_food)
 	else:workspace.played.connect(submit)
 	workspace.setup(challenge,phase)
-	step_label.text="STEP  %d / %d"%[phase+1,last_seen.phaseCount]
+	if workspace.has_method("set_orders"):workspace.set_orders(game.latest_snapshot.get("pass",[]),task_id)
+	if challenge.kind=="sear":sync_grill()
+	var unit: String={"scrub":"PLATE","spill":"AREA"}.get(challenge.kind,"STEP")
+	step_label.text="%s  %d / %d"%[unit,phase+1,last_seen.phaseCount]
 	help.text=workspace.instruction
 	help.size.y=35 if challenge.kind=="sear" else 69
 	pan_tip.visible=challenge.kind=="sear"
@@ -302,7 +353,8 @@ func display_step() -> void:
 	if phase==0 and last_seen.context.get("cleanup"):result.text=CLEANUP[last_seen.context.cleanup]+"    ·    +10 XP"
 	if phase==0 and last_seen.context.get("orderCents"):
 		result.text="Finish on time with no misses and average 70+ to earn the sale."
-	risk.visible=phase_actions.size()>1
+	risk.visible=phase_actions.size()>1 and challenge.kind not in ["scrub","spill"]
+	if challenge.kind in ["scrub","spill"]:wash_status()
 	risky=false
 	style_risk()
 
@@ -325,16 +377,32 @@ func reject_input(id: String) -> void:
 
 func acknowledge(id: String, data: Dictionary) -> void:
 	if id==claim_pending:claim_pending=""
+	var queued:=pending_inputs.has(id)
 	pending_inputs.erase(id)
+	if not finished and queued and id!=command and data.has("score"):
+		show_assessment(data)
 	if finished or id!=command:return
 	if data.get("panAway"):
 		close()
 		return
 	if data.get("panActive"):
+		if data.get("focused") and focused_ticket:
+			task_id=focused_ticket.id
+			last_seen=focused_ticket
+			focused_ticket={}
+			last_seen.challenge=data.challenge
+			deadline_ms=0
+			var dish: String=game.current_task_panel.order_label(last_seen.context)
+			var table: String=game.current_task_panel.table_names.get(last_seen.partyId,"House")
+			order_title.text=table+"    /    "+dish
+			result.text=""
+			display_step()
 		pan_active=true
 		workspace.show_pan(float(data.panScale),int(data.get("heatedMs",0)))
-		help.text=data.panLabel+"    /    Turn when the crust matches."
-		pan_tip.text="Step away to work another ticket. Get back to the kitchen before this burns."
+		workspace.turn_degrees=float(data.get("rotation",0.))
+		sync_grill()
+		help.text=data.panLabel+"    /    "+workspace.grill_instruction()
+		pan_tip.text="Tap a cut to switch or check it. Other food keeps cooking."
 		release.text="Step away"
 		release.tooltip_text="Leave the pan cooking at full heat. Visit Kitchen to check it and turn it."
 		UI.skin(release,SEA,SEA,Color("118d94"),26)
@@ -350,9 +418,7 @@ func acknowledge(id: String, data: Dictionary) -> void:
 		release.text="Return ticket"
 		release.tooltip_text="Give the unfinished ticket back to the crew. Completed steps stay on the ticket."
 		UI.skin(release,INK,INK,Color("225c79"),27)
-	result.text="%d / 100    ·    %s"%[data.score,str(data.outcome).capitalize()]
-	if data.get("pressure",0)>0:result.text+="    ·    Cleanup −%d"%data.pressure
-	result.add_theme_color_override("font_color",MINT if data.get("success",false) else UI.GOLD)
+	show_assessment(data)
 	if data.completed:
 		finished=true
 		cue.hide()
@@ -368,7 +434,7 @@ func acknowledge(id: String, data: Dictionary) -> void:
 			var r: Dictionary=data.guestResult
 			if r.delta:effect.text+="    ·    %s %+d"%[str(r.dimension).capitalize(),int(r.delta)]
 			if r.cents:effect.text+="\n"+("$%.2f added at checkout."%(r.cents/100.) if r.served else "Order lost. Supplies cost $%.2f."%(r.cents*.008))
-		await get_tree().create_timer(.85 if data.get("guestResult") else .45).timeout
+		await get_tree().create_timer(1.6 if data.get("guestResult") else 1.1).timeout
 		if is_inside_tree():close()
 		return
 	waiting=false
@@ -378,6 +444,14 @@ func acknowledge(id: String, data: Dictionary) -> void:
 	# challenge from the server. Never reapply a pre-claim snapshot here.
 	if data.get("nextPhaseIndex")!=null and phase<int(data.nextPhaseIndex) and int(last_seen.phaseIndex)==int(data.nextPhaseIndex):
 		display_step()
+
+func show_assessment(data: Dictionary) -> void:
+	result.text=Scores.receipt(data)
+	if data.get("assessment"):
+		var detail:=Scores.plates(data.assessment)
+		result.text+="\n"+(detail if detail else "%s   ·   Action score %d%%"%[data.outcome,data.score])
+	if data.get("pressure",0)>0:result.text+="    ·    Cleanup −%d"%data.pressure
+	result.add_theme_color_override("font_color",MINT if data.get("success",false) else UI.GOLD)
 
 func return_ticket() -> void:
 	if stepping_away or release.disabled:return

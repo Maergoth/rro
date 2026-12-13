@@ -23,7 +23,7 @@ This audit prioritizes a polished, dependable vertical slice before broad conten
 | Accounts and persistence | Signup/login/logout, hashed passwords, bearer sessions, SQLite state | Local-alpha security only; no recovery, MFA, TLS, migration program, or session cleanup |
 | World | 6 countries, 13 regions, 130 seeded NPCs, 650 addresses, local rival progression and regional competition | Public hosting, regional subscriptions, load validation and group travel remain open |
 | Roles and work | 7 roles, 89 activities, task claim/action, XP and cash rewards | Twelve animated presentations sit over binary safe/risky buttons; no spatial station or authentic minigame input |
-| Progression | 196 skill nodes, 45 purchasable role items, persistent loadouts | Skills/equipment/consumables are not resolved into authoritative task outcomes; skill points do not replenish |
+| Progression | 28 XP tracks, 196 passives, 14 active abilities, six personal items and 39 shared supplies | Compare per-duty outcomes and off-role coverage under real shift load |
 | Restaurant simulation | Parties, tasks, incidents, reviews, duty slots, NPC completion, settlement | Physical tickets, recipes, ingredients, table paths, station dependencies, and per-slot NPC behavior are absent |
 | Builder | Persistent floor/wall/object editing, price checks, expansion, repair, wear, sale | Expansion leaves invalid perimeter topology; no egress validation or undo/redo |
 | Multiplayer | Authenticated WebSocket snapshots/commands and shared shifts | No reconnect/resume; current patch cleans up immediately on disconnect; snapshots are full-state and unscaled |

@@ -13,13 +13,12 @@ const PEACH := Color("ffd892")
 const RED := Color("b43f37")
 const GLINT := Color("ffffffbc")
 const SHADOW := Color("103e5d24")
-const DRINKS := ["Orange fizz","Berry cooler","Lime soda"]
-const JUICES := [Color("ff982f"),Color("e9466d"),Color("7bc838")]
+const DRINKS := ["Orange fizz","Berry cooler","Lime soda","Plain soda","Sunset cocktail"]
+const JUICES := [Color("ff982f"),Color("e9466d"),Color("7bc838"),Color("49c1e9"),Color("ff8544")]
 const MENUS := [
 	["Coffee","Juice","Pancakes","Eggs","Berries"],
 	["Burger","Fries","Cola","Salad","Pizza"],
 	["Cake","Coffee","Berries","Juice","Cookie"]]
-const DISH := Vector2(301,230)
 const FULL_MS := 2500.0
 
 var instruction := ""
@@ -33,9 +32,13 @@ var _tolerance := 0
 var _started := 0
 var _press_at := -1
 var _pour_ms := 0
+var _mix: Dictionary={}
+var _pour_part:=0
+var _bottle:=-1
+var _total:=0
+var _base_ml:=0
 var _done := false
 var _inputs: Array = []
-var _spots: Array[Vector2] = []
 var _effects: Array[Dictionary] = []
 var _time := 0.0
 var _font := UI.font(740)
@@ -47,7 +50,6 @@ func setup(challenge: Dictionary, phase: int) -> void:
 		b.queue_free()
 	buttons.clear()
 	_inputs.clear()
-	_spots.clear()
 	_effects.clear()
 	_sequence.clear()
 	_kind = challenge.kind
@@ -58,32 +60,34 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	_started = Time.get_ticks_msec()
 	_press_at = -1
 	_pour_ms = 0
+	_mix=challenge.get("mix",{})
+	_bottle=-1
+	_base_ml=0
 	_time = 0.0
 	_done = false
 	size = Vector2(960,460)
 	clip_contents = true
 	match _kind:
 		"pour":
-			instruction = "Hold to pour. Release when the drink reaches the green band."
-			if challenge.get("recipe"):
-				var portion: String=["Standard","Short","Tall"][phase]
-				instruction="%s   /   %s %d ml   ·   Hold to pour. Release in the green band."%[challenge.recipe.drink,portion,roundi(_target/5.)]
-			var pour := _button(Rect2(603,316,314,92), "Hold to pour")
-			pour.button_down.connect(_start_pour)
-			pour.button_up.connect(_end_pour)
-		"scrub":
-			instruction = "Tap the dirty spots in number order. Beat the clock for a better score."
-			var rng := RandomNumberGenerator.new()
-			rng.seed = int(challenge.seed) + 31 * phase
-			var tilt := rng.randf_range(0.0,TAU)
-			for i in 5:
-				var angle := tilt + i * TAU / 5 + rng.randf_range(-.12,.12)
-				var p := DISH + Vector2.from_angle(angle) * rng.randf_range(102,118)
-				_spots.append(p)
-				var step := _sequence.find(i)
-				var spot := _button(Rect2(p - Vector2(43,43), Vector2(86,86)), "Spot " + str(step + 1))
-				spot.visible = step >= 0
-				spot.pressed.connect(_tap.bind(i))
+			if _mix.is_empty():
+				instruction = "Hold to pour. Release when the drink reaches the green band."
+				var pour := _button(Rect2(603,316,314,92), "Hold to pour")
+				pour.button_down.connect(_start_pour)
+				pour.button_up.connect(_end_pour)
+			else:
+				_pour_part=int(challenge.recipe.phase)
+				_total=int(challenge.recipe.ml)
+				for i in _pour_part:_base_ml+=int(_mix.parts[i].ml)
+				var needed: Dictionary=_mix.parts[_pour_part]
+				instruction="Hold the %s bottle to add %d ml. Release in the green band."%[needed.label,needed.ml]
+				var count: int=_mix.slots.size()
+				if count==1:instruction="Hold the soda tap. Release in the green band at %d ml."%needed.ml
+				for slot in _mix.slots.size():
+					var ingredient: Dictionary=_mix.parts[int(_mix.slots[slot])]
+					var bounds:=Rect2(578,267,361,161) if count==1 else Rect2(570+(3-count)*64+slot*128,248,120,201)
+					var b:=_button(bounds,ingredient.label)
+					b.button_down.connect(_start_pour.bind(slot))
+					b.button_up.connect(_end_pour.bind(slot))
 		"tray":
 			instruction = "Tap the food and drinks in the order shown, from left to right."
 			_counter=MENUS[_variant]
@@ -114,30 +118,30 @@ func _button(bounds: Rect2, title: String) -> Button:
 	buttons.append(b)
 	return b
 
-func _start_pour() -> void:
+func _start_pour(slot: int=-1) -> void:
 	if _done or _press_at >= 0:return
+	_bottle=slot
 	get_tree().call_group("rro_audio","play_effect","pour")
 	_press_at = Time.get_ticks_msec()
 	queue_redraw()
 
-func _end_pour() -> void:
-	if _done or _press_at < 0:return
+func _end_pour(slot: int=-1) -> void:
+	if _done or _press_at < 0 or slot!=_bottle:return
 	get_tree().call_group("rro_audio","end_pour")
 	get_tree().call_group("rro_audio","play_effect","glass")
 	_pour_ms = clampi(Time.get_ticks_msec() - _press_at, 0, 5000)
+	if not _mix.is_empty():_inputs.append(_bottle)
 	_inputs.append(_pour_ms)
 	_finish()
 
 func _tap(index: int) -> void:
 	if _done:return
-	get_tree().call_group("rro_audio","play_effect","sponge" if _kind=="scrub" else "ceramic")
+	get_tree().call_group("rro_audio","play_effect","ceramic")
 	var step := _inputs.size()
 	var correct := _sequence[step] == index
-	var p := _spots[index] if _kind == "scrub" else Vector2(107 + index * 186,323)
+	var p := Vector2(107 + index * 186,323)
 	_effects.append({"p":p, "time":_time, "ok":correct, "step":step, "item":index})
 	_inputs.append(index)
-	if _kind == "scrub":
-		buttons[_sequence[step]].disabled = true
 	if _inputs.size() == _sequence.size():_finish()
 	else:queue_redraw()
 
@@ -156,7 +160,7 @@ func _process(_delta: float) -> void:
 	if _press_at >= 0:
 		_pour_ms = now - _press_at
 		if _pour_ms >= 5000:
-			_end_pour()
+			_end_pour(_bottle)
 			return
 	while not _effects.is_empty() and _time - float(_effects.front().time) > .44:
 		_effects.pop_front()
@@ -165,16 +169,12 @@ func _process(_delta: float) -> void:
 func _draw() -> void:
 	match _kind:
 		"pour":_draw_pour()
-		"scrub":_draw_scrub()
 		"tray":_draw_tray()
 	for burst in _effects:
 		var f := clampf((_time - float(burst.time)) / .44,.09,1.0)
 		for j in 12:
 			var p: Vector2 = burst.p + Vector2.from_angle(j * TAU / 12) * (23 + f * (30 + j % 3 * 10))
-			if burst.ok and _kind == "scrub":
-				draw_circle(p, (1-f)*11, Color("8edfdde8"), true, -1, true)
-				draw_circle(p - Vector2(2,3), (1-f)*3, PAPER)
-			elif burst.ok:_spark(p, (1-f) * 9, PAPER if j%2 else MINT)
+			if burst.ok:_spark(p, (1-f) * 9, PAPER if j%2 else MINT)
 			else:draw_circle(p,(1-f) * 5,RED)
 		if _kind == "tray" and f < .62:
 			var travel := f / .62
@@ -182,13 +182,6 @@ func _draw() -> void:
 			var to := Vector2(250 + int(burst.step)*230,100)
 			var lift := Vector2.UP * sin(travel * PI)*70
 			_meal(_counter[burst.item],from.lerp(to,travel)+lift,1.04)
-		elif _kind == "scrub" and burst.ok and f < .72:
-			var wipe: Vector2 = burst.p + Vector2(25*sin(f*TAU*2),0)
-			draw_set_transform(wipe,-.25)
-			_round(Rect2(-24,-14,48,34),SEA,8,INK)
-			_round(Rect2(-24,-19,48,30),Color("ffd456"),8,INK)
-			for i in 4:draw_circle(Vector2(-16+i*10,sin(i*5)*5-4),2,Color("da9e14"))
-			draw_set_transform(Vector2.ZERO,0)
 
 func _round(rect: Rect2, fill: Color, radius: int, edge := Color.TRANSPARENT, thickness := 2) -> void:
 	draw_style_box(UI.box(fill,edge,radius,thickness),rect)
@@ -227,12 +220,86 @@ func _slice(p: Vector2, tint: Color) -> void:
 		draw_arc(p,18,start+.06,start+.73,10,tint,28,true)
 	draw_circle(p,6,PAPER)
 
+func _garnish(variant: int) -> void:
+	match variant:
+		1:
+			for i in 3:
+				var p:=Vector2(366+i*20,112+(i%2)*16)
+				draw_circle(p,17,INK,true,-1,true)
+				draw_circle(p,14,Color("cb375c") if i!=1 else Color("654377"),true,-1,true)
+				draw_circle(p-Vector2(5,6),4,GLINT)
+			_poly([378,100,355,93,347,80,365,85],SEA)
+			_poly([380,100,390,79,406,75,399,92],SEA)
+		3:
+			var straw:=PackedVector2Array([Vector2(335,193),Vector2(390,74),Vector2(436,60)])
+			draw_polyline(straw,INK,14,true)
+			draw_polyline(straw,Color("e65950"),9,true)
+			for i in 5:draw_line(Vector2(351+i*7,155-i*15),Vector2(358+i*7,159-i*15),PAPER,5,true)
+		4:
+			draw_line(Vector2(357,134),Vector2(439,75),INK,4,true)
+			for i in 2:
+				var p:=Vector2(393+i*22,108-i*16)
+				draw_circle(p,16,INK,true,-1,true)
+				draw_circle(p,13,Color("d1244c"),true,-1,true)
+				draw_circle(p-Vector2(5,5),4,GLINT)
+		_:
+			_slice(Vector2(397,127),JUICES[variant])
+
+func _coupe(level: float,stream: Color,running: bool) -> void:
+	var surface:=300.-176.*level
+	_oval(Vector2(280,375),78,13,INK)
+	_oval(Vector2(280,373),73,10,ICE)
+	_round(Rect2(269,280,22,94),ICE,10,INK,4)
+	_poly([128,111,432,111,324,307,236,307],INK)
+	_poly([137,116,423,116,320,300,240,300],ICE)
+	if running:
+		_round(Rect2(270,95,20,surface-88),stream,7)
+		_round(Rect2(273,97,4,surface-96),GLINT,2)
+	if level>.001:
+		var poured:=_base_ml+_pour_ms/float(_mix.parts[int(_mix.slots[_bottle]) if _bottle>=0 else _pour_part].msPerMl)
+		var red:=clampf((poured-135.)/15.,0.,1.)
+		var gold:=clampf((poured-45.)/90.,0.,1.)
+		for i in 20:
+			var t:=i/20.
+			var h:=(300.-surface)*t
+			var h2:=(300.-surface)*(t+.05)
+			var r:=38+h*.56
+			var r2:=38+h2*.56
+			var tone:=Color("db8b2d").lerp(Color("ffcb45"),gold).lerp(Color("c71850"),red*(1.-t*t))
+			_poly([280-r,300-h,280+r,300-h,280+r2,300.-h2-.2,280-r2,300.-h2-.2],tone)
+		var radius:=38+(300-surface)*.56
+		draw_line(Vector2(280-radius,surface),Vector2(280+radius,surface),Color("ffe79e"),6,true)
+		for j in 10:
+			var t:=fposmod(j*.116+_time*.39,1.)
+			draw_circle(Vector2(280+sin(j*4.15)*(26+86*level*t),296.-(296.-surface)*t),2.6,GLINT)
+	draw_line(Vector2(168,145),Vector2(227,249),GLINT,9,true)
+	_round(Rect2(123,107,314,13),PAPER,6,INK,3)
+	_garnish(4)
+
+func _target_band(goal: float,band: float,on_mark: bool) -> void:
+	_round(Rect2(125,goal-band,310,band*2),Color("8ffa8470") if not on_mark else Color("affd65c0"),12,SEA,2)
+	draw_dashed_line(Vector2(136,goal),Vector2(425,goal),INK,3,9,true,true)
+	_poly([105,goal-12,124,goal,105,goal+12],INK)
+	_poly([455,goal-12,436,goal,455,goal+12],INK)
+
 func _draw_pour() -> void:
 	_tiles()
 	var tint: Color = JUICES[_variant]
+	var stream:=tint
+	var unit:=5.0
+	var capacity:=FULL_MS/unit
+	var right:=true
+	if not _mix.is_empty():
+		var index:=int(_mix.slots[_bottle]) if _bottle>=0 else _pour_part
+		right=index==_pour_part
+		var source: Dictionary=_mix.parts[index]
+		unit=float(source.msPerMl)
+		stream=Color(source.color)
+		capacity=_total*(1.28 if _mix.parts.size()==1 else 1.12)
+		tint=tint.lerp(stream,clampf(_pour_ms/unit/maxf(1,_base_ml+_pour_ms/unit),0,1)*.42)
 	var running := _press_at >= 0 and not _done
-	var level := clampf(_pour_ms / FULL_MS,0.0,1.0)
-	var on_mark := absi(_pour_ms - _target) <= _tolerance
+	var level := clampf((_base_ml+_pour_ms/unit)/capacity,0.0,1.0)
+	var on_mark := right and absi(_pour_ms - _target) <= _tolerance
 	var over := _pour_ms > _target + _tolerance
 	# Tiled soda fountain, drip tray, polished steel dispenser.
 	_round(Rect2(10,346,540,105),Color("deb080"),16)
@@ -241,16 +308,22 @@ func _draw_pour() -> void:
 	for i in 19:
 		_round(Rect2(115+i*18,365,9,33),INK,5)
 	_round(Rect2(141,-9,278,78),INK,27)
-	_round(Rect2(149,-9,262,70),tint,23)
+	_round(Rect2(149,-9,262,70),stream,23)
 	_round(Rect2(166,13,228,7), GLINT,4)
 	_round(Rect2(232,60,96,24),Color("557482"),8,INK)
 	_round(Rect2(253,78,54,20),ICE,6,INK)
 	_round(Rect2(263,81,7,12),PAPER,2)
+	var target_unit:=unit if _mix.is_empty() else float(_mix.parts[_pour_part].msPerMl)
+	if _variant==4:
+		_coupe(level,stream,running)
+		_target_band(300.-176.*(_base_ml+_target/target_unit)/capacity,maxf(3.,176.*_tolerance/(target_unit*capacity)),on_mark)
+		_draw_bar(roundi(_pour_ms/unit),right,on_mark,over)
+		return
 	var surface := 368 - level * 246
 	_poly([161,116,399,116,366,379,194,379],INK)
 	_poly([166,120,394,120,361,374,199,374],Color("d8f5f6"))
 	if running:
-		_round(Rect2(267,95,26,surface - 88),tint,8)
+		_round(Rect2(267,95,26,surface - 88),stream,8)
 		_round(Rect2(270,99,5,surface - 98),GLINT,3)
 		for i in 8:
 			var v := fposmod(_time * 3 + i*.13,1.0)
@@ -273,16 +346,22 @@ func _draw_pour() -> void:
 	if level >= 1.0:
 		for i in [0,1,2,3]:
 			_round(Rect2(169+i*67,116,18,40+19*(i%3)),tint,9)
+	if _variant in [1,3]:
+		for i in 5:
+			var ice_y:=maxf(surface+12.,281.) if level<.15 else surface+22.
+			draw_set_transform(Vector2(229+(i%3)*46+floori(i/3.)*21,minf(347.,ice_y+floori(i/3.)*32.)),.38+sin(i*2.)*.48)
+			_round(Rect2(-16,-16,32,32),Color("dffaff88"),7,Color("ffffffaa"),2)
+		draw_set_transform(Vector2.ZERO,0)
 	draw_line(Vector2(182,137),Vector2(207,340),GLINT,9,true)
 	draw_line(Vector2(375,139),Vector2(369,192),GLINT,5,true)
 	_round(Rect2(157,110,246,13),PAPER,6,INK,3)
-	_slice(Vector2(397,127),tint)
-	var goal := 368 - 246*_target/FULL_MS
-	var band := 246*_tolerance/FULL_MS
-	_round(Rect2(125,goal-band,310,band*2),Color("8ffa8470") if not on_mark else Color("affd65c0"),12,SEA,2)
-	draw_dashed_line(Vector2(136,goal),Vector2(425,goal),INK,3,9,true,true)
-	_poly([105,goal-12,124,goal,105,goal+12],INK)
-	_poly([455,goal-12,436,goal,455,goal+12],INK)
+	_garnish(_variant)
+	var goal := 368 - 246*(_base_ml+_target/target_unit)/capacity
+	var band := maxf(4,246*_tolerance/(target_unit*capacity))
+	_target_band(goal,band,on_mark)
+	if not _mix.is_empty():
+		_draw_bar(roundi(_pour_ms/unit),right,on_mark,over)
+		return
 	draw_set_transform(Vector2(760,70),0,Vector2(.73,.73))
 	_slice(Vector2.ZERO,tint)
 	draw_set_transform(Vector2.ZERO,0)
@@ -296,71 +375,56 @@ func _draw_pour() -> void:
 	_round(Rect2(603,316,314,92),fill,46)
 	_label(caption,603,371,314,25,INK if over or on_mark else PAPER)
 
-func _draw_scrub() -> void:
-	_tiles()
-	_round(Rect2(14,12,534,436),Color("67959c"),62,INK,3)
-	_round(Rect2(25,21,511,415),Color("7db3ba"),58,Color("cce5e5"),4)
-	for i in 24:
-		var p := Vector2(69 + sin(i * 32.) * 25,56 + fposmod(i * 53 - _time * 8,339))
-		draw_circle(p, 4 + i % 6,Color("d6ffff9a"))
-		draw_circle(p-Vector2(2,2),2,GLINT)
-	draw_circle(DISH + Vector2(6,8),209,SHADOW,true,-1,true)
-	draw_circle(DISH,208,PAPER,true,-1,true)
-	draw_arc(DISH,194,0,TAU,96,SEA,5,true)
-	draw_arc(DISH,186,0,TAU,96,Color("e7b150"),2,true)
-	draw_circle(DISH,163,ICE,true,-1,true)
-	draw_arc(DISH,162,PI,TAU,60,SHADOW,6,true)
-	draw_circle(DISH+Vector2(0,5),152,PAPER,true,-1,true)
-	var wins := 0
-	for step in _sequence.size():
-		var i := _sequence[step]
-		var p := _spots[i]
-		var past := step < _inputs.size()
-		var current := step == _inputs.size()
-		var hot := buttons[i].is_hovered() or buttons[i].has_focus()
-		if past and _inputs[step] == i:
-			wins += 1
-			_spark(p,22,Color("76d4d6"))
-			_spark(p+Vector2(18,-14),9,SEA)
-			continue
-		var sauce: Color = [Color("b96032"),Color("d99921"),Color("806337")][(i+_variant)%3]
-		draw_arc(DISH,113,(p-DISH).angle()-.31,(p-DISH).angle()+.31,22,sauce.lightened(.58),37,true)
-		for j in 17:
-			var offset := Vector2.from_angle(j*2.4 + i*.37)*(23+j%6*4)
-			draw_circle(p + offset, 4+j%5*2, sauce.lightened(j%3*.11),true,-1,true)
-		for j in 8:
-			var fleck := p + Vector2.from_angle(j*1.67)*44
-			draw_circle(fleck,2.7,sauce,true,-1,true)
-		if current:
-			var pulse := fposmod(_time*1.3,1.0)
-			draw_arc(p,36+(1.-pulse)*17,0,TAU,48,SEA,4,true)
-		var fill := RED if past else MINT if current else PAPER if hot else INK
-		draw_circle(p,31,fill,true,-1,true)
-		draw_arc(p,31,0,TAU,48,INK if current or hot else PAPER,3,true)
-		_label("×" if past else str(step+1),p.x-30,p.y+10,60,29,INK if current or (hot and not past) else PAPER)
-	# Sponge and foam, with one clean bubble for each successful wipe.
-	draw_set_transform(Vector2(755,89),-.2)
-	_round(Rect2(-71,-33,142,73),SEA,22,INK,3)
-	_round(Rect2(-71,-43,142,65),Color("ffd456"),21,INK,3)
-	for i in 15:
-		draw_circle(Vector2(-56 + i*8, -11+sin(i * 2.0)*16), 2+i%3,Color("dd9c2a"))
-	for i in 7:
-		var q := Vector2(24 + i*9,-29+sin(i*4.)*20)
-		draw_circle(q,10+i%3*5,Color("99dfe7"),true,-1,true)
-		draw_circle(q-Vector2(4,4),4,PAPER)
-	draw_set_transform(Vector2.ZERO,0)
-	_label("Dish station",570,200,380,33,INK,true)
-	_label("%d of %d spots clean" % [wins,_sequence.size()],570,248,380,23,SEA)
-	for j in _sequence.size():
-		var p := Vector2(760 + (j-(_sequence.size()-1)*.5)*46,289)
-		var shade := ICE if j>=_inputs.size() else MINT if _inputs[j]==_sequence[j] else Color("ffbaa1")
-		draw_circle(p,16,shade,true,-1,true)
-		_label(str(j+1),p.x-18,p.y+6,36,17)
-	var remaining := maxf(0.0, _tolerance*.001 - _time)
-	_round(Rect2(619,351,282,16),ICE,8)
-	var width := 282 * remaining / maxf(.001, _tolerance*.001)
-	if width > 0:_round(Rect2(619,351,width,16),SEA if remaining > .75 else RED,8)
-	_label("%.1f s left" % remaining if remaining > 0 else "Keep scrubbing!",570,407,380,21)
+func _draw_bar(ml: int,right: bool,on_mark: bool,over: bool) -> void:
+	var count: int=_mix.parts.size()
+	if count==1:
+		_label("SODA FOUNTAIN",579,57,359,17,SEA)
+		_label(DRINKS[_variant],579,110,359,36,INK,true)
+		_label("%d ml"%ml,579,190,359,58,RED if over else SEA)
+		_label("Target   ·   %d ml"%_total,579,226,359,22)
+		var held:=_press_at>=0
+		var selected:=buttons[0].is_hovered() or buttons[0].has_focus()
+		var tone:=Color("ffc5ad") if over else MINT if on_mark else INK if held or selected else SEA
+		_round(Rect2(578,275,361,161),SHADOW,32)
+		_round(Rect2(578,267,361,161),tone,32)
+		for i in 5:draw_circle(Vector2(724+(i%3)*29+floori(i/3.)*17,298+floori(i/3.)*24),7+(i%3),GLINT)
+		var action:="Poured" if _done else "Too much!" if over else "Release!" if on_mark else "Keep pouring" if held else "Hold soda tap"
+		_label(action,578,382,361,29,INK if over or on_mark else PAPER)
+		return
+	_label(DRINKS[_variant]+"   ·   %d ml"%_total,563,39,390,25 if _variant==4 else 27,INK,true)
+	for i in count:
+		var part: Dictionary=_mix.parts[i]
+		var y:=55+i*38+(3-count)*18
+		_round(Rect2(578,y,361,35),INK if i==_pour_part else ICE,12)
+		draw_circle(Vector2(599,y+17),9,Color(part.color),true,-1,true)
+		draw_string(_font,Vector2(618,y+24),part.label,HORIZONTAL_ALIGNMENT_LEFT,149,18,PAPER if i==_pour_part else INK)
+		_label("%d ml"%part.ml,790,y+24,96,18,PAPER if i==_pour_part else INK)
+		_label("✓" if i<_pour_part else "←" if i==_pour_part else "",886,y+24,39,20,MINT if i==_pour_part else SEA)
+	var state:="Hold a bottle"
+	if _bottle>=0:
+		state="Wrong bottle" if not right else "Over target" if over else "Release!" if on_mark else "Pouring"
+		if _done and right:state="Poured"
+	_round(Rect2(578,180,361,56),Color("ffdfce") if not right or over else MINT if on_mark else ICE,19)
+	_label("%s    ·    %d ml"%[state,ml],579,217,359,22,RED if not right or over else INK)
+	for slot in count:
+		var b:=buttons[slot]
+		var part: Dictionary=_mix.parts[int(_mix.slots[slot])]
+		var active:=slot==_bottle
+		var tint:=Color(part.color)
+		var x:=630+(3-count)*64+slot*128
+		var lift:=5 if active else -4 if b.is_hovered() or b.has_focus() else 0
+		_round(Rect2(x-60,248,120,201),tint.lightened(.81),22,INK if active else SEA if lift else Color.TRANSPARENT,3)
+		_oval(Vector2(x,392),36,8,SHADOW)
+		_round(Rect2(x-15,274+lift,30,54),ICE,6,INK,3)
+		_round(Rect2(x-20,262+lift,40,20),tint,6,INK,3)
+		_round(Rect2(x-31,302+lift,62,88),PAPER,17,INK,3)
+		_round(Rect2(x-26,313+lift,52,72),tint,14)
+		_round(Rect2(x-21,309+lift,7,67),GLINT,4)
+		_round(Rect2(x-28,328+lift,56,38),PAPER,3)
+		draw_set_transform(Vector2(x,347+lift),0,Vector2(.34,.34))
+		_slice(Vector2.ZERO,tint)
+		draw_set_transform(Vector2.ZERO,0)
+		_label(part.label,x-58,428,116,18,INK)
 
 func _draw_tray() -> void:
 	_round(Rect2(0,0,960,460), Color("efd6b3"),26)
@@ -443,7 +507,7 @@ func _meal(item: String, center: Vector2, scale_factor: float) -> void:
 			for i in [-1,1]:
 				var x: float = i*10
 				draw_polyline(PackedVector2Array([Vector2(x,-31),Vector2(x+4,-38),Vector2(x,-45)]), SEA, 3,true)
-		"Juice","Cola","Orange fizz","Berry cooler","Lime soda":
+		"Juice","Cola","Orange fizz","Berry cooler","Lime soda","Plain soda","Sunset cocktail":
 			var fill := Color("ffaa28") if item=="Juice" else cocoa
 			if item in DRINKS:fill=JUICES[DRINKS.find(item)]
 			_poly([-31,-37,31,-37,23,41,-23,41],INK)

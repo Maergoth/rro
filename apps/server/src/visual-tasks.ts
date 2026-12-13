@@ -1,7 +1,7 @@
 import { createHash, randomInt } from "node:crypto";
 import { isRivalryMetadata, RIVALRY_INTENSITIES } from "./rivalry.js";
 import { ApiError } from "./types.js";
-import { mains, drinks, ingredients } from "./menu.js";
+import { mains, drinks, ingredients, courseDish, drinkById } from "./menu.js";
 
 const games = {
   server: ["order", "tray", "pour"],
@@ -25,11 +25,11 @@ const alternate: Record<Role, string[]> = {
 };
 const titles: Record<Role, string> = {
   server: "Server", dishwasher: "Dishwasher", cook: "Cook", chef: "Chef",
-  "host-busser": "Host", manager: "Manager", owner: "Business",
+  "host-busser": "Host", manager: "Manager", owner: "Owner",
 };
 
 type Ticket = { id: string; activity_id: string; owner_role_id: Role; phase_index: number };
-export function challengeKind(task: Ticket): Kind {
+export function challengeKind(task: Pick<Ticket, "owner_role_id" | "activity_id">): Kind {
   const role = task.owner_role_id;
   const activity = task.activity_id.slice(role.length + 1);
   if (role === "dishwasher") {
@@ -41,6 +41,26 @@ export function challengeKind(task: Ticket): Kind {
   return games[role][alternate[role].includes(activity) ? 1 : 0];
 }
 
+export function isCleaning(kind: Kind) {
+  return kind === "scrub" || kind === "spill";
+}
+
+// Recipe stages replace the three generic phases only on recipe tickets.
+// A pre-update save can already be on a later step. Finish that step once.
+export function phaseCount(task:Ticket,context:Record<string,unknown>){
+  const kind=challengeKind(task);
+  const meal=courseDish(context.menuId,context.course);
+  if(!meal)return 3;
+  let count=3;
+  if(kind==="pour")count=drinkById(context.drinkId).steps;
+  if(kind==="prep" || kind==="sear" || kind==="inspect" || kind==="tray")count=meal.phaseCounts[kind];
+  if(kind==="order" && !context.practice){
+    if(task.activity_id==="server-contextual-greeting")count=1;
+    else if(task.activity_id==="server-seat-order")count=meal.phaseCounts.order;
+  }
+  return Math.max(count,task.phase_index+1);
+}
+
 export interface Challenge {
   kind: Kind;
   seed: number;
@@ -50,6 +70,10 @@ export interface Challenge {
   tolerance: number;
   timeLimitMs: number;
   assist: string;
+  ingredients?: number[];
+  mix?: {parts:typeof drinks[number]["mix"],slots:number[]};
+  parts?: Array<{kind:"main"|"side"|"garnish"|"plate"|"drink"|"tray",label:string,plate:number}>;
+  scrubRadius?: number;
   senseRank?: number;
   senseRoll?: number;
   recipe?: NonNullable<ReturnType<typeof ticketRecipe>>;
@@ -57,23 +81,193 @@ export interface Challenge {
 
 // Claim, preview and practice all take the same subset of the ticket role's
 // learned effects. The old global visualResist field is deliberately unused.
-export function visualPerks(role?: { resist: number; pourMs: number; scrubMs: number }) {
+export function visualPerks(role?: { resist: number; pourMs: number; scrubRank: number }) {
   return {
     visualSafety: role?.resist ?? 0,
     visualPourMs: role?.pourMs ?? 0,
-    visualScrubMs: role?.scrubMs ?? 0,
+    visualScrubRank: role?.scrubRank ?? 0,
   };
 }
 
-function ticketRecipe(context: Record<string, unknown>, phase: number) {
-  const dish=mains.find(d=>d.id===context.menuId);
+// A plate is 460 × 440 in local canvas coordinates. Stride 512 keeps both
+// coordinates exact when the samples travel through the Godot JSON client.
+const STRIDE = 512;
+function dirtSpots(hash: Uint8Array, phase: number) {
+  const dots: number[] = [];
+  const add = (x: number, y: number) => dots.push(Math.round(y)*STRIDE+Math.round(x));
+  const clusters = 5 + (hash[28]! + phase) % 3;
+  const rotation = 2*Math.PI*(hash[29]!/256 + phase/3);
+  // A loose ring plus one central patch. The farthest satellite is at
+  // radius 108 + 35, leaving room for rounding inside the plate rim.
+  for (let i = 0; i < clusters; i++) {
+    const b = i*4;
+    const angle = rotation + 2*Math.PI*i/(clusters-1) + (hash[b]!%9-4)*Math.PI/180;
+    const distance = i === clusters-1 ? hash[b+1]!%9 : 86+hash[b+1]!%23;
+    const x = 230 + distance*Math.cos(angle), y = 220 + distance*Math.sin(angle);
+    add(x,y);
+    const satellites = 2 + hash[b+2]!%3;
+    for (let j = 0; j < satellites; j++) {
+      const a = angle + 2*Math.PI*(j/satellites + hash[b+3]!/256);
+      const r = 18 + (hash[b]! + j*7)%18;
+      add(x+r*Math.cos(a),y+r*Math.sin(a));
+    }
+  }
+  // Sample the whole patch so wiping its edge clears only that edge.
+  // Retain the centers first so the original target is stable.
+  const field = new Set(dots);
+  for (const dot of dots) {
+    for (let i=0;i<8;i++) {
+      const a = rotation + i*Math.PI/4;
+      const x = Math.round(dot%STRIDE + 15*Math.cos(a));
+      const y = Math.round(Math.floor(dot/STRIDE) + 15*Math.sin(a));
+      if (Math.hypot(x-230,y-220)<=145) field.add(y*STRIDE+x);
+    }
+  }
+  return [...field];
+}
+
+function judgeCleaning(challenge: Challenge, inputs: unknown, elapsed: number) {
+  const dots = challenge.sequence;
+  if (!Array.isArray(inputs) || !inputs.length || inputs.length > dots.length ||
+      [...inputs].some(p => !Number.isInteger(p) || p < 0 || p >= 440*STRIDE || p%STRIDE >= 460)) {
+    throw new ApiError(400, "Send the sponge positions that cleaned the surface.");
+  }
+  // A sample clears every dot in reach. Coverage is independent of stroke
+  // order and packet density, including a direct sample over each dot.
+  const radiusSquared = challenge.scrubRadius! ** 2;
+  const clean = dots.every(dot => inputs.some(p =>
+    (dot%STRIDE - p%STRIDE)**2 + (Math.floor(dot/STRIDE) - Math.floor(p/STRIDE))**2 <= radiusSquared
+  ));
+  if (!clean) throw new ApiError(400, "Wipe the remaining spots before finishing.");
+  // The speed bonus scales with the amount of dirt. Sampling each stain
+  // more densely must not increase the time budget. There is no cutoff.
+  const work = (dots.length>35 ? Math.ceil(dots.length/9) : dots.length) * 500;
+  const modifier = Math.round(8*work / (work + Math.max(0, elapsed)));
+  return {success:true, modifier, softened:false, outcome:challenge.kind==="scrub" ? "Plate clean" : "Spill cleared"};
+}
+
+// One to three ingredients on a 960 × 440 board. The ingredient, ticket and
+// phase determine each angle. Coordinates are exact integers on the wire.
+const BOARD_STRIDE=1024;
+function cutGuides(ids:number[],hash:Uint8Array,phase:number) {
+  return ids.flatMap((id,i)=>{
+    const radians=(id*36+phase*60+hash[i+9]!%25-12)*Math.PI/180;
+    const dx=Math.round(90*Math.cos(radians)),dy=Math.round(90*Math.sin(radians));
+    const center=220*BOARD_STRIDE+480+320*(i-(ids.length-1)/2);
+    return [center-dy*BOARD_STRIDE-dx,center+dy*BOARD_STRIDE+dx];
+  });
+}
+
+function missedStep(penalty:number,outcome:string,resist:number) {
+  const softened = resist > 0 && randomInt(100) < resist;
+  if (softened) outcome += " · penalty halved";
+  return { success: false, modifier: -(softened ? Math.ceil(penalty / 2) : penalty), softened, outcome };
+}
+
+function judgeSlicing(challenge:Challenge,inputs:unknown,elapsed:number,resist:number) {
+  // Each swipe samples the press, halfway point by path length and release.
+  const total=challenge.sequence.length/2;
+  if (!Array.isArray(inputs) || inputs.length!==total*3 || [...inputs].some(p=>
+      !Number.isInteger(p) || p<0 || p>=440*BOARD_STRIDE || p%BOARD_STRIDE>=960))
+    throw new ApiError(400,"Send the start, midpoint and end of every marked swipe.");
+  let precision=0, length=0, quality=0, clean=0;
+  const x=(p:number)=>p%BOARD_STRIDE, y=(p:number)=>Math.floor(p/BOARD_STRIDE);
+  for(let i=0;i<total;i++){
+    const a=challenge.sequence[2*i]!, b=challenge.sequence[2*i+1]!;
+    const dx=x(b)-x(a), dy=y(b)-y(a), span=Math.hypot(dx,dy);
+    const samples=inputs.slice(i*3,i*3+3);
+    const along=samples.map(p=>((x(p)-x(a))*dx+(y(p)-y(a))*dy)/span);
+    const offset=Math.max(...samples.map(p=>Math.abs((x(p)-x(a))*dy-(y(p)-y(a))*dx)/span));
+    const lo=Math.min(along[0]!,along[2]!), hi=Math.max(along[0]!,along[2]!);
+    // Only distance on the ingredient counts. Overshooting either end is
+    // harmless. A reversal midway cannot count as one continuous pass.
+    const covered=Math.max(0,Math.min(span,hi)-Math.max(0,lo))/span;
+    const straight=along[1]!>=lo && along[1]!<=hi;
+    const accurate=straight ? Math.max(0,1-.4*offset/challenge.tolerance) : 0;
+    if(straight && offset<=challenge.tolerance && covered>=.8)clean++;
+    precision+=accurate;
+    length+=covered;
+    quality+=accurate*covered;
+  }
+  const accuracy=Math.round(100*precision/total),coverage=Math.round(100*length/total);
+  const outcome=`${clean}/${total} clean cuts · ${accuracy}% accuracy · ${coverage}% coverage`;
+  const score=quality/total;
+  const result=challenge.timeLimitMs>0 && elapsed>challenge.timeLimitMs
+    ? missedStep(40,"Time expired",resist)
+    : clean<total ? missedStep(Math.round(18+40*(1-score)),outcome,resist)
+    : {success:true,modifier:Math.max(0,Math.round(8-16*(1-score))),softened:false,outcome};
+  return {...result,accuracy,coverage};
+}
+
+function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Ticket) {
+  const dish=courseDish(context.menuId,context.course);
   if (!dish) return;
   const drink=drinks.find(d=>d.id===context.drinkId)??drinks[0]!;
+  const orderPart=task?.activity_id==="server-contextual-greeting" && !context.practice?"drink":
+    phase===0?"main":phase===1?"side":"drink";
+  const offered=orderPart==="drink"?context.offeredDrinks:context.offeredMains;
+  const requested=orderPart==="drink"?drink.id:dish.id;
+  const options=(orderPart==="drink"?drinks:mains)
+    .filter(item=>item.id===requested || !Array.isArray(offered) || offered.includes(item.id));
+  const action=dish.heat[phase]??"grill";
   return {
     id:dish.id, name:dish.label, side:dish.side, cut:dish.cut, crust:dish.crust, method:dish.method,
-    garnish:dish.garnish.slice(), mainIndex:mains.indexOf(dish), drink:drink.label,
+    steps:dish.steps,phaseCounts:dish.phaseCounts,heat:dish.heat,action,
+    ...(task && challengeKind(task)==="order"?{orderPart,optionIds:options.map(item=>item.id),
+      options:options.map(item=>orderPart==="side" && "side" in item?item.side:item.label)}:{}),
+    garnish:dish.garnish.slice(), mainIndex:mains.findIndex(d=>d.id===dish.id), drink:drink.label,
+    sear:dish.sear,course:context.course===2?2:1,courses:context.courses===2 || (dish.id==="tasting" && !context.reorderStage && !context.guestChallenge)?2:1,
     drinkIndex:drinks.indexOf(drink), ml:drink.ml, note:drink.note, phase,
+    quantity:context.quantity===2 ? 2 : 1,
+    includeDrink:!context.reorderStage && context.course!==2 && context.includeDrink!==false,
   };
+}
+
+// Derive every source and destination from the seated party's frozen recipe.
+// The tray never carries a second round unless drinks were held for the food.
+function assembly(kind:"inspect"|"tray",recipe:NonNullable<Challenge["recipe"]>) {
+  const {phase,quantity}=recipe;
+  const parts:NonNullable<Challenge["parts"]>=[];
+  const sequence:number[]=[];
+  const add=(type:typeof parts[number]["kind"],label:string,plate:number,x:number,y:number)=>{
+    parts.push({kind:type,label,plate});
+    sequence.push(y*BOARD_STRIDE+x);
+  };
+  if(kind==="tray" && phase===1){
+    if(recipe.includeDrink)add("drink",recipe.drink,1,650,95);
+    else add("tray","Loaded tray",1,650,220);
+  }else{
+    for(let plate=1;plate<=quantity;plate++){
+      const x=quantity===1 ? 650 : plate===1 ? 505 : 795;
+      if(kind==="tray")add("plate",recipe.name,plate,x,220);
+      else if(phase===0)add("main",recipe.cut,plate,x,185);
+      else if(phase===1)add("side",recipe.side,plate,x-45,280);
+      else add("garnish",ingredients[recipe.garnish.at(-1)!]!,plate,x+45,250);
+    }
+  }
+  const assist=kind==="inspect"
+    ? ["Plate the cooked main.","Add the side.","Finish with the garnish."][phase]!
+    : ["Load the finished plates.",recipe.includeDrink?"Add the drink.":"Center the tray.","Serve the table."][phase]!;
+  return {parts,sequence,assist};
+}
+
+function judgeAssembly(challenge:Challenge,inputs:unknown,elapsed:number,resist:number){
+  const {sequence,tolerance}=challenge;
+  if(!Array.isArray(inputs) || inputs.length!==sequence.length || [...inputs].some(p=>
+    !Number.isInteger(p) || p<0 || p>=440*BOARD_STRIDE || p%BOARD_STRIDE>=960))
+    throw new ApiError(400,"Place each item on its marked spot.");
+  const distances=sequence.map((target,i)=>Math.hypot(
+    inputs[i]%BOARD_STRIDE-target%BOARD_STRIDE,
+    Math.floor(inputs[i]/BOARD_STRIDE)-Math.floor(target/BOARD_STRIDE)));
+  const placed=distances.filter(distance=>distance<=tolerance).length;
+  const accuracy=Math.round(100*distances.reduce((sum,distance)=>sum+Math.max(0,1-.4*distance/tolerance),0)/sequence.length);
+  const coverage=Math.round(100*placed/sequence.length);
+  const outcome=`${placed}/${sequence.length} placed · ${accuracy}% accuracy`;
+  const result=challenge.timeLimitMs>0 && elapsed>challenge.timeLimitMs
+    ? missedStep(40,"Time expired",resist)
+    : placed<sequence.length ? missedStep(Math.round(22+30*(1-coverage/100)),outcome,resist)
+    : {success:true,modifier:Math.round((accuracy-60)/5),softened:false,outcome};
+  return {...result,accuracy,coverage};
 }
 
 // Targets depend on the ticket and step, never on which worker opens it or
@@ -84,99 +278,163 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   const hash = createHash("sha256").update("activity-v1/" + task.id).digest();
   const seed = (hash.readUInt32LE(0) + phase * 7919) % 1_000_000;
   let variant = (hash[4]! + phase) % 3;
-  const recipe = ticketRecipe(context,phase);
+  if (isCleaning(kind)) {
+    const sequence = dirtSpots(hash, phase);
+    const scrubRadius = 32 + 8*Math.min(3, Math.max(0, Number(context.visualScrubRank ?? 0)));
+    return {kind, seed, variant, target:sequence[0]!, sequence, scrubRadius, tolerance:0, timeLimitMs:0,
+      assist:kind==="spill"?"Sweep the mop over every wet patch.":"Scrub away all the food, including the edges."};
+  }
+  const recipe = ticketRecipe(context,phase,task);
   const rival = isRivalryMetadata(context.rivalry) && context.rivalry.status === "active" ? context.rivalry : null;
   const rank = rival ? RIVALRY_INTENSITIES[rival.intensity].rank : 0;
-  const price = Number(context.orderCents ?? 0);
+  const price = Math.max(Number(context.orderCents ?? 0),Number(context.stakesCents ?? 0));
   const tier = price >= 1800 ? 2 : price >= 800 ? 1 : 0;
   const timeLimitMs = rival || tier ? Math.max(3500, 11000 - 2000 * rank - 750 * tier) : 0;
   let target = (hash[5]! + phase) % 3;
   let sequence: number[] = [];
   let tolerance = 0;
   let assist = "Exact match";
-  if (kind === "pour" || kind === "sear") {
+  let mix:Challenge["mix"];
+  if(kind==="inspect" || kind==="tray"){
+    const meal=recipe??ticketRecipe({...context,menuId:"house"},phase)!;
+    const board=assembly(kind,meal);
+    const chance=Number(context.visualSafety??0);
+    assist=titles[task.owner_role_id]+(timeLimitMs?` · ${timeLimitMs/1000}s per step`:"")+" · "+board.assist
+      +(chance?` · ${chance}% chance to halve a miss`:"");
+    return {kind,seed,variant,target:phase,sequence:board.sequence,parts:board.parts,tolerance:60,timeLimitMs,assist,recipe:meal};
+  }
+  if(kind==="order" && recipe?.optionIds){
+    target=recipe.optionIds.indexOf(recipe.orderPart==="drink"?drinks[recipe.drinkIndex]!.id:recipe.id);
+  } else if (kind === "pour" || kind === "sear") {
     target = 950 + (hash.readUInt16LE(6) + phase * 397) % 1151;
     if (recipe) {
       variant=kind==="pour" ? recipe.drinkIndex : recipe.mainIndex;
-      // Standard, short and tall pours. Grill variation stays inside the
-      // learned crust band, including plates with a stricter time limit.
-      target=kind==="pour" ? (recipe.ml+[0,-30,30][phase]!)*5
-        : mains[recipe.mainIndex]!.sear+[0,-70,70][phase]!;
+      if(kind==="pour"){
+        // The same rack and drink stay with this order through every phase
+        // and handoff. Sequence records a bottle slot and the duration held.
+        const drink=drinks[variant]!;
+        const parts=drink.mix.slice();
+        // An in-progress save can already be on the retired third lime
+        // step. Honor the original glass and let the guest finish it.
+        if(drink.id==="lime" && phase===2){
+          parts.splice(1,0,{label:"Mint",ml:40,msPerMl:28,color:"36ac83"});
+          recipe.ml=390;
+        }
+        if(!parts[phase])throw new ApiError(400,"Choose a pour in this recipe.");
+        const slots=parts.map((_,i)=>(i+hash[10]!)%parts.length);
+        if(hash[11]!%2)slots.reverse();
+        mix={parts,slots};
+        const part=parts[phase]!;
+        target=part.ml*part.msPerMl;
+        sequence=[slots.indexOf(phase),target];
+      }else target=recipe.action==="baste"?3500:recipe.action==="onion"?3900:recipe.sear;
     }
     tolerance = 230 - (rival?.dimension === "precision" ? 20 * rank : 0) - 15 * tier;
-    if (kind === "pour") tolerance += Number(context.visualPourMs ?? 0);
-    assist = kind === "sear" ? "Watch the crust as it browns" : `Hold window ±${tolerance} ms`;
-  } else if (["scrub", "spill", "tray", "prep", "reset", "dispatch"].includes(kind)) {
+    if (kind === "pour") tolerance += (mix?drinks[variant]!.toleranceMs-230:0)+Number(context.visualPourMs ?? 0);
+    assist = kind === "sear" ? recipe?.action==="baste"?"Spoon butter over the steak three times.":
+      recipe?.action==="onion"?"Stir the onions through half a turn.":"Drag sideways to 90° for crossed grill marks" : `${mix?"Bar · ":""}Hold window ±${tolerance} ms`;
+  } else if (kind==="rack" || kind==="trash") {
+    // The response is indexed by the item's original position, independent
+    // of drag order. Repeated categories prevent elimination by the last bin.
+    const other=(target+1+hash[9+phase]!%2)%3;
+    sequence=[target,other,hash[13+phase]!%3];
+    assist=kind==="rack"?"Load all three pieces. Multiple dishes can share a rack.":"Sort all three items. A bin can take more than one.";
+  } else if (kind==="maintenance") {
+    assist="Match the part, then turn its pointer into the green zone.";
+  } else if (["prep", "reset", "dispatch"].includes(kind)) {
     const order = [0, 1, 2, 3, 4];
     for (let i = 4; i > 0; i--) {
       const j = hash[8 + i]! % (i + 1);
       [order[i], order[j]] = [order[j]!, order[i]!];
     }
-    const length = kind === "scrub" || kind === "spill" || kind === "reset" ? 4 + (hash[13]! + phase) % 2 : 3;
+    const length = kind === "reset" ? 4 + (hash[13]! + phase) % 2 : 3;
     sequence = order.slice(phase).concat(order.slice(0, phase)).slice(0, length);
-    if (recipe && kind==="prep") sequence=recipe.garnish.slice();
-    // Each pick names a physical item. The tray always starts with the
-    // heaviest cut and ends with the glass, even when the counter rotates.
-    if (recipe && kind==="tray") {
-      sequence=[recipe.mainIndex,3,4].map(index=>(index+phase+seed)%5);
+    if (kind==="prep") {
+      const cuts=recipe?.garnish.slice()??sequence;
+      sequence=cutGuides(cuts,hash,phase);
+      const chance=Number(context.visualSafety??0);
+      assist=titles[task.owner_role_id]+(timeLimitMs?` · ${timeLimitMs/1000}s per step`:"")
+        +" · Cut each line in order. "+cuts.map(i=>ingredients[i]).join(" · ")
+        +(chance?` · ${chance}% chance to halve a miss`:"");
+      return {kind,seed,variant,target:sequence[0]!,sequence,ingredients:cuts,tolerance:18,timeLimitMs,assist,...(recipe?{recipe}:{})};
     }
     target = sequence[0]!;
-    if (kind === "scrub" || kind === "spill") {
-      tolerance = 5600 + Number(context.visualScrubMs ?? 0);
-      assist = `Scrub within ${(tolerance / 1000).toFixed(2)} s`;
-    }
   }
   const chance = Number(context.visualSafety ?? 0);
   const timer = timeLimitMs ? ` · ${timeLimitMs / 1000}s per step` : "";
   assist = titles[task.owner_role_id] + timer + " · " + assist + (chance ? ` · ${chance}% chance to halve a miss` : "");
   const senses = kind === "sear" ? {senseRank:Number(context.visualSenseRank ?? 0), senseRoll:hash.readUInt32LE(16+4*phase) % 100} : {};
-  return { kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist, ...senses, ...(recipe ? {recipe} : {}) };
+  return { kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist, ...senses, ...(recipe ? {recipe} : {}), ...(mix ? {mix} : {}) };
 }
 
-export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number, resist: number) {
+export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number, resist: number, livePan=false) {
   const { kind, target, tolerance, sequence } = challenge;
+  if (isCleaning(kind)) return judgeCleaning(challenge, inputs, elapsed);
+  if (kind==="prep") return judgeSlicing(challenge, inputs, elapsed, resist);
+  if (kind==="inspect" || kind==="tray") return judgeAssembly(challenge,inputs,elapsed,resist);
   const hold = kind === "pour" || kind === "sear";
-  const length = sequence.length || 1;
-  const limit = hold ? 5000 : sequence.length ? 4 : 2;
+  const withTurn=kind==="sear" && Array.isArray(inputs) && inputs.length===2;
+  const length = withTurn ? 2 : sequence.length || 1;
+  const sorting=kind==="rack" || kind==="trash";
+  const limit = hold ? 5000 : sequence.length && !sorting ? 4 : kind==="order" && challenge.recipe?.options ? challenge.recipe.options.length-1:2;
   if (!Array.isArray(inputs) || inputs.length !== length ||
       [...inputs].some(value => !Number.isInteger(value) || value < 0 || value > limit)) {
     throw new ApiError(400, `Send ${length} whole input value(s) from 0 to ${limit}.`);
   }
   let penalty = 0;
   let outcome = "Correct";
-  if (hold && inputs[0] > elapsed + 250) throw new ApiError(400, "Hold duration exceeds elapsed time.");
+  const part=challenge.mix?.parts[challenge.recipe!.phase];
+  const duration=inputs[part?1:0];
+  if(withTurn && challenge.recipe?.action==="baste" && inputs[1]>4)throw new ApiError(400,"Use zero to four butter strokes.");
+  if(withTurn && inputs[1]>180)throw new ApiError(400,"Rotate the cut between 0 and 180 degrees.");
+  if(part && inputs[0]>=challenge.mix!.slots.length)throw new ApiError(400,"Choose a bottle on this rack.");
+  // Live heat is computed on the host. A short rivalry deadline can increase
+  // the heat faster than one unit per ms. Only reported holds need this cap.
+  if ((kind==="pour" || (kind==="sear" && !livePan)) && duration > elapsed + 250)
+    throw new ApiError(400, "Hold duration exceeds elapsed time.");
   if (challenge.timeLimitMs > 0 && elapsed > challenge.timeLimitMs) {
     penalty = 40;
     outcome = "Time expired";
+  } else if (part && inputs[0]!==sequence[0]){
+    penalty=45;
+    outcome=`Wrong bottle · Needed ${part.ml} ml of ${part.label}`;
   } else if (hold) {
-    const gap = Math.abs(inputs[0] - target);
+    const gap = Math.abs(duration - target);
     if (gap > tolerance) {
       penalty = Math.min(58, 22 + Math.floor((gap - tolerance) / 16));
-      outcome = kind === "sear" ? (inputs[0] < target ? "Too pale" : "Overdone") : `${gap} ms ${inputs[0] < target ? "early" : "late"}`;
-    } else outcome = "On target";
+      outcome = kind === "sear" ? (duration < target ? "Too pale" : "Overdone")
+        : part ? `${part.label} · ${Math.round(gap/part.msPerMl)} ml ${duration<target?"short":"over"}`
+        : `${gap} ms ${duration < target ? "early" : "late"}`;
+    } else outcome = part ? `${part.label} · On target` : "On target";
   } else if (sequence.length) {
     const errors = sequence.filter((index, i) => inputs[i] !== index).length;
     if (errors) {
       penalty = 24 + Math.round(30 * errors / length);
-      outcome = `${length - errors} of ${length} in order`;
-      if(challenge.recipe && (kind==="prep" || kind==="tray")) {
-        const missed=sequence.findIndex((index,i)=>inputs[i]!==index);
-        const wanted=kind==="prep" ? ingredients[sequence[missed]!] :
-          [challenge.recipe.cut,challenge.recipe.side,challenge.recipe.drink][missed];
-        outcome=`Pick ${missed+1} needed ${wanted}`;
-      }
-    } else if ((kind === "scrub" || kind === "spill") && elapsed > tolerance) {
-      return { success: true, modifier: -10, softened: false, outcome: "Clean, but slow" };
-    } else outcome = "Perfect order";
+      outcome = `${length - errors} of ${length} ${sorting?"sorted correctly":"in order"}`;
+    } else outcome = sorting?"All sorted":"Perfect order";
   } else if (inputs[0] !== target) {
     penalty = 40;
-    outcome = "Wrong choice";
+    outcome = kind==="maintenance"?"Wrong replacement part":"Wrong choice";
     const recipe=challenge.recipe;
-    if(recipe && kind==="order")outcome="Guest wanted "+[recipe.name,recipe.side,recipe.drink][recipe.phase];
-    if(recipe && kind==="inspect")outcome=`Check plate ${target+1} for the substitution`;
+    if(recipe && kind==="order")outcome="Guest wanted "+recipe.options?.[target];
+  }
+  if(kind==="sear" && !penalty){
+    const angle=withTurn?inputs[1]:0;
+    if(challenge.recipe?.action==="baste"){
+      const loss=Math.round(14*Math.abs(angle-3)/3);
+      return {success:true,modifier:8-loss,softened:false,outcome:angle===3?"Butter basted · On target":`${angle} of 3 butter strokes`};
+    }
+    if(challenge.recipe?.action==="onion"){
+      const loss=Math.round(14*Math.max(0,164-angle)/164);
+      return {success:true,modifier:8-loss,softened:false,outcome:angle>=164?"Caramelized · On target":`Stirred ${angle}° of 180°`};
+    }
+    const difference=Math.abs(angle-90);
+    // A rushed flip can save the food. Only an accurate quarter turn earns
+    // the presentation bonus, with up to 14 quality lost for missing it.
+    const loss=Math.round(14*Math.max(0,difference-8)/82);
+    return {success:true,modifier:8-loss,softened:false,
+      outcome:difference<=8?"Crosshatched · On target":`On target · ${angle}° of 90°`};
   }
   if (!penalty) return { success: true, modifier: 8, softened: false, outcome };
-  const softened = resist > 0 && randomInt(100) < resist;
-  if (softened) outcome += " · penalty halved";
-  return { success: false, modifier: -(softened ? Math.ceil(penalty / 2) : penalty), softened, outcome };
+  return missedStep(penalty,outcome,resist);
 }

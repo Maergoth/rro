@@ -34,17 +34,23 @@ test("shared district has unique stable addresses and rejects stale purchases at
   live.ensureNpcShifts();
   assert.equal(db.prepare("SELECT COUNT(*) n FROM service_shifts WHERE state='open'").get().n,39);
   const buy=(user,site)=>foundRestaurant(db,reg,user,{name:"Corner Table",regionId,site,finance:true});
-  const first=buy(a,69);
+  const market=regions.find(r=>r.id===regionId).market;
+  const [left,right]=market.cells.filter(c=>c.forSale);
+  const first=buy(a,right.cell);
   const money=()=>db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(b.characterId).cash_cents;
   const start=money();
-  for(const choice of [69,1,-1,70,2.5,"4",null]){
+  for(const choice of [right.cell,1,-1,70,2.5,"4",null]){
     assert.throws(()=>buy(b,choice),e=>e.status===409 && /Site unavailable/.test(e.message));
     assert.equal(money(),start);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM restaurants WHERE owner_character_id=?").get(b.characterId).n,0);
   }
-  const second=buy(b,0);
-  assert.deepEqual(opposition(db,regionId,second.id).nearby.map(n=>n.cell),[1,21,13]);
-  assert.deepEqual(opposition(db,regionId,first.id).nearby.map(n=>n.cell),[58,66,38]);
+  const second=buy(b,left.cell);
+  for(const [house,origin] of [[second,left],[first,right]]){
+    const distance=p=>Math.hypot((p.x-origin.x)*market.widthKm,(p.y-origin.y)*market.heightKm);
+    const nearest=regions.find(r=>r.id===regionId).sites.map(r=>r.location)
+      .sort((a,b)=>distance(a)-distance(b)||a.cell-b.cell).slice(0,3);
+    assert.deepEqual(opposition(db,regionId,house.id).nearby.map(n=>n.cell),nearest.map(p=>p.cell));
+  }
   live.openShift(first.id,a);
   const before=district(db,regionId);
   for(const rival of opposition(db,regionId,first.id).nearby)assert.equal(before.find(h=>h.id===rival.id).serving,1);
@@ -54,7 +60,7 @@ test("shared district has unique stable addresses and rejects stale purchases at
   assert.deepEqual(district(db,regionId),before);
   assert.equal(district(db,regionId).filter(h=>!h.npc).length,2);
   db.prepare("UPDATE restaurants SET status='failed' WHERE id=?").run(first.id);
-  assert.equal(district(db,regionId).some(h=>h.cell===69),false);
+  assert.equal(district(db,regionId).some(h=>h.cell===right.cell),false);
 });
 
 test("only reviewed human work clears a frozen opponent and three different wins lift protection",t=>{
@@ -62,7 +68,7 @@ test("only reviewed human work clears a frozen opponent and three different wins
   const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,10,5);
   t.after(()=>{live.stop();db.close();});
   const owner=create(db,"captain");
-  const {id}=foundRestaurant(db,reg,owner,{name:"Olive Branch",regionId,site:0});
+  const {id}=foundRestaurant(db,reg,owner,{name:"Olive Branch",regionId});
   const plan=()=>opposition(db,regionId,id);
   function finish(quality,review=true,worker=true){
     const target=plan().target;
@@ -72,6 +78,7 @@ test("only reviewed human work clears a frozen opponent and three different wins
     assert.equal(attempt.record.name,target.name);
     assert.equal(attempt.record.quality,target.quality);
     assert.equal(attempt.record.won,null);
+    live.createTask(shift,"owner-purchase-authorization",null,null,{});
     const changes=db.prepare(`UPDATE service_tasks SET state='completed',action_count=3,score_total=?,
       claimed_by_character_id=?,completed_at=? WHERE id IN
       (SELECT id FROM service_tasks WHERE service_shift_id=? ORDER BY rowid LIMIT 3)`)

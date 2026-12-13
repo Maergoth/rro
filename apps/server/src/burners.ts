@@ -11,7 +11,8 @@ export type KitchenStatus = {
 };
 
 export function canHeat(state:string, wear:number) {
-  return (state==="operational" || state==="worn") && wear<100;
+  // Fresh purchases use operational, ordinary shift settlement uses placed.
+  return (state==="operational" || state==="placed" || state==="worn") && wear<100;
 }
 
 // Only installed, functioning sear surfaces supply space. Capacity stats on

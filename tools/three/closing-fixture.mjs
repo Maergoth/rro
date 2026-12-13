@@ -14,6 +14,7 @@ import {createDatabase,transaction} from "../../dist/server/database.js";
 import {createHttpServer} from "../../dist/server/http-server.js";
 import {LiveService} from "../../dist/server/live-service.js";
 import {attachRealtime} from "../../dist/server/realtime.js";
+import {addCovers} from "../../dist/server/cleanup.js";
 import {train} from "../../dist/server/training.js";
 import {buyStartingCar} from "../../dist/server/starting-car.js";
 
@@ -25,7 +26,7 @@ const scratch=mkdtempSync(join(tmpdir(),"rro-closing-"));
 try {
   const {account,sessionToken}=signup(db,reg,{username:"closing_test",displayName:"Riley",email:"closing@example.invalid",password:randomUUID()+"Z9!"});
   const worker=account.characterId;
-  train(db,reg,worker,{starter:true,points:1,strengths:["memory","empathy","coordination","composure","stamina"],
+  train(db,reg,worker,{starter:true,points:1,strengths:["intellect","charisma","dexterity","luck","stamina"],
     skills:["server-timing-1"]});
   buyStartingCar(db,reg,worker,{walk:true});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(worker);
@@ -35,12 +36,22 @@ try {
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
     .run(randomUUID(),worker,house.id,house.region_id,"server",Date.now());
   const shift=live.openShift(house.id,null).id;
+  // A seated party creates no dirty plates. Simulate the workload from 16
+  // delivered covers, enough to fill the bin, spill and report a clog.
+  assert.equal(db.prepare("SELECT dishes FROM shift_cleanup WHERE shift_id=?").get(shift).dishes,0);
+  addCovers(db,shift,16);
+  live.refillCleanup(shift);
+  // Keep the fixture's mess in place while the first client loads its
+  // models. The station worker would otherwise clear it before first paint.
+  const advanceNPC=live.simulateNpc.bind(live);
+  live.simulateNpc=()=>{};
   live.start(false);
   // Use an ordinary list request as a synchronization point so a slow renderer
   // cannot miss the open shift. Only this isolated process advances last call.
   let lastCall=0;
   http.prependListener("request",req=>{
     if(req.url!=="/v1/shifts?fixture=last-call" || lastCall)return;
+    live.simulateNpc=advanceNPC;
     lastCall=Date.now();
     transaction(db,()=>{
       // Leave one small batch. The normal closing tick builds its ticket.

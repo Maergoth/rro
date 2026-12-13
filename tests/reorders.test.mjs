@@ -1,3 +1,4 @@
+import { visualAnswer } from "./visual-inputs.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -10,7 +11,7 @@ import { LiveService } from "../dist/server/live-service.js";
 import { setMenu } from "../dist/server/menu.js";
 
 const registry = loadContent();
-const fullMenu = { mains: ["house", "special", "tasting"], bulk: true };
+const fullMenu = { mains: ["house", "special", "tasting"], drinks:["soda"], bulk: true };
 
 function table(t, menu = fullMenu) {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 3, 16, 16) });
@@ -24,7 +25,7 @@ function table(t, menu = fullMenu) {
   const cook = player("LineCook");
   const guest = player("Diner");
   const regionId = "us-mid-atlantic";
-  const { id } = foundRestaurant(db, registry, server, { name: "Second Helping", regionId, site: 69, finance: true });
+  const { id } = foundRestaurant(db, registry, server, { name: "Second Helping", regionId, finance: true });
   const other = db.prepare("SELECT id FROM restaurants WHERE region_id = ? AND is_npc = 1 LIMIT 1").get(regionId);
   for (const [actor, house, duty] of [[cook, id, "cook"], [guest, other.id, "server"]]) {
     db.prepare(`INSERT INTO employments (id, character_id, restaurant_id, region_id, role_id, hired_at)
@@ -51,15 +52,15 @@ function table(t, menu = fullMenu) {
     if (task.state === "open") claim(who, task.id);
     for (let phase = task.phaseIndex; phase < task.phaseCount; phase++) {
       const { challenge } = live.snapshot(shiftId).tasks.find(row => row.id === task.id);
-      const { target, sequence } = challenge;
+      const { target } = challenge;
       const payload = { taskId: task.id, phase };
       if (challenge.kind === "pour") t.mock.timers.tick(target);
       if (challenge.kind === "sear") {
         const pan = send(who, "kitchen.start", payload);
         t.mock.timers.tick(Math.ceil(target * pan.panScale));
       }
-      const step = challenge.kind === "sear" ? send(who, "kitchen.turn", payload)
-        : send(who, "task.action", { ...payload, inputs: sequence.length ? sequence : [target] });
+      const step = challenge.kind === "sear" ? send(who, "kitchen.turn", {...payload,rotation:visualAnswer(challenge)[1]})
+        : send(who, "task.action", { ...payload, inputs: visualAnswer(challenge) });
       assert.equal(step.success, true);
       assert.equal(step.completed, phase === task.phaseCount - 1);
     }
@@ -76,6 +77,10 @@ function table(t, menu = fullMenu) {
   }
   function serve(quantity) {
     const regular = tasks().map(task => task.id);
+    if(order().reorder.stage==="prep"){
+      assert.deepEqual(tasks("prep").map(task=>task.activityId),["cook-knife-prep"]);
+      finish(tasks("prep")[0],cook);
+    }
     assert.equal(order().reorder.stage, "cook");
     const plates = tasks("cook");
     assert.deepEqual(plates.map(task => task.activityId), Array(quantity).fill("cook-heat-control"));
@@ -204,7 +209,7 @@ test("a high-touch NPC calls after delivery and an NPC partner leaves time to no
   const before = cash();
   db.prepare(`UPDATE parties SET party_kind='npc',guest_character_id=NULL,traits_json='["high-touch"]' WHERE id=?`).run(partyId);
   greet();
-  for (const activity of ["server-beverage-discovery","server-menu-interview","server-seat-order",
+  for (const activity of ["server-beverage-discovery","server-seat-order","cook-knife-prep",
     "cook-heat-control","chef-plate-inspection","server-delivery-seat-match"]) mainStep(activity);
   const [call] = tasks("call");
   assert.equal(call.context.menuId, "house");
@@ -220,13 +225,15 @@ test("a high-touch NPC calls after delivery and an NPC partner leaves time to no
   assert.equal(cash(),before);
 });
 
-test("a main and a reorder sharing a Cook station advance independently", t => {
+test("a diner can add a dish during prep and both orders advance independently on a shared cook station", t => {
   const { greet, mainStep, call, tasks, senseRoll, finish, serve } = table(t);
   greet();
-  for (const activity of ["server-beverage-discovery", "server-menu-interview", "server-seat-order"]) mainStep(activity);
+  for (const activity of ["server-beverage-discovery", "server-seat-order"]) mainStep(activity);
   const { taskId } = call("special");
+  mainStep("cook-knife-prep");
   senseRoll(taskId, 0);
   finish(tasks("call")[0]);
+  finish(tasks("prep")[0]);
   assert.equal(tasks("cook").length, 1);
   mainStep("cook-heat-control");
   const [inspection] = tasks();
@@ -244,6 +251,7 @@ test("kitchen cues follow each observer's training and a sear uses its current w
   const { taskId } = call("special");
   senseRoll(taskId, 0);
   finish(tasks("call")[0]);
+  finish(tasks("prep")[0],cook);
   function compareCues(task, skilled, novice) {
     t.mock.timers.tick(task.dueAt - Date.now() - 3000);
     const snapshot = live.snapshot(shiftId);
@@ -301,7 +309,7 @@ test("a visual cover claim stops the wait clock exactly once, even across handof
 test("a dessert-time reorder blocks payment until the extra delivery and allows just one final review", t => {
   const { db, shiftId, partyId, tasks, order, cash, call, senseRoll, finish, mainStep, greet, serve } = table(t);
   greet();
-  for (const activity of ["server-beverage-discovery", "server-menu-interview", "server-seat-order",
+  for (const activity of ["server-beverage-discovery", "server-seat-order", "cook-knife-prep",
     "cook-heat-control", "chef-plate-inspection", "server-delivery-seat-match", "server-two-bite-check"]) mainStep(activity);
   assert.equal(order().canReorder, true);
   const { taskId } = call("special", 2);
@@ -486,7 +494,7 @@ test("two cooks split one six-burner range while keeping their own sensing rolls
   db.prepare("INSERT INTO action_perks VALUES(?, 'cook-stations-1', 3)").run(cook.characterId);
   const view=(who=cook)=>live.view(live.snapshot(shiftId),who.characterId);
   assert.equal(view().kitchen.capacity,6);
-  const panTask=()=>live.createTask(shiftId,"cook-heat-control",partyId,null,{});
+  const panTask=()=>live.createTask(shiftId,"cook-heat-control",partyId,null,{menuId:"special"});
   const pans=[];
   for (let i=1;i<=4;i++) {
     const taskId=panTask(), payload={taskId,phase:0};
@@ -566,13 +574,14 @@ test("a forgotten paid plate loses the sale and hurts sentiment once even after 
   const receipt=call("tasting");
   senseRoll(receipt.taskId,0);
   finish(tasks("call")[0]);
+  finish(tasks("prep")[0],cook);
   const taskId=tasks("cook")[0].id;
   claim(cook,taskId);
   for (const phase of [0,1]) {
     const {challenge}=tasks("cook")[0];
     const {panScale}=send(cook,"kitchen.start",{taskId,phase});
     t.mock.timers.tick(Math.ceil(challenge.target*panScale));
-    assert.ok(send(cook,"kitchen.turn",{taskId,phase}).success);
+    assert.ok(send(cook,"kitchen.turn",{taskId,phase,rotation:visualAnswer(challenge)[1]}).success);
   }
   const assets=()=>db.prepare("SELECT xp,cash_cents FROM characters WHERE id=?").get(cook.characterId);
   const before=assets();

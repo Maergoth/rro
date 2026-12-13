@@ -1,18 +1,21 @@
-import {equipmentUpkeep,itemMonthlyCents} from "../../apps/server/src/ratings.ts";
-import {compileWorkItems} from "../../apps/server/src/work-gear.ts";
+import {itemMonthlyCents} from "../../apps/server/src/ratings.ts";
+import {compileWorkItems,personalRoleSlots} from "../../apps/server/src/work-gear.ts";
+import {gearStats} from "../../apps/server/src/gear-stats.ts";
 // Offline dressing-room stock is a projection of the same content as bootstrap.
 import fs from "node:fs";
 import assert from "node:assert/strict";
 
 const pack = id => JSON.parse(fs.readFileSync("packages/game-data/core/"+id+".json","utf8"));
-const {items:stock,roleSlots,shiftRewards} = pack("role-equipment");
+const {items:stock,roleSlots:allSlots,shiftRewards} = pack("role-equipment");
+const roles=new Map(pack("roles").map(role=>[role.id,role]));
 const catalog=compileWorkItems(stock,shiftRewards);
-const items=catalog.filter(item=>!item.lootOnly);
+const items=catalog.filter(item=>!item.restaurantOnly && !item.lootOnly);
+const roleSlots=personalRoleSlots(allSlots,items);
 const {startingCashCents} = pack("world-rules").player;
 const models = JSON.parse(fs.readFileSync("artwork/3d/models/catalog.json","utf8")).models;
-assert.equal(items.length,45);
+assert.equal(items.length,6);
 for (const item of catalog) {
-  item.upkeepCents=equipmentUpkeep(item);
+  item.roleStats=gearStats(item,roles);
   item.monthlyCents=itemMonthlyCents(item.priceCents);
   const m = models.find(m => m.id===item.artId && m.key.startsWith("I"));
   assert.ok(m && (item.kind!=="equipment" || m.mounts.length),item.id);

@@ -49,7 +49,7 @@ func setup(host) -> void:
 	add_child(sky)
 	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	UI.text(self, Rect2(63, 21, 940, 74), "Choose your commute", 51, INK, 760, HORIZONTAL_ALIGNMENT_LEFT, true)
-	UI.text(self, Rect2(65, 91, 1460, 39), "Newer cars cost less to maintain. Each point of Form or Function adds 1% personal XP in the first hour of a shift.", 21, INK, 660)
+	UI.text(self, Rect2(65, 91, 1460, 39), "Older cars cost more to maintain. Form and Function each add 1% XP per point for your first hour on shift.", 21, INK, 660)
 	var leave := UI.button(self,Rect2(1024,33,184,50),"     Back to title",func():
 		if not busy:game.character_draft.leave_setup()
 	,18)
@@ -107,10 +107,11 @@ func card(index: int, stock: Array) -> void:
 	rating(b, 62, "Form", int(car.form), Color("d68c2c"))
 	rating(b, 100, "Function", int(car["function"]), SEA)
 	UI.block(b, Rect2(241, 144, 210, 2), ICE)
-	cost(b, 150, "Monthly", int(car.monthlyCents))
-	cost(b, 184, "Per delivery", int(car.deliveryCents))
+	cost(b, 150, "Upkeep / mo", int(car.monthlyCents))
+	cost(b, 184, "First year", price+12*int(car.monthlyCents))
+	b.tooltip_text="First year includes the purchase price and twelve months of upkeep."
 	var difference:=wallet-price
-	UI.text(b, Rect2(235, 222, 221, 36), "List "+money(int(car.listCents)) if affordable else "Need "+money(-difference)+" more", 17, MUTED if affordable else Color("a84a31"), 680, RIGHT)
+	UI.text(b, Rect2(235, 222, 221, 36), money(difference)+" left" if affordable else "Need "+money(-difference)+" more", 17, MUTED if affordable else Color("a84a31"), 680, RIGHT)
 
 func rating(b: Button, y: float, label: String, value: int, tint: Color) -> void:
 	UI.text(b, Rect2(238, y, 82, 34), label, 17, INK, 700)
@@ -178,7 +179,7 @@ func select(index: int) -> void:
 	buy.text = "Over budget" if buy.disabled else "Choose " + money(int(car.priceCents)) + "   ·   Next"
 	buy.mouse_default_cursor_shape = Control.CURSOR_ARROW if buy.disabled else Control.CURSOR_POINTING_HAND
 	balance.text = money(left) + " left for gear" if left >= 0 else "Short by " + money(-left)
-	notice.text = "Walking keeps your cash. No car upkeep, deliveries or vehicle XP bonus."
+	notice.text = "First year includes the price of the car and 12 months of upkeep."
 
 func on_foot() -> void:
 	if busy:return

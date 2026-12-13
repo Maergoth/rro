@@ -23,7 +23,9 @@ test("an owner can found, tile, wall, furnish, rotate, sell, and expand a modula
     const placed = placeObject(db, registry, auth.account, founded.id, { definitionId: "table-two", x: 12, y: 2, rotation: 0 });
     assert.ok(placed.id.startsWith("object_"));
     assert.equal(placed.layout.furnitureEffects.inventory.placedCount, layout.furnitureEffects.inventory.placedCount + 1);
-    const moved = moveObject(db, registry, auth.account, founded.id, placed.id, { x: 13, y: 3, rotation: 90 });
+    assert.throws(()=>moveObject(db, registry, auth.account, founded.id, placed.id, { x: 13, y: 3, rotation: 90 }),/cross a wall/);
+    for(const x of [12,14])assert.throws(()=>moveObject(db,registry,auth.account,founded.id,placed.id,{x,y:7}),/door clear/);
+    const moved = moveObject(db, registry, auth.account, founded.id, placed.id, { x: 11, y: 3, rotation: 90 });
     assert.equal(moved.id, placed.id);
     const sold = sellObject(db, registry, auth.account, founded.id, placed.id);
     assert.ok(sold.refundCents > 0);
@@ -182,7 +184,7 @@ test("a tabletop fitting follows its parent and applies its ratings and upkeep o
   assert(effect.serviceModifiers.frontOfHouse>base.serviceModifiers.frontOfHouse);
   assert.throws(()=>fit("table-candle-00"),/existing centerpiece/);
   for(const rotation of [90,180,270,0]){
-    const result=moveObject(db,reg,account,id,table.id,{x:10,y:4,rotation});
+    const result=moveObject(db,reg,account,id,table.id,{x:6,y:4,rotation});
     const obj=result.layout.objects.find(o=>o.id===table.id);
     assert.equal(obj.rotation,rotation);
     assert.deepEqual(obj.tabletop,{height:.749,sku});

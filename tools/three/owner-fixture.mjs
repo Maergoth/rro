@@ -17,8 +17,10 @@ http.listen(0,"127.0.0.1");
 await once(http,"listening");
 try {
   const {account,sessionToken}=signup(db,reg,{username:"testowner",displayName:"River",email:"river@example.invalid",password:randomUUID()});
-  train(db,reg,account.characterId,{starter:true,points:1,strengths:["memory","empathy","coordination","composure","stamina"],
-    skills:["server-timing-1"]},"test61"); // Sample a lot containing the Riviera used by this garage test.
+  // An established character can afford the premium roadster used by this scene.
+  db.prepare("UPDATE characters SET cash_cents=2750000 WHERE id=?").run(account.characterId);
+  train(db,reg,account.characterId,{starter:true,points:1,strengths:["intellect","charisma","dexterity","luck","stamina"],
+    skills:["server-timing-1"]},"test01"); // Sample a lot containing the Riviera used by this garage test.
   buyStartingCar(db,reg,account.characterId,{sku:"riviera-open-speedster-00"});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(account.characterId);
   db.prepare("UPDATE restaurants SET owner_character_id=?,treasury_cents=2000000 WHERE id=(SELECT id FROM restaurants LIMIT 1)").run(account.characterId);

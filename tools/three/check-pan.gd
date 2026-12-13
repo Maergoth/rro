@@ -69,6 +69,14 @@ func start_pan(id: String):
 	if round_view.release.text!="Step away" or round_view.release.disabled:
 		fail("Cannot leave a working burner")
 		return null
+	for i in 9:
+		var turn:=InputEventKey.new()
+		turn.keycode=KEY_RIGHT
+		turn.pressed=true
+		view._input(turn)
+	if view.turn_degrees!=90.:
+		fail("The grill failed to register a quarter turn")
+		return null
 	return round_view
 
 func step_away(id: String,round_view) -> void:
@@ -220,6 +228,10 @@ func run() -> void:
 		return
 	view.buttons[0].pressed.emit()
 	while round_view.phase!=1 or round_view.waiting:await process_frame
+	if round_view.workspace.technique!="baste":
+		fail("The steak should advance from searing to butter basting")
+		return
+	await capture("career-pan-baste.png")
 	round_view.release.pressed.emit()
 	while task(timed_id).state!="open":await process_frame
 

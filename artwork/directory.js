@@ -153,7 +153,7 @@ function display(){
   let caption="",content="";
   if(model){
     const c=characters[person],base=c.uniforms[palette].views[angle];
-    const gear=r.wear?c.gear.find(v=>v.id===r.id).views[angle]:null;
+    const gear=r.wear?c.gear.find(v=>v.id===(r.artId??r.id)).views[angle]:null;
     const layers=[base,gear].filter(Boolean);
     const left=Math.max(...layers.map(v=>v[1])),right=Math.max(...layers.map(v=>v[3]-v[1])),up=Math.max(...layers.map(v=>v[2])),down=Math.max(...layers.map(v=>v[4]-v[2]));
     const w=left+right,h=up+down;

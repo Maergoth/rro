@@ -31,7 +31,7 @@ These are examples of full-service workflows. The sources describe operations. T
 
 ### 2. Show the cost of dirty dishes while the kitchen can still respond
 
-**Career.** Arrivals and preparation create work throughout service. Affected Cook and Chef tickets show the [current kitchen deduction](../../apps/server/src/cleanup.ts). **Wash the dishes** and **Sort the rack** clear dishes. **Sort the trash**, **Mop a spill** and **Fix the washer** address their own queues.
+**Career.** Arrivals and preparation create work throughout service. Affected Cook and Chef tickets show the [current kitchen deduction](../../apps/server/src/cleanup.ts). **Wash the dishes** and **Sort the rack** clear dishes. On plates and spills, drag the sponge over every spot in any order. There is no timeout. A faster wash can clear more dishes, reducing kitchen pressure and [overtime](../ACTIVITIES.md#cleanup-and-operating-costs). **Sort the trash**, **Mop a spill** and **Fix the washer** address their own queues.
 
 **Build.** Offer a single reason beside the corresponding **Dishwasher** job, such as “Wash dishes · Helps grill and pass.” When the deduction changes, show the result on the completed ticket, for example “Kitchen penalty cleared.”
 
@@ -47,7 +47,7 @@ These are examples of full-service workflows. The sources describe operations. T
 
 ### 4. Play exceptions at opening and make the closing bill legible
 
-**Career.** **Business** plays **Check the delivery** and **Plan an upgrade** for a score. Only the owner authorizes real purchases. At last call, the crew sees outstanding cleanup and the cost per minute. Workers can finish a batch or clock out. The exit summary shows the cost. Relief handles leftover work after everyone leaves.
+**Career.** The worker on **Owner** duty plays **Check the delivery** and **Plan an upgrade** for a score. Only the titleholder authorizes real purchases. At last call, the crew sees outstanding cleanup and the cost per minute. Workers can finish a batch or clock out. The exit summary shows the cost. Relief handles leftover work after everyone leaves.
 
 **Build.** Surface a delivery mismatch only when a supplier order needs attention. Point **Cook** or **Chef** to **Prep the order** when a prep job is waiting. Routine checks resolve in the background. Put the largest avoidable delay on the receipt as a hint for the next opening.
 

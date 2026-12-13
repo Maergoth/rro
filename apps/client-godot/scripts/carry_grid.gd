@@ -186,6 +186,29 @@ class Glyph:
 		var ratio := minf(rect.size.x, rect.size.y) / 32.0
 		c.draw_set_transform(rect.get_center() - Vector2(16, 16) * ratio, 0, Vector2.ONE * ratio)
 		match item:
+			"cologne":
+				c.draw_style_box(UI.box(Color.TRANSPARENT,tone,4,2),Rect2(6,11,20,17))
+				stroke(c,[12,11,12,6,20,6,20,11],tone)
+				stroke(c,[16,6,16,3,24,3],tone)
+				c.draw_circle(Vector2(16,20),4,tone,false,1.8,true)
+			"socks","compression-socks":
+				stroke(c,[13,4,25,4,25,20,12,29,6,28,4,23,13,17,13,4],tone)
+				stroke(c,[13,9,25,9],tone)
+				if item=="compression-socks":stroke(c,[13,13,25,13],tone)
+			"charm":
+				c.draw_circle(Vector2(15,16),11,tone,false,1.8,true)
+				for j in 4:c.draw_circle(Vector2(22,23)+Vector2.from_angle(j*PI/2)*3,2.5,tone)
+			"hand-cream":
+				stroke(c,[6,4,26,4,21,23,11,23,6,4],tone)
+				stroke(c,[12,23,12,28,20,28,20,23],tone)
+				stroke(c,[12,13,20,13],tone)
+				stroke(c,[16,9,16,17],tone)
+			"puzzle-book":
+				c.draw_style_box(UI.box(Color.TRANSPARENT,tone,3,2),Rect2(5,4,22,24))
+				for i in [9,14,19,24]:
+					stroke(c,[i,8,i,23],tone,1.1)
+					stroke(c,[9,i-1,24,i-1],tone,1.1)
+				c.draw_rect(Rect2(14,13,5,5),tone)
 			"earring-single", "earring-pair":
 				for x in ([16] if item == "earring-single" else [9, 23]):
 					c.draw_circle(Vector2(x, 6), 2.6, tone, false, 1.7, true)

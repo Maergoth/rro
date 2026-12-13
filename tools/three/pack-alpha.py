@@ -99,20 +99,29 @@ Back to title leaves setup. Confirm to discard unfinished edits or cancel to sta
 Sound has separate levels for music and effects. F8 toggles game audio.
 Play opens Your characters on a returning account. Discord is unavailable.
 Follow each appearance step. Lock favorites before Randomize, or undo a change.
-Review your look, choose a role and try the scoring example. Pick a preset.
-Every stat starts at 5. Presets suggest +3 and +2 for two primary stats.
-On Stats, move your five points freely. A single stat can reach 10.
-On Skills, keep the suggested passive or move your one point by picking
-another row. Other roles offers four choices per duty.
-Pick one of six cars or Walk for free.
-Newer cars cost less to maintain. Each point of Form or Function adds 1%
+Choose your look and a role. Compare three playstyles, then pick a path.
+Dotted green outlines suggest two stats and one skill. Hover or focus a stat
+to see how it helps across roles. Every role uses Stamina, Intellect,
+Dexterity, Charisma and Luck. All points start unspent.
+On Stats, use + and - to spend five points. Each stat starts at 5 and can
+reach 10. Reset on Stats refunds only stat points.
+On Skills, pick a benefit to spend your skill point. Another pick moves it.
+Reset on Skills gives that point back and keeps the stats you chose.
+Learning a perk makes the linked stat more valuable on matching jobs.
+Luck can halve the penalty for a mistake in practice or on shift.
+A different path clears both allocations. The same path keeps your choices.
+Owner training lets you cover the duty. Only the titleholder can borrow or build.
+Pick one of six cars or Walk for free. Budget for monthly upkeep.
+Older cars have higher fixed monthly rates. Your car changes route
+access and travel time. The driver gets 70% of the quote in any eligible car.
+Each point of Form or Function adds 1%
 personal XP during the first hour of a shift. Gear and clothes are optional.
 Choose Create character on Starting gear to save and pay for the entire draft.
 All characters spend from one account wallet, initially $10,000. Each has
 their own skills, equipment, cars and job. Leaving setup discards its changes.
 Create or join a crew, or continue solo. Pick a home on the globe.
 Gray countries are unavailable. Drag to rotate,
-scroll to zoom, right-click to recenter. District map shows rivals and free sites.
+scroll to zoom, right-click to recenter. District map shows weekly listings.
 
 Click your name for your look. Click a building to see staff and guest demand.
 To try ownership quickly, choose a furnished property, confirm the terms and buy.
@@ -125,13 +134,23 @@ Choose Floors to drag a rectangle or Walls to draw along the grid.
 Focus restaurant zooms in. Middle-drag pans. Q and E rotate. Home resets.
 Group up holds a ready seat for ten minutes. Only the owner signs for the loan.
 You can cover any duty. Five table drink tickets earn 100 Drinks XP.
-Steady Pour gives 40 ms more tolerance per rank. Deep Scrub adds 0.4 seconds.
-Try Skills > a role > Practice for a sample without XP or pay.
+Steady Pour lets you release a little early or late. Deep Scrub makes each
+sponge pass wider. Drag over all the spots on plates or spills in any order.
+There is no timeout. A quick wash can clear more dishes in one load.
+Clock in and open Closet to borrow one shared tool. It returns on clock-out.
+Check the city's local time before you clock in. From 17:00 to 20:00, the
+dinner rush draws guests twice as often. NPCs wait 15% less. Serving them
+earns +10% personal table pay and +5% base sales. Outside dinner, focused
+service adds 2 to correct on-time table steps. Reviews matter 1.5x as much.
+Each party keeps its arrival terms. Monthly bills use the New York calendar.
+Click a spill or a pile of dishes to preview the job. Check the host stand for
+guest complaints. Sort racks and waste by dragging each item to its slot.
 Each 100 XP earned in a skill gives one point for that skill alone.
 Spend it to raise a starter passive or learn a linked perk, up to rank 3.
-Training at your workplace lets you rehearse a meal and a drink before work.
-Try order, prep, grill, inspection, pour or tray. No costs, XP or pay.
+During service, open Training for station or menu drills. Each costs the
+restaurant $1 plus supplies. Service continues. No practice wages or XP.
 Hours are whole hours of real time. Click or Tab to preview a ticket.
+Choose Cover to see other roles' open work. My role only hides it again.
 Only Start activity or Start cover takes it. Activate perks before step one.
 Act as soon as the next step appears. A short bar shows pending actions.
 Inputs travel together once per second. The first valid click wins a contest.
@@ -150,13 +169,20 @@ replaces them. Spares add upkeep without stacking benefits. Off the clock,
 use Shop for green and blue gear or World shop for today's limited item.
 The owner can Edit menu in Group up. Either owner or Chef can change it
 during service. Only new tables use changes. A double needs both Cook
-tickets before inspection. Priced extras require 70+, no misses and on-time
-service. Order more calls a server. A visitor may order again after each
+tickets before plating. Priced extras require 70+, no misses and on-time
+service. The menu forecasts the budget range and average check for a single
+guest. Compare Value ($2 off and more draw), Standard or Premium (+$3).
+Higher ratings attract bigger spenders. Groups that can't afford a main
+and a drink can try another restaurant. Ingredient costs come out automatically.
+Soda takes one pour. The Sunset cocktail needs three precise measures.
+Flip a burger, baste a steak or stir onions for the two-course steak duo.
+Order more calls a server. A visitor may order again after each
 delivery until the check. Anyone who notices the call can cover it.
 Click a table or Kitchen to walk over, or use WASD and press F nearby.
 An in-person check can answer a call you missed. It leaves the ticket open.
-Choose Start pan. Tap the food, press F or right-click to check the crust.
-Turn now scores the sear. Step away or Esc keeps food cooking at the same heat.
+Choose Start grilling. Drag sideways to 90 degrees for crossed marks. Check with F.
+Flip now scores the sear. Tap another cut to switch. Esc keeps food cooking.
+Use My scores to check your plates or tables. Service and food influence tips.
 The whole crew shares the installed burners. If a six-burner range is full,
 someone must finish a pan before a seventh can start. Visit Kitchen to inspect
 and turn individual pans. Burnt or abandoned pans cost the step.

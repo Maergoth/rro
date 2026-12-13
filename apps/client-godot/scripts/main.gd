@@ -23,6 +23,7 @@ var title_screen
 var video_panel
 
 var latest_snapshot: Dictionary = {}
+var staff_hub
 var current_floor: RestaurantFloor
 var current_task_panel: TaskPanel
 var activity_window
@@ -239,6 +240,7 @@ func clear_screen() -> void:
 	current_editor=null
 	car_picker=null
 	status_label = null
+	staff_hub = null
 	current_floor = null
 	current_task_panel = null
 	activity_window=null
@@ -395,6 +397,11 @@ func navigate_back() -> void:
 		show_home()
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if is_instance_valid(staff_hub):
+		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+			staff_hub.go_back()
+			get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(video_panel):return
 	if is_instance_valid(title_screen) or is_instance_valid(car_picker):return
 	if is_instance_valid(menu_window):
@@ -568,11 +575,40 @@ func begin_activity(ticket: Dictionary) -> void:
 
 
 
+func open_staff(training: bool) -> void:
+	if presence_kind!="employee" or current_shift_id=="" or is_instance_valid(staff_hub) or is_instance_valid(activity_window):return
+	send_movement(Vector2.ZERO)
+	current_floor.set_process(false)
+	staff_hub=preload("res://scripts/shift_hub.gd").new()
+	add_child(staff_hub)
+	staff_hub.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	staff_hub.start_hub(self,training)
+
+var local_service: Label
+const ServiceClock=preload("res://scripts/regional_clock.gd")
+
+func refresh_service_clock() -> void:
+	if not is_instance_valid(local_service):return
+	var shift: Dictionary=latest_snapshot.get("shift",{})
+	var service: Dictionary=shift.get("service",{})
+	local_service.visible=not service.is_empty() and shift.get("state")!="closing"
+	if not local_service.visible:return
+	local_service.text=ServiceClock.headline(service)+"   ·   "+("Focus at 20:00" if service.rush else "Rush at 17:00")+"       "
+	local_service.tooltip_text=ServiceClock.details(service)
+	local_service.add_theme_color_override("font_color",Color("ffcc79") if service.rush else Color("a4e7d7"))
+
 func show_shift() -> void:
 	sound.music("service")
 	sound.play_effect("door")
 	var title := str(latest_snapshot.get("restaurant", {}).get("name", "Live restaurant"))
 	var root := make_shell(title)
+	local_service=Label.new()
+	local_service.name="RegionalClock"
+	local_service.mouse_filter=Control.MOUSE_FILTER_STOP
+	var top: Container=wallet_label.get_parent()
+	top.add_child(local_service)
+	top.move_child(local_service,wallet_label.get_index())
+	refresh_service_clock()
 	var action_bar:=preload("res://scripts/action_bar.gd").new()
 	add_child(action_bar)
 	action_bar.setup(realtime)
@@ -584,7 +620,14 @@ func show_shift() -> void:
 		menu.text="Edit menu"
 		menu.pressed.connect(open_menu.bind(current_restaurant_id))
 		strip.add_child(menu)
-	if presence_kind=="employee":strip.add_child(crew_button(current_restaurant_id))
+	if presence_kind=="employee":
+		for label in ["Closet","Training"]:
+			var staff_button:=Button.new()
+			staff_button.text=label
+			staff_button.name=label
+			staff_button.pressed.connect(open_staff.bind(label=="Training"))
+			strip.add_child(staff_button)
+		strip.add_child(crew_button(current_restaurant_id))
 	var leave := Button.new(); leave.text = "Clock out" if presence_kind=="employee" else "Leave"; leave.pressed.connect(request_leave_shift); strip.add_child(leave)
 	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(split)
 	current_floor = RestaurantFloor.new()
@@ -608,6 +651,11 @@ func show_shift() -> void:
 		current_task_panel = TaskPanel.new()
 		current_task_panel.visual=true
 		current_task_panel.activity_started.connect(begin_activity)
+		current_floor.event_selected.connect(func(ticket: String):
+			for task in current_task_panel.all_tasks:
+				if task.id==ticket and (not task.claimedByCharacterId or task.claimedByCharacterId==bootstrap.character.id):
+					current_task_panel.preview_from_floor(task)
+					return)
 		current_task_panel.care_requested.connect(show_guest_care)
 		for ability in bootstrap.character.training.roles:current_task_panel.cover_costs[ability.id]=ability.cover
 		current_task_panel.uses=shift_uses
@@ -662,6 +710,7 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	sound.warnings(snapshot,bootstrap.character.id)
 	if is_instance_valid(shift_label):
 		shift_label.text=duty_clock()
+		refresh_service_clock()
 		var progress=snapshot.get("rewardProgress")
 		if presence_kind=="employee" and progress:
 			var source: String="%d tables   ·   Each dollar in tips adds 1 point, up to 100."%progress.tables if progress.basis=="tips" else "Your loot score comes from the quality of your work."
@@ -673,7 +722,7 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 			shift_label.add_theme_color_override("font_color",Color("f6c572"))
 			shift_label.tooltip_text="Still on duty\n"+"\n".join(people)+"\n$2/min for the restaurant plus $1/min per worker.\nRelief finishes any remaining cleanup after the last exit."
 	if is_instance_valid(current_floor):
-		current_floor.visits_blocked=is_instance_valid(activity_window) or is_instance_valid(menu_window) or is_instance_valid(care_window)
+		current_floor.visits_blocked=is_instance_valid(staff_hub) or is_instance_valid(activity_window) or is_instance_valid(menu_window) or is_instance_valid(care_window)
 		current_floor.set_snapshot(snapshot)
 		if is_instance_valid(visit_note):visit_note.update_state(snapshot)
 	if is_instance_valid(current_task_panel): current_task_panel.set_state(snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
@@ -713,7 +762,7 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 				progress="    ·    +%d %s XP    ·    %d / 100 XP"%[g.amount,node.label,int(g.xp)%100]
 				if g.rankUp:progress+="    ·    +1 skill point"
 		if result.get("carBonus"):progress+="    ·    Car +%d character XP"%result.carBonus
-		show_status("%s  %d/100   ·   %s"%[grade,score,result.get("outcome","resolved")]+progress)
+		show_status(preload("res://scripts/work_scores.gd").receipt(result)+progress)
 		log_debug("[TASK] Score %d (%s) — %s" % [score, grade, result.get("outcome", "")])
 	elif result.has("message"): show_status(str(result.message))
 	elif result.has("error"): show_status(str(result.get("error", {}).get("message", "Error")))

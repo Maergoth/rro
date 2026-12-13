@@ -82,15 +82,21 @@ func test_market(game: Demo) -> void:
 	if ui.buy.disabled:fail("Unable to purchase");return
 	ui.site_button.pressed.emit()
 	await process_frame
-	var dialog=ui.get_child(-1)
+	var dialog=ui.picker
 	var locations=dialog.get_child(0)
 	if not dialog.visible or not locations.buying:fail("Location picker unavailable");return
-	locations.tiles[69].pressed.emit()
+	var target:=-1
+	for point in locations.town.cells.values():
+		if point.forSale and int(point.cell)!=ui.site_index and locations.tiles.has(int(point.cell)):
+			target=int(point.cell)
+			break
+	if target<0:fail("No alternate listed address");return
+	locations.tiles[target].pressed.emit()
 	await process_frame
-	if locations.chosen!=69 or locations.opponents.size()!=3:fail("No address preview");return
+	if locations.chosen!=target or locations.opponents.size()!=3 or locations.owner_choice.disabled:fail("No address preview");return
 	locations.owner_choice.pressed.emit()
 	await process_frame
-	if ui.site_index!=69 or not ui.buy.disabled:fail("Address must reset consent");return
+	if ui.site_index!=target or not ui.buy.disabled:fail("Address must reset consent");return
 	ui.consent.button_pressed=true
 	var borrowed:int=ui.current.priceCents-ceili(ui.current.priceCents/5.)
 	var count:int=ui.current.obstacles.size()
@@ -229,7 +235,7 @@ func test_design(game: Demo) -> bool:
 	catalog.search.text="two-top"
 	catalog.refresh()
 	catalog.tiles["object/table-two"].pressed.emit()
-	a=site.grid_pixel(Vector2(10,2))
+	a=site.grid_pixel(Vector2(7,2))
 	move(site,a)
 	await shot("studio-place")
 	click(site,a,true)
@@ -238,7 +244,7 @@ func test_design(game: Demo) -> bool:
 	await process_frame
 	var tile: Button=catalog.tiles["object/table-two"]
 	var from:=tile.get_global_rect().get_center()
-	var to: Vector2=site.global_position+site.grid_pixel(Vector2(6,2))
+	var to: Vector2=site.global_position+site.grid_pixel(Vector2(7,5))
 	await pointer(from,"hover")
 	await pointer(from,"press")
 	await pointer(from+Vector2(30,0),"drag",from)
