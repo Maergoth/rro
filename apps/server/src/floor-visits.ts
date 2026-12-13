@@ -1,4 +1,4 @@
-import type { FurnitureDefinition, Snapshot } from "./types.js";
+import type { Database, FurnitureDefinition, Snapshot } from "./types.js";
 import { canHeat } from "./burners.js";
 
 type Point = { x: number; y: number };
@@ -190,6 +190,36 @@ function floorAccess(layout: Snapshot["layout"], furnitureById: ReadonlyMap<stri
 export function diningTables(layout:Snapshot["layout"], furnitureById:ReadonlyMap<string,FurnitureDefinition>) {
   const result=floorAccess(layout,furnitureById);
   return result?.tables.flatMap(({tableObjectId,seats},i)=>tableObjectId?[{tableObjectId,seats,label:"T"+(i+1)}]:[])??[];
+}
+
+// Admissions and training allocate from one pool in a write transaction.
+// A trainee holds a physical table without creating a guest, check or cover.
+export function freeTables(db:Database,shiftId:string,layout:Snapshot["layout"],furnitureById:ReadonlyMap<string,FurnitureDefinition>){
+  const parties=db.prepare(`SELECT p.id,p.size,p.table_label,t.object_id FROM parties p
+    LEFT JOIN party_tables t ON t.party_id=p.id WHERE p.service_shift_id=? AND p.departed_at IS NULL
+    AND p.state<>'walked-out' ORDER BY p.size DESC,p.created_at,p.id`).all(shiftId);
+  const training=db.prepare("SELECT object_id,table_label FROM training_tables WHERE service_shift_id=?").all(shiftId);
+  const occupied=[...parties,...training].filter(row=>row.object_id);
+  const tables=diningTables(layout,furnitureById)
+    .filter(table=>!occupied.some(row=>row.object_id===table.tableObjectId))
+    .sort((a,b)=>a.seats-b.seats);
+  const used=new Set(occupied.map(row=>String(row.table_label)));
+  // Keep existing markers stable when a table is added during service.
+  for(const table of tables){
+    let i=1;
+    while(used.has(table.label))table.label="T"+(i++);
+    used.add(table.label);
+  }
+  // In a legacy save, seat existing parties before accepting new work.
+  for(const party of parties){
+    if(party.object_id)continue;
+    const index=tables.findIndex(table=>table.seats>=Number(party.size));
+    if(index<0)continue;
+    const [table]=tables.splice(index,1);
+    db.prepare("INSERT INTO party_tables(party_id,object_id) VALUES(?,?)").run(party.id!,table!.tableObjectId);
+    db.prepare("UPDATE parties SET table_label=? WHERE id=?").run(table!.label,party.id!);
+  }
+  return tables;
 }
 
 // Work only from the public floor and occupied tables. Calls, deadlines and

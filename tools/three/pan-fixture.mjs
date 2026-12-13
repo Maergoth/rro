@@ -55,6 +55,8 @@ try {
   const checkpoints = [];
   let arranging = shared;
   if (shared) {
+    db.prepare("INSERT INTO house_stock(id,restaurant_id,item_id,acquired_at) VALUES(?,?,?,?)")
+      .run(randomUUID(),house.id,"cook-four-channel-timer",Date.now());
     // Reese uses the client. Maya is a second authenticated cook, using the
     // same live commands on the same stock range as Reese.
     const { account: maya } = signup(db, registry, {
@@ -164,6 +166,7 @@ try {
   clearInterval(pulse);
   assert.equal(status, 0, "Godot pan fixture failed " + (signal ?? ""));
   assert.doesNotMatch(output, /SCRIPT ERROR/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM egg_timers").get().n,0);
   if (shared) {
     assert.equal(checkpoints.length, 0);
     assert.match(output, /Verified shared burners/);

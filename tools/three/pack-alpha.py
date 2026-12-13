@@ -147,8 +147,17 @@ Click a spill or a pile of dishes to preview the job. Check the host stand for
 guest complaints. Sort racks and waste by dragging each item to its slot.
 Each 100 XP earned in a skill gives one point for that skill alone.
 Spend it to raise a starter passive or learn a linked perk, up to rank 3.
-During service, open Training for station or menu drills. Each costs the
-restaurant $1 plus supplies. Service continues. No practice wages or XP.
+Player restaurants get five minutes of prep inside the booked shift.
+Equip tools or try a drill. The doors open automatically when prep ends.
+During prep on a one-hour booking the owner or an on-duty manager can
+confirm Training only. This keeps guests out for the entire hour. Each
+restaurant gets one such shift per New York calendar month. Operating
+costs continue. Training alone earns no sales, tips or loot.
+Training is available during prep and service. Each trainee uses one
+dining table from the first drill until Back to shift. No drill fees.
+Pass a station drill or every step of a menu exercise to refill rested
+XP once per shift. Double your next 1,000 base character XP from live
+tickets. Unused rested XP carries over. Skill XP is unchanged.
 Hours are whole hours of real time. Click or Tab to preview a ticket.
 Choose Cover to see other roles' open work. My role only hides it again.
 Only Start activity or Start cover takes it. Activate perks before step one.
@@ -180,7 +189,20 @@ Order more calls a server. A visitor may order again after each
 delivery until the check. Anyone who notices the call can cover it.
 Click a table or Kitchen to walk over, or use WASD and press F nearby.
 An in-person check can answer a call you missed. It leaves the ticket open.
-Choose Start grilling. Drag sideways to 90 degrees for crossed marks. Check with F.
+Owners and chefs can buy ready-cut portions in Kitchen stock from Career
+or Edit menu. The first order arrives immediately. Later orders take 24 hours
+with free shipping, four hours for $15, or one hour for $35. Order at least
+five of a protein to get all five thicknesses.
+Choose a pile in the protein drawer before Start grilling. Each shows the
+thickness and count. Starting a pan takes one portion. Read the requested
+finish and standard time. Thicker cuts take longer and thinner ones cook faster.
+Practice uses standard medium cuts. Live beef orders range from rare to well done.
+Compare the juices and crust with the sample. Press F for a fresh check.
+A working Premium or Iconic range or griddle includes a shared timer. The owner
+or manager can also buy one for $59 in the closet ($1.18 a month). Hold the
+clock for just over two seconds and drag up or down. Release to start a timer
+from one second to an hour. It only rings. You still have to flip the food.
+Drag sideways to 90 degrees for crossed marks.
 Flip now scores the sear. Tap another cut to switch. Esc keeps food cooking.
 Use My scores to check your plates or tables. Service and food influence tips.
 The whole crew shares the installed burners. If a six-burner range is full,
@@ -215,7 +237,8 @@ https://github.com/nodejs/node/blob/{version}/LICENSE
 with zipfile.ZipFile(dest) as archive:
     assert archive.testzip() is None
     assert sum(s.endswith(".ogg") for s in archive.namelist())==25
-    for feature in ["shift-loot","character-checkout","movement","commute-xp","world-shop","server-tips"]:
+    for feature in ["shift-loot","character-checkout","movement","commute-xp","world-shop","server-tips",
+                    "protein-stock","portions","rested-xp","practice-grill","egg-timer","shift-prep"]:
         assert base+"dist/server/"+feature+".js" in archive.namelist()
     assert sum(s.endswith(".bin") for s in archive.namelist())>930
 digest=hashlib.sha256(dest.read_bytes()).hexdigest()

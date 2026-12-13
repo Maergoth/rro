@@ -126,11 +126,13 @@ func load_station(view,step:Dictionary) -> bool:
 	return true
 
 func all_stations(tree) -> bool:
+	var expected:=["order","pour","tray","rack","trash","scrub","spill","maintenance","prep","sear",
+		"inspect","reset","seat","dispatch","staff","budget","invoice"]
 	var tested:={}
 	for role in ["server","dishwasher","cook","chef","host-busser","manager","owner"]:
 		tree.tabs[role].pressed.emit()
 		var drills=tree.drills
-		if not await check(func():return drills.options.size()>=2,"practice "+role):return false
+		if not await check(func():return is_instance_valid(drills) and drills.role==role and drills.options.size()>=2,"practice "+role):return false
 		if role=="dishwasher":await shot("career-practice")
 		for kind in drills.stations:
 			if tested.has(kind):continue
@@ -139,6 +141,10 @@ func all_stations(tree) -> bool:
 			await process_frame
 			var view=drills.workspace
 			var step: Dictionary=drills.sample.challenge
+			if step.kind!=kind:
+				push_error("Expected "+kind+" but opened "+str(step.kind))
+				quit(1)
+				return false
 			if kind in ["scrub","spill"]:
 				if not await wipe_surface(view,step):
 					push_error("Failed to clean "+kind+" by dragging")
@@ -152,16 +158,38 @@ func all_stations(tree) -> bool:
 			elif kind in ["prep","inspect","tray"]:
 				await shot("activity-"+kind)
 				await drag_round(view,step)
-			elif kind in ["pour","sear"]:
-				var bottle:=int(step.sequence[0]) if kind=="pour" else 0
+			elif kind=="sear":
+				var start_button: Button=view.buttons[0]
+				await mouse(start_button,true)
+				await mouse(start_button,false)
+				if not await check(func():return view._down_at>=0 or view._done or not drills.outcome.is_empty(),"start practice grill"):return false
+				if view._done or not drills.outcome.is_empty() or view._down_at<0:
+					push_error("Releasing Start must leave the practice pan cooking")
+					quit(1)
+					return false
+				var began:=int(view._down_at)
+				var initial:=int(view._elapsed)
+				for i in 9:
+					var key:=InputEventKey.new()
+					key.keycode=KEY_RIGHT
+					key.pressed=true
+					root.push_input(key,true)
+					key.pressed=false
+					root.push_input(key,true)
+				if not await check(func():return view._elapsed>initial or view._done,"hands-off practice heat"):return false
+				if view._done or view._down_at!=began or roundi(absf(view.turn_degrees))!=90:
+					push_error("Practice should keep heating through a keyboard quarter turn")
+					quit(1)
+					return false
+				if "--render" in OS.get_cmdline_user_args():await shot("activity-sear")
+				if not await check(func():return view._elapsed>=int(step.target) or view._done,"practice target heat"):return false
+				if view._done or not drills.outcome.is_empty():push_error("Practice submitted before Flip");quit(1);return false
+				await mouse(start_button,true)
+				await mouse(start_button,false)
+			elif kind=="pour":
+				var bottle:=int(step.sequence[0])
 				await mouse(view.buttons[bottle],true)
 				var start:=Time.get_ticks_msec()
-				if kind=="sear":
-					for i in 9:
-						var key:=InputEventKey.new()
-						key.keycode=KEY_RIGHT
-						key.pressed=true
-						root.push_input(key,true)
 				if "--render" in OS.get_cmdline_user_args():await shot("activity-"+kind)
 				# Match the button's monotonic hold clock, even during capture stalls.
 				while Time.get_ticks_msec()-start<int(step.target):await process_frame
@@ -172,16 +200,20 @@ func all_stations(tree) -> bool:
 					await mouse(view.buttons[int(index)],true)
 					await mouse(view.buttons[int(index)],false)
 			if not await check(func():return not drills.outcome.is_empty(),kind+" judgement"):return false
-			if not drills.outcome.get("success",false):
+			if not drills.outcome.get("success",false) or (kind=="sear" and drills.outcome.get("modifier")!=8):
 				push_error(kind+" failed "+str(drills.outcome))
 				quit(1)
 				return false
 			tested[kind]=true
 			drills.back.pressed.emit()
+			# Leaving the grill waits for the server to release all practice
+			# pans. A second Back while that request is pending is ignored.
+			if not await check(func():return not drills.busy and drills.kind=="" and not is_instance_valid(drills.workspace),"station menu after "+kind):return false
 		drills.back.pressed.emit()
-		await process_frame
-	if tested.size()!=17:
-		push_error("Missing activity types "+str(tested.keys()))
+		if not await check(func():return not is_instance_valid(tree.drills) and tree.sheet.visible,"role selection after "+role):return false
+	var missing:=expected.filter(func(kind):return not tested.has(kind))
+	if not missing.is_empty() or tested.size()!=expected.size():
+		push_error("Missing activity types "+str(missing)+" after testing "+str(tested.keys()))
 		quit(1)
 		return false
 	print("Verified ",tested.size()," distinct visual activities via mouse.")
@@ -191,7 +223,7 @@ func run() -> void:
 	game=load("res://scripts/main.gd").new()
 	root.add_child(game)
 	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	deadline=Time.get_ticks_msec()+135000
+	deadline=Time.get_ticks_msec()+165000
 	if not await check(func():return is_instance_valid(game.title_screen),"title"):return
 	var title=game.title_screen
 	if not game.bootstrap.is_empty() or is_instance_valid(game.current_editor) or not title.discord.disabled:
@@ -675,6 +707,7 @@ func run() -> void:
 	await shot("career-training")
 	if not await all_stations(game.staff_hub):return
 	game.staff_hub.close_hub()
+	if not await check(func():return not is_instance_valid(game.staff_hub) and game.latest_snapshot.trainingTables.is_empty(),"return to service"):return
 	var worked: String=game.current_shift_id
 	game.request_leave_shift()
 	if not await check(func():return game.current_shift_id=="","departure"):return

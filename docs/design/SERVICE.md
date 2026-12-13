@@ -54,13 +54,13 @@ Captain submits restaurant, start instant, duration, cadence, roster and preferr
 
 ## S06 | Form a crew and open | Career
 
-Finish equipment → start solo, create or join a crew → confirm a duty → owner opens → clock in.
+Form a crew and clock in. During prep the owner or Manager can reserve a one-hour shift for training once per restaurant per New York month.
 
-**Roster** The leader shares a code for this world. A ready worker accepts employment and holds a seat for ten minutes. Staff two each of Server, Cook and Host, one each of Manager, Owner, Dishwasher and Chef, plus two visiting seats. Only the titleholder owns the loan.
+**Roster** Share the crew code. Ready accepts a job and holds it for ten minutes. Two Server, Cook and Host slots each. One Manager, Owner, Dishwasher and Chef each. Two visitors. Titleholder owes the loan.
 
-**Clock** Open for 1–24 real hours in one-hour steps. Check all dates against the owner's calendar. Reuse an open shift. NPCs handle vacant roles. In a partially filled pair, they wait 15 seconds for ordinary tickets and 105 seconds for unanswered table calls.
+**Clock** Book 1–24 hours on open dates. Prep takes the first five minutes at player houses. Reuse active shifts. NPCs cover vacancies. A second seat waits 15 seconds for tickets or 105 for table calls. Training keeps guests out. Costs continue.
 
-**Check** Five players join a single shift. Another player tries to claim a held seat. Reject without losing the original job. Verify five personal payouts and one treasury.
+**Check** Reject a held seat. Five workers earn separate payouts after opening.
 
 ## S07 | Reconnect without duplication | Build
 
@@ -88,15 +88,15 @@ Give each guest ticket 75 seconds. Patient NPCs allow 90, time-sensitive 45 and 
 
 **Transitions** Reserve a reachable table. Host seats, Server greets and mixes the drinks, then records the meal. Prep, grill and plate in 1–3 steps. Server delivers. The duo repeats from prep with grilled tomato. Finish checkback, dessert, payment and Host reset. Resolve extra requests before the review.
 
-**Menu** Owner or working Chef picks from three mains and five drinks at −$2, base or +$3. NPCs try another venue if priced out. Weight affordable pairs by rating and demand. Roll 20% for enabled, affordable doubles. Lock orders at seating.
+**Menu** Owner or working Chef picks from three mains and five drinks at −$2, base or +$3. NPCs try another venue if priced out. Weight affordable pairs by rating and demand. Roll 20% for enabled, affordable doubles. Lock orders at seating. An empty player kitchen needs a [stock order](../ACTIVITIES.md#order-kitchen-stock) from the owner, a hired Chef or a worker on Chef duty. The first shipment arrives immediately.
 
-**Check** Seat two butter-basted steaks. Remove steak. Both tickets remain. Completing either first leaves one plate pending. The second opens one inspection. At reset verify one review.
+**Check** Stock two steaks. Seat a double butter-basted steak order. Remove steak from the menu. Both tickets remain. Completing either first leaves one plate pending. The second opens one inspection. Verify two portions spent. At reset verify one review.
 
 ## S10 | Score a phase | Career
 
 Start activity or Start cover → play the ticket’s 1–3 steps → receive a ticket score.
 
-**Input** Mix bottles by volume, swipe through ingredients, rotate a cut to 90° and flip to match the crust. Drag components onto plates and trays. Wipe every spot on a dish or spill in any order. Cleaning speed affects quality without a timeout or late penalty. Use the station rules in docs/ACTIVITIES.md.
+**Input** Pour, slice or drag to plates and trays. Preview the finish and standard time. Choose a stocked thickness from −12% to +12% before heating. The first valid start takes one piece. Estimate the return, turn 90° and judge the crust. Wipe dishes and spills in any order without a deadline.
 
 **Formula** Start at 87 controlled or 42 risky. Add the game result, skills, room, clothing, bag and stat bonus. Average 5 × (stat − 5) + gear rating / 5 using the ticket’s five weights. Round once, halves up. Subtract cover and S28 kitchen pressure. Late party steps lose 2 per full second up to 30. Other house steps lose 3 per full five seconds up to 28. Apply training relief and clamp to 5–100.
 
@@ -118,7 +118,7 @@ Compare execution against the purchased intensity. Resolve order revenue separat
 
 **Win** Require every action controlled and an average of at least 72, 76 or 80 for Light, Focused or Expert. If defended, credit $1.50 and 10 XP, $3.25 and 22 XP, or $5.50 and 36 XP respectively. Paid pressure changes the game. Neither purchase nor defense modifies scores or reviews directly.
 
-**Order** Charge 80% of the base price for supplies on each completed priced ticket. Earn its base price only after departure at 70+ with no missed steps or full seconds late. An unfinished challenge stays unresolved. A visitor's win alone cannot fail service.
+**Order** Budget 80% of the base price for supplies on each completed priced ticket. Deduct prepaid cuts before charging the balance. Earn its base price only after departure at 70+ with no missed steps or full seconds late. An unfinished challenge stays unresolved. A visitor's win alone cannot fail service.
 
 **Check** Three clean controlled scores of 75, 76 and 77 beat Focused. Change one to risky at the same mean. No defender bonus. Both earn $12 for the S11 split after departure and owe $9.60.
 
@@ -138,7 +138,7 @@ Check every 12 seconds, or every six in dinner rush. Assign a party from the reg
 
 **Budget** Each five-minute wave gets 24 + floor(0.6 × adjusted demand). Multiply by 1.35 and round during local dinner rush from 17:00 to 20:00. Count people at arrival. Opening can spend up to five from the same pool. Paid player visits consume zero. Departure, closing and reopening never refund arrivals.
 
-**Selection** Blend 72% house rating with 28% room rating. Weight = blend² × (0.5 + sanitation / 200) × plot attraction × (1 + 0.025 × access bonus) × local draw. Floor at 0.01. Normalize across open houses. Rank by (used + 3) × share − covers. Require a free table and cap size at remaining demand.
+**Selection** Blend 72% house and 28% room rating. Weight = blend² × (0.5 + sanitation / 200) × plot attraction × (1 + 0.025 × access bonus) × local draw × 1.15 for Value. Floor at 0.01. Normalize, rank by (used + 3) × share − covers. Require a free table and affordable meal.
 
 **Check** Off peak, demand 86 yields 75. With 73 spent, a five-person draw admits two. Restart during that window and get zero. With equal surroundings, ratings 4 and 3 split the weights 16 to 9.
 
@@ -176,7 +176,7 @@ Appearance → role → path → stats → skills → commute → gear → save 
 
 A completed ticket pays the worker and advances its own primary skill.
 
-**Rewards** XP = max(8, round(quality / 4)) plus defense XP. Pay 150 + 3 × quality cents plus defense bonuses less kit upkeep. Add 20 action XP at a table or 10 on house work. Each 100 XP grants one skill point to spend on that primary alone.
+**Rewards** Base XP = max(8, round(quality / 4)). Rested XP matches base character XP up to the balance. Add commute and defense separately. Pay 150 + 3 × quality cents before bonuses. Action XP is 20 at tables or 10 on house work. Every 100 grants one point on that skill.
 
 **Skills** The most invested duty names the class. Ties give All-rounder. Learning any perk in a tree adds one point per linked stat above 5 on matching live steps. Apply it once, ignoring gear and rank count. Each Luck point above 5 and each duty safety rank adds a 1% chance to halve a miss in practice or service. Perks cap at rank three.
 
@@ -224,9 +224,9 @@ Search Build & furnish. Drag furniture into place, or click a card and then a lo
 
 ## S23 | Price Form, Function and Upkeep | Career + build
 
-Select an item → compare effects, charge unit and net gain before buying.
+Select an item → compare benefits and monthly cost before buying.
 
-**Interpretation** Form and Function range from 0 to 10. A site gains 6% arrival factor per Form point above 5. Each Function point above 5 adds 2.5% to the access factor and removes 7.5% from wear. Vehicles and floors use their own mappings. Upkeep states its unit.
+**Interpretation** Form and Function range from 0 to 10. A site gains 6% arrival factor per Form point above 5. Each Function point above 5 adds 2.5% to the access factor and removes 7.5% from wear. Working Premium or Iconic ranges include the shared timer. The Closet version costs $59 plus $1.18 monthly.
 
 **Personal gear** Basic, professional, specialist and premium tools grant 8, 10, 13 and 16 gear rating respectively. Purple and orange grant 22 and 30. Use one queued consumable per matching action. Bill 2% monthly on garments, accessories and gear, except 1% on denim. Multiply each rate by time owned across all copies, divide by month length and round once per item ID. Use S26 rates for cars.
 
@@ -294,11 +294,11 @@ Client subscribes to a region. Joining a shift creates a second, restricted subs
 
 ## S30 | Reduce interface load | Career + build
 
-Clock in → Training → choose a menu drill or role. Show the fee before starting. Charge $1 plus supplies to the restaurant. Service continues. No wages or XP for practice.
+Free drills hold a table until exit, disconnect or closing. First success per shift refills 1,000 rested XP for live work.
 
 **Market** Colored land means available. Gray means unavailable. A flag offers the same destination as a land hit. A regional board distinguishes player houses, active NPCs, remaining rivals and available addresses. Names and marker shapes provide a second cue beyond hue.
 
-**Service** Never select or start a ticket automatically. Previewing leaves it open. Use Start activity or Start cover to claim it. Career has no Space shortcut. Return ticket or Esc releases the claim. Preserve completed steps, scores, the next target and the original deadline.
+**Service** Preview leaves work open. Return keeps scores and deadlines. Esc leaves pans cooking. To set the optional shared timer, hold two seconds, drag vertically and release for 1–3,600 seconds. The setter, owner or Manager can clear it.
 
 **Check** Preview a ticket through a refresh. Start it, finish one step and return it. A teammate starts on step two. After completion both queues wait for a selection. Neither player can score the first step again.
 

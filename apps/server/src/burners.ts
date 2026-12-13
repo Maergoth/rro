@@ -1,5 +1,6 @@
 import { ApiError, type Database, type FurnitureDefinition } from "./types.js";
 import type { ContentRegistry } from "./content.js";
+import { EGG_TIMER_ID } from "./work-gear.js";
 
 type OccupiedBurner = {
   slot:number; taskId:string; workerId:string; workerName:string; label:string;
@@ -7,6 +8,7 @@ type OccupiedBurner = {
 };
 export type KitchenStatus = {
   capacity:number; occupied:number; available:number; disabled:number;
+  timerSource:"built-in"|"house"|null;
   burners:OccupiedBurner[];
 };
 
@@ -22,6 +24,7 @@ function equipment(db:Database, registry:ContentRegistry, restaurant:string) {
     WHERE restaurant_id=? ORDER BY placed_at,id`).all(restaurant);
   const appliances:{id:string, count:number}[]=[];
   let capacity=0, disabled=0;
+  let builtIn=false;
   for (const row of rows) {
     const definition=registry.furnitureById.get(String(row.definitionId));
     const count=definition?.burners ?? 0;
@@ -29,9 +32,17 @@ function equipment(db:Database, registry:ContentRegistry, restaurant:string) {
     if (canHeat(String(row.state),Number(row.wear))) {
       appliances.push({id:String(row.id),count});
       capacity+=count;
+      if(definition?.tier==="premium" || definition?.tier==="iconic")builtIn=true;
     } else disabled+=count;
   }
-  return {appliances,capacity,disabled};
+  return {appliances,capacity,disabled,builtIn};
+}
+
+export function timerSource(db:Database,registry:ContentRegistry,restaurant:string,
+  builtIn=equipment(db,registry,restaurant).builtIn):KitchenStatus["timerSource"]{
+  if(builtIn)return "built-in";
+  return db.prepare("SELECT 1 FROM house_stock WHERE restaurant_id=? AND item_id=? LIMIT 1")
+    .get(restaurant,EGG_TIMER_ID)?"house":null;
 }
 
 export function kitchenCapacity(db:Database,registry:ContentRegistry,restaurant:string) {
@@ -51,9 +62,10 @@ function occupiedBurners(db:Database, shift:string):OccupiedBurner[] {
 }
 
 export function kitchenStatus(db:Database,registry:ContentRegistry,shift:string,restaurant:string):KitchenStatus {
-  const {capacity,disabled}=kitchenCapacity(db,registry,restaurant);
+  const {capacity,disabled,builtIn}=equipment(db,registry,restaurant);
   const burners=occupiedBurners(db,shift);
-  return {capacity,disabled,burners,occupied:burners.length,available:Math.max(0,capacity-burners.length)};
+  return {capacity,disabled,burners,occupied:burners.length,available:Math.max(0,capacity-burners.length),
+    timerSource:timerSource(db,registry,restaurant,builtIn)};
 }
 
 export function freeBurner(db:Database,registry:ContentRegistry,shift:string) {

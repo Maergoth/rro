@@ -51,6 +51,11 @@ test("the role-equipment catalog has durable icon identities and broad role cove
       assert.equal(item.monthlyCents,Math.round(item.priceCents/50));
     }
     assert.deepEqual(Object.keys(item.roleStats), item.allowedRoleIds);
+    if(item.id==="cook-four-channel-timer"){
+      assert.deepEqual(item.equipSlots,[]);
+      assert.deepEqual(item.roleStats,{cook:{}});
+      continue;
+    }
     for (const [role, stats] of Object.entries(item.roleStats)) {
       const expected=item.lootOnly?{purple:22,orange:30}[item.rarity]:bonuses[item.qualityTier];
       assert.deepEqual(Object.values(stats), [expected]);

@@ -15,6 +15,7 @@ var roster: Control
 var crew: Dictionary={}
 var feedback: Label
 var hours: SpinBox
+var prep_note: Label
 var code: LineEdit
 var role:="server"
 var waiting:=false
@@ -54,6 +55,7 @@ func setup(parent,house:="",initial:="server",owner:=false,duration:=1) -> void:
 	panel.add_child(hours)
 	hours.position=Vector2(795,36)
 	hours.size=Vector2(106,47)
+	hours.value_changed.connect(_prep_notice)
 	hours.hide()
 	if plain_house:draw_solo()
 	else:refresh()
@@ -103,6 +105,7 @@ func clear() -> void:
 	roster.size=panel.size
 	roster.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	hours.hide()
+	prep_note=null
 	feedback.text=""
 
 func intro() -> void:
@@ -141,9 +144,22 @@ func draw_solo() -> void:
 	forecast=ui.label(left,Rect2(37,259,554,133),"",18,GREEN,760)
 	refresh_forecast()
 	hours.visible=titleholder
+	if titleholder:
+		prep_note=ui.label(roster,Rect2(710,566,588,72),"",17,GREEN,690)
+		prep_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		_prep_notice(hours.value)
 	if titleholder:menu_button=ui.button(left,Rect2(37,410,228,55),"Edit menu",ui.game.open_menu.bind(plain_house),TEAL,BLUE,18)
 	if ui.game.can_open_work_shop():shop_button=ui.button(left,Rect2(286 if titleholder else 37,410,228,55),"Gear shop",open_shop,ORANGE,BLUE,18)
 	open_button=ui.button(roster,Rect2(921,30,320,58),"Clock in",clock_in,LIME,BLUE,19)
+
+func _prep_notice(value: float) -> void:
+	if not is_instance_valid(prep_note):return
+	if hours.visible and int(value)>1:
+		prep_note.text="5 min prep   ·   Choose a 1-hour shift to train without guests."
+	else:
+		prep_note.text="5 min prep   ·   Monthly training requires a 1-hour shift."
+	prep_note.tooltip_text="Staff clock in during prep. After five minutes guests can enter unless the owner or manager reserves the hour for training."
+	prep_note.mouse_filter=MOUSE_FILTER_STOP
 
 func open_shop() -> void:
 	if pending or leaving:return
@@ -181,13 +197,16 @@ func draw_team() -> void:
 	elif crew.ready:
 		if crew.leader or act:
 			hours.visible=crew.leader and not act
-			open_button=ui.button(roster,Rect2(918,32,324,54),"Clock in" if act else "Open restaurant",clock_in,LIME,BLUE,19)
-		else:ui.label(roster,Rect2(863,30,389,54),"Waiting for the owner to open",18,GREEN,750)
+			open_button=ui.button(roster,Rect2(918,32,324,54),"Clock in" if act else "Start prep",clock_in,LIME,BLUE,19)
+		else:ui.label(roster,Rect2(863,30,389,54),"Waiting for the owner to start prep",18,GREEN,750)
 		ready_button=ui.button(roster,Rect2(720,568,588,58),"Change duty",post.bind("unready"),ORANGE)
-		feedback.text="Seats are held for ten minutes. When service opens, each player presses Clock in. NPCs cover empty seats."
+		feedback.text="Seats are held for ten minutes. Clock in as soon as prep starts. NPCs cover empty seats."
 	else:
 		ready_button=ui.button(roster,Rect2(720,568,588,58),"Ready as "+role_name(role),ready,LIME,BLUE,20)
 		feedback.text="Ready reserves your seat and accepts a job here. Only the owner pays the loan. Missing crew never block opening."
+	if house and not act:
+		prep_note=ui.label(roster,Rect2(720,630,588,26),"",16,GREEN,690)
+		_prep_notice(hours.value)
 	ui.button(roster,Rect2(1059,667,262,48),("Confirm" if leaving else ("Disband crew" if crew.leader else "Leave crew")),leave,PALE,RED,17)
 	feedback.size.x=965
 	if not leaving and ui.game.can_open_work_shop():

@@ -1,5 +1,5 @@
 extends "res://scripts/practice.gd"
-## Choose a pairing from this restaurant. Reuse live stations in a paid shift drill.
+## Choose a pairing from this restaurant. Reuse live stations in a table drill.
 const Art=preload("res://scripts/menu_editor.gd")
 const STAGES={"order":"Server","prep":"Cook","sear":"Cook","inspect":"Chef","pour":"Server","tray":"Server"}
 const SHORT={"order":"Order","prep":"Prep","sear":"Grill","inspect":"Plate","pour":"Mix drink","tray":"Tray"}
@@ -8,7 +8,6 @@ var catalog: Dictionary={}
 var cards: Dictionary={}
 var tip: Label
 var pairing: Label
-var advance: Button
 var course_switch: Button
 
 func setup_menu(host,house: String,venue: String) -> void:
@@ -19,7 +18,7 @@ func setup_menu(host,house: String,venue: String) -> void:
 	panel.mouse_filter=Control.MOUSE_FILTER_STOP
 	ui.mark(panel,43,32,65,"chef",LIME,INK)
 	heading=ui.label(panel,Rect2(126,21,646,60),"Menu training",36,INK,860)
-	quote()
+	show_status()
 	back=ui.button(panel,Rect2(811,36,221,57),"Training",leave,PALE,INK,18)
 	caption=ui.label(panel,Rect2(61,125,961,65),"Reading today's menu…",20,MID,660,CENTER)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -40,7 +39,8 @@ func loaded(ok: bool,data: Dictionary,_code: int) -> void:
 		caption.text=data.get("error",{}).get("message","Can’t load the service menu.")
 		return
 	catalog=data.menu
-	costs=data.costs
+	house_menu=data.menu
+	ui.update_training(data)
 	selection={"restaurantId":restaurant,"course":selection.get("course",1),
 		"menuId":selection.menuId if selection.get("menuId") in catalog.mains else catalog.mains[0],
 		"drinkId":selection.drinkId if selection.get("drinkId") in catalog.drinks else catalog.drinks[0]}
@@ -48,6 +48,9 @@ func loaded(ok: bool,data: Dictionary,_code: int) -> void:
 
 func leave() -> void:
 	if busy:return
+	if is_instance_valid(cooking):
+		cooking.leave()
+		return
 	advance.hide()
 	if kind=="":queue_free()
 	else:
@@ -62,7 +65,7 @@ func menu() -> void:
 	busy=false
 	kind=""
 	request_id=""
-	charge.text=title+"   ·   Restaurant pays for each drill"
+	status.text=ui.training_status()
 	options.clear()
 	cards.clear()
 	back.text="Training"
@@ -108,7 +111,7 @@ func menu() -> void:
 		var x:=options.size()*162
 		var b: Button=ui.button(area,Rect2(x,366,150,92),"",start.bind(key),LIME if key=="order" else PALE,INK)
 		ui.label(b,Rect2(0,5,150,35),SHORT[key],21,INK,820,CENTER)
-		ui.label(b,Rect2(0,37,150,22),STAGES[key]+" · "+price(key),15,MID,650,CENTER)
+		ui.label(b,Rect2(0,37,150,22),STAGES[key],15,MID,650,CENTER)
 		var count: Label=ui.label(b,Rect2(0,60,150,22),"",14,GREEN,720,CENTER)
 		count.name="Count"
 		options[key]=b
@@ -140,7 +143,7 @@ func select(field: String,id: String) -> void:
 	for station in options:
 		var phases:=int(drink.steps if station=="pour" else 3 if station=="order" else dish.phaseCounts[station])
 		options[station].get_node("Count").text="1 step" if phases==1 else "%d steps"%phases
-		options[station].tooltip_text="Each practice step costs the restaurant "+price(station)+"."
+		options[station].tooltip_text=HINTS[station]
 		options[station].disabled=selection.course==2 and station in ["order","pour"]
 	note.size.x=952
 	var blend:=PackedStringArray()
@@ -172,9 +175,12 @@ func feedback(ok: bool,data: Dictionary,code: int,view) -> void:
 		note.text=assessment(data)+"    ·    "+explanation
 		var index:=int(selection.get("phase",0))
 		var phases:=int(sample.challenge.mix.parts.size() if kind=="pour" else 3 if kind=="order" else recipe.phaseCounts.get(kind,1))
+		if not data.get("success",false) or int(data.get("modifier",0))<0:
+			if not ui.rested_claimed:status.text=ui.training_table+"   ·   Retry this step to earn rested XP."
+			return
 		if index+1<phases:
 			var next: String={"order":["Confirm side","Confirm drink"],"pour":["Next pour","Next pour"],"inspect":["Add side","Garnish"],"tray":["Next step","Serve"],"sear":["Baste","Stir onions"]}[kind][index]
-			advance.text=next+" · "+price(kind)
+			advance.text=next
 			advance.show()
 			note.size.x=485
 			note.text=assessment(data)

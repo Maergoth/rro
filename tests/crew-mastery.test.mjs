@@ -9,7 +9,7 @@ import {loadContent} from "../dist/server/content.js";
 import {signup} from "../dist/server/auth.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {createHttpServer} from "../dist/server/http-server.js";
-import {LiveService} from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import {attachRealtime} from "../dist/server/realtime.js";
 import {train,training} from "../dist/server/training.js";
 import {actionNode,abilities,earn,skillWeb,specialize,uses,salesBonuses} from "../dist/server/mastery.js";
@@ -42,7 +42,7 @@ function exchange(socket,body,type){
   });
 }
 test("five friends choose builds before purchase, cover different seats together and earn five independent payouts",async t=>{
-  const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,10,5,false,true);
+  const db=createDatabase(":memory:",reg),live=new ServiceAfterPrep(db,reg,10,5,false,true);
   const server=createHttpServer(db,reg,live),rt=attachRealtime(server,db,live);
   const sockets=[];
   t.after(async()=>{for(const s of sockets)s.close();await rt.close();server.close();live.stop();db.close()});
@@ -130,7 +130,7 @@ test("five friends choose builds before purchase, cover different seats together
 
 function room(t){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,0,7,18)});
-  const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,10,5);
+  const db=createDatabase(":memory:",reg),live=new ServiceAfterPrep(db,reg,10,5);
   t.after(()=>{live.stop();db.close()});
   const player=member(db,10).account,id=player.characterId;
   const house=foundRestaurant(db,reg,player,{name:"Practice",regionId,finance:true}).id;

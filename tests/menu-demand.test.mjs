@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {createDatabase} from "../dist/server/database.js";
 import {loadContent} from "../dist/server/content.js";
-import {LiveService} from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {signup} from "../dist/server/auth.js";
 import {audience,chooseMeal,forecast} from "../dist/server/menu-demand.js";
@@ -12,7 +12,7 @@ import {regionalMarket} from "../dist/server/market.js";
 const reg=loadContent(),regionId="us-mid-atlantic";
 function setup(t) {
   t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-12-12T18:00:00Z")});
-  const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,10,5);
+  const db=createDatabase(":memory:",reg),live=new ServiceAfterPrep(db,reg,10,5);
   t.after(()=>{live.stop();db.close()});
   const owner=signup(db,reg,{username:"menuowner",displayName:"Oak",email:"chef@example.invalid",password:"Demo2026!"}).account;
   const id=foundRestaurant(db,reg,owner,{name:"Oak",regionId,finance:true}).id;

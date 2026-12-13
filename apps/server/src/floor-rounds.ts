@@ -87,10 +87,10 @@ export class FloorRounds {
         OR json_extract(context_json,'$.panAttended')=1)`).get(shift,worker);
   }
 
-  atStove(state:Snapshot,p:any) {
+  atStove(state:Snapshot,p:any,continuing=false) {
     const kitchen=this.locations(state).find(s=>s.kind==="kitchen");
     return kitchen && !this.busy(p.service_shift_id,p.character_id) &&
-      this.adjacent(String(state.shift.restaurantId),p.position_x,p.position_y,kitchen);
+      (continuing || this.adjacent(String(state.shift.restaurantId),p.position_x,p.position_y,kitchen));
   }
 
   go(state:Snapshot,p:any,spotId:string) {

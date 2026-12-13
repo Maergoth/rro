@@ -11,6 +11,7 @@ var action: Button
 var reading: Dictionary={}
 var dismissed:=""
 var pan_buttons: Dictionary={}
+var grill_buttons: Dictionary={}
 var cards: Dictionary={}
 var pan_sample:=-1
 var page:=0
@@ -100,8 +101,13 @@ func arrange() -> void:
 			card.get_node(part).position.x=inset
 			card.get_node(part).size.x=card.size.x-inset
 		var turn: Button=pan_buttons[id]
-		turn.size.x=minf(166,card.size.x-16)
-		turn.position.x=roundf((card.size.x-turn.size.x)*.5)
+		var grill: Button=grill_buttons[id]
+		grill.size.x=floorf((card.size.x-20.)*.5)
+		grill.position.x=8.
+		grill.text="Open grill" if grill.size.x>=90 else "Grill"
+		turn.size.x=grill.size.x
+		turn.position.x=grill.position.x+grill.size.x+4.
+		turn.add_theme_font_size_override("font_size",14 if turn.size.x<90 else 16)
 
 func change_page(direction: int) -> void:
 	page=clampi(page+direction,0,maxi(0,ceili(float(cards.size())/PAGE_SIZE)-1))
@@ -116,6 +122,7 @@ func show_pans(sample: Dictionary) -> void:
 			card.queue_free()
 		cards.clear()
 		pan_buttons.clear()
+		grill_buttons.clear()
 		page=0
 		pan_sample=int(sample.get("at",-1))
 		for pan in sample.get("pans",[]):
@@ -135,6 +142,10 @@ func show_pans(sample: Dictionary) -> void:
 			UI.text(card,Rect2(0,23,0,24),pan.message,15,tint,690,CENTER).name="Reading"
 			var turn:=UI.button(card,Rect2(8,50,128,38),"Turn now",turn_pan.bind(pan),16)
 			UI.skin(turn,Color("167163"),UI.MINT,Color("218979"),19)
+			var grill:=UI.button(card,Rect2(8,50,128,38),"Open grill",game.reopen_grill.bind(pan.taskId,int(pan.phase)),15)
+			grill.tooltip_text="Return to this pan to adjust it or switch to another order."
+			UI.skin(grill,Color("1a5574"),Color("7dcbe6"),Color("286483"),19)
+			grill_buttons[pan.taskId]=grill
 			pan_buttons[pan.taskId]=turn
 			cards[pan.taskId]=card
 	for task_id in cards:
@@ -148,6 +159,7 @@ func show_pans(sample: Dictionary) -> void:
 			if notice.taskId==task_id and notice.at>=pan_sample:failure=notice.get("outcome","Missed")
 		var turn: Button=pan_buttons[task_id]
 		turn.text=failure if failure else "Turned"
+		grill_buttons[task_id].disabled=true
 		turn.disabled=true
 		if failure:
 			UI.skin(turn,Color("924031"),Color("f7a996"),Color("924031"),19)
@@ -158,6 +170,7 @@ func turn_pan(pan: Dictionary) -> void:
 	var button: Button=pan_buttons[pan.taskId]
 	if button.disabled:return
 	button.disabled=true
+	grill_buttons[pan.taskId].disabled=true
 	button.text="Turning…"
 	game.realtime.send_command("kitchen.turn",game.current_shift_id,{"taskId":pan.taskId,"phase":pan.phase})
 

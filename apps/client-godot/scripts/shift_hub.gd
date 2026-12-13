@@ -1,5 +1,5 @@
 extends "res://scripts/career_view.gd"
-## Employee tools and paid training share the shift clock and restaurant funds.
+## Training holds one table across retries and station switches.
 const Gear=preload("res://scripts/work_gear.gd")
 var drills
 var role_id: String
@@ -12,6 +12,11 @@ var menu_button: Button
 var info: Label
 var balance: Label
 var scroll_y:=0
+var training_shift:=""
+var training_table:=""
+var reservation_requested:=false
+var rested_claimed:=false
+var rested_xp:=0
 
 func start_hub(host,school: bool) -> void:
 	game=host
@@ -25,7 +30,10 @@ func start_hub(host,school: bool) -> void:
 	button(sheet,Rect2(967,31,203,55),"Back to shift",close_hub,PALE)
 	info=label(sheet,Rect2(47,87,1120,47),"",20,MID)
 	if school:
-		info.text="Service continues during training. The restaurant pays labor and supplies for each drill."
+		training_shift=game.current_shift_id
+		for seat in game.latest_snapshot.get("trainingTables",[]):
+			if seat.characterId==game.bootstrap.character.id:training_table=seat.tableLabel
+		update_training(game.latest_snapshot)
 		var venue: String=game.latest_snapshot.restaurant.name
 		menu_button=button(sheet,Rect2(45,161,1128,103),"Learn the menu   ·   "+venue,learn_menu,LIME,BLUE,24)
 		label(sheet,Rect2(47,282,1100,49),"Or train at a station",24,BLUE,830)
@@ -44,12 +52,41 @@ func start_hub(host,school: bool) -> void:
 			i+=1
 		request("list","")
 
+func update_training(result: Dictionary) -> void:
+	if result.has("tableLabel"):training_table=str(result.tableLabel) if result.tableLabel else ""
+	rested_xp=int(result.get("restedXp",rested_xp))
+	rested_claimed=result.get("restedClaimed",rested_claimed)
+	info.text=training_status()
+
+func training_status() -> String:
+	var place:="Start a drill to reserve one table." if not training_table else training_table+" reserved until you return to shift."
+	if rested_claimed:
+		return place+("   ·   Double your next %d character XP."%rested_xp if rested_xp else "   ·   Rested XP used this shift.")
+	return place+"   ·   Pass a drill to double your next 1,000 character XP."
+
 func go_back() -> void:
 	if is_instance_valid(drills):drills.leave()
 	else:close_hub()
 
 func close_hub() -> void:
 	if busy:return
+	if training_shift and (training_table or reservation_requested) and game.current_shift_id==training_shift:
+		busy=true
+		info.text="Returning the table to service…"
+		game.api.post_json("/v1/character/practice",{"shiftId":training_shift,"leave":true},released)
+		return
+	finish_close()
+
+func released(ok: bool,_result: Dictionary,_code: int) -> void:
+	if game.staff_hub!=self:return
+	busy=false
+	if not ok:
+		info.text="Couldn’t release the table. Choose Back to shift to retry."
+		return
+	finish_close()
+
+func finish_close() -> void:
+	if game.staff_hub!=self:return
 	if is_instance_valid(game.current_floor):
 		game.current_floor.set_process(true)
 		game.current_floor.visits_blocked=false
@@ -57,13 +94,13 @@ func close_hub() -> void:
 	queue_free()
 
 func learn_menu() -> void:
-	if is_instance_valid(drills):return
+	if busy or is_instance_valid(drills):return
 	drills=preload("res://scripts/menu_training.gd").new()
 	open_drill()
 	drills.setup_menu(self,game.current_restaurant_id,game.latest_snapshot.restaurant.name)
 
 func practice_role(id: String) -> void:
-	if is_instance_valid(drills):return
+	if busy or is_instance_valid(drills):return
 	drills=preload("res://scripts/practice.gd").new()
 	open_drill()
 	drills.setup(self,id)
@@ -93,6 +130,28 @@ func list_duty(id: String) -> void:
 	scroll_y=0
 	refresh_stock()
 
+func timer_row(list: VBoxContainer) -> void:
+	if not stock.has("eggTimer"):return
+	var timer: Dictionary=stock.eggTimer
+	var source: String=str(stock.get("timerSource","")) if stock.get("timerSource") else ""
+	var shared:=panel(list,Rect2(0,0,1114,98),Color("dbf6e9") if source else Color("fff2d8"),22)
+	shared.custom_minimum_size=Vector2(1114,98)
+	Gear.icon(shared,timer,Rect2(18,10,78,78))
+	label(shared,Rect2(113,9,544,37),"Egg timer   ·   Shared by the kitchen",20,BLUE,820)
+	var line:="Buy once. Set it from the shift screen or the grill."
+	if source=="built-in":line="Included with the stove. One alarm for the whole crew."
+	elif source=="house":line="Set it from the shift screen or the grill. It stays here between shifts."
+	elif not stock.manage:line="Ask the owner or a manager to buy one for the restaurant."
+	label(shared,Rect2(113,46,722,37),line,17,SEA,690)
+	if source or not stock.manage:
+		var state:="Built in" if source=="built-in" else "Owned" if source else "Not installed"
+		label(shared,Rect2(840,20,252,58),state,19,BLUE,790,CENTER)
+	else:
+		var buy:=button(shared,Rect2(865,10,228,47),"Buy   "+money(timer.priceCents),request.bind("timer",timer.id),WHITE,BLUE,17)
+		buy.disabled=stock.treasuryCents<timer.priceCents
+		actions["buy-"+timer.id]=buy
+		label(shared,Rect2(865,59,228,31),"$%.2f / month"%(timer.monthlyCents/100.),15,MID,650,CENTER)
+
 func refresh_stock() -> void:
 	if is_instance_valid(shelf):
 		shelf.hide()
@@ -107,6 +166,7 @@ func refresh_stock() -> void:
 	actions.clear()
 	for key in tabs:UI.skin(tabs[key],LIME if key==role_id else PALE,Color.TRANSPARENT,AMBER,24)
 	if stock.manage:balance.text="Restaurant funds    "+money(stock.treasuryCents)
+	timer_row(list)
 	var held:=""
 	for item in data.content.roleEquipment.items:
 		if not item.get("restaurantOnly",false):continue

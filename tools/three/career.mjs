@@ -47,14 +47,16 @@ const server=createHttpServer(db,reg,live);
 const ws=attachRealtime(server,db,live);
 server.listen(0,"127.0.0.1");
 await once(server,"listening");
-if(test && flags.includes("--loot")){
-  // Only the disposable fixture simulates an elapsed hour. Keep the actual
-  // closing deadline untouched so the normal input and clock-out path runs.
+if(test){
+  // Fast-forward the disposable profile to the end of prep or the loot
+  // threshold. Leave the closing deadline and the production clock alone.
   live.on("snapshot",function workedHour(id,snapshot){
     const worker=snapshot.presences.find(p=>p.kind==="employee" && p.roleId==="owner");
     if(!worker)return;
     live.off("snapshot",workedHour);
-    db.prepare("UPDATE service_shifts SET opened_at=opened_at-3600000 WHERE id=?").run(id);
+    const elapsed=flags.includes("--loot")?3600000:300000;
+    db.prepare("UPDATE service_shifts SET opened_at=opened_at-? WHERE id=?").run(elapsed,id);
+    if(!flags.includes("--loot"))return;
     db.prepare("UPDATE shift_presences SET joined_at=joined_at-3600000 WHERE service_shift_id=? AND character_id=?")
       .run(id,worker.characterId);
   });
@@ -91,7 +93,7 @@ function launch(){
   const isolated=test?{APPDATA:resolve(profile),LOCALAPPDATA:resolve(profile),HOME:resolve(profile),XDG_DATA_HOME:resolve(profile),XDG_CONFIG_HOME:resolve(profile),XDG_CACHE_HOME:resolve(profile)}:{};
   const game=spawn(process.env.GODOT||"godot",args,{stdio:"inherit",windowsHide:test,
     env:{...process.env,...isolated,RRO_CAREER_TOKEN:token,RRO_CAREER_URL:"http://127.0.0.1:"+server.address().port},
-    ...(test?{timeout:150000}:{})});
+    ...(test?{timeout:180000}:{})});
   game.on("error",e=>console.error(e.message));
   game.once("close",async code=>{
     clients.delete(slot);

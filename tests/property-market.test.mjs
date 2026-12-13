@@ -5,7 +5,7 @@ import {signup} from "../dist/server/auth.js";
 import {createDatabase} from "../dist/server/database.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {loadContent} from "../dist/server/content.js";
-import {LiveService} from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import {generatePlots,property,impact,debt,buildRate} from "../dist/server/plots.js";
 import {regionalMarket,WAVE_MS} from "../dist/server/market.js";
 import {editLot,expandRestaurant,foundRestaurant,getLayout} from "../dist/server/layout-service.js";
@@ -13,7 +13,7 @@ import {editLot,expandRestaurant,foundRestaurant,getLayout} from "../dist/server
 const reg=loadContent(), regionId="us-mid-atlantic";
 function fixture(t){
   const db=createDatabase(":memory:",reg);
-  const live=new LiveService(db,reg,10,5);
+  const live=new ServiceAfterPrep(db,reg,10,5);
   t.after(()=>{live.stop();db.close();});
   const member=username=>signup(db,reg,{username,displayName:username,email:username+"@example.invalid",password:"abc123456!"});
   const wallet=a=>db.prepare("SELECT cash_cents AS cash FROM characters WHERE id=?").get(a.characterId).cash;
@@ -208,7 +208,7 @@ test("crew, visiting players and two restaurants compete for finite regional arr
   assert.equal(live.allocateCustomers(regionId,3),null);
   live.closeShift(x.id);
   live.openShift(first.id,a);
-  assert.equal(new LiveService(db,reg,10,5).allocateCustomers(regionId,2),null);
+  assert.equal(new ServiceAfterPrep(db,reg,10,5).allocateCustomers(regionId,2),null);
   const upcoming=regionalMarket(db,reg,regionId,market().resetsAt);
   assert.equal(upcoming.remaining,upcoming.budget);
   assert.equal(live.listRestaurants(regionId).find(r=>r.id===first.id).market.remaining,0);

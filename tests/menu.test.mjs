@@ -8,7 +8,7 @@ import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { createHttpServer } from "../dist/server/http-server.js";
 import { foundRestaurant } from "../dist/server/layout-service.js";
-import { LiveService } from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import { drawOrder, restaurantMenu, setMenu } from "../dist/server/menu.js";
 import { visualChallenge, judgeStep } from "../dist/server/visual-tasks.js";
 import { practice } from "../dist/server/practice.js";
@@ -84,7 +84,10 @@ test("all six menu drills and live work share the same pictured recipe and judge
       assert.deepEqual(recipe.garnish,dish.garnish);
       assert.equal(challenge.kind,kind);
       const answer=visualAnswer(challenge);
-      t.mock.timers.tick(3000);
+      if(kind==="sear"){
+        const pan=practice(db,registry,owner,{...input,example,startCooking:true});
+        t.mock.timers.tick(Math.ceil(challenge.target*pan.panScale));
+      }else t.mock.timers.tick(3000);
       assert.equal(practice(db,registry,owner,{...input,example,started,inputs:answer}).success,true);
       const count=kind==="pour"?drink.steps:kind==="order"?3:dish.phaseCounts[kind];
       assert.throws(()=>practice(db,registry,owner,{...input,phase:count,requestId:randomUUID()}),{status:400});
@@ -94,7 +97,7 @@ test("all six menu drills and live work share the same pictured recipe and judge
         assert.equal(step.recipe.phase,phase_index);
         assert.deepEqual(step.recipe.heat,recipe.heat);
         assert.deepEqual(step.recipe.phaseCounts,recipe.phaseCounts);
-        if(!phase_index)assert.equal(step.target,challenge.target);
+        if(!phase_index && kind!=="sear")assert.equal(step.target,challenge.target);
         if(kind==="prep")assert.deepEqual(step.ingredients,dish.garnish);
         if(kind==="order"){
           assert.equal(step.recipe.orderPart,["main","side","drink"][phase_index]);
@@ -119,7 +122,12 @@ test("all six menu drills and live work share the same pictured recipe and judge
         }
         if(kind==="sear"){
           assert.equal(step.recipe.action,dish.heat[phase_index]);
-          assert.equal(step.target,[dish.sear,3500,3900][phase_index]);
+          if(phase_index===0){
+            assert.equal(challenge.target,dish.sear);
+            assert.equal(challenge.recipe.portion.thicknessPct,0);
+            assert.equal(challenge.recipe.portion.doneness,"Medium");
+            assert.equal(step.target,step.recipe.portion.heat);
+          }else assert.equal(step.target,[dish.sear,3500,3900][phase_index]);
         }
         assert.equal(judgeStep(step,visualAnswer(step),5000,0).success,true);
       }
@@ -180,7 +188,7 @@ test("draws rescale the enabled weights and 20% of bulk rolls double the count a
 
 function kitchen(t) {
   const db = createDatabase(":memory:", registry);
-  const live = new LiveService(db, registry, 10, 5, false, true);
+  const live = new ServiceAfterPrep(db, registry, 10, 5, false, true);
   t.after(() => { live.stop(); db.close(); });
   const register = username => signup(db, registry, {
     username, displayName: username, email: username + "@example.invalid", password: "Meals4All!",

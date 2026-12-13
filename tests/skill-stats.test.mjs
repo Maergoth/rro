@@ -94,6 +94,7 @@ test("Luck protects every role, stacks with local safety, and cannot rescue a bu
   assert.match(assist("server","pour"),/4% chance/);
   assert.match(assist("dishwasher","rack"),/3% chance/);
   assert.doesNotMatch(assist("dishwasher","scrub"),/chance/);
+  practice(db,reg,id,{shiftId:shift.id,leave:true});
   assert.deepEqual(play("server-tray-route").map(s=>s.proficiency),[3,3,3]);
   const taskId = ticket("cook-heat-control");
   assert.match(send("task.claim",{taskId,visual:true}).challenge.assist,/3% chance/);

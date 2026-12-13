@@ -272,6 +272,17 @@ func money(cents: float) -> String:
 	for pos in range(whole.length()-3,0,-3):whole=whole.insert(pos,",")
 	return ("−" if cents<0 else "")+"$"+whole+".%02d"%(int(absf(cents))%100)
 
+func open_stock(house: String) -> void:
+	if is_instance_valid(game.menu_window):return
+	var supplier := preload("res://scripts/protein_orders.gd").new()
+	game.menu_window = supplier
+	game.add_child(supplier)
+	supplier.setup(game,house)
+
+func refresh_treasury() -> void:
+	if is_instance_valid(controls.get("treasury")):
+		controls.treasury.text = "Treasury %s   ·   Loan %s"%[money(data.ownedRestaurants[0].treasuryCents),money(data.career.debtCents)]
+
 func refresh_loot() -> void:
 	var pending: Array=data.get("lootOffers",[])
 	if pending.is_empty():
@@ -307,8 +318,11 @@ func dashboard() -> void:
 	label(work,Rect2(108,15,493,43),"Work with friends" if not job else job.restaurantName,27,BLUE,850)
 	label(work,Rect2(109,55,500,30),"Start a crew, join one or find a job" if not job else str(job.roleId).capitalize()+"   ·   %.1f rating"%job.rating,17,MID,590)
 	if job:
-		controls.work=button(work,Rect2(22,97,215,52),"Clock in",game.clock_in_to_job.bind(job),LIME,BLUE,19)
-		controls.team=button(work,Rect2(248,97,225,52),"Group up",open_team)
+		var can_order: bool = job.roleId=="chef" and (not has_business or job.restaurantId!=business.id)
+		controls.work=button(work,Rect2(22,97,135 if can_order else 215,52),"Clock in",game.clock_in_to_job.bind(job),LIME,BLUE,19)
+		controls.team=button(work,Rect2(168,97,149,52) if can_order else Rect2(248,97,225,52),"Group up",open_team)
+		if can_order:
+			controls.chef_stock=button(work,Rect2(328,97,145,52),"Kitchen stock",open_stock.bind(job.restaurantId),WHITE,SEA,17)
 		button(work,Rect2(484,97,124,52),"Quit job",confirm_quit,WHITE,CORAL)
 	else:
 		controls.team=button(work,Rect2(25,98,284,51),"Group up",open_team,LIME,BLUE,19,"player")
@@ -318,11 +332,12 @@ func dashboard() -> void:
 	label(shop,Rect2(108,15,493,43),business.name if has_business else "Open a restaurant",27,BLUE,850)
 	var caption:="%d available sites   ·   %.1f%% annual loan rate"%[int(home.capacity)-int(home.restaurantCount),data.career.aprBps/100.]
 	if has_business:caption="Treasury %s   ·   Loan %s"%[money(business.treasuryCents),money(data.career.debtCents)]
-	label(shop,Rect2(108,55,506,30),caption,17,MID,600)
+	controls.treasury=label(shop,Rect2(108,55,506,30),caption,17,MID,600)
 	if has_business:
-		controls.owner=button(shop,Rect2(24,98,194,53),"My restaurant",game.navigate_to.bind(game.show_my_restaurant),AMBER)
-		controls.edit_menu=button(shop,Rect2(232,98,150,53),"Edit menu",game.open_menu.bind(business.id),WHITE,SEA)
-		controls.hours=button(shop,Rect2(396,98,209,53),"Open today" if data.opening.open else "Closed today",hours)
+		controls.owner=button(shop,Rect2(19,98,161,53),"My restaurant",game.navigate_to.bind(game.show_my_restaurant),AMBER,BLUE,17)
+		controls.edit_menu=button(shop,Rect2(189,98,119,53),"Edit menu",game.open_menu.bind(business.id),WHITE,SEA,17)
+		controls.stock=button(shop,Rect2(317,98,144,53),"Kitchen stock",open_stock.bind(business.id),WHITE,SEA,17)
+		controls.hours=button(shop,Rect2(470,98,141,53),"Open today" if data.opening.open else "Closed today",hours,WHITE,BLUE,17)
 		controls.hours.tooltip_text="Edit opening days and date overrides"
 	else:
 		controls.owner=button(shop,Rect2(25,98,580,53),"Explore properties",game.navigate_to.bind(game.show_found_restaurant),AMBER,BLUE,19,"arrow")

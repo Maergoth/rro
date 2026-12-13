@@ -27,7 +27,7 @@ The launcher can start a co-located server package for development convenience, 
 - signup, login, persisted session, logout, and expired-session recovery;
 - a tactical globe with country selection, regions, finite licenses/resources, demand, and live shift counts;
 - restaurant lists with concept, style, rating, sanitation, generation, public status, and applications;
-- public employee or guest entry into any open shift;
+- employee entry during prep and service, plus guest visits during public service;
 - NPC duty coverage and visible handoff when a player takes a role;
 - server-authoritative top-down movement and collision;
 - role workboards that distinguish owned, coworker-owned, and off-role tasks;
@@ -68,9 +68,9 @@ Right click is handled only inside the restaurant canvas. It does not open an un
 1. Create an account. Choose a look and a role. Compare how its three paths play.
 2. Pick a path. Dotted green outlines recommend two stats and one skill. Nothing starts selected. Hover or focus a stat for examples of how it helps across duties. Every role uses Stamina, Intellect, Dexterity, Charisma and Luck. On **Stats**, use **+** and **−** to spend five points above a base of 5. On **Skills**, click a row to spend one point. Choosing another row moves it. **Reset** refunds only the points spent on the current page. A learned perk makes the tree’s linked stat more useful when you do that work. Luck can soften mistakes in practice and on shift. Switching paths clears both allocations. Reopening the same path keeps them.
 3. **Walk** for free or compare six cars. Check the monthly bill before buying. The $2,800 city car costs $437.50 per full month. The $4,250 wagon costs $281.50. Choose optional gear, save the character and pick a crew or continue solo. Open **Globe** to inspect regions and local restaurants.
-4. Apply for a selected role or enter a live shift immediately where a public duty is available.
-5. Clock in and preview a ticket. Select **Start activity** or **Start cover**. Work comes from arrivals, requests, incidents and cleanup. If you need a drill, **Training** shows the restaurant’s fee before you start. Each attempt costs $1 plus supplies and grants no XP.
-6. Mix drinks after greeting and deliver the order by course. At the grill, rotate the meat to 90° and flip when the crust matches. Check **My scores** for each plate, table or job. The tip favors service over food by three to one.
+4. Join an NPC restaurant for immediate service or staff a player restaurant. At a player restaurant, prep takes the first five minutes of the booked time. Player kitchens start empty. Ask the owner or Chef to open [Kitchen stock](CAREER.md#prepare-for-service) and order the cuts on the menu. The first shipment arrives immediately. Equip gear and practice before guests arrive.
+5. Clock in and try a station for free in **Training**. Starting your first drill reserves an empty dining table. Leave Training to make it available to guests. Your first successful exercise each shift fills [rested XP](CAREER.md#rested-xp) to 1,000. It doubles your next 1,000 base character XP from live tickets. For a staff-only session, see [training-only shifts](CAREER.md#prepare-for-service).
+6. When service opens, preview a ticket. Select **Start activity** or **Start cover**. Mix drinks after greeting and deliver the order by course. Read the standard time for the requested finish. Pick an available thickness in the drawer before clicking **Start grilling**. A +12% cut gives you extra time to check another pan. A −12% cut finishes sooner. Turn the food 90° and flip when the crust matches. [Switch pans or wind the optional timer](CAREER.md#cook-several-orders-at-once) while the other food keeps cooking. Check **My scores** for each plate, table or job. The tip favors service over food by three to one.
 7. Recover spills, late work, sanitation problems, or guest dissatisfaction before they cascade into review evidence.
 8. Spend earned money on role tools/consumables, or visit another local restaurant and add a bounded visible modifier to one of your party's minigames.
 9. Founding unlocks the design studio, where furniture mix, condition and layout affect ratings, workload, shift economics and movement rather than decorating a flat image.
@@ -98,7 +98,7 @@ The server supplies the phase, permitted actions, deadlines, context, ownership,
 
 ## Character and role progression
 
-Manager, Owner, Server, Dishwasher, Chef, Cook and Host/Busser each have 28 skill nodes with prerequisites and costs. Finishing tickets earns XP on the corresponding path. Every 100 XP awards one skill point for that path. Spend it on a matching perk or raise the starting passive up to rank three. Role levels unlock gear. Personal duty slots hold shoes and writing gear. Open **Closet** on shift to borrow one shared item, which returns at clock-out.
+Manager, Owner, Server, Dishwasher, Chef, Cook and Host/Busser each have 28 skill nodes with prerequisites and costs. Finishing tickets earns XP on the corresponding path. Every 100 XP awards one skill point for that path. Spend it on a matching perk or raise the starting passive up to rank three. Role levels unlock gear. Rested XP carries across shifts and caps at 1,000. It leaves skill XP, role XP, commute bonuses and pay unchanged. Personal duty slots hold shoes and writing gear. Open **Closet** on shift to borrow one shared item, which returns at clock-out.
 
 The current data/runtime can resolve inherited subclass definitions. Production subclass animation, matchmaking, equipment, authoring, balance, and migration support are V2 tasks—not a claim that all subclasses already ship.
 

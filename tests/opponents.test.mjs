@@ -6,7 +6,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createDatabase} from "../dist/server/database.js";
 import {loadContent} from "../dist/server/content.js";
-import {LiveService} from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import {signup} from "../dist/server/auth.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {district,opposition,protectedHouse,houseChallenge} from "../dist/server/opponents.js";
@@ -22,7 +22,7 @@ test("shared district has unique stable addresses and rejects stale purchases at
   let db=createDatabase(filename,reg);
   t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
   const a=create(db,"first"),b=create(db,"second");
-  const live=new LiveService(db,reg,10,5);
+  const live=new ServiceAfterPrep(db,reg,10,5);
   const regions=live.listWorld().countries.flatMap(c=>c.regions);
   assert.equal(regions.length,13);
   assert.equal(regions.flatMap(r=>r.sites).length,130);
@@ -65,7 +65,7 @@ test("shared district has unique stable addresses and rejects stale purchases at
 
 test("only reviewed human work clears a frozen opponent and three different wins lift protection",t=>{
   t.mock.timers.enable({apis:["Date"],now:Math.floor(Date.now()/WAVE_MS)*WAVE_MS+50});
-  const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,10,5);
+  const db=createDatabase(":memory:",reg),live=new ServiceAfterPrep(db,reg,10,5);
   t.after(()=>{live.stop();db.close();});
   const owner=create(db,"captain");
   const {id}=foundRestaurant(db,reg,owner,{name:"Olive Branch",regionId});
@@ -113,7 +113,7 @@ test("only reviewed human work clears a frozen opponent and three different wins
 });
 
 test("map population does not increase worker or visitor capacity on a career shift",t=>{
-  const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,10,5);
+  const db=createDatabase(":memory:",reg),live=new ServiceAfterPrep(db,reg,10,5);
   t.after(()=>{live.stop();db.close();});
   const owner=create(db,"hoster");
   const {id}=foundRestaurant(db,reg,owner,{name:"City Lights",regionId});

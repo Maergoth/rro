@@ -3,7 +3,7 @@ import test from "node:test";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { checkSpots, diningTables, walkPath } from "../dist/server/floor-visits.js";
-import { LiveService } from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import { signup } from "../dist/server/auth.js";
 import { foundRestaurant, getLayout, sellObject, moveObject } from "../dist/server/layout-service.js";
 
@@ -142,7 +142,7 @@ test("a kitchen fallback leaves the only available aisle beside a real table fre
 
 test("the live movement validator accepts every approach on the furnished starter floor", t => {
   const db = createDatabase(":memory:", registry);
-  const live = new LiveService(db, registry, 10, 5);
+  const live = new ServiceAfterPrep(db, registry, 10, 5);
   t.after(() => { live.stop(); db.close(); });
   live.ensureNpcShifts();
   const shift = live.listShifts()[0];
@@ -168,7 +168,7 @@ test("the live movement validator accepts every approach on the furnished starte
 });
 
 test("parties reserve matching real tables, pause at capacity and release the same seats at departure",t=>{
-  const db=createDatabase(":memory:",registry),live=new LiveService(db,registry,10,5);
+  const db=createDatabase(":memory:",registry),live=new ServiceAfterPrep(db,registry,10,5);
   t.after(()=>{live.stop();db.close()});
   const owner=signup(db,registry,{username:"diningroom",displayName:"Host",email:"host@example.invalid",password:"Restaurant123!"}).account;
   const id=foundRestaurant(db,registry,owner,{name:"Eight Tables",regionId:"us-mid-atlantic"}).id;
@@ -207,7 +207,7 @@ test("parties reserve matching real tables, pause at capacity and release the sa
 });
 
 test("a legacy starter floor keeps saved object IDs and wear, leaving edited floors alone",t=>{
-  const db=createDatabase(":memory:",registry),live=new LiveService(db,registry,10,5);
+  const db=createDatabase(":memory:",registry),live=new ServiceAfterPrep(db,registry,10,5);
   t.after(()=>{live.stop();db.close()});
   live.ensureNpcShifts();
   const legacy=[

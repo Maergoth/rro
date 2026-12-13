@@ -6,13 +6,13 @@ import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { createHttpServer } from "../dist/server/http-server.js";
 import { foundRestaurant } from "../dist/server/layout-service.js";
-import { LiveService } from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import { district } from "../dist/server/opponents.js";
 
 const registry = loadContent(), regionId = "us-mid-atlantic";
 function fixture(t) {
   const db = createDatabase(":memory:", registry);
-  const live = new LiveService(db, registry, 10, 5);
+  const live = new ServiceAfterPrep(db, registry, 10, 5);
   t.after(() => { live.stop(); db.close(); });
   return { db, live };
 }

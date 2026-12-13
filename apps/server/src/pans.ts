@@ -1,5 +1,7 @@
 import { ApiError, type Database } from "./types.js";
 import { visualChallenge, type Challenge } from "./visual-tasks.js";
+import {consumeProtein,proteinFor} from "./protein-stock.js";
+import {portionScale} from "./portions.js";
 import { freeBurner } from "./burners.js";
 import type { ContentRegistry } from "./content.js";
 
@@ -19,6 +21,7 @@ export function panScale(challenge:Challenge) {
   // Burgers allow a long flip window. Butter and onion need quick work.
   // Premium tickets also cap the rate by their step deadline.
   const recipe=challenge.recipe;
+  if(recipe?.portion)return portionScale(recipe.portion);
   const rate=recipe?.action==="baste" || recipe?.action==="onion"?2:
     recipe?.course===2?4:recipe?.id==="tasting"?5:recipe?.id==="special"?6:NORMAL_SCALE;
   return challenge.timeLimitMs
@@ -55,21 +58,39 @@ export function panReading(challenge:Challenge, started:number, now:number, manu
   return manual ? "Still pale" : "";
 }
 
+// A double has two cook tickets. Each one removes one piece when the
+// cook starts heat. Focus, subsequent stages and resuming never spend stock.
+export function takeCut(db:Database,restaurant:string,context:Record<string,unknown>,thickness?:unknown){
+  const protein=proteinFor(context.menuId,context.course);
+  if(!protein || context.proteinUsed)return;
+  if(thickness!==undefined && !Number.isInteger(thickness))
+    throw new ApiError(400,"Select a cut in the protein drawer.");
+  const portion=consumeProtein(db,restaurant,protein,thickness as number|undefined);
+  context.thicknessPct=portion.thickness;
+  context.proteinUsed=protein;
+  context.proteinCostCents=portion.costCents;
+}
+
 export function startPan(db:Database, registry:ContentRegistry, shift:string, worker:string, payload:Record<string,unknown>, inputAt=Date.now()) {
   const task = db.prepare(`SELECT t.*, p.table_label FROM service_tasks t LEFT JOIN parties p ON t.party_id=p.id
     WHERE t.id=? AND t.service_shift_id=? AND t.state='claimed' AND t.claimed_by_character_id=?`)
     .get(String(payload.taskId??""),shift,worker) as any;
   if (!task || task.phase_index!==payload.phase) throw new ApiError(409,"Claim this sear first.");
   const context = JSON.parse(task.context_json);
-  const challenge = visualChallenge(task,context);
+  let challenge = visualChallenge(task,context);
   if (!context.visual || challenge.kind!=="sear" || context.panAt!=null)
     throw new ApiError(409,"Choose a sear that has not started.");
   const place = freeBurner(db,registry,shift);
+  if(challenge.recipe?.portion){
+    const house=db.prepare("SELECT restaurant_id FROM service_shifts WHERE id=?").get(shift)!;
+    takeCut(db,String(house.restaurant_id),context,payload.thicknessPct);
+    challenge=visualChallenge(task,context);
+  }
   const panLabel = "Pan "+place.burner+(task.table_label ? " · "+task.table_label : "");
   const panAt = Math.max(inputAt, Number(context.visualStartedAt));
   db.prepare("UPDATE service_tasks SET context_json=?, updated_at=? WHERE id=?")
     .run(JSON.stringify({...context,panAt,...place,panLabel,panAttended:true}),panAt,task.id);
-  return {taskId:task.id,panActive:true,panScale:panScale(challenge),panLabel,heatedMs:Math.max(0,Date.now()-panAt)};
+  return {taskId:task.id,panActive:true,...(challenge.recipe?.portion?{portion:challenge.recipe.portion}:{}),panScale:panScale(challenge),panLabel,heatedMs:Math.max(0,Date.now()-panAt)};
 }
 
 export function leavePan(db:Database, shift:string, worker:string, payload:Record<string,unknown>) {

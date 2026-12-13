@@ -4043,13 +4043,12 @@
       },
       {
         "key": "I035",
-        "title": "Four-Channel Station Timer",
+        "title": "Egg timer",
         "tier": "Professional",
         "price": 5900,
         "line": false,
         "style": "Timing",
-        "stats": {},
-        "upkeep": "$1.18 / month each"
+        "stats": {}
       },
       {
         "key": "I037",

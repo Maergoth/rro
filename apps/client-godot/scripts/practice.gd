@@ -1,5 +1,5 @@
 extends Control
-## Paid drills run alongside service. Opening the list is free.
+## A station drill occupies a table only once the employee starts.
 const Round=preload("res://scripts/activity_round.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 const INK=Color("103e5d")
@@ -14,7 +14,7 @@ const HINTS={
 	"pour":"Measure one tap or bottle pour.","tray":"Load a guest’s tray.","order":"Match a guest to a dish.",
 	"scrub":"Scrub the plate clean.","rack":"Drag dishes into racks.","maintenance":"Fit and turn the part.",
 	"trash":"Drag waste into bins.","spill":"Clear the wet floor.","seat":"Fit a party at one table.",
-	"reset":"Bus a used table.","sear":"Judge doneness.","prep":"Slice along each guide.",
+	"reset":"Bus a used table.","sear":"Manage several dishes.","prep":"Slice along each guide.",
 	"inspect":"Plate the order.","staff":"Send the right coworker.","dispatch":"Prioritize urgent calls.",
 	"invoice":"Check a supplier receipt.","budget":"Save enough for payroll."
 }
@@ -36,15 +36,14 @@ var outcome: Dictionary
 var kind: String
 var again: Button
 var selection: Dictionary={}
-var costs: Dictionary={}
 var request_id:=""
-var charge: Label
+var status: Label
+var advance: Button
+var cooking
+var house_menu: Dictionary={}
 
-func price(key: String) -> String:
-	return "$%.2f"%(int(costs.get(key,0))/100.)
-
-func quote() -> void:
-	charge=ui.label(panel,Rect2(128,79,875,35),"Restaurant pays for each drill   ·   Service continues",18,GREEN,680)
+func show_status() -> void:
+	status=ui.label(panel,Rect2(128,79,905,35),ui.training_status(),18,GREEN,680)
 
 func setup(host,id: String) -> void:
 	ui=host
@@ -55,7 +54,7 @@ func setup(host,id: String) -> void:
 	panel.mouse_filter=Control.MOUSE_FILTER_STOP
 	ui.mark(panel,43,32,65,role,LIME,INK)
 	heading=ui.label(panel,Rect2(126,21,646,60),title+" practice",36,INK,860)
-	quote()
+	show_status()
 	back=ui.button(panel,Rect2(811,36,221,57),"Training",leave,PALE,INK,18)
 	caption=ui.label(panel,Rect2(61,125,961,65),"Loading stations…",20,MID,660,CENTER)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -69,7 +68,8 @@ func loaded(ok: bool,data: Dictionary,_code: int) -> void:
 	if not ok:
 		caption.text=data.get("error",{}).get("message","Couldn’t load practice.")
 		return
-	costs=data.costs
+	ui.update_training(data)
+	house_menu=data.menu
 	stations=data.kinds
 	menu()
 
@@ -86,6 +86,9 @@ func clear_area() -> void:
 
 func leave() -> void:
 	if busy:return
+	if is_instance_valid(cooking):
+		cooking.leave()
+		return
 	if kind=="":queue_free()
 	else:menu()
 
@@ -97,8 +100,8 @@ func menu() -> void:
 	options.clear()
 	back.text="Training"
 	heading.text=title+" practice"
-	charge.text="Restaurant pays for each drill   ·   Service continues"
-	caption.text="Choose a station. Training uses your skills and grants no XP."
+	status.text=ui.training_status()
+	caption.text="Choose a station to practice."
 	var cols:=mini(stations.size(),3)
 	if cols==0:return
 	var span:=966./cols
@@ -113,16 +116,20 @@ func menu() -> void:
 		ui.label(b,Rect2(8,80,span-30,48),Round.TITLES[key],23,INK,830,CENTER)
 		var hint: Label=ui.label(b,Rect2(15,119,span-44,35),HINTS[key],17,MID,620,CENTER)
 		hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		ui.label(b,Rect2(10,153,span-34,38),"Start   ·   "+price(key),18,GREEN,820,CENTER)
+		ui.label(b,Rect2(10,153,span-34,38),"Start",18,GREEN,820,CENTER)
 
 func retry() -> void:
 	start(kind) # Each deliberate retry is a new drill.
 
 func start(key: String) -> void:
 	if busy:return
+	if key=="sear" and is_instance_valid(cooking):
+		cooking.request()
+		return
 	kind=key
 	if request_id=="":request_id=Crypto.new().generate_random_bytes(16).hex_encode()
-	again.text="Retry   ·   "+price(key)
+	again.text="Retry"
+	ui.reservation_requested=true
 	busy=true
 	clear_area()
 	back.text="All stations"
@@ -139,8 +146,14 @@ func begin(ok: bool,data: Dictionary,_code: int,view) -> void:
 		again.show()
 		return
 	request_id=""
-	charge.text="House paid "+price(kind)+"   ·   $%.2f labor  +  $%.2f supplies"%[data.laborCents/100.,data.suppliesCents/100.]
+	ui.update_training(data)
+	status.text=ui.training_status()
 	sample=data
+	if kind=="sear":
+		cooking=preload("res://scripts/practice_grill.gd").new()
+		add_child(cooking)
+		cooking.setup(self,data)
+		return
 	workspace=Round.make_station(kind)
 	UI.place(area,workspace,Rect2(0,0,960,460))
 	workspace.played.connect(check_inputs)
@@ -160,6 +173,12 @@ func feedback(ok: bool,data: Dictionary,_code: int,view) -> void:
 	busy=false
 	again.show()
 	outcome=data
+	if ok:
+		ui.update_training(data)
+		status.text=ui.training_status()
+		if int(data.get("restedGranted",0))>0:
+			var added: String="1,000" if data.restedGranted==1000 else str(int(data.restedGranted))
+			status.text="%s   ·   +%s rested XP   ·   Earn double character XP for one level."%[ui.training_table,added]
 	get_tree().call_group("rro_audio","play_effect","complete" if ok and data.get("modifier",0)>=0 else "miss")
 	note.size.x=716
 	note.text=assessment(data) if ok else data.get("error",{}).get("message","Try once more.")

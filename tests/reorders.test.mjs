@@ -7,7 +7,7 @@ import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { orderTotals } from "../dist/server/guest-experience.js";
 import { foundRestaurant } from "../dist/server/layout-service.js";
-import { LiveService } from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import { setMenu } from "../dist/server/menu.js";
 
 const registry = loadContent();
@@ -16,7 +16,7 @@ const fullMenu = { mains: ["house", "special", "tasting"], drinks:["soda"], bulk
 function table(t, menu = fullMenu) {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 3, 16, 16) });
   const db = createDatabase(":memory:", registry);
-  const live = new LiveService(db, registry, 10, 5);
+  const live = new ServiceAfterPrep(db, registry, 10, 5);
   t.after(() => { live.stop(); db.close(); });
   const player = username => signup(db, registry, {
     username, displayName: username, email: username + "@example.invalid", password: "Meals4All!",

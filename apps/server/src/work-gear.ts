@@ -1,6 +1,8 @@
 import type {ContentRegistry} from "./content.js";
 import type {Database, RoleEquipmentDefinition} from "./types.js";
 
+// Reuse existing house purchases, art and monthly upkeep for the shared timer.
+export const EGG_TIMER_ID="cook-four-channel-timer";
 // Ownership follows the inventory ID, even when editions share a model or a name changes.
 const restaurantTools = new Set([
   "magnetic-pocket-flashlight", "manager-service-clipboard", "manager-radio-headset",
@@ -12,7 +14,7 @@ const restaurantTools = new Set([
   "dish-steam-gauntlets", "dish-enzymatic-detergent", "dish-deliming-pouch",
   "chef-forged-knife", "chef-folding-thermometer", "chef-plating-tweezers",
   "chef-tasting-spoon-wallet", "chef-diamond-sharpening-strip", "chef-palate-rinse",
-  "cook-fish-turner", "cook-four-channel-timer", "cook-bottle-holster",
+  "cook-fish-turner", EGG_TIMER_ID, "cook-bottle-holster",
   "cook-chainmail-cut-glove", "cook-pan-seasoning-wipe", "cook-burn-gel-sachet",
   "host-reservation-book", "host-seating-tablet", "host-brass-crumb-scraper",
   "host-bus-tub-harness", "host-sanitizer-caddy-refill", "host-guest-activity-pack",
@@ -57,7 +59,11 @@ export type ShiftReward = {
 export function compileWorkItems(stock: RoleEquipmentDefinition[], rewards: ShiftReward[]) {
   const catalog=new Map<string,RoleEquipmentDefinition>();
   for (const item of stock) {
-    catalog.set(item.id,{...item,artId:item.id,lootOnly:false,restaurantOnly:isRestaurantTool(item.id),rarity:item.qualityTier==="basic"?"green":"blue"});
+    const shared=item.id===EGG_TIMER_ID ? {
+      name:"Egg timer", description:"One reusable kitchen alarm shared by the entire restaurant.",
+      equipSlots:[], modifiers:{}, requiredRoleLevel:1,
+    }:{};
+    catalog.set(item.id,{...item,...shared,artId:item.id,lootOnly:false,restaurantOnly:isRestaurantTool(item.id),rarity:item.qualityTier==="basic"?"green":"blue"});
   }
   for (const reward of rewards) {
     const {id,artId,name,description,priceCents,rarity,stat,roleId,slotId}=reward;

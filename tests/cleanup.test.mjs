@@ -8,7 +8,7 @@ import { signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { createHttpServer } from "../dist/server/http-server.js";
-import { LiveService } from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import { foundRestaurant } from "../dist/server/layout-service.js";
 import { schedule } from "../dist/server/operations.js";
 import { careerStatus } from "../dist/server/career.js";
@@ -18,7 +18,7 @@ const hour=3600000;
 function kitchen(t,now=Date.UTC(2027,0,7,18)) {
   t.mock.timers.enable({apis:["Date"],now});
   const db=createDatabase(":memory:",registry);
-  const live=new LiveService(db,registry,10,5,false,true);
+  const live=new ServiceAfterPrep(db,registry,10,5,false,true);
   t.after(()=>{live.stop();db.close()});
   const create=username=>signup(db,registry,{username,email:username+"@test.invalid",displayName:username,password:randomUUID()});
   const {account:owner,sessionToken}=create("Blair");
@@ -117,7 +117,7 @@ test("every live plate or spill reduces the actual backlog and earns normal acti
 
 test("proactive jobs cannot create pretend plates or spills outside of rehearsal",t=>{
   const {db,id,live,read}=kitchen(t);
-  const rehearsal=new LiveService(db,registry,10,5,true);
+  const rehearsal=new ServiceAfterPrep(db,registry,10,5,true);
   t.after(()=>rehearsal.stop());
   const rotation=service=>{
     const kinds=new Set();
@@ -216,7 +216,7 @@ test("restart stops ghost labor at the last heartbeat and settles unfinished wor
   claim(owner,read().tasks[0].id);
   db.prepare("UPDATE shift_presences SET last_seen_at=? WHERE service_shift_id=?").run(Date.now(),id);
   t.mock.timers.tick(6*hour);
-  const resumed=new LiveService(db,registry,10,5,false,true);
+  const resumed=new ServiceAfterPrep(db,registry,10,5,false,true);
   resumed.start(false);
   try {
     resumed.tick();

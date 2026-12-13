@@ -45,7 +45,7 @@ const accessories:Accessory[] = [
     applies:"controlled-party", bonus:3, effect:"+3 on controlled guest actions"},
   {id:"lucky-coin", kind:"accessory", slot:"coin", label:"Lucky coin", priceCents:1600, w:1, h:1,
     applies:"risk", bonus:1, effect:"+1 score per risky action"},
-  {id:"timer", kind:"accessory", slot:"timer", label:"Timer", priceCents:5400, w:2, h:1,
+  {id:"timer", kind:"accessory", slot:"timer", label:"Pocket watch", priceCents:5400, w:2, h:1,
     applies:"controlled-house", bonus:2, effect:"+2 on controlled house actions"},
 ];
 export const styleCatalog = [...clothes, ...accessories].map(item=>({...item,monthlyCents:item.id==="top-2"?Math.round(itemMonthlyCents(item.priceCents)/2):itemMonthlyCents(item.priceCents)}));

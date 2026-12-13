@@ -5,7 +5,7 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {signup} from "../dist/server/auth.js";
 import {foundRestaurant,getFurnitureEffects} from "../dist/server/layout-service.js";
-import {LiveService} from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import {regionalMarket} from "../dist/server/market.js";
 import {nextReputation,serviceWindow} from "../dist/server/guest-experience.js";
 import {checkPremium,regionalTime,SERVICE_ZONES} from "../dist/server/regional-time.js";
@@ -36,7 +36,7 @@ test("the 13 service hubs observe local 17:00 inclusive to 20:00 exclusive, incl
 
 function fixture(t){
   t.mock.timers.enable({apis:["Date"],now:time("2026-12-12T21:59:50")});
-  const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,10,5);
+  const db=createDatabase(":memory:",reg),live=new ServiceAfterPrep(db,reg,10,5);
   t.after(()=>{live.stop();db.close()});
   const account=signup(db,reg,{username:"regional",displayName:"Focus",email:"focus@example.invalid",password:"Region2026!"}).account;
   const id=foundRestaurant(db,reg,account,{name:"Near Five",regionId:region,finance:true}).id;

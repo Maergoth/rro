@@ -1,5 +1,5 @@
 import {itemMonthlyCents,furnitureUpkeep,furnitureRatings,floorRatings} from "../../apps/server/src/ratings.ts";
-import {compileWorkItems} from "../../apps/server/src/work-gear.ts";
+import {compileWorkItems,EGG_TIMER_ID} from "../../apps/server/src/work-gear.ts";
 import {gearStats} from "../../apps/server/src/gear-stats.ts";
 // Run from the project root. Refresh library.js first when catalog definitions change.
 import fs from "node:fs";
@@ -40,6 +40,14 @@ const editions=core("role-equipment").shiftRewards;
 for(const [index,i] of compileWorkItems(items,editions).entries()){
   const consumable=i.kind==="consumable";
   const group=i.restaurantOnly?"Restaurant closet":i.lootOnly?"Limited editions":"Personal shop";
+  if(i.id===EGG_TIMER_ID){
+    add({code:code("I",index+1),id:i.id,artId:i.artId,name:i.name,kind:"Inventory",group,price:i.priceCents,
+      tier:words(i.qualityTier),tag:"Timing",roles:Object.keys(roles),img:i.icon,wear:false,note:i.description,
+      fields:{Kitchen:{Source:group,"Paid by":"Restaurant",Upkeep:money(itemMonthlyCents(i.priceCents))+" / month",
+        Access:"All staff on shift",Duration:"1 second to 1 hour",Included:"Working Premium or Iconic range or griddle"}},
+      keys:[i.iconId,...i.tags,"shared kitchen alarm"].join(" ")});
+    continue;
+  }
   const bonuses=gearStats(i,roleMap);
   const fields={Inventory:{
     Source:i.lootOnly?"Shift offers and World shop":group,

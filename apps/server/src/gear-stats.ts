@@ -39,7 +39,6 @@ const statByItem: Record<string, string> = {
   "chef-diamond-sharpening-strip": "luck",
   "chef-palate-rinse": "intellect",
   "cook-fish-turner": "dexterity",
-  "cook-four-channel-timer": "luck",
   "cook-bottle-holster": "intellect",
   "cook-chainmail-cut-glove": "dexterity",
   "cook-pan-seasoning-wipe": "intellect",

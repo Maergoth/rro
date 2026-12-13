@@ -178,11 +178,11 @@ appendix=["Career walkthrough","Active ability examples","Owner calendar","A day
     "Compete as a guest","Repeat orders and table calls","Read the kitchen","Check in person or step away",
     "Shared burners","Graphics and display","Who clicked first?","One wallet, separate workers",
     "Build from the lot","Learn the house menu","Shift and hourly offers","Limited editions",
-    "Compete for tips","Shop off the clock","Choose the local service window"]
+    "Compete for tips","Shop off the clock","Choose the local service window","Prep and training shifts","Read a cut and wind the timer","Order and select protein"]
 # Pages 55 and 56 continue the walkthrough.
 rect(44,534,524,1,sand)
 for i,title in enumerate(appendix):
-    link(44+(i%2)*270,551+(i//2)*16,54 if i==0 else i+56,title)
+    link(44+(i%2)*270,547+(i//2)*15,54 if i==0 else i+56,title)
 end(733)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
@@ -347,7 +347,7 @@ for title,owner,detail,test in [
 y=para(44,y,"Research and test cases    /    docs/design/RESTAURANT_FLOW.md links the receiving, table service, sanitation and closing sources to each proposal.",524,11.4,"Bold",green)
 end(y)
 for title,shot,intro,parts,fixture in [
-    ("Set the menu","career-menu","The owner can set the menu before opening. The owner or the Chef on duty can change it during service. Seated parties keep their original orders.",[
+    ("Set the menu","career-menu-full","The owner can set the menu before opening. The owner or the Chef on duty can change it during service. Seated parties keep their original orders.",[
     ("Reach","Drop the burger to see which budgets still fit. Value cuts $2 per guest for 15% more weight in the regional draw. Premium adds $3. Higher ratings attract bigger orders."),
     ("Risk","Compare the average check with ingredient costs. Butter-basted steak adds $8, the onion steak duo $25. Supplies cost 80% of the extras. Sell them with 70+, no misses and under one second overdue.")],
     "Two onion steak duos cost $40 in supplies. Two clean plates earn $50. Losing one sale changes the net from +$10 to −$15. Changing tomorrow’s menu cannot change today’s seated orders."),
@@ -387,7 +387,7 @@ y=para(44,111,"A worker can always go and look. Training saves the walk when an 
 for label,shot,info in [
     ("Check a table","career-check","Click a table or use WASD and press F nearby. The first worker to reach a waiting guest stops the response clock. The order stays open for anyone to take."),
     ("Work two tickets","career-pan-cue","Select Step away or press Esc after starting a pan. Pick another ticket. The pan keeps cooking at exactly the same rate. In this example the cook senses Pan 2 while preparing another dish."),
-    ("Return to Kitchen","career-pan-turn","Visit the stove to inspect your pans and ticket times. The reading lasts seven seconds. Press F to check again. Turn now judges the selected pan at that instant, even if the last reading said it was ready.")]:
+    ("Return to Kitchen","career-pan-turn","Visit the stove to inspect your pans and ticket times. The reading lasts seven seconds. Press F to check again. Turning judges the selected pan at that instant, even if the last reading said it was ready.")]:
     txt(44,y+12,label,"Bold",12.3,green)
     photo(shot,44,y+23,264,149)
     para(324,y+26,info,244,11.4)
@@ -397,7 +397,7 @@ page("Service timing","Shared burners","Career",0)
 y=para(44,111,"Two cooks share one six-burner range. If Maya has four pans on, the team can start two more. Walking away frees the cook and keeps the burner occupied.",524,12.4,"Bold",green)+10
 y=photo("career-pan-shared",44,y,524,295)+16
 for name,detail in [
-    ("Read the board","Tap another cut you own to switch. Keep each angle, timer and burner. Only its cook gets cues. Whole steak is slowest, then strips, the trio and grilled tomato."),
+    ("Read the board","Choose a cut to switch. Each pan keeps its angle, heat and burner. Only its cook gets cues. Pick an open ticket to start another dish. See page 80 for cut thickness."),
     ("Score by the server clock","For a target of 1,500 and tolerance of 250, normal heat enters the good window at 10 seconds and leaves it at 14. The pan burns at 16.4 seconds. Paid and rival challenges keep the deadline that began with the step."),
     ("Carry the mistake forward","A burn, expiry or abandonment costs the step, scoring 5 out of 100. A miss can lose the sale and lower the review. Reopen unfinished work for the crew. A failed final step earns no XP or pay.")]:
     txt(44,y,name,"Bold",12.1,green)
@@ -429,11 +429,11 @@ for title,shot,intro,parts,fixture in [
     ("Paint and place","Drag a floor rectangle or draw walls along grid lines. Charge once for changed cells. Search by item, category or tier. Click or drag a card to place. Press R to rotate or Esc to cancel."),
     ("Mark parking","Select a space for a $48 standard or $85 accessible bay. Preserve existing equipment until removal. Require the vehicle to leave before unmarking its bay. Keep wheel stops out of the placement flow.")],
     "Block one cell of an extension. Reject the entire quote and leave the treasury untouched. Clear the obstruction, retry and walk through the generated door."),
-    ("Learn the house menu","career-menu-school","Open Training during service. Pair a main and a drink, then choose a station. Each start charges the restaurant $1 plus supplies. The shift keeps running.",[
+    ("Learn the house menu","career-menu-school","Pair a main and drink, then choose a station. The first drill reserves one real table until Back to shift. Service continues at the other tables.",[
     ("Take the order","Take the drink order. Confirm the main and side. Slice tomato for a burger. Turn and flip the patty. Baste steak three times and stir the onions for the duo."),
     ("Prepare the plate","Match the grill sample. Drag each main, side and garnish to its plate. My scores combines that plate’s cooking mean and the Chef’s plating mean for its course, equally."),
     ("Pour and deliver","Plain soda takes one pour. The Sunset cocktail needs three precise measures. Load only the cooked plates for this course. Add deferred drinks when needed.")],
-    "Retry a paid drill with the same request ID. Confirm one debit, no pay or XP and no live claim. A menu change affects new parties only."),
+    "Retry a drill with the same request ID. Verify one table, no debit and no live ticket. Only a full passing sequence earns the rested refill."),
     ("Shift and hourly offers","career-recap","One scored step earns a shop discount. Each full hour worked adds a separate opportunity. A two-hour shift can yield three purchases.",[
     ("Guarantee a discount","Draw a random eligible item for the first duty worked. Take 35% off green or 25% off blue. Count actual time across visits. Exclude breaks. At scheduled close allow up to one minute to connect."),
     ("Roll once per hour","Average scored actions and round down. Servers use tips instead. Each point above 85 adds 1% Epic. Each point above 95 also adds 1% Legendary. The remaining chance always gives a blue item at 25% off."),
@@ -502,6 +502,37 @@ y=para(44,y,"Mid-Atlantic starter, demand 86, costs 79, supply pressure 29.67 an
 for i,fields in enumerate([["Guests needed","Focused service","Dinner rush"],["Quality 80","38 to cover operating costs","35 to cover operating costs"],["With $250 principal","151 at quality 80","67 at quality 80"]]):
     y=row(y,fields,col,widths,1 if i==0 else 2 if i==2 else 0)
 end(check(y+14,"At quality 90 both can cover principal by 60 guests. For a mixed service with two of eight guests arriving during dinner, add $1.25 to $100 in base sales."))
+page("Career systems","Prep and training shifts","Playable",0)
+y=para(44,111,"The first five minutes of a player-run shift belong to the crew. Borrow tools, check the roster and try a station before guests arrive.",524,12.4,"Bold",green)+10
+y=photo("career-training-service",44,y,524,295)+15
+for name,detail in [
+    ("Before the doors open","The server admits guests at minute five. During prep the owner or an on-duty manager can confirm Training only on a one-hour booking. NPC restaurants already serve guests."),
+    ("Give up an hour of sales","Once per restaurant per New York calendar month, keep the doors shut for that hour. Use the start date. Charge normal overhead. No guests, tips, tickets, sales or loot."),
+    ("Double one level of character XP","Each worker’s first passing drill per shift refills rested XP to 1,000. Match base ticket XP until empty. Carry the balance forward. Skill XP, role XP, commute and defense bonuses stay unchanged.")]:
+    txt(44,y,name,"Bold",12,green)
+    y=para(44,y+6,detail,524,11.2)+15
+end(check(y,"Confirm at 4:59, reconnect and verify the doors stay closed. Reject a new declaration at 5:00. With 7 rested XP, a 20 XP ticket and 2 commute XP pay 29 character XP."))
+page("Service timing","Read a cut and wind the timer","Playable",0)
+y=para(44,111,"Serve the finish on the ticket. The clock is optional. A cook can read the food by eye or press F at the stove to check it.",524,12.4,"Bold",green)+10
+y=photo("career-pan-focus",44,y,524,295)+15
+for name,detail in [
+    ("Read the order","Live beef orders run from rare to well done. Show the usual time for that finish. Select a pile in the drawer before heating. Each pan takes one cut and keeps it while you switch pans. Practice uses standard medium cuts."),
+    ("Choose when to come back","A piece 12% thicker needs 12% more time. Watch juices, crossed marks, browning and smoke against the sample. A thicker piece needs longer to look the same. A timer cannot turn food or stop a burn."),
+    ("Share one alarm","A working Premium or Iconic range or griddle includes one. Otherwise buy one in the closet for $59 plus $1.18 monthly upkeep. Hold and drag up or down for just over two seconds. Release to start. The crew hears it across the floor.")]:
+    txt(44,y,name,"Bold",12,green)
+    y=para(44,y+6,detail,524,11.2)+15
+end(check(y,"At an eight-second standard, a 12% thinner steak peaks at 7.04 seconds. Confirm the timer stays idle. Wind it to 60:00 and back to 00:04. Switch pans and check that it rings once."))
+page("Career systems","Order and select protein","Playable",0)
+y=para(44,111,"Owners and chefs buy portions with restaurant funds. Choose Kitchen stock on the Career screen or open it from Edit menu during a shift.",524,12.4,"Bold",green)+10
+for label,shot,info in [
+    ("Place a mixed order","career-stock-order","A burger patty costs $1.25, a steak $3.50 and a medallion $5.50. Buy up to 500 portions per order. Five or more of a type guarantee all five thicknesses. The first purchase arrives instantly."),
+    ("Balance cost and urgency","career-stock-tracking","Reorders arrive after 24 real hours with free shipping, four hours for $15 or one hour for $35. Charge once at checkout. Keep goods in transit out of the drawer. Apply the prepaid food cost at closing."),
+    ("Pick a pile","career-protein-drawer","Choose a piece at standard thickness, 6% or 12% thinner, or 6% or 12% thicker. Starting heat spends one portion. A double needs two pans. Switching pans spends nothing. A burn consumes the cut. Practice keeps its own supply.")]:
+    txt(44,y+12,label,"Bold",12.3,green)
+    photo(shot,44,y+21,252,141)
+    para(310,y+22,info,258,11.4)
+    y+=174
+end(check(y,"Two cooks pick the last thin steak. Only the first accepted start consumes it. The other cook can choose a different pile. Confirm the failed start occupies no burner."))
 assert not overflow,overflow
 count=c.getPageNumber()-1
 c.save()

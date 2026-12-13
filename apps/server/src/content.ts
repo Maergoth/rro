@@ -1,6 +1,6 @@
 import { itemMonthlyCents, furnitureUpkeep, furnitureRatings, floorRatings } from "./ratings.js";
 import { gearStats } from "./gear-stats.js";
-import { compileWorkItems, type ShiftReward } from "./work-gear.js";
+import { compileWorkItems, EGG_TIMER_ID, type ShiftReward } from "./work-gear.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -147,6 +147,10 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     if (item.kind === "equipment" && item.stackLimit !== 1) throw new Error(`${item.id} durable equipment must have an ownership limit of one.`);
     if (!item.allowedRoleIds.length) throw new Error(`${item.id} must allow at least one role.`);
     for (const roleId of item.allowedRoleIds) if (!resolved.has(roleId)) throw new Error(`${item.id} references unknown role ${roleId}.`);
+    if(item.id===EGG_TIMER_ID){
+      item.roleStats={cook:{}};
+      continue;
+    }
     item.roleStats = gearStats(item, resolved);
     for (const slotId of item.equipSlots) if (!roleEquipmentSlots.has(slotId)) throw new Error(`${item.id} references unknown equipment slot ${slotId}.`);
     if (item.kind === "equipment" && !item.equipSlots.length) throw new Error(`${item.id} equipment needs a compatible loadout slot.`);

@@ -8,6 +8,7 @@ import {buyStartingCar,requireStartingCar,startingCar,previewCars,previewNewCars
 import {checkout, draftRevision, nextLineupSeed} from "./character-checkout.js";
 import {assertCanShop, assertStyleOwnership, changeStyle, styleShop} from "./style-shop.js";
 import { restaurantMenu, setMenu, menuDraft } from "./menu.js";
+import { orderProteins, proteinStock } from "./protein-stock.js";
 import {audience,forecast} from "./menu-demand.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -61,7 +62,6 @@ function bearer(req: IncomingMessage): string {
   return authorization.startsWith("Bearer ") ? authorization.slice(7).trim() : "";
 }
 
-import {practice} from "./practice.js";
 import {training,train} from "./training.js";
 import {skillWeb,specialize} from "./mastery.js";
 import {getCrew,manageCrew} from "./crew.js";
@@ -182,7 +182,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if(rehearsal && method==="POST" && url.pathname==="/v1/rehearsal")
         return send(res,200,rehearsal(account,await readBody(req)));
       if(method==="POST" && url.pathname==="/v1/character/practice")
-        return send(res,200,practice(db,registry,account.characterId,await readBody(req)));
+        return send(res,200,live.practice(account,await readBody(req)));
       if(method==="POST" && url.pathname==="/v1/character/specialize")
         return send(res,200,{...specialize(db,registry,account.characterId,await readBody(req)),training:training(db,registry,account.characterId)});
       if(method==="POST" && url.pathname==="/v1/character/train")
@@ -240,6 +240,8 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "POST" && url.pathname === "/v1/character/skills/unlock") {
         throw new ApiError(409,"Choose starting skills during character creation. Spend earned points in their own tree.");
       }
+      if (method === "POST" && url.pathname === "/v1/shift/training")
+        return send(res,200,live.declareTraining(account,await readBody(req)));
       if (method === "POST" && url.pathname === "/v1/shift/closet")
         return send(res,200,closet(db,registry,account.characterId,await readBody(req)));
       if (method === "GET" && url.pathname === "/v1/character/inventory") return send(res, 200, getInventoryState(db, account));
@@ -349,6 +351,9 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const body=await readBody(req);
         return send(res,201,live.openShift(decodeURIComponent(match[1]!),account,1,body.hours??1));
       }
+      match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/proteins$/);
+      if (method==="GET" && match) return send(res,200,proteinStock(db,decodeURIComponent(match[1]!),account.characterId));
+      if (method==="POST" && match) return send(res,200,orderProteins(db,decodeURIComponent(match[1]!),account.characterId,await readBody(req)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/menu\/preview$/);
       if (method==="POST" && match) {
         const id=decodeURIComponent(match[1]!);

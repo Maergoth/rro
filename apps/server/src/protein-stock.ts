@@ -1,0 +1,224 @@
+import { randomInt } from "node:crypto";
+import { newId, transaction } from "./database.js";
+import { mains } from "./menu.js";
+import { ApiError, type Database } from "./types.js";
+
+const cuts = [
+  {protein:"patty",menuId:"house",unitCents:125},
+  {protein:"steak",menuId:"special",unitCents:350},
+  {protein:"medallion",menuId:"tasting",unitCents:550},
+] as const;
+export type Protein = typeof cuts[number]["protein"];
+const catalog = cuts.map(cut=>{
+  const main=mains.find(dish=>dish.id===cut.menuId)!;
+  return {...cut,label:main.label,standardSeconds:Math.round(main.sear*main.grillRate/100)/10};
+});
+const shipping = [
+  {id:"standard",hours:24,feeCents:0},
+  {id:"express",hours:4,feeCents:1500},
+  {id:"rush",hours:1,feeCents:3500},
+];
+const bins = [0,-12,-6,6,12];
+const distribution = [-12,-6,-6,0,0,0,0,6,6,12];
+const npcCapacity:Record<Protein,number> = {patty:500,steak:200,medallion:100};
+type OrderLine = {protein:Protein,portions:number,unitCents:number};
+type StockRow = {protein:Protein,thickness:number,portions:number};
+type OrderRow = {id:string,items_json:string,shipping:string,ordered_at:number,due_at:number,
+  shipping_cents:number,subtotal_cents:number};
+
+export function proteinFor(menuId:unknown,course:unknown=1):Protein|null {
+  if(menuId==="tasting" && course===2)return null;
+  return cuts.find(cut=>cut.menuId===menuId)?.protein??null;
+}
+
+function receipt(row:OrderRow){
+  return {id:row.id,items:JSON.parse(row.items_json) as OrderLine[],orderedAt:row.ordered_at,
+    dueAt:row.due_at,instant:row.due_at===row.ordered_at,shipping:row.shipping,
+    shippingCents:row.shipping_cents,subtotalCents:row.subtotal_cents,totalCents:row.subtotal_cents+row.shipping_cents};
+}
+
+// Assign cuts once, at delivery. Every pack contains a standard portion.
+// Larger packs offer all five thicknesses, with a bias toward standard.
+function unpack(db:Database,house:string,orderId:string|null,items:OrderLine[]){
+  const insert=db.prepare(`INSERT INTO protein_lots(restaurant_id,order_id,protein,thickness,portions,unit_cents)
+    VALUES(?,?,?,?,?,?)`);
+  for(const {protein,portions,unitCents} of items){
+    const counts=new Map<number,number>();
+    const guaranteed=portions>=bins.length?bins.length:1;
+    for(let index=0;index<portions;index++){
+      const thickness=index<guaranteed?bins[index]!:distribution[randomInt(distribution.length)]!;
+      counts.set(thickness,(counts.get(thickness)??0)+1);
+    }
+    for(const [thickness,count] of counts)insert.run(house,orderId,protein,thickness,count,unitCents);
+  }
+}
+
+function onHand(db:Database,house:string){
+  return db.prepare(`SELECT protein,thickness,SUM(portions) portions FROM protein_lots
+    WHERE restaurant_id=? GROUP BY protein,thickness ORDER BY protein,thickness`).all(house) as StockRow[];
+}
+
+// Snapshots should normally only read the two small indexes. Only the first
+// reader after a delivery takes a write lock. Recheck inside the transaction.
+function receive(db:Database,house:string,now:number){
+  const day=Math.floor(now/86_400_000);
+  const due=db.prepare(`SELECT 1 FROM protein_orders WHERE restaurant_id=? AND delivered_at IS NULL AND due_at<=?
+    UNION ALL SELECT 1 FROM restaurants r LEFT JOIN npc_protein_deliveries n ON n.restaurant_id=r.id
+    WHERE r.id=? AND r.status='active' AND r.is_npc=1 AND r.owner_character_id IS NULL AND (n.day IS NULL OR n.day<?)
+    LIMIT 1`).get(house,now,house,day);
+  if(!due)return;
+  transaction(db,()=>{
+    const restock=db.prepare(`INSERT INTO npc_protein_deliveries(restaurant_id,day)
+      SELECT id,? FROM restaurants WHERE id=? AND status='active' AND is_npc=1 AND owner_character_id IS NULL
+      ON CONFLICT(restaurant_id) DO UPDATE SET day=excluded.day WHERE day<excluded.day`).run(day,house);
+    if(restock.changes){
+      const stock=onHand(db,house);
+      unpack(db,house,null,cuts.map(({protein})=>{
+        const remaining=stock.reduce((sum,row)=>sum+(row.protein===protein?row.portions:0),0);
+        return {protein,portions:Math.max(0,npcCapacity[protein]-remaining),unitCents:0};
+      }));
+    }
+    const deliveries=db.prepare(`SELECT id,items_json FROM protein_orders
+      WHERE restaurant_id=? AND delivered_at IS NULL AND due_at<=? ORDER BY due_at,rowid`).all(house,now);
+    for(const order of deliveries){
+      unpack(db,house,String(order.id),JSON.parse(String(order.items_json)));
+      db.prepare("UPDATE protein_orders SET delivered_at=? WHERE id=?").run(now,order.id!);
+    }
+    if(restock.changes || deliveries.length)db.prepare(`UPDATE service_shifts SET version=version+1
+      WHERE restaurant_id=? AND state IN ('crew-call','open','closing')`).run(house);
+  });
+}
+
+export function drawerStock(db:Database,restaurantId:string):StockRow[]{
+  receive(db,restaurantId,Date.now());
+  return onHand(db,restaurantId);
+}
+
+// A promise reserves the type, not a specific cut. The cook can still
+// choose any pile. When the pan starts, physical stock replaces the hold.
+export function availableMains(db:Database,house:string,shift:string){
+  // Before the instant opening purchase the team can buy to the first
+  // tables' requests. Nothing can cook until it actually arrives.
+  if(firstOrder(db,house))return null;
+  const counts=new Map<string,number>();
+  for(const {protein,portions} of drawerStock(db,house)){
+    const id=cuts.find(c=>c.protein===protein)!.menuId;
+    counts.set(id,(counts.get(id)??0)+portions);
+  }
+  const reserve=(id:string,n:number)=>counts.set(id,Math.max(0,(counts.get(id)??0)-n));
+  // The main is promised at seating, before the kitchen has a ticket.
+  for(const order of db.prepare(`SELECT o.menu_id,o.quantity,(
+    SELECT COUNT(*) FROM service_tasks t WHERE t.party_id=p.id
+      AND t.activity_id='cook-heat-control'
+      AND json_extract(t.context_json,'$.proteinUsed') IS NOT NULL
+      AND json_extract(t.context_json,'$.guestChallenge') IS NULL
+      AND json_extract(t.context_json,'$.reorderStage') IS NULL) AS started
+    FROM parties p JOIN party_orders o ON o.party_id=p.id
+    WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'`).all(shift))
+    reserve(String(order.menu_id),Math.max(0,Number(order.quantity)-Number(order.started)));
+  // Reorders have a single call or prep ticket followed by a ticket per plate.
+  for(const task of db.prepare(`SELECT context_json FROM service_tasks WHERE service_shift_id=?
+    AND state IN ('open','claimed') AND json_extract(context_json,'$.proteinUsed') IS NULL
+    AND (json_extract(context_json,'$.reorderStage') IN ('call','prep','cook')
+      OR (activity_id='cook-heat-control' AND json_extract(context_json,'$.guestChallenge') IS NOT NULL))`).all(shift)){
+    const c=JSON.parse(String(task.context_json));
+    reserve(c.menuId,c.reorderStage==="prep" || c.reorderStage==="call"?Number(c.quantity??1):1);
+  }
+  return counts;
+}
+
+function access(db:Database,house:string,character?:string){
+  const row=db.prepare(`SELECT r.treasury_cents, r.owner_character_id=? OR
+    EXISTS(SELECT 1 FROM employments e WHERE e.restaurant_id=r.id AND e.character_id=?
+      AND e.role_id='chef' AND e.status='active') OR
+    EXISTS(SELECT 1 FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id
+      WHERE s.restaurant_id=r.id AND s.state IN ('crew-call','open','closing') AND p.character_id=?
+      AND p.kind='employee' AND p.role_id='chef' AND p.left_at IS NULL) eligible
+    FROM restaurants r WHERE r.id=? AND r.status='active'`).get(character??null,character??null,character??null,house);
+  if(!row)throw new ApiError(404,"Restaurant not found.");
+  return {eligible:Boolean(row.eligible),treasuryCents:row.eligible?Number(row.treasury_cents):null};
+}
+
+function firstOrder(db:Database,house:string){
+  return !db.prepare("SELECT 1 FROM protein_orders WHERE restaurant_id=? LIMIT 1").get(house);
+}
+
+export function proteinStock(db:Database,restaurantId:string,characterId?:string){
+  const permissions=access(db,restaurantId,characterId);
+  const serverTime=Date.now();
+  receive(db,restaurantId,serverTime);
+  const pending=permissions.eligible?db.prepare(`SELECT * FROM protein_orders
+    WHERE restaurant_id=? AND delivered_at IS NULL ORDER BY due_at,rowid`).all(restaurantId) as OrderRow[]:[];
+  return {restaurantId,...permissions,firstOrder:firstOrder(db,restaurantId),catalog,shipping,
+    stock:onHand(db,restaurantId),pending:pending.map(receipt),serverTime};
+}
+
+function basket(items:unknown):OrderLine[]{
+  if(!Array.isArray(items) || !items.length || items.length>cuts.length)
+    throw new ApiError(400,"Choose at least one cut and list each cut only once.");
+  const lines:OrderLine[]=[];
+  for(const item of items){
+    const cut=cuts.find(c=>c.protein===item?.protein);
+    if(!cut || lines.some(line=>line.protein===cut.protein) || !Number.isSafeInteger(item.portions) ||
+       item.portions<1 || Object.keys(item).some(key=>key!=="protein" && key!=="portions"))
+      throw new ApiError(400,"Choose whole portions of each cut once. Thickness varies by delivery.");
+    lines.push({protein:cut.protein,portions:item.portions,unitCents:cut.unitCents});
+  }
+  if(lines.reduce((sum,line)=>sum+line.portions,0)>500)throw new ApiError(400,"Order up to 500 portions at a time.");
+  return lines.sort((a,b)=>a.protein.localeCompare(b.protein));
+}
+
+export function orderProteins(db:Database,restaurantId:string,characterId:string,body:Record<string,unknown>){
+  return transaction(db,()=>{
+    if(!access(db,restaurantId,characterId).eligible)throw new ApiError(403,"Only the owner or a chef can order protein.");
+    const {requestId,shipping:method="standard"}=body;
+    if(typeof requestId!=="string" || !requestId.trim() || requestId.length>128)
+      throw new ApiError(400,"Provide a purchase request ID of up to 128 characters.");
+    const option=shipping.find(s=>s.id===method);
+    if(!option)throw new ApiError(400,"Choose standard, express or rush delivery.");
+    const items=basket(body.items);
+    const previous=db.prepare("SELECT * FROM protein_orders WHERE restaurant_id=? AND request_id=?")
+      .get(restaurantId,requestId) as OrderRow & {character_id:string}|undefined;
+    if(previous){
+      const original=receipt(previous);
+      if(previous.character_id!==characterId || previous.shipping!==method || original.items.length!==items.length ||
+          original.items.some((line,i)=>line.protein!==items[i]!.protein || line.portions!==items[i]!.portions))
+        throw new ApiError(409,"That request ID belongs to another order.");
+      return {...proteinStock(db,restaurantId,characterId),receipt:original};
+    }
+    const instant=firstOrder(db,restaurantId);
+    if(body.firstOrder===true && !instant)
+      throw new ApiError(409,"Another employee placed the first order. Choose a delivery speed.");
+    const now=Date.now();
+    const order:OrderRow={id:newId("protein"),items_json:JSON.stringify(items),shipping:option.id,
+      shipping_cents:instant?0:option.feeCents,subtotal_cents:items.reduce((sum,line)=>sum+line.portions*line.unitCents,0),
+      ordered_at:now,due_at:now+(instant?0:option.hours*3_600_000)};
+    const total=order.subtotal_cents+order.shipping_cents;
+    if(!db.prepare("UPDATE restaurants SET treasury_cents=treasury_cents-? WHERE id=? AND treasury_cents>=?")
+      .run(total,restaurantId,total).changes)throw new ApiError(409,"Insufficient restaurant funds for this order.");
+    db.prepare(`INSERT INTO protein_orders(id,restaurant_id,character_id,request_id,items_json,
+      shipping,shipping_cents,subtotal_cents,ordered_at,due_at) VALUES(?,?,?,?,?,?,?,?,?,?)`)
+      .run(order.id,restaurantId,characterId,requestId,order.items_json,order.shipping,order.shipping_cents,
+        order.subtotal_cents,order.ordered_at,order.due_at);
+    db.prepare(`INSERT INTO ledger_entries(id,restaurant_id,character_id,category,amount_cents,reference_type,reference_id,created_at)
+      VALUES(?,?,?,'protein-purchase',?,'protein-order',?,?)`).run(newId("ledger"),restaurantId,characterId,-total,order.id,now);
+    return {...proteinStock(db,restaurantId,characterId),receipt:receipt(order)};
+  });
+}
+
+// Consume one portion when a fresh pan starts, inside the caller's command
+// transaction. An exact selection never silently switches to another bin.
+export function consumeProtein(db:Database,restaurantId:string,protein:Protein,thickness?:number){
+  if(!cuts.some(cut=>cut.protein===protein) || (thickness!==undefined && !bins.includes(thickness)))
+    throw new ApiError(400,"Choose an available cut and thickness.");
+  return transaction(db,()=>{
+    receive(db,restaurantId,Date.now());
+    const lot=db.prepare(`SELECT id,thickness,portions,unit_cents FROM protein_lots
+      WHERE restaurant_id=? AND protein=? AND (? IS NULL OR thickness=?)
+      ORDER BY ABS(thickness),id LIMIT 1`).get(restaurantId,protein,thickness??null,thickness??null);
+    if(!lot)throw new ApiError(409,"Out of stock. Choose another thickness or order more protein.");
+    if(lot.portions===1)db.prepare("DELETE FROM protein_lots WHERE id=?").run(lot.id!);
+    else db.prepare("UPDATE protein_lots SET portions=portions-1 WHERE id=?").run(lot.id!);
+    return {protein,thickness:Number(lot.thickness),portions:1,costCents:Number(lot.unit_cents)};
+  });
+}

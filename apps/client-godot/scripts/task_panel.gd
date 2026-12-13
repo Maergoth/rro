@@ -18,6 +18,10 @@ var queue_box: VBoxContainer
 var detail_box: VBoxContainer
 var title_label: Label
 var workload_label: Label
+var rested_meter: ProgressBar
+var rested_label: Label
+var rested_flash: Timer
+var rested_xp:=-1
 var role_label: Label
 var prompt_label: Label
 var consequence_label: Label
@@ -32,6 +36,8 @@ var cleanup_button: Button
 var cleanup_only := false
 var show_cover: Button
 var closing := false
+var staff_only:=false
+signal open_staff_tools(training: bool)
 var kitchen_loss := 0
 var all_tasks: Array = []
 signal activity_started(task: Dictionary)
@@ -63,7 +69,28 @@ func _ready() -> void:
 	workload_label = Label.new()
 	workload_label.add_theme_font_size_override("font_size", 12)
 	workload_label.add_theme_color_override("font_color", Color("8fa1a1"))
-	add_child(workload_label)
+	if visual:
+		var load_row:=HBoxContainer.new()
+		add_child(load_row)
+		workload_label.clip_text=true
+		workload_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		load_row.add_child(workload_label)
+		rested_meter=ProgressBar.new()
+		rested_meter.max_value=1000
+		rested_meter.custom_minimum_size=Vector2(122,20)
+		rested_meter.show_percentage=false
+		rested_meter.mouse_filter=Control.MOUSE_FILTER_PASS
+		rested_meter.add_theme_stylebox_override("background",UI.box(Color("183f55"),Color("3b7780"),9))
+		rested_meter.add_theme_stylebox_override("fill",UI.box(Color("126862"),Color.TRANSPARENT,9))
+		rested_meter.tooltip_text="Rested XP doubles base character XP from live work.\nCar bonuses stack. Skill XP stays the same.\nTraining refills up to 1,000 rested XP once per shift.\nUnused XP carries over."
+		load_row.add_child(rested_meter)
+		rested_label=UI.text(rested_meter,Rect2(0,0,122,20),"",13,Color("d0ffec"),740,HORIZONTAL_ALIGNMENT_CENTER)
+		rested_meter.hide()
+		rested_flash=Timer.new()
+		rested_flash.one_shot=true
+		rested_flash.timeout.connect(_show_rested.bind(0))
+		add_child(rested_flash)
+	else:add_child(workload_label)
 	if visual:
 		burners=BurnerBoard.new()
 		add_child(burners)
@@ -133,7 +160,22 @@ func _ready() -> void:
 	add_child(detail_box)
 	show_empty_detail()
 
+func _show_rested(spent: int) -> void:
+	rested_meter.visible=rested_xp>0 or spent>0
+	rested_meter.value=rested_xp
+	rested_label.text="1,000 rested XP" if rested_xp==1000 else "%d rested XP"%rested_xp
+	if spent>0:
+		rested_label.text="+%d XP  ·  %d left"%[spent,rested_xp]
+		rested_flash.start(2.6)
+
 func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) -> void:
+	if visual and snapshot.has("restedXp"):
+		var remaining:=maxi(0,int(snapshot.restedXp))
+		if remaining!=rested_xp:
+			var spent:=maxi(0,rested_xp-remaining) if character_id==own_character_id else 0
+			rested_xp=remaining
+			rested_flash.stop()
+			_show_rested(spent)
 	character_id = own_character_id
 	current_role_id = role_id
 	tasks = snapshot.get("tasks", [])
@@ -146,6 +188,15 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 	refresh_workload(snapshot)
 	if visual:
 		all_tasks = tasks
+		var before_service: bool=snapshot.shift.get("closedTraining",false) or snapshot.shift.get("prepUntil")!=null
+		if before_service:
+			staff_only=true
+			show_prep_crew(snapshot)
+			return
+		if staff_only:
+			staff_only=false
+			score_toggle.show()
+			show_empty_detail()
 		scorecard=snapshot.get("scorecard",{})
 		score_toggle.text="My scores  ·  %d%%"%scorecard.average if scorecard.get("count",0) else "My scores"
 		scores.refresh(scorecard)
@@ -172,6 +223,53 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 			workload_label.add_theme_color_override("font_color",UI.GOLD)
 		filter_tickets()
 	else:refresh_tickets()
+
+# Keep the roster stable while people move or the prep clock ticks.
+func show_prep_crew(snapshot: Dictionary) -> void:
+	var seats: Dictionary={}
+	for seat in snapshot.get("trainingTables",[]):seats[seat.characterId]=seat.tableLabel
+	var crew: Array=[]
+	for person in snapshot.presences:
+		if person.kind=="employee":
+			crew.append([person.name,str(person.roleId).capitalize(),seats.get(person.characterId,"")])
+	workload_label.text="1 table reserved" if seats.size()==1 else "%d tables reserved"%seats.size() if seats else "No drills in progress"
+	var claimed: bool=snapshot.get("restedClaimed",false)
+	var key:=str("prep",crew,claimed,rested_xp)
+	if key==last_queue:return
+	last_queue=key
+	title_label.text="On duty   ·   %d"%crew.size()
+	score_toggle.hide()
+	show_cover.hide()
+	burners.hide()
+	for child in queue_box.get_children():
+		child.hide()
+		child.queue_free()
+	for member in crew:
+		var row:=HBoxContainer.new()
+		queue_box.add_child(row)
+		var who:=Label.new()
+		who.text=member[0]
+		who.clip_text=true
+		who.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		row.add_child(who)
+		var duty:=Label.new()
+		duty.text=member[1] if not member[2] else "Training   ·   "+str(member[2])
+		duty.add_theme_color_override("font_color",UI.GOLD if member[2] else Color("a0f1d4"))
+		row.add_child(duty)
+	role_label.text="RESTED XP" if claimed else "GET READY"
+	prompt_label.text="Pass a drill to double your next 1,000 character XP."
+	if claimed:prompt_label.text="Earn double character XP on live tickets."
+	consequence_label.text="Unused XP carries over. You can refill once per shift." if claimed else "Training reserves one table until you return to the shift."
+	for child in action_box.get_children():
+		child.hide()
+		child.queue_free()
+	for training in [false,true]:
+		var tool:=Button.new()
+		tool.text="Practice" if training else "Equip tools"
+		tool.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		tool.pressed.connect(open_staff_tools.emit.bind(training))
+		action_box.add_child(tool)
+		if training:UI.primary(tool)
 
 func show_burners() -> void:
 	if not visual:return
@@ -271,7 +369,9 @@ func refresh_workload(snapshot: Dictionary) -> void:
 	var furniture_pressure := float(selected_slot.get("furniturePressure", 0))
 	var band := "STEADY" if workload < 45 else ("BUSY" if workload < 70 else ("PEAK" if workload < 90 else "RECOVERY"))
 	var sign_text := "+" if furniture_pressure >= 0 else ""
-	workload_label.text = "LIVE WORKLOAD %d%%  ·  %s  ·  FURNITURE %s%.1f" % [workload, band, sign_text, furniture_pressure]
+	var template:="LIVE WORKLOAD %d%%  ·  %s  ·  FURNITURE %s%.1f"
+	if visual and rested_meter.visible:template="%d%% load  ·  %s  ·  Furniture %s%.1f"
+	workload_label.text = template % [workload, band, sign_text, furniture_pressure]
 	workload_label.add_theme_color_override("font_color", Color("80cdb1") if workload < 70 else (Color("efbc54") if workload < 90 else Color("e68b7e")))
 
 func refresh_queue() -> void:

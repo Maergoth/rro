@@ -26,6 +26,8 @@ var latest_snapshot: Dictionary = {}
 var staff_hub
 var current_floor: RestaurantFloor
 var current_task_panel: TaskPanel
+var prep_strip
+var egg_timer
 var activity_window
 var care_window
 var menu_window
@@ -243,6 +245,8 @@ func clear_screen() -> void:
 	staff_hub = null
 	current_floor = null
 	current_task_panel = null
+	prep_strip = null
+	egg_timer = null
 	activity_window=null
 	care_window=null
 	menu_window=null
@@ -424,6 +428,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if is_instance_valid(prep_strip) and prep_strip.asking:
+			prep_strip._cancel()
+			get_viewport().set_input_as_handled()
+			return
 		if is_instance_valid(roster):
 			roster.leave()
 			get_viewport().set_input_as_handled()
@@ -566,6 +574,18 @@ func begin_activity(ticket: Dictionary) -> void:
 	if ticket.get("challengeKind")=="sear" and not ticket.claimedByCharacterId and not latest_snapshot.get("kitchen",{}).get("available"):
 		show_status("No free burners. Check the kitchen or choose another task.")
 		return
+	_open_station(ticket)
+
+func reopen_grill(task_id: String,step: int) -> void:
+	if current_shift_id.is_empty() or not is_instance_valid(current_floor) or current_floor.visits_blocked:return
+	for t in latest_snapshot.get("tasks",[]):
+		if t.id!=task_id or int(t.phaseIndex)!=step:continue
+		if t.claimedByCharacterId!=bootstrap.character.id or not t.context.get("panActive"):break
+		_open_station(t)
+		return
+	show_status("That pan is off the heat. Check the kitchen again.")
+
+func _open_station(ticket: Dictionary) -> void:
 	if is_instance_valid(care_window) or is_instance_valid(activity_window) or current_shift_id.is_empty():return
 	activity_window=preload("res://scripts/activity_round.gd").new()
 	add_child(activity_window)
@@ -575,7 +595,10 @@ func begin_activity(ticket: Dictionary) -> void:
 
 
 
+var training_button: Button
+
 func open_staff(training: bool) -> void:
+	if training and latest_snapshot.get("shift",{}).get("state")!="open":return
 	if presence_kind!="employee" or current_shift_id=="" or is_instance_valid(staff_hub) or is_instance_valid(activity_window):return
 	send_movement(Vector2.ZERO)
 	current_floor.set_process(false)
@@ -591,7 +614,7 @@ func refresh_service_clock() -> void:
 	if not is_instance_valid(local_service):return
 	var shift: Dictionary=latest_snapshot.get("shift",{})
 	var service: Dictionary=shift.get("service",{})
-	local_service.visible=not service.is_empty() and shift.get("state")!="closing"
+	local_service.visible=not service.is_empty() and shift.get("state")!="closing" and not shift.get("closedTraining",false)
 	if not local_service.visible:return
 	local_service.text=ServiceClock.headline(service)+"   ·   "+("Focus at 20:00" if service.rush else "Rush at 17:00")+"       "
 	local_service.tooltip_text=ServiceClock.details(service)
@@ -625,10 +648,17 @@ func show_shift() -> void:
 			var staff_button:=Button.new()
 			staff_button.text=label
 			staff_button.name=label
+			if label=="Training":
+				training_button=staff_button
+				training_button.disabled=latest_snapshot.shift.state!="open"
 			staff_button.pressed.connect(open_staff.bind(label=="Training"))
 			strip.add_child(staff_button)
 		strip.add_child(crew_button(current_restaurant_id))
 	var leave := Button.new(); leave.text = "Clock out" if presence_kind=="employee" else "Leave"; leave.pressed.connect(request_leave_shift); strip.add_child(leave)
+	if presence_kind=="employee" and not latest_snapshot.restaurant.get("isNpc",false):
+		prep_strip=preload("res://scripts/prep_strip.gd").new()
+		root.add_child(prep_strip)
+		prep_strip.setup(self,latest_snapshot)
 	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(split)
 	current_floor = RestaurantFloor.new()
 	current_floor.local_id=str(bootstrap.character.id)
@@ -651,6 +681,7 @@ func show_shift() -> void:
 		current_task_panel = TaskPanel.new()
 		current_task_panel.visual=true
 		current_task_panel.activity_started.connect(begin_activity)
+		current_task_panel.open_staff_tools.connect(open_staff)
 		current_floor.event_selected.connect(func(ticket: String):
 			for task in current_task_panel.all_tasks:
 				if task.id==ticket and (not task.claimedByCharacterId or task.claimedByCharacterId==bootstrap.character.id):
@@ -666,6 +697,12 @@ func show_shift() -> void:
 		current_task_panel.rehearsal=true
 		panel.add_child(current_task_panel)
 		current_task_panel.set_state(latest_snapshot, str(bootstrap.character.id), current_role_id)
+		var clock_layer:=CanvasLayer.new()
+		clock_layer.layer=3
+		add_child(clock_layer)
+		egg_timer=preload("res://scripts/egg_timer.gd").new()
+		clock_layer.add_child(egg_timer)
+		egg_timer.setup(self)
 	else:
 		guest_orders=preload("res://scripts/guest_orders.gd").new()
 		panel.add_child(guest_orders)
@@ -707,6 +744,11 @@ func send_movement(direction: Vector2) -> void:
 func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	if str(snapshot.get("shift", {}).get("id", "")) != current_shift_id: return
 	latest_snapshot = snapshot
+	if is_instance_valid(prep_strip):prep_strip.refresh(snapshot)
+	if is_instance_valid(egg_timer):egg_timer.refresh(snapshot)
+	if is_instance_valid(training_button):training_button.disabled=snapshot.shift.state!="open"
+	if snapshot.shift.state!="open" and is_instance_valid(staff_hub) and staff_hub.training_shift:
+		staff_hub.finish_close()
 	sound.warnings(snapshot,bootstrap.character.id)
 	if is_instance_valid(shift_label):
 		shift_label.text=duty_clock()

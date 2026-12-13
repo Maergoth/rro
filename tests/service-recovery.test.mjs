@@ -5,7 +5,7 @@ import { signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { foundRestaurant } from "../dist/server/layout-service.js";
-import { LiveService } from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import { schedule } from "../dist/server/operations.js";
 import { recoverService, recoveryStatus } from "../dist/server/service-recovery.js";
 
@@ -15,7 +15,7 @@ const reject = (status, fn) => assert.throws(fn, error => error.status === statu
 function service(t) {
   t.mock.timers.enable({ apis:["Date"], now:Date.UTC(2027,0,7,18) });
   const db = createDatabase(":memory:",registry);
-  const live = new LiveService(db,registry,10,5,false,true);
+  const live = new ServiceAfterPrep(db,registry,10,5,false,true);
   t.after(() => { live.stop(); db.close(); });
   const account = username => signup(db,registry,{
     username, displayName:username, email:username+"@test.invalid", password:randomUUID()

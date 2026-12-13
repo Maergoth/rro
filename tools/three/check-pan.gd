@@ -59,6 +59,28 @@ func start_pan(id: String):
 	if not view.live_grill or view.buttons[0].disabled:
 		fail("Start pan is unavailable")
 		return null
+	var drawer=round_view.drawer
+	var kind: String=drawer.protein
+	var selected:=0
+	if kind:
+		selected=-12 if kind=="steak" else 6
+		var choice: Button=drawer.bins[kind][selected]
+		if not choice.is_visible_in_tree() or choice.disabled:
+			fail("No cut choice before heating")
+			return null
+		var click:=InputEventMouseButton.new()
+		click.position=choice.get_global_rect().get_center()
+		click.button_index=MOUSE_BUTTON_LEFT
+		click.pressed=true
+		root.push_input(click,true)
+		click=click.duplicate()
+		click.pressed=false
+		root.push_input(click,true)
+		await process_frame
+		if drawer.chosen!=selected or not round_view.pan_tip.text.contains("%") or round_view.pan_active:
+			fail("Clicking a thickness must preview the choice without starting the pan")
+			return null
+		if stage=="turning a time-limited sear in person":await capture("career-protein-drawer.png")
 	view.buttons[0].pressed.emit()
 	view.buttons[0].pressed.emit()
 	round_view.return_ticket()
@@ -66,6 +88,9 @@ func start_pan(id: String):
 		fail("Conflicting controls available before acknowledgment")
 		return null
 	while round_view.waiting or not round_view.pan_active:await process_frame
+	if kind and (not drawer.locked or not round_view.pan_tip.text.contains(str(absi(selected))+"%")):
+		fail("Started pan did not use the selected thickness")
+		return null
 	if round_view.release.text!="Step away" or round_view.release.disabled:
 		fail("Cannot leave a working burner")
 		return null
@@ -91,6 +116,55 @@ func step_away(id: String,round_view) -> void:
 	var pan:=task(id)
 	if not pan.context.get("panActive") or pan.claimedByCharacterId!=screen.bootstrap.character.id or pan.phaseIndex!=0:
 		fail("A pan was released or scored early")
+
+func focused_pan(id: String,expected_angle: int) -> bool:
+	while true:
+		var station=screen.activity_window
+		if is_instance_valid(station) and station.task_id==id and station.received and station.pan_active and not station.waiting and not station.claim_pending and task(id).context.get("panAttended"):
+			if roundi(absf(station.workspace.turn_degrees))!=expected_angle or task(id).actionCount!=0:
+				fail("Returning to the burner changed its rotation or scored it")
+				return false
+			return true
+		await process_frame
+	return false
+
+func reopen_grill(own: Array) -> bool:
+	stage="opening an unattended pan from the kitchen reading"
+	var note=screen.visit_note
+	var resume: Button=note.grill_buttons.get(own[0])
+	if note.grill_buttons.size()!=3 or not is_instance_valid(resume) or not resume.is_visible_in_tree() or resume.disabled:
+		fail("Kitchen visit must offer Open grill on each of the cook's three pans")
+		return false
+	resume.pressed.emit()
+	if not await focused_pan(own[0],90):return false
+	var station=screen.activity_window
+	var key:=InputEventKey.new()
+	key.keycode=KEY_RIGHT
+	key.pressed=true
+	root.push_input(key,true)
+	key.pressed=false
+	root.push_input(key,true)
+	if roundi(absf(station.workspace.turn_degrees))!=100:
+		fail("The reopened pan was not interactive")
+		return false
+	if not station.help.text.contains("standard thickness") or not station.pan_tip.text.contains("timer") or screen.latest_snapshot.get("eggTimer"):
+		fail("Returning to a cut must show its base time, thickness and optional timer")
+		return false
+	await capture("career-pan-focus.png")
+	stage="switching between active pans on a full stove"
+	for i in [1,0]:
+		var destination: Button=station.grill_queue.buttons.get(own[i])
+		if not is_instance_valid(destination) or not destination.is_visible_in_tree() or destination.disabled:
+			fail("A full range must still permit switching existing pans")
+			return false
+		destination.pressed.emit()
+		if not await focused_pan(own[i],90 if i else 100):return false
+		if screen.activity_window!=station or task(own[1-i]).context.get("panAttended") or screen.latest_snapshot.kitchen.occupied!=6:
+			fail("Switching focus must keep one grill open and all six burners occupied")
+			return false
+	await step_away(own[0],station)
+	print("Verified Open grill, switching between occupied burners, and retained independent rotations")
+	return true
 
 func shared_burners(args: PackedStringArray) -> void:
 	var own: Array=[args[1],args[2],args[4],args[6],args[7],args[8],args[9]]
@@ -143,6 +217,9 @@ func shared_burners(args: PackedStringArray) -> void:
 		fail("Maya's pans cannot be turned by Reese")
 		return
 	await capture("career-pan-shared.png")
+	if not await reopen_grill(own):return
+	panel.select_task(task(own[3]))
+	await process_frame
 	print("Install second range")
 	stage="starting seven pans and inspecting six at once"
 	while board.kitchen.capacity!=12:await process_frame
@@ -195,7 +272,7 @@ func shared_burners(args: PackedStringArray) -> void:
 	quit(0)
 
 func run() -> void:
-	create_timer(34.0).timeout.connect(fail.bind("timeout"))
+	create_timer(40.0).timeout.connect(fail.bind("timeout"))
 	root.add_child(screen)
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	screen.api.request_failed.connect(fail)
@@ -217,6 +294,10 @@ func run() -> void:
 		return
 	var view=round_view.workspace
 	while view._elapsed<round_view.last_seen.challenge.target-80:await process_frame
+	if not round_view.help.text.contains("standard thickness") or not round_view.pan_tip.text.contains("press F"):
+		fail("A cook without a timer must see the cut and the visual check")
+		return
+	await capture("career-pan-doneness.png")
 	var key:=InputEventKey.new()
 	key.keycode=KEY_F
 	key.pressed=true

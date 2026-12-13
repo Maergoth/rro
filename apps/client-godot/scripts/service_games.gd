@@ -200,6 +200,8 @@ func _poly(coords: Array, color: Color) -> void:
 	draw_colored_polygon(points,color)
 
 func _spark(p: Vector2, r: float, shade: Color) -> void:
+	# The last animation frame collapses all eight points to one pixel.
+	if r<.5:return
 	var points := PackedVector2Array()
 	for i in 8:points.append(p + Vector2.from_angle(i * PI / 4) * (r if i % 2 == 0 else r * .27))
 	draw_colored_polygon(points,shade)

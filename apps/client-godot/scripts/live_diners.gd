@@ -1,10 +1,13 @@
 extends RefCounted
 ## A party's scene follows its real booking. Walking and posing never advance orders.
 const Motion:=preload("res://scripts/movement.gd")
+const UI:=preload("res://scripts/atlas_ui.gd")
+const TRAINING_GOLD:=Color("ffd184")
 const MEAL_PHASES:=["server-two-bite-check","server-dessert-check-read","server-split-payment","host-busser-reset-sequence","last-request"]
 const SIT_TIME:=.78
 const SPEED:=1.55
 var guests:={}
+var training:={}
 var tables:={}
 var previous:={}
 var door:=Vector2i.ZERO
@@ -66,7 +69,7 @@ func _path(endpoint: Vector3) -> Array[Vector3]:
 		point=previous[point]
 	return path
 
-func _make(view,identity: String,number: int,queue: int) -> Dictionary:
+func _make(view,identity: String,number: int,queue: int,trainer:=false) -> Dictionary:
 	var dice:=RandomNumberGenerator.new()
 	dice.seed=hash(identity)
 	var style: Dictionary=view.appearance.DEFAULT.duplicate()
@@ -77,6 +80,8 @@ func _make(view,identity: String,number: int,queue: int) -> Dictionary:
 		"broad":dice.randf()<.5,"hair_primary":view.appearance.HAIR[dice.randi_range(0,7)],
 		"primary":pair[0],"secondary":pair[1]},true)
 	style.hair_secondary=Color(style.hair_primary).lightened(.1).to_html(false)
+	if trainer:
+		style.merge({"casual":false,"top":0,"apron":0,"primary":"fff4dd","secondary":"007e80"},true)
 	var actor=view.wardrobe.new()
 	view.room.add_child(actor)
 	actor.setup(view.renderer.load_art)
@@ -90,7 +95,7 @@ func _make(view,identity: String,number: int,queue: int) -> Dictionary:
 	actor.position=origin
 	return {"actor":actor,"path":[street],"history":[origin],"table":"","seat":number,
 		"stride":0.,"clock":dice.randf()*TAU,"sit":0.,"leaving":false,"meal":false,"drinks":false,
-		"plate":null,"cup":null,"wait":Vector3.ZERO,"pose_delay":0.}
+		"plate":null,"cup":null,"wait":Vector3.ZERO,"pose_delay":0.,"trainer":trainer}
 
 func _book(view,g: Dictionary,table: String) -> void:
 	var booking: Dictionary=tables[table]
@@ -102,11 +107,11 @@ func _book(view,g: Dictionary,table: String) -> void:
 	g.table=table
 	g.aim=model.transform*Transform3D(basis,hip)
 	g.pull=model.basis*basis*offset
-	g.path.append_array(_path(g.aim.origin+g.pull))
+	if not g.trainer:g.path.append_array(_path(g.aim.origin+g.pull))
 	# Props are children of the room so they can survive a table rebuild safely.
 	# The long banquette has two tabletops separated by a center gap.
 	var lateral:=.277 if booking.entry.id=="banquette" and g.seat in [1,4] else 0.
-	g.plate=view.place(view.room,"P015",g.aim*Vector3(lateral,.755,.425))
+	g.plate=view.place(view.room,"P012" if g.trainer else "P015",g.aim*Vector3(lateral,.755,.425),basis.get_euler().y+model.rotation.y)
 	g.plate.scale=Vector3.ONE*.76
 	g.plate.hide()
 	g.cup=view.place(view.room,"P013",g.aim*Vector3(lateral+.163,.755,.44))
@@ -117,14 +122,89 @@ func _remove(g: Dictionary) -> void:
 	for node in [g.actor,g.plate,g.cup]:
 		if is_instance_valid(node):node.queue_free()
 
+# Practice bookings are presentation only. They never enter the guest,
+# order, incident or check-on-table collections.
+func _trainer(view,table: String) -> Dictionary:
+	var booking: Dictionary=tables[table]
+	var seat_index:=0
+	var best:=-INF
+	for i in booking.entry.seats.size():
+		var direction: Vector3=booking.model.basis*view.library.facing(booking.entry.seats[i]).z
+		var facing:=direction.dot(view.lens.basis.z)
+		if facing>best:
+			best=facing
+			seat_index=i
+	var g:=_make(view,"instructor/"+table,seat_index,0,true)
+	_book(view,g,table)
+	g.sit=1.
+	g.drinks=true
+	g.actor.basis=g.aim.basis.scaled(Vector3.ONE*view.ACTOR_SCALE)
+	_seat(view,g,0.)
+	var stem:=Line2D.new()
+	stem.width=2.
+	stem.default_color=TRAINING_GOLD
+	stem.antialiased=true
+	stem.end_cap_mode=Line2D.LINE_CAP_ROUND
+	view.add_child(stem)
+	var placard:=Panel.new()
+	placard.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	placard.add_theme_stylebox_override("panel",UI.box(Color("11344b"),TRAINING_GOLD,12,2))
+	UI.place(view,placard,Rect2(0,0,132,46))
+	g.header=UI.text(placard,Rect2(5,3,122,19),"",13,TRAINING_GOLD,820,HORIZONTAL_ALIGNMENT_CENTER)
+	g.name_tag=UI.text(placard,Rect2(5,20,122,21),"",15,Color.WHITE,690,HORIZONTAL_ALIGNMENT_CENTER)
+	g.sign=placard
+	g.stem=stem
+	return g
+
+func _pin(view,g: Dictionary) -> void:
+	var placard: Panel=g.sign
+	var anchor: Vector2=view.project_to_floor(g.plate.position+Vector3.UP*.07)
+	placard.visible=Rect2(Vector2.ZERO,view.size).has_point(anchor)
+	g.stem.visible=placard.visible
+	if not placard.visible:return
+	var above: Vector2=view.project_to_floor(g.plate.position+Vector3.UP*.94)
+	var offset:=maxf(anchor.y-above.y,36.)
+	var top:=anchor.y-offset-placard.size.y
+	var below:=top<0.
+	if below:top=anchor.y+28.
+	placard.position=Vector2(clampf(anchor.x-placard.size.x*.5,0.,maxf(0.,view.size.x-placard.size.x)),top).round()
+	g.stem.points=PackedVector2Array([placard.position+Vector2(placard.size.x*.5,0 if below else placard.size.y),anchor])
+
+func _stop_training(view,g: Dictionary) -> void:
+	if is_instance_valid(tables[g.table].model):
+		_move_chair(view,g,0.)
+	g.sign.free()
+	g.stem.free()
+	_remove(g)
+
+func _sync_training(view,rows: Array) -> void:
+	var seen:={}
+	for row in rows:
+		var table:=str(row.tableObjectId)
+		if not tables.has(table):continue
+		seen[table]=true
+		if not training.has(table):training[table]=_trainer(view,table)
+		var g: Dictionary=training[table]
+		g.header.text="TRAINING  ·  "+str(row.tableLabel)
+		g.name_tag.text=str(row.displayName)
+		_pin(view,g)
+	for table in training.keys():
+		if seen.has(table):continue
+		_stop_training(view,training[table])
+		training.erase(table)
+
 func sync(view,data: Dictionary) -> void:
-	if guests.is_empty() and data.get("parties",[]).is_empty():return
+	var drills: Array=data.get("trainingTables",[])
+	if guests.is_empty() and data.get("parties",[]).is_empty() and training.is_empty() and drills.is_empty():return
 	var next_signature:=hash([view.map_hash,data.layout.get("entrance")])
 	if next_signature!=signature:
 		signature=next_signature
 		for g in guests.values():_remove(g)
 		guests.clear()
+		for g in training.values():_stop_training(view,g)
+		training.clear()
 		_routes(view,data.layout)
+	_sync_training(view,drills)
 	var seen:={}
 	var waiting:=0
 	var arrivals:=0
@@ -176,24 +256,26 @@ func _pose(g: Dictionary,amount: float,scale: float) -> void:
 		var rest:=Vector3(.312,.757,.046) if side=="_L" else Vector3(-.29,.757,.046)
 		var target:=Vector3(.18 if side=="_L" else -.18,.81/scale,.344)
 		if side=="_L" and g.meal:target=Vector3(.095,.86/scale,.425).lerp(Vector3(.052,1.15,.202),bite)
+		if side=="_R" and g.trainer:target=Vector3(-.052+.035*sin(2.*t),.84/scale,.38+.042*cos(t))
 		actor.grip(side,rest.lerp(target,amount),Vector3(-.025 if side=="_L" else .025,.023+.08*bite,.1))
+
+func _move_chair(view,g: Dictionary,pull: float) -> void:
+	var booking: Dictionary=tables[g.table]
+	var seat: Dictionary=booking.entry.seats[g.seat]
+	if seat.type=="bench":return
+	var chair:=booking.model.find_child(booking.entry.key+"_"+seat.tag,true,false) as MeshInstance3D
+	if chair:chair.position=view.library.facing(seat)*Vector3.FORWARD*.5*pull
 
 func _seat(view,g: Dictionary,delta: float) -> void:
 	var actor=g.actor
-	var booking: Dictionary=tables[g.table]
-	var seat: Dictionary=booking.entry.seats[g.seat]
+	var seat: Dictionary=tables[g.table].entry.seats[g.seat]
 	g.sit=move_toward(g.sit,0. if g.leaving else 1.,delta/SIT_TIME)
 	var slide:=smoothstep(.5,1.,g.sit)
 	var amount:=smoothstep(0.,.55,g.sit)
 	actor.rotation.y=lerp_angle(actor.rotation.y,g.aim.basis.get_euler().y,1.-exp(-delta*15.))
 	actor.position=g.aim.origin+g.pull*(1.-slide)
-	if seat.type!="bench":
-		var chair:=booking.model.find_child(booking.entry.key+"_"+seat.tag,true,false) as MeshInstance3D
-		if chair:
-			var pull: float=seat.park+seat.pull*(1.-slide)
-			if g.sit==0.:pull=0.
-			chair.position=view.library.facing(seat)*Vector3.FORWARD*.5*pull
-	g.plate.visible=g.meal and not g.leaving and g.sit>.88
+	_move_chair(view,g,0. if g.sit==0. else seat.park+seat.pull*(1.-slide))
+	g.plate.visible=(g.meal or g.trainer) and not g.leaving and g.sit>.88
 	g.cup.visible=g.drinks and not g.leaving and g.sit>.88
 	# Stagger seated skeleton updates across frames in busy rooms.
 	g.pose_delay-=delta
@@ -202,6 +284,10 @@ func _seat(view,g: Dictionary,delta: float) -> void:
 		_pose(g,amount,view.ACTOR_SCALE)
 
 func animate(view,delta: float) -> void:
+	for g in training.values():
+		g.clock+=delta
+		_pin(view,g)
+		_seat(view,g,delta)
 	for id in guests.keys():
 		var g: Dictionary=guests[id]
 		var actor=g.actor

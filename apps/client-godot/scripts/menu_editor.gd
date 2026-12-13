@@ -22,6 +22,9 @@ var doubles: Button
 var note: Label
 var save: Button
 var cancel: Button
+var stock_button: Button
+var stock_window
+var card: Panel
 var pricing: String
 var plans: Dictionary={}
 var forecast: Dictionary={}
@@ -29,9 +32,9 @@ var crowd: Label
 var revision:=0
 var pending:=false
 const STRATEGY={
-	"value":"Lower the check by $2 per guest for 15% more weight in the regional draw.",
-	"standard":"Offer the regional base price. Guests can spend more on a specialty.",
-	"premium":"Add $3 per guest. Groups who can’t afford a meal try another restaurant.",
+	"value":"Take $2 off per guest to gain 15% more weight in the draw.",
+	"standard":"Charge the regional base price plus any extras.",
+	"premium":"Add $3 per guest. Some groups may choose a rival.",
 }
 
 func setup(host, id: String, menu: Dictionary) -> void:
@@ -44,11 +47,15 @@ func setup(host, id: String, menu: Dictionary) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	UI.block(self, Rect2(0, 0, 1600, 900), Color("082a49af"))
-	var card := Panel.new()
+	card = Panel.new()
 	card.add_theme_stylebox_override("panel", UI.box(Color("fcfeff"), Color.TRANSPARENT, 42))
 	UI.place(self, card, Rect2(123, 46, 1354, 808))
 	UI.mark(card, "chef", 44, 32, 55, SEA)
 	UI.text(card, Rect2(114, 24, 540, 65), "Service menu", 39, INK, 860, HORIZONTAL_ALIGNMENT_LEFT, true)
+	stock_button = UI.button(card, Rect2(915,36,231,50), "      Kitchen stock", _stock, 19)
+	UI.skin(stock_button,SEA,SEA,Color("078b95"),25)
+	UI.mark(stock_button,"cart",21,12,26,Color.WHITE)
+	stock_button.tooltip_text = "Check portions, order meat and track deliveries. Your menu draft stays open."
 	cancel = UI.button(card, Rect2(1162, 36, 148, 50), "Cancel", close, 18)
 	UI.skin(cancel, INK, INK, Color("276485"), 25)
 	UI.text(card, Rect2(48,91,900,39), "Select what to offer. Percentages estimate how often guests will order each item.", 20, MID, 620)
@@ -100,8 +107,8 @@ func setup(host, id: String, menu: Dictionary) -> void:
 		UI.text(b,Rect2(17,44,308,28),"",17,INK,710).name="Check"
 		UI.text(b,Rect2(17,70,308,24),"",16,MID,630).name="Food"
 		UI.text(b,Rect2(17,94,308,29),"",17,SEA,800).name="Margin"
-		b.tooltip_text=STRATEGY[key]+"\nAverage for one guest before quality, rush pay, wages and other expenses."
-	var help:=UI.text(card,Rect2(982,674,325,100),"Reach is the share of guests who can afford a meal.",17,MID,610)
+		b.tooltip_text=STRATEGY[key]+"\nAverage for one guest before quality, dinner bonuses, wages and other expenses."
+	var help:=UI.text(card,Rect2(982,674,325,100),"",17,MID,610)
 	help.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	help.name="Help"
 	if is_instance_valid(game.current_floor):
@@ -204,13 +211,14 @@ func _render() -> void:
 		b.get_node("Check").text="Base $%.2f   ·   Avg. check $%.2f"%[info.base/100.,info.check/100.] if info else ("Calculating…" if pending else "")
 		b.get_node("Food").text="Ingredients    $%.2f"%(info.food/100.) if info else ""
 		b.get_node("Margin").text="After ingredients    $%.2f"%(info.margin/100.) if info else ""
-	crowd.get_parent().get_node("Help").text="Reach is the share who can afford a meal. "+STRATEGY[pricing]
+	crowd.get_parent().get_node("Help").text="Reach shows who can afford a meal.\n"+STRATEGY[pricing]
 	_apply_section(options,mains)
 	_apply_section(bar,drinks)
 	_highlight(doubles, bulk)
 	save.disabled = sending or mains.is_empty()
 	save.text = "Saving…" if sending else "Save menu   ·   "+pricing.capitalize()
 	cancel.disabled = sending
+	stock_button.disabled = sending
 	note.add_theme_color_override("font_color", MID)
 	note.text = "New tables only. Forecasts assume successful service for one guest, before wages and bills."
 
@@ -219,7 +227,7 @@ func _notice(message: String) -> void:
 	note.text = message
 
 func _save() -> void:
-	if sending or mains.is_empty():return
+	if sending or mains.is_empty() or is_instance_valid(stock_window):return
 	sending = true
 	_refresh()
 	game.api.post_json("/v1/restaurants/%s/menu" % restaurant_id, _body(), _saved)
@@ -234,8 +242,24 @@ func _saved(ok: bool, data: Dictionary, _code: int) -> void:
 		_refresh()
 		_notice(data.get("error", {}).get("message", "Could not save the menu. Try again."))
 
+func _stock() -> void:
+	if sending or is_instance_valid(stock_window):return
+	stock_window = preload("res://scripts/protein_orders.gd").new()
+	add_child(stock_window)
+	card.hide()
+	stock_window.dismissed.connect(_resume_menu)
+	stock_window.setup(game, restaurant_id, true)
+
+func _resume_menu() -> void:
+	stock_window = null
+	card.show()
+	stock_button.grab_focus()
+
 func close() -> void:
 	if sending:return
+	if is_instance_valid(stock_window):
+		stock_window.close()
+		return
 	if is_instance_valid(game.current_floor):game.current_floor.set_process(true)
 	game.menu_window = null
 	hide()

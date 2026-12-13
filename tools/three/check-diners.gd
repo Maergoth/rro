@@ -65,6 +65,34 @@ func run() -> void:
 	view.update_snapshot(state)
 	for n in 220:diners.animate(view,.08)
 	if not diners.guests.is_empty():return fail("A party failed to exit")
+	await process_frame
+	state.trainingTables=[{"characterId":"a","displayName":"Reese","tableLabel":"T4","tableObjectId":"west"}]
+	view.update_snapshot(state)
+	var coach: Dictionary=diners.training.west
+	view.update_snapshot(state)
+	if not diners.guests.is_empty() or diners.training.size()!=1 or diners.training.west.actor!=coach.actor:
+		return fail("Practice must have its own stable instructor, independent of party count")
+	if not coach.plate.visible or not coach.cup.visible or not coach.sign.visible or coach.name_tag.text!="Reese":
+		return fail("Missing practice setting")
+	if view.events.targets or not coach.actor.position.is_equal_approx(coach.aim.origin):
+		return fail("Training must sit at its actual table without a service target")
+	if DisplayServer.get_name()!="headless":
+		for i in 4:await process_frame
+		await RenderingServer.frame_post_draw
+		var folder:=ProjectSettings.globalize_path("res://").path_join("../../run/models").simplify_path()
+		root.get_texture().get_image().save_png(folder.path_join("career-training-table.png"))
+	var anchor: Vector2=coach.stem.points[1]
+	view.key_input(KEY_E)
+	diners.animate(view,.08)
+	if anchor.is_equal_approx(coach.stem.points[1]):return fail("Training label failed to follow table")
+	state.layout.objects[1].rotation=270
+	view.update_snapshot(state)
+	if diners.training.west.actor==coach.actor:return fail("Training did not follow a table rebuild")
+	state.trainingTables=[]
+	view.update_snapshot(state)
+	await process_frame
+	if diners.training or is_instance_valid(coach.actor) or is_instance_valid(coach.sign):
+		return fail("Instructor still present after leaving practice")
 	var grill:=Kitchen.new()
 	root.add_child(grill)
 	grill.live_grill=true
@@ -91,5 +119,5 @@ func run() -> void:
 	if flips:return fail("Rotating the meat also flipped it")
 	await process_frame
 	await process_frame
-	print("Guest walk-in, seating, dining, exit and shared grill rotation passed.")
+	print("Guest walk-in, seating, dining, exit, training reservations and shared grill rotation passed.")
 	quit()

@@ -3,6 +3,7 @@ import type {ContentRegistry} from "./content.js";
 import {monthBounds} from "./proration.js";
 import {newId} from "./database.js";
 import {property} from "./plots.js";
+import {EGG_TIMER_ID} from "./work-gear.js";
 
 // Changes to ownership start or end an interval. Moving a chair, putting a
 // vehicle in storage or lending out a tool never starts another charge.
@@ -28,6 +29,8 @@ export function installHouseStock(db:Database){
     CREATE INDEX IF NOT EXISTS house_period ON house_assets(restaurant_id,released_at);
     CREATE UNIQUE INDEX IF NOT EXISTS current_assets ON house_assets(source,unit) WHERE released_at IS NULL;
   `);
+  // Old timers may be checked out when this version opens a saved shift.
+  db.prepare("UPDATE house_stock SET borrower=NULL,shift_id=NULL WHERE item_id=? AND borrower IS NOT NULL").run(EGG_TIMER_ID);
   const first=db.prepare("INSERT OR IGNORE INTO application_meta VALUES ('house_assets_v1',?)").run(String(Date.now())).changes;
   for(const [table,unit,sku] of [
     ["house_stock","@id","@item_id"],["object_instances","@id","@definition_id"],

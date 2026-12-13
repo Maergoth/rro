@@ -4,7 +4,7 @@ import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {foundRestaurant,getFurnitureEffects} from "../dist/server/layout-service.js";
-import {LiveService} from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import {restaurantMenu,setMenu} from "../dist/server/menu.js";
 import {forecast,audience} from "../dist/server/menu-demand.js";
 import {schedule} from "../dist/server/operations.js";
@@ -38,7 +38,7 @@ test("ordinary service runs a narrow margin at 60 and 200 covers, efficient work
 function market(t){
   const today=Date.parse("2027-04-16T16:00:00Z");
   t.mock.timers.enable({apis:["Date"],now:today});
-  const db=createDatabase(":memory:",registry), live=new LiveService(db,registry,10,5);
+  const db=createDatabase(":memory:",registry), live=new ServiceAfterPrep(db,registry,10,5);
   t.after(()=>{live.stop();db.close();});
   const owner=signup(db,registry,{username:"marketcafe",displayName:"Cafe",email:"market@example.invalid",password:"abc123456!"}).account;
   const regionId="us-mid-atlantic";

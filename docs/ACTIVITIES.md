@@ -11,18 +11,61 @@ Live work comes from arrivals, orders, repeat requests, incidents, actual cleanu
 ## Follow an order to the pass
 
 1. The Server chooses the guest’s drink from the seated menu. This one-step greeting opens a priority 115 bar ticket. Pour plain soda once, lime soda twice or orange fizz, berry cooler and Sunset cocktail in three measured steps. See [portions and base weights](CAREER.md#choose-which-order-to-save). Drink Forgiveness moves the first round to the first food tray. Already served drinks never reappear on a tray.
-2. The Server matches the main and side in two steps. Each course needs one prep board with one to three cuts. Each plate needs a Cook ticket. A double needs two burners to cook both at once. Only the last completed pan opens plating for that course.
+2. The Server matches the main and side in two steps. Each course needs one prep board with one to three cuts. Each plate needs a Cook ticket. A double needs two portions from [kitchen stock](#order-kitchen-stock) and two burners to cook both at once. Only the last completed pan opens plating for that course.
 3. An employee’s `pass` list shows actual food at the counter. Each row carries `table`, `partyId`, `course`, `courses`, `name`, `cut`, `side`, the pending `drink` or null and numbered `plates` with `ready` and `readyAt`. A partial double shows `waiting` and an empty `taskId`. At `plating` the ID selects the Chef ticket. At `ready` it selects the Server ticket. Confirm `claimedByCharacterId` before trying to claim it.
 4. The Chef plates each burger in one step. Butter-basted steak adds a side step. Onion steak adds the side and final garnish. The server loads the finished plates, adds a deferred drink or centers the tray, then serves the table. Delivering a course removes its row. Live rotation cannot generate unrelated trays or plating rounds.
 5. Burger and butter-basted steak diners advance to check-in. Delivering the onion steak duo opens a second prep board and one grilled tomato per ordered plate. Grill and plate the tomato in one step each. The $25 supplement per tasting plate was booked with the steak. The second course adds no surcharge. A repeat request buys only the selected extra plates. It has its own prep, grill, plating and tray tickets.
 
+## Prep and training-only shifts
+
+Read the shift snapshot before offering guest entry or station work. At player restaurants, the first five minutes belong to the crew and count toward the booking. Employees can clock in, change equipment and start drills. NPC venues already serving guests have no prep countdown.
+
+| Snapshot field | Client behavior |
+| --- | --- |
+| `shift.prepUntil` | Epoch milliseconds or null. Use server time for the countdown. When prep expires, normal service begins unless the crew declared training. |
+| `shift.closedTraining` | While true, keep guest entry closed for the entire shift. No live work, income or loot. Normal expenses continue. |
+| `shift.trainingAvailable` | The shift is in prep, lasts one hour and the restaurant’s monthly allowance remains available. Check worker permission separately. |
+| `canDeclareTraining` | The clocked-in titleholder or Manager may declare training now. The titleholder can work any duty. |
+
+During prep, send `POST /v1/shift/training` with `{shiftId}` once the crew decides to close for training. On `{closedTraining: true}`, keep the existing end time. The allowance belongs to the restaurant and follows the scheduled start month in New York. Switching workers never grants another use. Starting a personal drill does not consume the allowance.
+
+**Check.** Book 60 minutes. At 4:59, an authorized worker can still declare training. At 5:00, a normal shift opens and can no longer switch. Verify that a two-hour shift still gets five minutes of prep. For a declared hour, check that the regional pool loses no diners to that venue, visits remain blocked, the crew can equip and practice, the ledger contains operating costs and no second declaration is available that month.
+
 ## Train during open service
 
-An employee on an open shift can train for any role at the current venue. The station list and menu preview are free. Starting a drill charges the restaurant $1 in coaching time plus up to $2.50 in supplies. The current price appears before each drill. Leaving a drill does not refund consumed supplies. The shift and live queues keep running. Drills use the same recipes, skill assistance and scoring as service, without granting pay, XP or access to loot.
+Clock in as an employee during prep, open service or a [training-only shift](CAREER.md#prepare-for-service) to practice any role. You can browse stations and recipes without reserving space. Finish or hand off claimed work first. A pan still cooking under your name also blocks training. The first drill reserves the smallest available dining table for the session. Leave Training before claiming live work. If every usable table is busy, wait for one to open. Practice is free. Drills use the same recipes, assistance and scoring as live service. They pay no money or XP directly. Your first successful exercise in a shift fills your [rested XP](CAREER.md#rested-xp) to 1,000 for live tickets. The shift clock continues. During public service, guests keep arriving.
 
-Send `POST /v1/character/practice` with `shiftId` and optionally `roleId` to receive `kinds`, the local `menu` and integer `costs[kind]` in cents. Include `kind` and a new `requestId` for each intended drill. To specify a pairing include `menuId`, `drinkId`, zero-based `phase` and optionally `course: 2` for the grilled tomato finish. Reuse the same request ID for a transport retry. The server stores the example, fee and ledger receipt together. Submit the same shift, role, kind, returned `example` and `inputs` to receive the verdict. Repeat submissions return the first verdict. Clocking out or entering close ends access.
+Use `POST /v1/character/practice` for the common operations below. [Practice pans](#practice-on-several-burners) also have start and cancel requests.
 
-For the order drill, phases 0, 1 and 2 practice the main, side and drink. In service the drink comes first at the greeting. Use `recipe.orderPart` to select the illustration set, `recipe.options` for labels and `recipe.optionIds` for art IDs in that exact order. `challenge.target` indexes the filtered list, so a one-item menu always uses index 0. For other drills read `phaseCounts[kind]` on the selected course or `drinkChoices[].steps` at the bar. A drill starts only if its pairing and phase are still on the menu. Invalid selections cost nothing.
+| Operation | Request and result |
+| --- | --- |
+| Browse | Send `shiftId` and optionally `roleId` for station `kinds`, the current `menu` and your `tableLabel` or null. Browsing takes no table. |
+| Start | Add `kind` and a unique `requestId`. For a menu drill include `menuId`, `drinkId`, zero-based `phase` and optionally `course: 2` for grilled tomato. Retry with the same request ID. Read `example`, `challenge`, `tableLabel` and `tableObjectId` from the sample. Subsequent drills reuse the table. A full room returns HTTP 409. |
+| Check | Submit the same shift, role, kind, returned `example` and `inputs`. A repeated submission returns the first verdict. Only the first success per worker per shift refills rested XP. Finishing a drill keeps the table while you remain in Training. |
+| Leave | Send `{shiftId, leave: true}` on exit. Retrying returns `{left: true}`. Disconnect, clock-out or closing also release the table. Discard the old sample and use a new request ID after release. |
+
+**Passing an exercise.** Require `success` and `modifier >= 0`. A station drill without `menuId` counts as one phase, even when the server picks a complex recipe. For menu drills, use the returned `phaseCount`. Pass all phases in order on the same station, pairing and course during one table reservation. A failed phase can be retried. Starting at the last phase gives feedback only.
+
+**Rested XP fields.** Read `restedXp` from the preview, sample, verdict or the worker’s shift view. Previews, samples and grades include `restedClaimed` for the current shift. The verdict’s `restedGranted` reports the amount added to the reserve. A balance of 600 gains 400 on the first qualifying success. An already full reserve uses that shift’s refill and adds zero. A retry returns the recorded verdict. Display the returned balance rather than adding the grant again.
+
+The shift snapshot lists `trainingTables` with `tableLabel`, `tableObjectId`, `characterId` and `displayName`. Use the object ID to mark the real furniture unavailable for guests. Verify with two workers and one spare table. The second worker can browse but must wait to start. Release the first reservation and confirm the second worker can use that table. Neither wallet nor treasury should change from the drills.
+
+For the order drill, phases 0, 1 and 2 practice the main, side and drink. In service the drink comes first at the greeting. Use `recipe.orderPart` to select the illustration set, `recipe.options` for labels and `recipe.optionIds` for art IDs in that exact order. `challenge.target` indexes the filtered list, so a one-item menu always uses index 0. For other drills read `phaseCounts[kind]` on the selected course or `drinkChoices[].steps` at the bar. A drill starts only if its pairing and phase are still on the menu. Invalid selections cannot reserve a table.
+
+### Practice on several burners
+
+Click once to start a pan. Let go and the food keeps cooking. Drag the food a quarter turn to line up the grill marks, then click the action button again to flip at the right color. For the next challenge, start the butter and sweep it across the steak three times, or stir the onions through half a turn. Each technique has its own finish button. Practice allows about a second on either side of the target and requires the correct motion. A good live flip can still save a plate with weak marks.
+
+Choose a spare practice burner to start another menu item automatically. Switch back to find the first cut at its saved angle with more time on the heat. All these exercises share the trainee’s one dining table. They use separate practice burners, up to three per trainee or fewer on a smaller working range. If there is no working range, training supplies three. Drills use standard medium cuts and consume no restaurant stock or live burners.
+
+Use `POST /v1/character/practice` for each operation. Keep a separate `example` and server start time for every pan.
+
+| Operation | Contract |
+| --- | --- |
+| Request | The usual Cook `sear` drill includes `practiceBurners` and `panScale` in milliseconds per unit of heat. |
+| Heat | Send `{shiftId,roleId:"cook",kind:"sear",example,startCooking:true}`. Read `{example,panScale,heatedMs}`. Retrying returns elapsed heat time from the original start. A full set of active burners rejects a new start with 409. |
+| Finish | Submit the example with `inputs:[0,motion]`. The server computes heat from elapsed time and checks deadlines from the start of cooking. Use 90° ± 8° for the cut, exactly three strokes for butter and at least 164° for onions. Expired pans free capacity but retain their failed result. |
+| Back | `{shiftId,cancelCooking:true}` clears all practice pans and keeps the table. Leaving Training with `{shiftId,leave:true}` releases the table too. Neither action stops the [shared egg timer](#shared-egg-timer). |
 
 ## Notice a table and take a repeat order
 
@@ -55,46 +98,113 @@ A party reserves one reachable table with enough seats. Prebuilt houses have two
 
 Open **My scores** to compare input match, final score and the worker’s running performance by plate, guest or task. The [assessment](../apps/server/src/work-assessment.ts) contains completed actions only. See [how tips work](CAREER.md#shift-loot) and [how work affects reviews](CAREER.md#earn-reviews-and-recover-a-table).
 
+## Order kitchen stock
+
+**Availability.** The first delivery is instant. A crew can size it to the first tickets, but heat always requires real stock. After the first purchase, a new table only sees mains with uncommitted portions. Placing an order reserves a protein type. The cook chooses the specific cut. Once there is only one portion available, a double becomes a single on arrival. Reject later requests for sold-out portions before charging a visitor. If every main sells out, a new party can visit a rival.
+
+A player restaurant starts with an empty drawer. Open **Kitchen stock** from Career or the menu editor. The titleholder, a hired Chef on or off the clock, or an employee currently covering the Chef station can order for that restaurant. The Owner duty alone grants no purchasing rights. Check availability against the planned menu before admitting guests. A double uses two pieces. Slicing vegetables prepares the garnishes and never creates meat.
+
+| Menu item | Protein | Price per portion | NPC target |
+| --- | --- | ---: | ---: |
+| House burger | `patty` | $1.25 | 500 |
+| Butter-basted steak | `steak` | $3.50 | 200 |
+| Onion steak duo | `medallion` | $5.50 | 100 |
+
+**Delivery.** The restaurant’s first successful purchase arrives immediately with free shipping. Later deliveries take 24 real hours with Standard for free, four hours with Express for $15 or one hour with Rush for $35. Pay from the restaurant treasury at checkout. Deliveries continue while the crew is away. The first stock read at or after the deadline adds the shipment once. Leftovers carry over. NPC restaurants start stocked and top up to the targets above on their first stock read each UTC day. No player restaurant receives that refill.
+
+**Inspect.** Send authenticated `GET /v1/restaurants/{id}/proteins`. Read `eligible`, `firstOrder`, `catalog`, `shipping`, `stock`, `pending`, `treasuryCents` and `serverTime`. Only eligible buyers receive the treasury balance and pending orders. Prices are in cents and times are Unix milliseconds. A catalog row gives `protein`, `menuId`, `label`, `unitCents` and `standardSeconds` for a standard medium cut. Each delivery option gives `id`, `hours` and `feeCents`.
+
+**Buy.** Send authenticated `POST /v1/restaurants/{id}/proteins` with one line per distinct protein and 1–500 whole portions in total. Choose quantities. The supplier sorts each pack into thicknesses on delivery. Every pack has a standard piece. Packs of five or more include every bin.
+
+```json
+{
+  "requestId": "opening-001",
+  "firstOrder": true,
+  "shipping": "standard",
+  "items": [
+    {"protein": "patty", "portions": 20},
+    {"protein": "steak", "portions": 10},
+    {"protein": "medallion", "portions": 5}
+  ]
+}
+```
+
+**Verify.** Expect HTTP 200 with the refreshed stock and a `receipt`. For this opening order, `subtotalCents` and `totalCents` are both 8750, `shippingCents` is zero, `instant` is true and `dueAt` equals `orderedAt`. The ledger records one `protein-purchase` of −8750 cents. The same basket sent with a new ID, `firstOrder: false` and `shipping: "express"` costs 10250 cents. Its receipt stays in `pending` until `dueAt`, 14,400,000 milliseconds later.
+
+**Retry.** Reuse the original request ID and body after a timeout. The buyer receives the same receipt with current stock. A different buyer or basket using that ID gets HTTP 409. Send `firstOrder: true` when the buyer expects instant delivery. If another buyer already secured it, return 409 and ask for a delivery speed. Insufficient funds also return 409. Invalid baskets return 400 and unauthorized buyers get 403. Failed purchases leave the treasury, stock and first delivery allowance intact. See [ordering and fulfillment](../apps/server/src/protein-stock.ts).
+
+**Settle.** Charge a portion once. At close, credit the ingredient cost already paid on completed priced grill tickets against their supply expense. Credit completed regular portions for departed parties against operating cost. Both charges stop at zero. Shipping and unused waste stay paid. Complimentary NPC stock carries zero prepaid credit. For an onion steak upgrade, $5.50 of the $20 ingredient cost was already paid. The remaining charge is $14.50.
+
 ## Read kitchen timing
 
 The due time of a Cook or Chef ticket stays on the server. Add **Pan Sense** and **Doneness Read** ranks up to three for the Cook. Use **Ticket Watch** for the Chef. At zero ranks the queue shows no timing clue. Otherwise each ticket gives up to 6 seconds of warning per rank, less a fixed offset of 0–4.95 seconds per worker. Show **Coming up**, then **Due now** in the last four seconds, then **Behind**. A paid challenge may still have a separate input deadline.
 
-[At the grill](../artwork/review/career-pan-start.png), choose **Start grilling**. Drag the selected cut sideways until the guide reads 90°, or use the left and right arrow keys. Only the selected food rotates. Match the browning to the sample and choose **Flip now**. In training, hold, drag and release to finish the current step. Each pan has its own heat and motion. Use the sample for doneness.
+**Read the drawer.** Preview the requested finish and standard time in `recipe.portion.doneness` and `baseSeconds`. Before starting heat, choose a cut from the matching row in the [grill drawer](../apps/client-godot/scripts/protein_drawer.gd). Employees see each stocked bin in `snapshot.proteinDrawer` as `{"protein":"steak","thickness":-6,"portions":3}`. A missing bin is empty. The five labels show −12%, −6%, 0%, +6% and +12%. Standard is selected first when available. Change the selection freely until the pan starts. A highlighted cut still belongs to the shared kitchen.
+
+[At the grill](../artwork/review/career-pan-start.png), choose **Start grilling**. Drag the selected cut sideways until the guide reads 90°, or use the left and right arrow keys. Only the selected food rotates. Match the browning to the sample and choose **Flip now**. The same controls work in Training. Release the start button immediately. Each pan keeps heating while you rotate the food, check it or work on something else. The flip or lift is a separate click.
+
+**Standard time.** Use seconds for a cut of normal thickness. These times cover only the initial flip. The next step gets its own heat clock.
+
+| Cut | Rare | Medium rare | Medium | Medium well | Well done |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| House burger | 9.0 | 10.4 | 11.8 | 13.3 | 14.7 |
+| Butter-basted steak | 6.1 | 7.0 | 8.0 | 8.9 | 9.9 |
+| Onion steak | 4.3 | 4.9 | 5.6 | 6.3 | 6.9 |
+
+**Estimate the return.** Think in terms of `baseSeconds × (1 + thicknessPct / 100)`. A medium butter-basted steak takes about 7.0 seconds at −12% or 9.0 at +12%. Allow time to wind the dial, travel back and look at the crust. Starting the pan leaves the [shared egg timer](#shared-egg-timer) untouched. The player decides whether to use it and enters their own duration. A hot pan keeps cooking regardless of the dial.
 
 | Ordered dish | Cuts on the prep board | Actions on each burner | Plating order |
 | --- | --- | --- | --- |
-| House burger | Tomato | Quarter-turn the patty, flip at golden brown. | Burger |
-| Butter-basted steak | Tomato and basil | Quarter-turn, flip at a deep sear. Start basting and sweep between the two dots three times. Lift the steak when the butter turns golden. | Steak, herb butter |
-| Onion steak duo | Onion, cheese and basil | Quarter-turn and flip at a light sear. Baste as above. Start the onions and stir around the pan rim through half a turn. Lift at amber. | Steak, caramelized onion, basil |
+| House burger | Tomato | Quarter-turn the patty and flip at the guest’s requested finish. | Burger |
+| Butter-basted steak | Tomato and basil | Quarter-turn and flip at the requested finish. Start basting and sweep between the two dots three times. Lift the steak when the butter turns golden. | Steak, herb butter |
+| Onion steak duo | Onion, cheese and basil | Quarter-turn and flip at the requested finish. Baste as above. Start the onions and stir around the pan rim through half a turn. Lift at amber. | Steak, caramelized onion, basil |
 | Included second course | Tomato | Quarter-turn the tomato and flip at golden brown. | Grilled tomato |
 
 **Grill marks.** A timed flip can save a meal with imperfect marks. For a successful flip take the absolute difference from 90°. Allow 8° each way. Subtract `round(14 × max(0, difference − 8) / 82)` from the usual +8 quality. Missing the quarter turn entirely gives −6. Perfect marks cannot save late or burnt food. The recorded match starts with the percentage match to target heat and loses up to one quarter proportionally to angular error.
 
 **Butter and onions.** On a timed success, use the same +8 starting modifier. For butter subtract `round(14 × abs(strokes − 3) / 3)`. For onions subtract `round(14 × max(0, 164 − degrees) / 164)`. The displayed match measures against 3 strokes or 180° even when the quality modifier allows a little error. The left and right arrows also work. Alternate sides for butter and keep turning in one direction for onions.
 
-**Start.** A worker with a claimed visual sear sends `kitchen.start {taskId,phase}`. The server checks the shared kitchen when the pan starts. Claiming a ticket alone reserves no space. Bind the pan to a free appliance and position, assign the lowest unused display number, stamp the accepted start time and return the pan label and scale. Reject a duplicate start, stale phase or a start without a free working burner. An attended sear occupies the active work slot. A live sear cannot be scored through ordinary `task.action`.
+**Start.** For a claimed visual sear, send `kitchen.start` with `{"taskId":"task_a","phase":0,"thicknessPct":-6}`. The server derives the protein from the recipe and validates the claim, phase, burner and chosen bin together. The earliest valid start takes one portion and a burner. If another cook took the last piece, return 409 and ask for another selection. An invalid bin returns 400. Omitting `thicknessPct` uses the closest available cut to standard. Reject a duplicate start or stale phase. No rejected start takes a portion.
 
-**Shared capacity.** Sum the installed furniture definitions’ `burners` values. Only operational or worn equipment below 100 wear contributes. Both six-burner range models provide six each. Two cooks on one range can start three each or divide the six however they like. A pan stays on the same appliance and keeps its display number even when another range is sold. Moving or selling a hot appliance fails. Turning, burning, expiring or abandoning a pan releases that position. NPC sears require a free burner and resolve in one simulation pass.
+**Keep the cut.** Bind the pan to the appliance and free position. Assign the lowest unused display number and stamp the accepted start time. Return the pan label, `panScale` and the confirmed `portion` including `thicknessPct`. Keep that piece for the ticket across switches and handoffs. Basting, cooking onions and grilling the tomato course take no further meat. A repeat order needs fresh stock. NPC cooks use the same drawer. An attended sear occupies the active work slot and cannot be scored through ordinary `task.action`.
+
+**Shared capacity.** Sum the installed furniture definitions’ `burners` values. Count installed surfaces in `operational`, `placed` or `worn` state with wear below 100. Both six-burner range models provide six each. Two cooks on one range can start three each or divide the six however they like. A pan stays on the same appliance and keeps its display number even when another range is sold. Moving or selling a hot appliance fails. Turning, burning, expiring or abandoning a pan releases that position. NPC sears require a free burner and resolve in one simulation pass.
 
 | Source | What the client receives |
 | --- | --- |
 | Builder layout `kitchen` | Working `capacity` and `disabled` burner count. Show the total and flag repairs. |
-| Shift snapshot `kitchen` | Adds `occupied`, `available` and a `burners` array of active pans. Each entry has `slot`, `applianceId`, `position`, `taskId`, `label`, `workerId` and `workerName`. |
+| Shift snapshot `kitchen` | Adds `occupied`, `available`, `timerSource` and a `burners` array of active pans. Each entry has `slot`, `applianceId`, `position`, `taskId`, `label`, `workerId` and `workerName`. |
 | [Board](../artwork/review/career-pan-shared.png) and [large kitchens](../artwork/review/career-pan-grid.png) | Show six slots per page. Show coworkers’ names publicly and keep heat readings, warning rolls and turn controls private to the cook. |
 
-**Time.** Each pan’s browning value is floor(elapsed server milliseconds / scale). The burger uses scale 8, butter-basted steak 6, onion steak 5 and grilled tomato 4. Each later butter or onion step uses scale 2. A pan burns at target + tolerance + 300. With a paid or rival step deadline, use the smaller of that scale and timeLimitMs / burn threshold. The deadline runs from the start of the step. Waiting to start the pan eats into that time.
+**Time.** Browning equals `floor(elapsed server milliseconds / panScale)`. The requested finish sets the target heat. For meat, divide the thickness-adjusted time in milliseconds by target heat to get `panScale`. Price and rivalry never speed up a cut. Grilled tomato uses scale 4. Butter and onion use scale 2. For these three steps only, cap the scale at `timeLimitMs / burn threshold` when a step limit applies. A pan burns at target + tolerance + 300. The live deadline runs from claim or step transition. Waiting to start the pan eats into that time.
 
-**Switch cuts.** Show up to 12 grill positions per page, including food being cooked by others. Selecting your other hot cut sends `kitchen.focus {from,fromPhase,taskId,phase,rotation}`. Validate both claims and phases in one transaction. Keep each clock, burner, warning roll and angle. Reject coworker transfers. Selecting an open ticket leaves the first cut cooking and requests a separate claim.
+**Switch cuts.** Show up to 12 grill positions per page, including food being cooked by others. Selecting your other hot cut sends `kitchen.focus {from,fromPhase,taskId,phase,rotation}`. Validate both claims and phases in one transaction. Keep each clock, burner, warning roll, angle and portion. Return the original `portion` and `panScale` for the selected meat. Reject coworker transfers. The **Grill orders** list stays open through a switch. Selecting an open ticket leaves the first cut cooking and requests a separate claim. Each new live pan needs an explicit start and a free burner. A full range still lets the cook switch among their own hot pans.
 
-**Step away.** `kitchen.leave {taskId,phase,rotation}` frees the active work slot. Keep the same heat, claim, timer and roll. Start another task or another pan. There is no release or reset of hot cookware. A passing sensing check can identify each pan even over a different station game. Success chances are 0%, 45%, 75% and 100% across ranks 0–3. Early warning starts 125 browning units per rank before the good window. No worker sees another cook’s roll or future cue.
+**Step away.** `kitchen.leave {taskId,phase,rotation}` frees the active work slot. Keep the same heat, claim, deadline and sensing roll. Start another task or another pan. There is no release or reset of hot cookware. A passing sensing check can identify each pan even over a different station game. Success chances are 0%, 45%, 75% and 100% across ranks 0–3. Early warning starts 125 browning units per rank before the good window. No worker sees another cook’s roll or future cue.
 
-**Inspect and turn.** Tap the pan, press F or right-click for a 650 ms reading. When away, walk back to Kitchen for a seven-second snapshot with separate buttons for each pan. An in-person reading always works and gives up to 400 browning units of warning. `kitchen.turn {taskId,phase,rotation,action?}` uses the server’s current heat regardless of the last sample. The cook can turn an attended pan directly. After stepping away, the cook must be back at the stove and free of other active work. An attended success continues the ticket. An away turn reopens any remaining steps.
+**Inspect and turn.** Tap the pan, press F or right-click for a 650 ms reading. When away, walk back to Kitchen for a seven-second snapshot with separate buttons for each pan. An in-person reading always works and gives up to 400 browning units of warning. **Open grill** sends `kitchen.focus {taskId,phase}` to resume your own unattended pan at the stove with its saved angle. **Turn now** acts immediately on that one pan. `kitchen.turn {taskId,phase,rotation,action?}` uses the server’s current heat regardless of the last sample. The cook can turn an attended pan directly. After stepping away, the cook must be back at the stove and free of other active work. An attended success continues the ticket. An away turn reopens any remaining steps.
 
 **Failure.** Burn, deadline expiry or abandonment of an active pan advances that step once for 5/100. A missed step can lose the paid sale and hurt the review. A failed final step earns no payout or XP. Other pans keep their clocks. Returning a ticket before the pan starts is still allowed.
 
-**Test.** Run `node tools/three/sense-fixture.mjs --walk --render` and `node tools/three/pan-fixture.mjs --render`. Both use disposable data. Add `--shared` to the pan test to see two cooks, a full stove, repairs and a second appliance. `tests/burners.test.mjs` covers competing starts and equipment changes. The pan test accelerates heating and travel. The server tests in `tests/reorders.test.mjs` verify timing with a controlled clock. Check routing separately with `tests/floor-visits.test.mjs`.
+**Test.** Run `node tools/three/sense-fixture.mjs --walk --render` and `node tools/three/pan-fixture.mjs --render`. Both use disposable data. Add `--shared` to the pan test to see two cooks, a full stove, repairs and a second appliance. Check the kitchen in person, reopen the pan at 90°, rotate to 100°, switch to a second pan at 90° and return. The first still shows 100° and all six burners stay occupied. `tests/burners.test.mjs` covers competing starts and equipment changes. The pan test accelerates heating and travel. The server tests in `tests/reorders.test.mjs` verify timing with a controlled clock. Check routing separately with `tests/floor-visits.test.mjs`.
 
 Test with `node --test tests/reorders.test.mjs tests/rivalry-v1.test.mjs` after building the server. `node tools/three/guest-fixture.mjs --render` exercises both tabs in Godot.
+
+### Shared egg timer
+
+One countdown serves the crew during prep, training and public service. It gives a sound and a visible reminder. The cook still has to check and turn the food. The alarm cannot sense doneness, stop heat, extend a deadline or act on a ticket. A running alarm follows the crew after leaving the grill, even if the setter clocks out. It expires with that shift. Visitors cannot read or adjust it.
+
+**Supply.** A working Premium or Iconic cooking surface with burners includes a timer. Otherwise the on-duty titleholder or Manager can spend $59 from the treasury in **Closet**. Send `POST /v1/shift/closet` with `{shiftId,action:"timer",itemId:"cook-four-channel-timer"}`. The reusable house timer costs $1.18 per month, prorated. It needs no loan or personal slot. A second purchase is blocked while either source exists. The closet returns the catalog entry in `eggTimer`. On shift, `kitchen.timerSource` is `"built-in"`, `"house"` or `null`, in that priority.
+
+**Controls.** Hold the mouse button on **Egg timer** until the bar fills. Drag up to add time or back down to reduce it. Release when the dial says **Release to start**. The server requires at least two seconds of winding. Releasing early or at zero cancels. The first eligible employee to start winding reserves the dial. Use a fresh command ID for each action and reuse the same `grip` throughout one gesture.
+
+| Realtime command | Server check and effect |
+| --- | --- |
+| `timer.wind {grip}` | Require a nonempty string of at most 80 characters. Reserve the idle dial for the employee at the accepted input time. An unfinished wind expires after 30 seconds or on clock-out. |
+| `timer.set {grip,seconds}` | Only the winding employee can start this countdown. Require a whole 1–3,600 seconds. Set `dueAt` from the accepted release time. Leave a running timer in place if another employee tries to wind it. |
+| `timer.clear {grip}` | **Stop** is available to the setter, on-duty Manager or on-duty titleholder. A stale grip cannot clear a newer countdown. |
+
+Successful commands and employee snapshots expose `eggTimer` as `null` or `{name,worker,grip,windingAt,dueAt}`. Times use epoch milliseconds. A null `dueAt` means someone is winding. The server keeps the expired alarm visible for five seconds so each client can ring once per grip.
 
 ## Client and server contract
 
@@ -127,8 +237,9 @@ The host merges individual inputs by accepted click time. First valid click wins
 | Games | Inputs for one step | Result |
 |---|---|---|
 | live sear | Server timestamps for start and turn | See [live searing](#read-kitchen-timing). |
-| Bar · pour | Menu tickets use `[slot, hold ms]` with a zero-based position in `mix.slots`. Plain soda uses slot 0. Setup without a recipe uses `[hold ms]`. | Each ingredient takes one step. Target ms = portion in ml × ms per ml for that bottle. A wrong bottle loses 45 points. The rack stays fixed across live steps and staff changes. Each practice ingredient costs $1.75. |
-| Hold timing · pour and practice sear | Hold 0–5000 ms. Practice uses `[hold ms, rotation]` in whole degrees from 0 to 180. For basting send stroke count 0–4 instead. | Reject reported holds longer than elapsed server time plus 250 ms. The server computes live pan heat separately. Outside the target window, subtract 22 plus one per 16 ms past the edge, capped at 58. |
+| practice sear | Server start, then `[0,motion]` | See [practice on several burners](#practice-on-several-burners). |
+| Bar · pour | Menu tickets use `[slot, hold ms]` with a zero-based position in `mix.slots`. Plain soda uses slot 0. Setup without a recipe uses `[hold ms]`. | Each ingredient takes one step. Target ms = portion in ml × ms per ml for that bottle. A wrong bottle loses 45 points. The rack stays fixed across live steps and staff changes. Each practice ingredient uses the same reserved table. |
+| Pour timing | Hold 0–5000 ms. | Reject reported holds longer than elapsed server time plus 250 ms. Outside the target window, subtract 22 plus one per 16 ms past the edge, capped at 58. |
 | prep | Three packed positions per ingredient | Swipe along each guide in recipe order. Either direction works. |
 | inspect, tray | One packed drop point per source in `parts` | Place the component on its marked target. |
 | dispatch | Three indices from 0 to 4 | Match the displayed sequence in order. |
@@ -144,13 +255,13 @@ For dispatch and reset, count every incorrect position, including repeated taps.
 
 Use active rivalry rank R, from 0 to 3. The larger of `orderCents` and `stakesCents` sets tier T. This keeps pressure on a premium dish through prep, grill, plating and service without charging again. Below 800 cents is tier 0, 800–1799 is tier 1 and 1800 or more is tier 2. A drink supplement posts once, on the bar ticket or the first delivery for Drink Forgiveness. The same drink never posts at both stations.
 
-- Start with 230 ms at the grill or the drink’s `toleranceMs` at the bar. Subtract `15 × T`. Subtract another `20 × R` on Precision challenges only. For Server pours add 40 ms per rank of **Steady Pour** to both sides of the target. Orange fizz allows ±310 ms at tier 0 with two ranks. Sunset allows ±130 ms at tier 1 with no ranks.
-- Outside the sponge games, a rival challenge or a tier 1–2 order has a separate step limit of `max(3500, 11000 − 2000 × R − 750 × T)` ms. When `challenge.timeLimitMs` is positive, subtract `task.elapsedMs` to initialize the countdown on every snapshot. The server times each step from claim or the prior accepted input. Late input counts as a miss with a base loss of 40, even if accurate. A zero step limit normally leaves the ticket deadline in force. Scrub and spill have no deadline.
+- Start with 230 browning units at the live grill or the drink’s `toleranceMs` at the bar. Multiply the final grill tolerance by `panScale` to get milliseconds. Subtract `15 × T`. Subtract another `20 × R` on Precision challenges only. For Server pours add 40 ms per rank of **Steady Pour** to both sides of the target. Orange fizz allows ±310 ms at tier 0 with two ranks. Sunset allows ±130 ms at tier 1 with no ranks.
+- Outside the sponge games, a rival challenge or a tier 1–2 order has a separate step limit of `max(3500, 11000 − 2000 × R − 750 × T)` ms. On a timed meat flip only, add `ceil(baseSeconds × 1120)` ms for the thickest possible cut at this finish. When `challenge.timeLimitMs` is positive, subtract `task.elapsedMs` to initialize the countdown on every snapshot. The server times each step from claim or the prior accepted input. Late input counts as a miss with a base loss of 40, even if accurate. A zero step limit normally leaves the ticket deadline in force. Scrub and spill have no deadline.
 - Each point of Luck above 5 adds a 1% chance to halve the miss penalty in practice and service. Each safety rank in the ticket’s duty adds one percentage point. Round the halved penalty up. The server rolls that chance once per miss. Softening reduces the score loss. It leaves the missed step in the guest’s history.
 
 The controlled base is 87 and the risky base is 42. Add the challenge modifier, [stat, gear and matching tree bonuses](CAREER.md#stat-weights-by-duty), furniture, accessory bonus and proficiency. Subtract lateness, coverage and kitchen pressure. Clamp to 5–100. For games other than scrub and spill, each full second past the table deadline costs 2 points, capped at 30. House tasks lose 3 per full five seconds, capped at 28. Apply the [learned starter effects](CAREER.md#what-the-starting-skills-do) for the first or final step and for a correct match. Only trained perks that specify lateness reduce late penalties. The rounded mean of the ticket’s step scores determines batch size. Risky nonfinal steps on route, precision or process jobs scoring 55 or less can cause a spill. Cleanup actions cannot create another spill.
 
-A human completing a table ticket gets 20 XP in its primary skill. A house ticket, including cleanup, grants 10 XP. Every 100 XP grants one skill point in that primary. Spend it to raise its starting passive or buy a linked perk. The single starter point counts toward the three-rank cap on the chosen passive. A character who starts with Steady Pour can spend the points earned at 100 and 200 Drinks XP to reach ranks two and three. Practice via `POST /v1/character/practice` uses the same challenge generator and judge with no live ticket, payout or XP. Send `{roleId}` to list games, then `{roleId, kind}` for an example. Submit `{roleId, kind, example, started, inputs}` to check it.
+A human completing a table ticket gets 20 XP in its primary skill. A house ticket, including cleanup, grants 10 XP. Every 100 XP grants one skill point in that primary. Spend it to raise its starting passive or buy a linked perk. The single starter point counts toward the three-rank cap on the chosen passive. A character who starts with Steady Pour can spend the points earned at 100 and 200 Drinks XP to reach ranks two and three. [Practice](#train-during-open-service) uses the same challenge generator and judge. It creates no live ticket, expense or guest. Rested XP increases personal character XP on live work only. The amounts that advance skills and roles stay the same.
 
 ### Clean plates and spills
 
@@ -166,7 +277,7 @@ A human completing a table ticket gets 20 XP in its primary skill. A house ticke
 
 For the restaurant’s decision, see [Choose which order to save](CAREER.md#choose-which-order-to-save). The guest uses `guest.challenge` with `{challenge, intensity, dimension}` and an optional `targetTaskId` for their own untouched ticket. A standalone request creates a supplementary ticket. Payment creates work without changing satisfaction or review evidence. Keep the guest’s actual spend in `rivalry.costCents` separate from the base price in `context.orderCents`.
 
-Charge each ordered upgrade once. A plate books its price at the grill. A drink books its price at the bar or on the first tray if deferred. The second tomato course never repeats the steak charge. Completing a priced ticket incurs 80% supplies even on a failed sale. A good ticket earns its sale at departure. The price band applies separately per guest, locked at seating. Test the deferred case in `tests/crew-mastery.test.mjs` by switching from Premium to Value before the tray leaves.
+Charge each ordered upgrade once. A plate books its price at the grill. A drink books its price at the bar or on the first tray if deferred. The second tomato course never repeats the steak charge. Completing a priced ticket incurs 80% supplies even on a failed sale. Deduct [prepaid portions](#order-kitchen-stock) before charging the balance. A good ticket earns its sale at departure. The price band applies separately per guest, locked at seating. Test the deferred case in `tests/crew-mastery.test.mjs` by switching from Premium to Value before the tray leaves.
 
 For example, an Expert tasting request costs the visitor $60. Its $25 base price gives tier 2. The defending chef has 3.5 seconds per plating step. The sale requires no misses, an average of at least 70, and less than one full second of lateness. A completed dish uses $20 of supplies even if service fails. A successful dish earns $25 when the visit finishes, giving the restaurant $5 before shared costs. Abandoned visits earn no sale. A separate defense bonus requires controlled actions and an average of 72, 76 or 80 at Light, Focused or Expert respectively.
 
@@ -252,8 +363,11 @@ Build the server and run the focused tests from the repository root.
 ```sh
 node node_modules/typescript/bin/tsc -p apps/server/tsconfig.json
 node --no-warnings --test tests/visual-tasks.test.mjs tests/cleanup.test.mjs tests/career.test.mjs tests/service-recovery.test.mjs
+node --no-warnings --test tests/burners.test.mjs tests/practice.test.mjs tests/egg-timer.test.mjs tests/cut-doneness.test.mjs tests/protein-orders.test.mjs
 ```
 
 [Visual tests](../tests/visual-tasks.test.mjs) cover all games, invalid inputs, phase replay, perks, assistance and NPC handoffs. [Cleanup tests](../tests/cleanup.test.mjs) cover parallel work, pressure, handoffs, logout, orphaned sessions, restart, overtime and a month boundary. [Career tests](../tests/career.test.mjs) cover daily receipts and deferred settlement.
+
+Run `node tools/three/menu-fixture.mjs --render` to check that releasing the start button leaves the pan cooking and switching practice slots preserves heat. Run `node tools/three/pan-fixture.mjs --shared --render` to check reopening a live pan, switching on a full range and retaining its turn angle. [Stock tests](../tests/protein-orders.test.mjs) cover authorization, deliveries, purchase retries and two cooks racing for the last portion. [Cut tests](../tests/cut-doneness.test.mjs) check what the cook sees before and after heating, how browning varies and that the dial stays idle. [Timer tests](../tests/egg-timer.test.mjs) cover crew contention, wind duration, access, clock-out and built-in equipment.
 
 With Godot staged and `GODOT` set to its executable, run `node tools/three/order-fixture.mjs --render` and `node tools/three/recovery-fixture.mjs --render`. They use isolated in-memory restaurants. Inspect `run/models/career-expensive.png`, `career-deadline.png` and `career-recovery.png` for the ticket preview, step countdown and manager confirmation.

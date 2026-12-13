@@ -5,7 +5,7 @@ import { signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { foundRestaurant, getLayout, placeObject, moveObject, repairObject, sellObject } from "../dist/server/layout-service.js";
-import { LiveService } from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import { generatePlots } from "../dist/server/plots.js";
 import { visualChallenge } from "../dist/server/visual-tasks.js";
 
@@ -13,7 +13,7 @@ const registry=loadContent();
 function kitchen(t,structure="Furnished") {
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
   const db=createDatabase(":memory:",registry);
-  const live=new LiveService(db,registry,10,5);
+  const live=new ServiceAfterPrep(db,registry,10,5);
   t.after(()=>{live.stop();db.close();});
   const player=username=>signup(db,registry,{
     username,displayName:username,email:username+"@example.invalid",password:randomUUID(),
@@ -132,7 +132,7 @@ test("only installed sear surfaces count, including the starter and NPC ranges",
   const layout=getLayout(db,registry,house);
   assert.deepEqual(layout.kitchen,{capacity:6,disabled:0});
   assert.ok(layout.objects.some(o=>o.definitionId==="range"));
-  assert.deepEqual(status(),{capacity:6,disabled:0,available:6,occupied:0,burners:[]});
+  assert.deepEqual(status(),{capacity:6,disabled:0,available:6,occupied:0,burners:[],timerSource:null});
   const npc=db.prepare("SELECT id FROM restaurants WHERE is_npc=1 AND build_width>0 LIMIT 1").get();
   const neighbor=live.openShift(npc.id,null).id;
   const snapshot=live.snapshot(neighbor);

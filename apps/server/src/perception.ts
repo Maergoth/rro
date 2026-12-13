@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ranks } from "./mastery.js";
-import { panReading } from "./pans.js";
+import { panHeat, panReading } from "./pans.js";
 import type { Challenge } from "./visual-tasks.js";
 import type { Database, Snapshot } from "./types.js";
 
@@ -32,6 +32,10 @@ function kitchenCue(task:any, id:string, rank:number, now:number) {
 // The worker needs the recipe to draw a target crust. The future result of
 // the skill check is private even before the first pan starts.
 export function recipeForClient({senseRoll, ...recipe}:Challenge) {
+  if(recipe.recipe?.portion){
+    const {thicknessPct,...nominal}=recipe.recipe.portion;
+    return {...recipe,recipe:{...recipe.recipe,portion:nominal}};
+  }
   return recipe;
 }
 
@@ -45,6 +49,10 @@ export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
     const {reorder,canReorder,...order} = p.order;
     return {...p,order};
   });
+  // Only a cook currently looking at the grill sees the other food brown.
+  // Never send their start time, target or an exact doneness percentage.
+  const watching=state.tasks.some((t:any)=>t.claimedByCharacterId===id && t.challenge?.kind==="sear" &&
+    (t.context.panAt==null || t.context.panAttended));
   const tasks = state.tasks.flatMap((t:any) => {
     const {senseRoll,senseSalt,...context} = t.context;
     if (context.reorderStage === "call" && !context.answeredAt) {
@@ -55,8 +63,11 @@ export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
     const result = {...t,context};
     if (context.panAt!=null) {
       context.panActive=true;
-      if (t.claimedByCharacterId===id && t.challenge)
+      if(watching && t.challenge)context.browning=Math.floor(panHeat(t.challenge,context.panAt,now)/250);
+      if (t.claimedByCharacterId===id && t.challenge){
         context.panCue=panReading(t.challenge,context.panAt,now,false);
+        if(watching && t.challenge.recipe?.portion)context.portion=t.challenge.recipe.portion;
+      }
       else {
         delete context.panAttended;
         delete context.panLabel;

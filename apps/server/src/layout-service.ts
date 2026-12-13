@@ -433,6 +433,8 @@ export function placeObject(db: Database, registry: ContentRegistry, account: Au
 }
 
 function assertTableEmpty(db: Database, objectId: string) {
+  if(db.prepare("SELECT 1 FROM training_tables WHERE object_id=?").get(objectId))
+    throw new ApiError(409,"Wait for training to end before changing this table.");
   if(db.prepare(`SELECT 1 FROM party_tables t JOIN parties p ON p.id=t.party_id
     JOIN service_shifts s ON s.id=p.service_shift_id WHERE t.object_id=? AND s.state='open'
     AND p.departed_at IS NULL AND p.state<>'walked-out' LIMIT 1`).get(objectId))

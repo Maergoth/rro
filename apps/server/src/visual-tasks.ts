@@ -1,3 +1,4 @@
+import {portionFor} from "./portions.js";
 import { createHash, randomInt } from "node:crypto";
 import { isRivalryMetadata, RIVALRY_INTENSITIES } from "./rivalry.js";
 import { ApiError } from "./types.js";
@@ -28,7 +29,7 @@ const titles: Record<Role, string> = {
   "host-busser": "Host", manager: "Manager", owner: "Owner",
 };
 
-type Ticket = { id: string; activity_id: string; owner_role_id: Role; phase_index: number };
+type Ticket = { id: string; party_id?:string|null; activity_id: string; owner_role_id: Role; phase_index: number };
 export function challengeKind(task: Pick<Ticket, "owner_role_id" | "activity_id">): Kind {
   const role = task.owner_role_id;
   const activity = task.activity_id.slice(role.length + 1);
@@ -210,9 +211,13 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
   const options=(orderPart==="drink"?drinks:mains)
     .filter(item=>item.id===requested || !Array.isArray(offered) || offered.includes(item.id));
   const action=dish.heat[phase]??"grill";
+  // The request survives handoffs. Cooks pick the actual cut from stock.
+  const key=(context.reorderStage?task?.id:task?.party_id??task?.id)+"/"+dish.id+"/"+(context.course??1);
+  const portion=task && challengeKind(task)==="sear" && action==="grill" && dish.protein
+    ? portionFor(dish.protein,key,dish.sear,dish.grillRate,!!context.practice,Number(context.thicknessPct??0)) : undefined;
   return {
     id:dish.id, name:dish.label, side:dish.side, cut:dish.cut, crust:dish.crust, method:dish.method,
-    steps:dish.steps,phaseCounts:dish.phaseCounts,heat:dish.heat,action,
+    steps:dish.steps,phaseCounts:dish.phaseCounts,heat:dish.heat,action,...(portion?{portion}:{}),
     ...(task && challengeKind(task)==="order"?{orderPart,optionIds:options.map(item=>item.id),
       options:options.map(item=>orderPart==="side" && "side" in item?item.side:item.label)}:{}),
     garnish:dish.garnish.slice(), mainIndex:mains.findIndex(d=>d.id===dish.id), drink:drink.label,
@@ -289,7 +294,11 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   const rank = rival ? RIVALRY_INTENSITIES[rival.intensity].rank : 0;
   const price = Math.max(Number(context.orderCents ?? 0),Number(context.stakesCents ?? 0));
   const tier = price >= 1800 ? 2 : price >= 800 ? 1 : 0;
-  const timeLimitMs = rival || tier ? Math.max(3500, 11000 - 2000 * rank - 750 * tier) : 0;
+  let timeLimitMs = rival || tier ? Math.max(3500, 11000 - 2000 * rank - 750 * tier) : 0;
+  // A paid rush can shorten the time to start work. It cannot make a cut
+  // cook faster or make a thick well-done steak impossible to complete.
+  if(timeLimitMs && recipe?.portion)
+    timeLimitMs+=Math.ceil(recipe.portion.baseSeconds*1120);
   let target = (hash[5]! + phase) % 3;
   let sequence: number[] = [];
   let tolerance = 0;
@@ -327,7 +336,7 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
         const part=parts[phase]!;
         target=part.ml*part.msPerMl;
         sequence=[slots.indexOf(phase),target];
-      }else target=recipe.action==="baste"?3500:recipe.action==="onion"?3900:recipe.sear;
+      }else target=recipe.action==="baste"?3500:recipe.action==="onion"?3900:recipe.portion?.heat??recipe.sear;
     }
     tolerance = 230 - (rival?.dimension === "precision" ? 20 * rank : 0) - 15 * tier;
     if (kind === "pour") tolerance += (mix?drinks[variant]!.toleranceMs-230:0)+Number(context.visualPourMs ?? 0);
@@ -361,7 +370,8 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
     target = sequence[0]!;
   }
   const chance = Number(context.visualSafety ?? 0);
-  const timer = timeLimitMs ? ` · ${timeLimitMs / 1000}s per step` : "";
+  const timer = !timeLimitMs ? "" : recipe?.portion
+    ? ` · Ticket limit ${Math.floor(timeLimitMs/100)/10}s` : ` · ${timeLimitMs / 1000}s per step`;
   assist = titles[task.owner_role_id] + timer + " · " + assist + (chance ? ` · ${chance}% chance to halve a miss` : "");
   const senses = kind === "sear" ? {senseRank:Number(context.visualSenseRank ?? 0), senseRoll:hash.readUInt32LE(16+4*phase) % 100} : {};
   return { kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist, ...senses, ...(recipe ? {recipe} : {}), ...(mix ? {mix} : {}) };

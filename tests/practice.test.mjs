@@ -8,7 +8,10 @@ import { createDatabase } from "../dist/server/database.js";
 import { createHttpServer } from "../dist/server/http-server.js";
 import { LiveService } from "../dist/server/live-service.js";
 import { practice } from "../dist/server/practice.js";
+import { diningTables } from "../dist/server/floor-visits.js";
+import { moveObject, sellObject } from "../dist/server/layout-service.js";
 import { train } from "../dist/server/training.js";
+import { visualAnswer } from "./visual-inputs.mjs";
 
 const reg=loadContent();
 function setup(t) {
@@ -35,29 +38,38 @@ function setup(t) {
   return {db,live,house:house.id,shiftId,auth,id,run,join,hire,funds,personal,charges};
 }
 
-test("staff can preview all drill costs for free, then the restaurant pays once per intentional start",t=>{
-  const {run,join,funds,personal,charges,house,id}=setup(t);
+test("preview uses no seat, drills share one real table with no guests, bills, loot or XP",t=>{
+  const {db,live,shiftId,run,join,funds,personal,charges,house,id}=setup(t);
   join();
+  const snapshot=()=>live.snapshot(shiftId);
+  const seated=()=>snapshot().trainingTables.map(t=>({...t}));
+  const before=snapshot();
   const wallet=personal(),cash=funds();
   const list=run({});
   assert.equal(list.restaurantId,house);
+  assert.equal(list.tableLabel,null);
+  assert.equal("costs" in list,false);
   assert.ok(list.menu.mains.length && list.menu.drinks.length);
   for(const role of reg.content.roles.filter(r=>r.kind==="base")){
     const {kinds}=run({roleId:role.id});
     assert.ok(kinds.length>0);
-    for(const kind of kinds)assert.ok(Number.isInteger(list.costs[kind]) && list.costs[kind]>0);
   }
+  assert.deepEqual(seated(),[]);
   assert.equal(funds(),cash);
   assert.equal(charges().length,0);
-  const request={roleId:"cook",kind:"sear",requestId:randomUUID(),costCents:0};
+  const request={roleId:"cook",kind:"sear",menuId:"house",drinkId:"soda",requestId:randomUUID(),costCents:1000};
   const start=run(request);
-  assert.equal(start.costCents,list.costs.sear);
-  assert.equal(start.costCents,start.laborCents+start.suppliesCents);
-  assert.ok(start.laborCents>0 && start.suppliesCents>0);
-  assert.equal(funds(),cash-start.costCents);
-  const check={...request,example:start.example,started:start.started-5000,inputs:[start.challenge.target]};
-  assert.throws(()=>run(check),{status:400}); // A forged start time cannot make a hold valid.
-  t.mock.timers.tick(2500);
+  for(const field of ["costCents","laborCents","suppliesCents"])assert.equal(field in start,false);
+  assert.equal(run({}).tableLabel,start.tableLabel);
+  assert.ok(diningTables(before.layout,reg.furnitureById).some(t=>t.tableObjectId===start.tableObjectId));
+  assert.ok(!before.parties.some(p=>p.tableObjectId===start.tableObjectId || p.tableLabel===start.tableLabel));
+  const occupied=[{characterId:id,displayName:"Avery",tableObjectId:start.tableObjectId,tableLabel:start.tableLabel}];
+  assert.deepEqual(seated(),occupied);
+  assert.equal(funds(),cash);
+  const check={...request,example:start.example,started:start.started-5000,inputs:[0,90]};
+  assert.throws(()=>run(check),{status:409});
+  run({...request,example:start.example,startCooking:true});
+  t.mock.timers.tick(Math.ceil(start.challenge.target*start.panScale));
   assert.deepEqual(run(request),start);
   assert.throws(()=>run({...request,kind:"prep"}),{status:409});
   const judged=run(check);
@@ -65,15 +77,138 @@ test("staff can preview all drill costs for free, then the restaurant pays once 
   assert.deepEqual(run(check),judged);
   assert.deepEqual(run(request),start);
   assert.deepEqual(personal(),wallet);
-  assert.equal(funds(),cash-start.costCents);
-  const ledger=charges();
-  assert.equal(ledger.length,1);
-  assert.equal(ledger[0].amount_cents,-start.costCents);
-  assert.equal(ledger[0].reference_id,start.example);
-  assert.equal(ledger[0].character_id,id);
-  const another=run({...request,requestId:randomUUID()});
+  const another=run({kind:"rack",roleId:"dishwasher",requestId:randomUUID()});
   assert.notEqual(another.example,start.example);
-  assert.equal(funds(),cash-2*start.costCents);
+  assert.equal(another.tableObjectId,start.tableObjectId);
+  assert.deepEqual(seated(),occupied);
+  assert.deepEqual(snapshot().parties,before.parties);
+  assert.deepEqual(snapshot().tasks.map(t=>t.id),before.tasks.map(t=>t.id));
+  assert.equal(funds(),cash);
+  assert.equal(charges().length,0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM shift_loot WHERE character_id=?").get(id).n,0);
+  assert.deepEqual(run({leave:true}),{left:true});
+  assert.deepEqual(seated(),[]);
+  assert.deepEqual(run({leave:true}),{left:true});
+  assert.throws(()=>run(request),{status:409});
+  assert.throws(()=>run(check),{status:409});
+  const restarted=run({...request,requestId:randomUUID()});
+  assert.equal(restarted.tableObjectId,start.tableObjectId);
+  assert.throws(()=>run(check),{status:409});
+});
+
+function grill(t){
+  const env=setup(t);
+  env.join();
+  const role={kind:"sear",roleId:"cook"};
+  const offer=(menuId="house",phase=0,course=1)=>env.run({...role,menuId,phase,course,drinkId:"soda",requestId:randomUUID()});
+  const start=sample=>env.run({...role,example:sample.example,startCooking:true});
+  const finish=(sample,rotation=visualAnswer(sample.challenge)[1])=>env.run({
+    ...role,example:sample.example,inputs:[0,rotation],started:0,panScale:1,heatedMs:999999
+  });
+  const duration=sample=>Math.ceil(sample.panScale*sample.challenge.target);
+  return {...env,offer,start,finish,duration};
+}
+
+test("training heat starts explicitly, never restarts and runs independently on three practice burners",t=>{
+  const {offer,start,finish,run,live,shiftId,duration}=grill(t);
+  const kitchen=()=>live.snapshot(shiftId).kitchen;
+  const before=kitchen();
+  const [burger,steak,duo,waiting]=[offer(),offer("special"),offer("tasting"),offer()];
+  assert.equal(run({}).practiceBurners,3);
+  assert.throws(()=>finish(burger),{status:409});
+  t.mock.timers.tick(24000); // Time spent reading the recipe is free.
+  for(const pan of [burger,steak,duo]){
+    assert.deepEqual(start(pan),{example:pan.example,panScale:pan.panScale,heatedMs:0});
+    const window=pan.panScale*pan.challenge.tolerance*2;
+    assert.ok(window>=1500 && window<=3000);
+  }
+  assert.throws(()=>start(waiting),{status:409,message:/practice burners/});
+  assert.deepEqual(kitchen(),before);
+  t.mock.timers.tick(duration(duo));
+  assert.equal(start(burger).heatedMs,duration(duo));
+  assert.equal(finish(duo).success,true);
+  start(waiting);
+  t.mock.timers.tick(duration(steak)-duration(duo));
+  assert.equal(finish(steak).matchPercent,100);
+  t.mock.timers.tick(duration(burger)-duration(steak));
+  const pass=finish(burger);
+  assert.equal(pass.success,true);
+  assert.equal(pass.restedGranted,1000);
+  assert.deepEqual(finish(burger,0),pass);
+  assert.throws(()=>start(burger),{status:409});
+  assert.equal(finish(waiting).success,false);
+  assert.deepEqual(kitchen(),before);
+});
+
+test("technique and server heat decide every stage even if another recipe is offered while cooking",t=>{
+  const {offer,start,finish,run,duration}=grill(t);
+  const play=(pan,turn)=>{
+    start(pan);
+    t.mock.timers.tick(duration(pan));
+    return finish(pan,turn);
+  };
+  const tooEarly=offer("tasting",2);
+  assert.equal(play(tooEarly).restedGranted,0);
+  const early=offer("tasting");
+  start(early);
+  const forged=run({example:early.example,kind:"sear",roleId:"cook",inputs:visualAnswer(early.challenge),heatedMs:11000});
+  assert.equal(forged.success,false);
+  assert.equal(forged.matchPercent,0);
+  assert.equal(play(offer("tasting"),78).success,false);
+  assert.equal(play(offer("tasting")).success,true);
+  assert.equal(play(offer("tasting",1),2).success,false);
+  assert.equal(play(offer("tasting",2)).restedGranted,0);
+  const butter=offer("tasting",1);
+  start(butter);
+  offer("special");
+  t.mock.timers.tick(duration(butter));
+  assert.throws(()=>finish(butter,8),{status:400});
+  assert.equal(finish(butter,3).success,true);
+  const onions=offer("tasting",2);
+  start(onions);
+  t.mock.timers.tick(duration(onions));
+  const short=finish(onions,154);
+  assert.equal(short.success,false);
+  assert.equal(short.restedGranted,0);
+  assert.equal(play(offer("tasting",2),180).restedGranted,1000);
+});
+
+test("burnt food frees space, cannot grant XP and cancellation removes only this worker's pans",t=>{
+  const {db,house,live,auth,hire,shiftId,run,offer,start,finish,duration}=grill(t);
+  db.prepare("UPDATE object_instances SET definition_id='plancha-commercial' WHERE definition_id='range' AND restaurant_id=?").run(house);
+  assert.equal(run({}).practiceBurners,2);
+  const one=offer(),two=offer(),three=offer();
+  start(one);start(two);
+  assert.throws(()=>start(three),{status:409});
+  // A tenth-second recipe time can put the burn threshold between two
+  // whole server milliseconds. The burner frees on the first tick across it.
+  const burnAt=Math.ceil((one.challenge.target+one.challenge.tolerance+300)*one.panScale);
+  t.mock.timers.tick(burnAt-1);
+  assert.throws(()=>start(three),{status:409});
+  t.mock.timers.tick(1);
+  assert.equal(start(three).heatedMs,0);
+  const burnt=finish(one);
+  assert.equal(burnt.outcome,"Burnt");
+  assert.equal(burnt.success,false);
+  assert.equal(burnt.restedGranted,0);
+  const worker=hire("Brandt").account;
+  live.join(worker,shiftId,{kind:"employee",roleId:"cook"});
+  const other=body=>practice(db,reg,worker.characterId,{shiftId,kind:"sear",roleId:"cook",...body});
+  assert.throws(()=>other({example:three.example,startCooking:true}),{status:404});
+  const otherPan=other({requestId:randomUUID()});
+  other({example:otherPan.example,startCooking:true});
+  const pending=offer();
+  assert.deepEqual(run({cancelCooking:true}),{cancelled:true});
+  assert.deepEqual(run({cancelCooking:true}),{cancelled:true});
+  assert.throws(()=>start(pending),{status:409});
+  assert.throws(()=>finish(three),{status:409});
+  assert.equal(other({example:otherPan.example,startCooking:true}).heatedMs,0);
+  assert.equal(run({}).tableLabel,one.tableLabel);
+  start(offer());
+  live.leave(auth.account,shiftId,false);
+  assert.deepEqual(db.prepare("SELECT example FROM practice_pans").all().map(r=>r.example),[otherPan.example]);
+  other({leave:true});
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM practice_pans").get().n,0);
 });
 
 test("off-duty, visiting, closing and expired shifts cannot start or submit drills",t=>{
@@ -92,19 +227,23 @@ test("off-duty, visiting, closing and expired shifts cannot start or submit dril
   assert.throws(()=>run({...request,restaurantId:"foreign"}),{status:403});
   assert.throws(()=>run({...submit,kind:"rack"}),{status:409});
   live.leave(auth.account,shiftId);
+  assert.deepEqual(live.snapshot(shiftId).trainingTables,[]);
+  assert.deepEqual(run({leave:true}),{left:true});
   assert.throws(()=>run(submit),{status:403});
   join();
+  run({...request,requestId:randomUUID()});
   for(const state of ["closing","crew-call","closed"]){
     db.prepare("UPDATE service_shifts SET state=? WHERE id=?").run(state,shiftId);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM training_tables").get().n,0);
     assert.throws(()=>run(submit),{status:403});
     assert.throws(()=>run(request),{status:403});
   }
   db.prepare("UPDATE service_shifts SET state='open',closes_at=? WHERE id=?").run(Date.now(),shiftId);
   assert.throws(()=>run(request),{status:403});
-  assert.equal(charges().length,1);
+  assert.equal(charges().length,0);
 });
 
-test("failed starts leave neither a charge nor a sample, even after a ledger failure",t=>{
+test("failed starts leave no seat or sample and a broke restaurant still allows practice",t=>{
   const {db,run,house,join,funds,charges}=setup(t);
   join();
   const request={kind:"order",roleId:"server",requestId:randomUUID()};
@@ -113,15 +252,113 @@ test("failed starts leave neither a charge nor a sample, even after a ledger fai
   assert.throws(()=>run({...request,menuId:"unavailable",drinkId:"lime"}),{status:409});
   assert.throws(()=>run({...request,phase:4}),{status:400});
   assert.equal(funds(),cash);
-  db.exec("CREATE TEMP TRIGGER reject_drill BEFORE INSERT ON ledger_entries BEGIN SELECT RAISE(ABORT,'refused charge'); END");
-  assert.throws(()=>run(request),/refused charge/);
+  db.exec("CREATE TEMP TRIGGER reject_drill BEFORE INSERT ON practice_drills BEGIN SELECT RAISE(ABORT,'failed sample'); END");
+  assert.throws(()=>run(request),/failed sample/);
   db.exec("DROP TRIGGER reject_drill");
   assert.equal(funds(),cash);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM training_tables").get().n,0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM practice_drills").get().n,0);
   db.prepare("UPDATE restaurants SET treasury_cents=0 WHERE id=?").run(house);
-  assert.throws(()=>run(request),{status:409});
+  assert.ok(run(request).tableLabel);
   assert.equal(funds(),0);
   assert.equal(charges().length,0);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM practice_drills").get().n,0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM practice_drills").get().n,1);
+});
+
+test("trainees never share seats with diners or each other and a full dining room refuses new training",t=>{
+  const {db,live,house,shiftId,auth,run,join,hire}=setup(t);
+  join();
+  const coworker=hire("River").account;
+  live.join(coworker,shiftId,{kind:"employee",roleId:"cook"});
+  const snap=()=>live.snapshot(shiftId);
+  const count=diningTables(snap().layout,reg.furnitureById).length;
+  const request=()=>({shiftId,roleId:"cook",kind:"prep",requestId:randomUUID()});
+  const first=run(request());
+  const second=practice(db,reg,coworker.characterId,request());
+  assert.notEqual(first.tableObjectId,second.tableObjectId);
+  assert.notEqual(first.tableLabel,second.tableLabel);
+  db.prepare("UPDATE restaurants SET owner_character_id=? WHERE id=?").run(auth.account.characterId,house);
+  assert.throws(()=>moveObject(db,reg,auth.account,house,second.tableObjectId,{x:1,y:1}),/training to end/);
+  assert.throws(()=>sellObject(db,reg,auth.account,house,first.tableObjectId),/training to end/);
+  const add=()=>live.createParty(shiftId,"npc",null,1,0);
+  for(let n=snap().parties.length;n<count-2;n++)assert.ok(add());
+  assert.equal(add(),null);
+  const occupied=[...snap().parties,...snap().trainingTables];
+  assert.equal(new Set(occupied.map(row=>row.tableObjectId)).size,count);
+  assert.equal(new Set(occupied.map(row=>row.tableLabel)).size,count);
+  assert.equal(run(request()).tableObjectId,first.tableObjectId);
+  run({leave:true});
+  const guest=add();
+  assert.equal(snap().parties.find(p=>p.id===guest).tableObjectId,first.tableObjectId);
+  assert.throws(()=>run(request()),{status:409,message:/No free table/});
+  assert.equal(snap().trainingTables.length,1);
+  live.leave(coworker,shiftId,false); // WebSocket disconnect path.
+  assert.equal(snap().trainingTables.length,0);
+  assert.equal(run(request()).tableObjectId,second.tableObjectId);
+  live.join(auth.account,shiftId,{kind:"employee",roleId:"chef"});
+  assert.deepEqual(snap().trainingTables,[]);
+});
+
+test("a worker must leave training for live work and cannot train with a pan on the heat",t=>{
+  const {live,shiftId,auth,run,join}=setup(t);
+  join();
+  const start=()=>run({roleId:"server",kind:"order",requestId:randomUUID()});
+  const taskId=live.createTask(shiftId,"cook-heat-control",null,null,{},999);
+  const send=type=>live.handleCommand(auth.account,{id:randomUUID(),type,shiftId,payload:{taskId,phase:0,visual:true}});
+  start();
+  for(const type of ["task.claim","task.action","task.perk","floor.check","manager.recover"])
+    assert.throws(()=>send(type),{status:409,message:/Leave training/});
+  run({leave:true});
+  send("task.claim");
+  assert.throws(start,{status:409,message:/release your live work/});
+  send("task.release");
+  start();
+  run({leave:true});
+  send("task.claim");
+  send("kitchen.start");
+  send("kitchen.leave");
+  assert.throws(start,{status:409,message:/pans/});
+  assert.deepEqual(live.snapshot(shiftId).trainingTables,[]);
+});
+
+test("a menu drill banks rested XP for a full passing sequence and allows missed stage retries",t=>{
+  const {run,join,personal}=setup(t);
+  join();
+  const before=personal();
+  const request={roleId:"server",kind:"order",menuId:"house",drinkId:"soda"};
+  const start=(phase,overrides={})=>run({...request,phase,requestId:randomUUID(),...overrides});
+  const grade=(sample,miss=false)=>run({...request,example:sample.example,
+    inputs:[miss?(sample.challenge.target+1)%3:sample.challenge.target]});
+  const noGrant=verdict=>{
+    assert.equal(verdict.restedGranted,0);
+    assert.equal(verdict.restedXp,0);
+    assert.equal(verdict.restedClaimed,false);
+  };
+  noGrant(grade(start(2)));
+  noGrant(grade(start(0)));
+  noGrant(grade(start(2)));
+  noGrant(grade(start(1,{menuId:"tasting"})));
+  noGrant(grade(start(2)));
+  const fail=grade(start(1),true);
+  assert.equal(fail.success,false);
+  noGrant(fail);
+  noGrant(grade(start(1)));
+  run({leave:true});
+  noGrant(grade(start(2)));
+  noGrant(grade(start(0)));
+  noGrant(grade(start(1),true));
+  noGrant(grade(start(1)));
+  const last=start(2);
+  assert.equal(last.phaseCount,3);
+  const pass=grade(last);
+  assert.equal(pass.restedGranted,1000);
+  assert.equal(pass.restedClaimed,true);
+  assert.equal(pass.restedXp,1000);
+  assert.deepEqual(grade(last),pass);
+  assert.equal(run({}).restedClaimed,true);
+  assert.equal(run({}).restedXp,1000);
+  assert.equal(grade(start(2)).restedGranted,0);
+  assert.deepEqual(personal(),before);
 });
 
 test("the authenticated practice endpoint verifies shift membership and deduplicates simultaneous starts",async t=>{
@@ -131,16 +368,30 @@ test("the authenticated practice endpoint verifies shift membership and deduplic
   await once(server,"listening");
   try{
     const body={shiftId,roleId:"server",kind:"pour",requestId:randomUUID()};
-    const post=(token=auth.sessionToken)=>fetch("http://127.0.0.1:"+server.address().port+"/v1/character/practice",{
-      method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify(body),
+    const post=(token=auth.sessionToken,payload=body)=>fetch("http://127.0.0.1:"+server.address().port+"/v1/character/practice",{
+      method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify(payload),
     });
     assert.equal((await post("other")).status,401);
     assert.equal((await post()).status,403);
     join();
+    const changes=[];
+    live.on("snapshot",(shift,state)=>{if(shift===shiftId)changes.push(state.trainingTables.length);});
     const [a,b]=await Promise.all([post(),post()]);
     assert.equal(a.status,200);
     assert.equal(b.status,200);
-    assert.deepEqual(await a.json(),await b.json());
-    assert.equal(charges().length,1);
+    const sample=await a.json();
+    assert.deepEqual(sample,await b.json());
+    assert.equal(sample.phaseCount,1); // Station drill without a menu pairing.
+    assert.equal(sample.restedClaimed,false);
+    t.mock.timers.tick(3000);
+    const grade={...body,example:sample.example,inputs:visualAnswer(sample.challenge)};
+    const pass=await (await post(auth.sessionToken,grade)).json();
+    assert.equal(pass.restedGranted,1000);
+    assert.equal(pass.restedClaimed,true);
+    assert.deepEqual(await (await post(auth.sessionToken,grade)).json(),pass);
+    assert.equal(charges().length,0);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM training_tables").get().n,1);
+    assert.deepEqual(await (await post(auth.sessionToken,{shiftId,leave:true})).json(),{left:true});
+    assert.deepEqual(changes,[1,1,0]); // Only reserve, first reward and release broadcast.
   }finally{server.close();}
 });

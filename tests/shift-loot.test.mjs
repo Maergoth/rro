@@ -8,7 +8,7 @@ import { addCharacter, signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { createHttpServer } from "../dist/server/http-server.js";
-import { LiveService } from "../dist/server/live-service.js";
+import {ServiceAfterPrep} from "./serving.mjs";
 import { attachRealtime } from "../dist/server/realtime.js";
 import { decideLoot } from "../dist/server/shift-loot.js";
 
@@ -18,7 +18,7 @@ const reg=loadContent();
 // Advance the date explicitly so a one-hour shift and overtime settle in CI.
 async function setup(t,rehearsal=false) {
   t.mock.timers.enable({apis:["Date"],now:Date.parse("2027-03-12T12:00:00Z")});
-  const db=createDatabase(":memory:",reg), live=new LiveService(db,reg,1,1,rehearsal,true);
+  const db=createDatabase(":memory:",reg), live=new ServiceAfterPrep(db,reg,1,1,rehearsal,true);
   const server=createHttpServer(db,reg,live), realtime=attachRealtime(server,db,live);
   server.listen(0,"127.0.0.1");
   await once(server,"listening");

@@ -47,7 +47,7 @@ export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now
   const live=db.prepare(`SELECT r.id,r.rating,r.sanitation,d.cell,s.id AS shift,m.pricing,
       (SELECT COUNT(*) FROM parties p WHERE p.service_shift_id=s.id AND p.departed_at IS NULL) AS active
       FROM restaurants r JOIN service_shifts s ON r.id=s.restaurant_id JOIN district_sites d ON d.restaurant_id=r.id
-      LEFT JOIN restaurant_menus m ON m.restaurant_id=r.id WHERE r.region_id=? AND r.status='active' AND s.state='open' AND s.closes_at>? ORDER BY r.id`).all(region,now);
+      LEFT JOIN restaurant_menus m ON m.restaurant_id=r.id WHERE r.region_id=? AND r.status='active' AND s.state='open' AND s.service_mode='open' AND s.closes_at>? ORDER BY r.id`).all(region,now);
   const rivals=live.map(r=>({...addressPoint(region,Number(r.cell)),rating:Number(r.rating)}));
   const candidates=live.map(row=>{
     const id=String(row.id);

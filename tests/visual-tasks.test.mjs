@@ -532,6 +532,7 @@ test("pour and scrub ranks follow the worker from preview to practice to a live 
       t.mock.timers.tick(3000);
       assert.ok(practice(db,registry,worker.characterId,{...drill,example:retry.example,inputs:inputsAt(retry.challenge,1)}).modifier<0);
     }
+    practice(db,registry,worker.characterId,{shiftId:shift.id,leave:true});
 
     const taskId = ticket(roleId+"-"+activity);
     if (pour) db.prepare("UPDATE service_tasks SET context_json=? WHERE id=?")

@@ -198,6 +198,11 @@ export interface CommandEnvelope {
 export interface Snapshot {
   pass?:ReturnType<typeof import("./service-pass.js").servicePass>;
   scorecard?:ReturnType<typeof import("./work-assessment.js").scorecard>;
+  restedXp?:number;
+  restedClaimed?:boolean;
+  canDeclareTraining?:boolean;
+  proteinDrawer?:ReturnType<typeof import("./protein-stock.js").drawerStock>;
+  eggTimer?:ReturnType<typeof import("./egg-timer.js").kitchenTimer>;
   rewardProgress?:ReturnType<typeof import("./shift-loot.js").rewardProgress>;
   kitchen: import("./burners.js").KitchenStatus;
   checkSpots?: import("./floor-visits.js").CheckSpot[];
@@ -214,6 +219,7 @@ export interface Snapshot {
   layout: Record<string, unknown>;
   dutySlots: Array<Record<string, unknown>>;
   presences: Array<Record<string, unknown>>;
+  trainingTables: Array<{tableLabel:string;tableObjectId:string;characterId:string;displayName:string}>;
   parties: Array<Record<string, unknown>>;
   tasks: Array<Record<string, unknown>>;
   incidents: Array<Record<string, unknown>>;

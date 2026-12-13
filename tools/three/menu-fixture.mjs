@@ -40,6 +40,7 @@ try {
   const gear=process.argv.includes("--gear");
   if(gear)for(let i=0;i<2;i++)grantShiftLoot(db,reg,account,"server-orbit-tray","server",4900);
   const initial=balance();
+  live.start(false);
   const shift=live.openShift(house.id,null).id;
   http.listen(0,"127.0.0.1");
   await once(http,"listening");
@@ -48,7 +49,7 @@ try {
   const game=spawn(process.env.GODOT||"godot",[
     ...(render?["--resolution","1600x900","--position","5000,5000","--disable-vsync"]:["--headless"]),
     "--path","apps/client-godot","--log-file",join(scratch,"menu.log"),"--script","../../tools/three/check-menu.gd"
-  ],{windowsHide:true,timeout:45000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,HOME:scratch,
+  ],{windowsHide:true,timeout:85000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,HOME:scratch,
     XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch,
     RRO_TEST_SHIFT:shift,RRO_CHECK_GEAR:gear?"1":"0",RRO_CAREER_TOKEN:sessionToken,RRO_CAREER_URL:"http://127.0.0.1:"+http.address().port}});
   let output="";
@@ -73,9 +74,13 @@ try {
   assert.deepEqual(restaurantMenu(db,house.id).drinks,["berry"]);
   assert.deepEqual(restaurantMenu(db,house.id).mains,["special"]);
   assert.equal(restaurantMenu(db,house.id).pricing,"premium");
-  const paid=db.prepare("SELECT count(*) AS n,sum(amount_cents) AS total FROM ledger_entries WHERE category='training' AND restaurant_id=?").get(house.id);
-  assert.ok(paid.n>=8 && paid.total<0);
-  console.log("Paid drills on shift. Only confirmed shop orders changed personal funds.");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ledger_entries WHERE category='training'").get().n,0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM training_months WHERE restaurant_id=?").get(house.id).n,1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM parties WHERE service_shift_id=?").get(shift).n,0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM training_tables").get().n,0);
+  assert.equal(db.prepare("SELECT remaining FROM rested_xp WHERE character_id=?").get(id).remaining,1000);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM training_rewards WHERE character_id=?").get(id).n,1);
+  console.log("Training used and released one table. One rested refill, no immediate XP or training charges.");
 } finally {
   live.stop();
   ws.close();

@@ -52,7 +52,7 @@ export function syncSites(db:Database){
 }
 export function district(db:Database,region:string){
   return db.prepare(`SELECT d.cell,r.id,r.name,r.concept,r.rating,r.is_npc AS npc,
-    EXISTS(SELECT 1 FROM service_shifts s WHERE s.restaurant_id=r.id AND s.state='open' AND s.closes_at>?) AS serving
+    EXISTS(SELECT 1 FROM service_shifts s WHERE s.restaurant_id=r.id AND s.state='open' AND s.service_mode='open' AND s.closes_at>?) AS serving
     FROM district_sites d JOIN restaurants r ON r.id=d.restaurant_id
     WHERE d.region_id=? AND r.status='active' ORDER BY d.cell`).all(Date.now(),region);
 }

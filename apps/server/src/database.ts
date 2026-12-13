@@ -3,6 +3,7 @@ import {installHouseStock} from "./house-upkeep.js";
 import {migratePersonalGear} from "./work-gear.js";
 import {migrateStyles} from "./style-shop.js";
 import {migrateVehicleTerms} from "./vehicle-terms.js";
+import {RESTED_XP_LIMIT} from "./rested-xp.js";
 import {worldDate} from "./calendar.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -50,6 +51,12 @@ CREATE TABLE IF NOT EXISTS shift_loot (
   PRIMARY KEY(shift_id,character_id,hour)
 );
 CREATE INDEX IF NOT EXISTS open_loot_by_worker ON shift_loot(character_id) WHERE state='open';`;
+
+const RESTED_SCHEMA=`
+CREATE TABLE IF NOT EXISTS rested_xp (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  remaining INTEGER NOT NULL CHECK(remaining BETWEEN 0 AND ${RESTED_XP_LIMIT})
+);`;
 
 const SCHEMA = `
 PRAGMA foreign_keys = ON;
@@ -438,6 +445,23 @@ CREATE TABLE IF NOT EXISTS service_shifts (
   version INTEGER NOT NULL DEFAULT 1
 );
 
+CREATE TABLE IF NOT EXISTS egg_timers (
+  shift_id TEXT PRIMARY KEY REFERENCES service_shifts(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  grip TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  due_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS training_months (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  period INTEGER NOT NULL,
+  shift_id TEXT NOT NULL UNIQUE,
+  declared_by TEXT NOT NULL,
+  declared_at INTEGER NOT NULL,
+  PRIMARY KEY(restaurant_id,period)
+);
+
 CREATE TABLE IF NOT EXISTS shift_commutes (
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
@@ -592,6 +616,26 @@ CREATE TABLE IF NOT EXISTS party_tables (
   object_id TEXT NOT NULL REFERENCES object_instances(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS party_table_object ON party_tables(object_id);
+CREATE TABLE IF NOT EXISTS training_tables (
+  id TEXT PRIMARY KEY,
+  service_shift_id TEXT NOT NULL,
+  character_id TEXT NOT NULL UNIQUE,
+  object_id TEXT NOT NULL UNIQUE REFERENCES object_instances(id) ON DELETE CASCADE,
+  table_label TEXT NOT NULL,
+  next_step TEXT,
+  UNIQUE(service_shift_id,table_label),
+  FOREIGN KEY(service_shift_id,character_id) REFERENCES shift_presences(service_shift_id,character_id) ON DELETE CASCADE
+);
+CREATE TRIGGER IF NOT EXISTS end_training_on_clockout AFTER UPDATE OF left_at,kind ON shift_presences
+WHEN NEW.left_at IS NOT NULL OR NEW.kind <> 'employee'
+BEGIN
+  DELETE FROM training_tables WHERE service_shift_id=NEW.service_shift_id AND character_id=NEW.character_id;
+END;
+CREATE TRIGGER IF NOT EXISTS end_training_at_close AFTER UPDATE OF state ON service_shifts
+WHEN NEW.state <> 'open'
+BEGIN
+  DELETE FROM training_tables WHERE service_shift_id=NEW.id;
+END;
 CREATE TABLE IF NOT EXISTS service_tasks (
   id TEXT PRIMARY KEY,
   service_shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
@@ -637,6 +681,38 @@ CREATE TABLE IF NOT EXISTS review_evidence (
   fact TEXT NOT NULL,
   source_task_id TEXT,
   created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS protein_orders (
+  id TEXT PRIMARY KEY,
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id),
+  request_id TEXT NOT NULL,
+  items_json TEXT NOT NULL,
+  shipping TEXT NOT NULL CHECK (shipping IN ('standard','express','rush')),
+  shipping_cents INTEGER NOT NULL CHECK (shipping_cents >= 0),
+  subtotal_cents INTEGER NOT NULL CHECK (subtotal_cents > 0),
+  ordered_at INTEGER NOT NULL,
+  due_at INTEGER NOT NULL,
+  delivered_at INTEGER,
+  UNIQUE(restaurant_id,request_id)
+);
+CREATE INDEX IF NOT EXISTS protein_orders_due ON protein_orders(restaurant_id,due_at)
+  WHERE delivered_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS protein_lots (
+  id INTEGER PRIMARY KEY,
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  order_id TEXT REFERENCES protein_orders(id) ON DELETE CASCADE,
+  protein TEXT NOT NULL CHECK (protein IN ('patty','steak','medallion')),
+  thickness INTEGER NOT NULL CHECK (thickness IN (-12,-6,0,6,12)),
+  portions INTEGER NOT NULL CHECK (portions > 0),
+  unit_cents INTEGER NOT NULL CHECK (unit_cents >= 0)
+);
+CREATE INDEX IF NOT EXISTS protein_drawer ON protein_lots(restaurant_id,protein,thickness);
+CREATE TABLE IF NOT EXISTS npc_protein_deliveries (
+  restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
+  day INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS restaurant_menus (
@@ -688,8 +764,16 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
   created_at INTEGER NOT NULL
 );
 
+${RESTED_SCHEMA}
+CREATE TABLE IF NOT EXISTS training_rewards (
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  PRIMARY KEY(character_id,shift_id)
+);
+
 CREATE TABLE IF NOT EXISTS practice_drills (
   example TEXT PRIMARY KEY,
+  training_id TEXT REFERENCES training_tables(id) ON DELETE SET NULL,
   service_shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
   request_id TEXT NOT NULL,
@@ -700,6 +784,17 @@ CREATE TABLE IF NOT EXISTS practice_drills (
   result_json TEXT,
   UNIQUE(service_shift_id,character_id,request_id)
 );
+
+-- A practice pan belongs to a trainee, never to a live burner or ticket.
+-- Releasing the table ends every running clock and its recipe progress.
+CREATE TABLE IF NOT EXISTS practice_pans (
+  example TEXT PRIMARY KEY REFERENCES practice_drills(example) ON DELETE CASCADE,
+  training_id TEXT NOT NULL REFERENCES training_tables(id) ON DELETE CASCADE,
+  started_at INTEGER,
+  qualified INTEGER NOT NULL,
+  next_step TEXT
+);
+CREATE INDEX IF NOT EXISTS practice_pan_queue ON practice_pans(training_id,next_step);
 
 CREATE TABLE IF NOT EXISTS command_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -847,6 +942,16 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  // SQLite cannot widen a CHECK constraint in place. Carry over the exact
+  // unused amount and retain prior refill receipts when opening older saves.
+  const rested=db.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='rested_xp'").get()!;
+  if(/\bBETWEEN\s+0\s+AND\s+100\b/i.test(String(rested.sql))){
+    transaction(db,()=>db.exec(`
+      ALTER TABLE rested_xp RENAME TO previous_rested_xp;
+      ${RESTED_SCHEMA}
+      INSERT INTO rested_xp(character_id,remaining) SELECT character_id,remaining FROM previous_rested_xp;
+      DROP TABLE previous_rested_xp;`));
+  }
   // Preserve earlier quotes and receipts in slot zero when upgrading a
   // single-offer career. New slots have independent buy/pass receipts.
   if(!db.prepare("SELECT 1 FROM pragma_table_info('shift_loot') WHERE name='hour'").get()){
@@ -862,6 +967,11 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (!db.prepare("SELECT 1 FROM pragma_table_info('characters') WHERE name='creator_json'").get()) {
     db.exec("ALTER TABLE characters ADD COLUMN creator_json TEXT");
   }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('training_tables') WHERE name='next_step'").get())
+    db.exec("ALTER TABLE training_tables ADD COLUMN next_step TEXT");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('practice_drills') WHERE name='training_id'").get())
+    db.exec("ALTER TABLE practice_drills ADD COLUMN training_id TEXT REFERENCES training_tables(id) ON DELETE SET NULL");
+  db.exec("CREATE INDEX IF NOT EXISTS practice_by_table ON practice_drills(training_id)");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='pricing'").get())
     db.exec("ALTER TABLE restaurant_menus ADD COLUMN pricing TEXT NOT NULL DEFAULT 'standard'");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='price_delta'").get())

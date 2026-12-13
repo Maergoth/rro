@@ -1,3 +1,4 @@
+import {orderProteins} from "./protein-stock.js";
 import {randomUUID} from "node:crypto";
 import {ApiError,type AuthenticatedAccount as Player,type Database} from "./types.js";
 import {type ContentRegistry} from "./content.js";
@@ -58,6 +59,10 @@ export class Rehearsal {
     if(!this.house){
       this.db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(this.reg.startingCashCents,this.landlord.characterId);
       this.house=String(foundRestaurant(this.db,this.reg,this.landlord,{regionId:this.region,site,name:"Olive & Oak"}).id);
+      // The three-minute rehearsal omits the normal supply screen. Its
+      // landlord places a real opening order before handing off the keys.
+      orderProteins(this.db,this.house,this.landlord.characterId,{requestId:randomUUID(),
+        items:["patty","steak","medallion"].map(protein=>({protein,portions:80}))});
       this.houses.set(this.region,this.house);
     }
     this.db.prepare("UPDATE restaurants SET owner_character_id=? WHERE id=?").run(owner.characterId,this.house);

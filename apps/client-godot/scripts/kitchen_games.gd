@@ -32,7 +32,6 @@ var _variant := 0
 var _done := false
 var _down_at := -1
 var _elapsed := 0
-var _sear_touch := -1
 var turn_degrees:=0.
 var turn_origin:=0.
 var turn_start:=0.
@@ -74,7 +73,6 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	_done = false
 	_down_at = -1
 	_elapsed = 0
-	_sear_touch = -1
 	turn_degrees=0.
 	turning=false
 	dragged=false
@@ -94,27 +92,20 @@ func setup(challenge: Dictionary, phase: int) -> void:
 		"sear":
 			technique=recipe.get("action","grill")
 			instruction=grill_instruction()
-			if live_grill:
-				var turn := _button(action_caption(false), Rect2(711, 347, 237, 96))
-				turn.pressed.connect(pan_pressed.emit)
-				var check := _button("Check crust", Rect2(711, 275, 237, 60))
-				check.tooltip_text = "Check the food while it cooks. You can also press F or right-click."
-				check.pressed.connect(_check_sear)
-				check.disabled = true
-				grill_next=_button("Next burners",Rect2(492,10,185,40))
-				grill_next.pressed.connect(next_grill)
-				grill_next.hide()
-				for i in PAGE:
-					var hot:=_button("Grill slot "+str(i+1),Rect2())
-					hot.pressed.connect(select_food.bind(i))
-					hot.hide()
-				queue_redraw()
-				return
-			var sear := _button("Sear", Rect2(12, 12, 936, 436))
-			grill_focus=phase%6
-			for i in 6:grill.append({"focus":i==grill_focus})
-			sear.button_down.connect(_start_sear)
-			sear.button_up.connect(_release_sear)
+			var turn := _button(action_caption(false), Rect2(711, 347, 237, 96))
+			turn.pressed.connect(pan_pressed.emit)
+			var check := _button("Check crust", Rect2(711, 275, 237, 60))
+			check.tooltip_text = "Check the food while it cooks. You can also press F or right-click."
+			check.pressed.connect(_check_sear)
+			check.disabled = true
+			grill_next=_button("Next burners",Rect2(492,10,185,40))
+			grill_next.pressed.connect(next_grill)
+			grill_next.hide()
+			for i in PAGE:
+				var hot:=_button("Grill slot "+str(i+1),Rect2())
+				hot.pressed.connect(select_food.bind(i))
+				hot.hide()
+			queue_redraw()
 		"prep":
 			stroke.clear()
 			cuts.clear()
@@ -133,7 +124,7 @@ func setup(challenge: Dictionary, phase: int) -> void:
 			sorting.setup(challenge.sequence if challenge.sequence else [challenge.target],103,Rect2(32,232,262,151),317)
 	queue_redraw()
 
-# Native buttons provide capture during a hold, tab focus and keyboard activation.
+# Native buttons provide tab focus and keyboard activation.
 # All illustrations and focus cues are drawn beneath them in station coordinates.
 func _button(title: String, area: Rect2) -> Button:
 	var b := Button.new()
@@ -171,6 +162,7 @@ func finish_pan() -> void:
 	_down_at = -1
 	_done = true
 	buttons[1].disabled = true
+	buttons[0].disabled = true
 	queue_redraw()
 
 func _start_sear() -> void:
@@ -190,35 +182,19 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and _down_at >= 0:
 		get_viewport().set_input_as_handled()
 		if event.pressed:_check_sear()
-	elif not live_grill and event is InputEventScreenTouch and not _done and event.device != InputEvent.DEVICE_ID_EMULATION:
-		# Only the original finger can release the pan. A second tap samples it.
-		var local: Vector2 = get_global_transform_with_canvas().affine_inverse() * event.position
-		if event.pressed and buttons[0].get_rect().has_point(local):
-			get_viewport().set_input_as_handled()
-			if _down_at < 0:
-				_sear_touch = event.index
-				_start_sear()
-			elif event.index != _sear_touch:_check_sear()
-		elif not event.pressed and event.index == _sear_touch:
-			get_viewport().set_input_as_handled()
-			_release_sear()
-	elif event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION and _sear_touch >= 0:
-		get_viewport().set_input_as_handled()
 
 func grill_instruction() -> String:
 	match technique:
-		"baste":
-			return "Sweep butter from dot to dot 3 times. Lift at golden brown." if live_grill else "Hold and sweep between dots 3 times. Release at golden brown."
-		"onion":
-			return "Stir halfway around the pan. Lift at amber." if live_grill else "Hold and stir halfway around the pan. Release at amber."
+		"baste":return "Sweep butter between dots 3 times. Lift at golden brown."
+		"onion":return "Stir halfway around the pan. Lift at amber."
 	var cut: String=_game.get("recipe",{}).get("cut","Steak")
 	if cut=="Burger":cut="Patty"
-	return cut+"   ·   "+("Drag to 90°, then flip to match the crust." if live_grill else "Hold, drag to 90° and release to flip.")
+	var portion: Dictionary=_game.get("recipe",{}).get("portion",{})
+	if portion:
+		return "%s   ·   %s   ·   %.1f s at standard thickness"%[cut,portion.doneness,portion.baseSeconds]
+	return cut+"   ·   Drag to 90°, then flip to match the crust."
 
 func action_caption(heated: bool) -> String:
-	if not live_grill:
-		if heated:return "Release to flip" if technique=="grill" else "Release to lift"
-		return {"grill":"Hold to sear","baste":"Hold to baste","onion":"Hold to stir"}[technique]
 	match technique:
 		"baste":return "Lift steak" if heated else "Start basting"
 		"onion":return "Lift onions" if heated else "Start onions"
@@ -253,8 +229,7 @@ func _spoon(pos: Vector2,rect: Rect2,press: bool) -> void:
 	last_rim=delta
 
 # Drag anywhere on the selected burner, or adjust with the arrow keys.
-# The original press also starts a practice sear. Re-grabbing in service
-# changes the angle without touching the server's heat clock.
+# Dragging changes the food. Heat advances independently from a start click.
 func _rotation_input(event: InputEvent) -> void:
 	if event is InputEventKey and _down_at>=0 and event.keycode in [KEY_LEFT,KEY_RIGHT]:
 		get_viewport().set_input_as_handled()
@@ -271,13 +246,11 @@ func _rotation_input(event: InputEvent) -> void:
 	if event.device==InputEvent.DEVICE_ID_EMULATION:return
 	if event is InputEventMouseButton and event.button_index!=MOUSE_BUTTON_LEFT:return
 	if event is InputEventScreenTouch or event is InputEventMouseButton:
-		if event is InputEventScreenTouch and _sear_touch>=0 and event.index!=_sear_touch:return
 		turning=false
 		if not event.pressed:return
 		var pos: Vector2=get_global_transform_with_canvas().affine_inverse()*event.position
 		var slot:=grill_focus-grill_page*PAGE
-		if live_grill and (_down_at<0 or slot<0 or slot>=PAGE or not grill_rect(slot).has_point(pos)):return
-		if not live_grill and not buttons[0].get_rect().has_point(pos):return
+		if _down_at<0 or slot<0 or slot>=PAGE or not grill_rect(slot).has_point(pos):return
 		turning=true
 		dragged=false
 		turn_origin=pos.x
@@ -310,15 +283,7 @@ func _check_sear() -> void:
 func _process(_delta: float) -> void:
 	if _down_at < 0:return
 	_elapsed = floori((Time.get_ticks_msec() - _down_at) / pan_scale)
-	if not live_grill and _elapsed >= 5000:_release_sear()
-	else:queue_redraw()
-
-func _release_sear() -> void:
-	if _done or _down_at < 0:return
-	_elapsed = clampi(Time.get_ticks_msec() - _down_at, 0, 5000)
-	_down_at = -1
-	_sear_touch = -1
-	_pick(_elapsed)
+	queue_redraw()
 
 func _pick(index: int) -> void:
 	if _done:return
@@ -693,7 +658,7 @@ func sync_grill(kitchen: Dictionary,tasks: Array,worker: String,id: String,table
 		if active.has(n):
 			if active[n].taskId==id:focus=n
 		elif gap<0:gap=n
-	if focus<0 and kitchen.get("available",0)>0:focus=gap
+	if id and focus<0 and kitchen.get("available",0)>0:focus=gap
 	if focus!=grill_focus and focus>=0:grill_page=floori(float(focus)/PAGE)
 	grill_focus=focus
 	grill.clear()
@@ -727,6 +692,9 @@ func next_grill() -> void:
 	arrange_grill()
 
 func grill_rect(i: int) -> Rect2:
+	if not live_grill:
+		var width:=660./maxi(1,grill.size())
+		return Rect2(25.+i*width,62,width-8,258)
 	var amount:=mini(PAGE,grill.size()-grill_page*PAGE)
 	var cols:=4 if amount>6 else 3
 	var rows:=3 if amount>8 else 2
@@ -753,13 +721,24 @@ func arrange_grill() -> void:
 
 func select_food(index: int) -> void:
 	var n:=grill_page*PAGE+index
-	if n>=grill.size() or _done:return
+	if n>=grill.size():return
 	var slot: Dictionary=grill[n]
 	if slot.focus:
+		if _done:return
 		if _down_at<0:pan_pressed.emit()
 		elif not dragged:_check_sear()
 	elif slot.get("ticket"):food_selected.emit(slot.ticket)
 	elif slot.get("offer"):food_selected.emit(slot.offer)
+
+# Beads of juice form and evaporate as the surface heats up. The
+# reference plate uses the same drawing at the guest’s requested finish.
+func _juices(center: Vector2,k: float,heat: float) -> void:
+	for n in 5:
+		var strength:=clampf(1.-absf(heat-.23-.09*n)*5.,0.,1.)
+		if strength<=0.:continue
+		var p:=center+Vector2(-30.+n*15.,sin(4.*n)*15.-5.)*k
+		_disk(p,4.8*k*strength,Color("993812"))
+		_disk(p+Vector2(-1,-1)*k,3.2*k*strength,Color("ffdc89"))
 
 func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,course: int,method: String,turn: float) -> void:
 	if method=="onion":
@@ -793,6 +772,7 @@ func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,course: i
 		cut_rotation=deg_to_rad(turn)
 		_draw_cut(center,heat,Vector2.ONE*.75*k)
 		cut_rotation=0.
+	if method=="grill" and course!=2:_juices(center,k,heat)
 
 func _guide(center: Vector2,radius: float,k: float,gold: Color) -> void:
 	var bright:=Color("62f2bd")
@@ -863,7 +843,7 @@ func _draw_sear() -> void:
 		var rect:=grill_rect(i)
 		var mine: bool=slot.focus
 		var cooking: bool=held if mine else slot.has("owner")
-		var highlight:=live_grill and buttons.size()>i+3 and _focus(i+3)
+		var highlight:=buttons.size()>i+3 and _focus(i+3)
 		var edge:=gold if mine else (Color("78d9ce") if highlight else Color("516a76"))
 		var center:=rect.get_center()
 		var scale_factor:=minf(rect.size.x/207.,rect.size.y/165.)
@@ -881,7 +861,8 @@ func _draw_sear() -> void:
 		var code: String=meal if mine else menu.get("menuId","house")
 		var stage:=course if mine else int(menu.get("course",1))
 		if cooking or mine or slot.get("offer"):
-			var heat:=_elapsed/SEAR_SCALE_MS if mine else (.28 if cooking else 0.)
+			var heat:=_elapsed/SEAR_SCALE_MS if mine else float(slot.get("heat",menu.get("browning",3)/12.)) if cooking else 0.
+			heat=clampf(heat,0.,1.5)
 			if cooking:
 				for n in 4:
 					var p:=center+Vector2(-58+n*37,12*sin(n*1.7))*scale_factor
@@ -890,18 +871,36 @@ func _draw_sear() -> void:
 			if not mine and stage==1 and code in ["special","tasting"]:
 				method=["grill","baste","onion"][clampi(int(slot.get("phase",0)),0,2)]
 			var cut_scale:=minf(scale_factor,(rect.size.y-62.)/166.)
-			draw_grill_food(center,heat,cut_scale,code,stage,method,turn_degrees if mine else 0.)
+			draw_grill_food(center,heat,cut_scale,code,stage,method,turn_degrees if mine else float(slot.get("rotation",menu.get("panRotation",0.))))
 			if mine:_guide(center,(rect.size.y-68.)*.5,cut_scale,gold)
 			label="Patty" if code=="house" else "Grilled tomato" if stage==2 else "Steak"
+			if method=="grill" and stage==1 and cooking:
+				var cut_data: Dictionary=recipe.get("portion",{}) if mine else menu.get("portion",{})
+				if cut_data:label=cut_data.doneness
+				# Smoke builds as the surface darkens, without a readiness alarm.
+				for j in 3:
+					var age:=fposmod(Time.get_ticks_msec()*.0009+j*.34,1.)
+					var alpha:=clampf((heat-.42)*1.6,0.,.8)*(1.-age)
+					var smoke:=center+Vector2((j-1)*23.+5.*sin(age*6.),-16.-age*34.)*cut_scale
+					_disk(smoke,(4.+9.*age)*cut_scale,Color(Color("ffefdb"),alpha))
 			if method=="baste":label="Butter baste"
 			if method=="onion":label="Onions"
-			if slot.get("offer"):label="Open "+label.to_lower()
+			if slot.get("offer"):label=("Open " if live_grill else "Start ")+label.to_lower()
 			if mine and held and (checked or cue):label=_last_check if checked else cue
 			if not mine and slot.get("cue"):label=slot.cue
+			if slot.get("result"):label=slot.result
+			if not live_grill:
+				var seconds: float=slot.get("duration",0.)
+				_text(Rect2(rect.position.x,330,rect.size.x,34),("About %.1f s"%seconds if seconds else "Tap to add"),17,gold if mine else PAPER)
 		_text(Rect2(rect.position.x+3,rect.end.y-32,rect.size.x-6,27),label,15,gold if mine or slot.get("cue") else GREEN)
+	if not live_grill:
+		_text(Rect2(17,378,670,46),"Heat keeps rising. Tap another dish to switch or add it." if grill.size()>1 else "Heat keeps rising until you lift the food.",17,PAPER)
 	_box(Rect2(707,8,245,255),Color("fff3db"),25)
 	var style: String=recipe.get("crust","Light sear" if target<1300 else ("Golden crust" if target<1700 else "Deep sear"))
 	var aim: String={"grill":"Match this crust","baste":"Match the glaze","onion":"Match the onions"}[technique]
+	if recipe.get("portion"):
+		aim=recipe.portion.doneness
+		style="Match this crust"
 	_text(Rect2(709,12,241,39),aim,19,MUTED)
 	_plate(Vector2(830,130),78)
 	var sample_turn: float={"grill":90.,"baste":3.,"onion":180.}[technique]
@@ -918,7 +917,8 @@ func _draw_sear() -> void:
 	if blocked_label:caption=blocked_label
 	if _done:caption="Submitted"
 	_text(Rect2(712,353,235,45),caption,21,INK if held else PAPER)
-	var note: String=cue if held and cue else ("Drag or use ← →" if held else aim)
+	var note: String=cue if held and cue else ("Drag or use ← →" if held else "Click once to start")
+	if _done:note="Check your score"
 	_text(Rect2(712,395,235,36),note,16,INK if held else GREEN)
 
 # Draw the order and the pan from the same recipe. Grill marks widen with
