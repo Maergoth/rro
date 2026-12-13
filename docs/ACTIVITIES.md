@@ -100,21 +100,21 @@ Open **My scores** to compare input match, final score and the worker’s runnin
 
 ## Order kitchen stock
 
-**Availability.** The first delivery is instant. A crew can size it to the first tickets, but heat always requires real stock. After the first purchase, a new table only sees mains with uncommitted portions. Placing an order reserves a protein type. The cook chooses the specific cut. Once there is only one portion available, a double becomes a single on arrival. Reject later requests for sold-out portions before charging a visitor. If every main sells out, a new party can visit a rival.
+**Availability.** The first delivery is instant. A crew can size it to the first tickets, but heat always requires real stock. After the first purchase, count only ready portions and pieces the crew has prepared. Pending shipments and unopened packages cannot satisfy demand. Placing an order reserves a protein type. The cook chooses the specific cut. Once there is only one portion available, a double becomes a single on arrival. Reject later requests for sold-out portions before charging a visitor. If every main sells out, a new party can visit a rival.
 
 A player restaurant starts with an empty drawer. Open **Kitchen stock** from Career or the menu editor. The titleholder, a hired Chef on or off the clock, or an employee currently covering the Chef station can order for that restaurant. The Owner duty alone grants no purchasing rights. Check availability against the planned menu before admitting guests. A double uses two pieces. Slicing vegetables prepares the garnishes and never creates meat.
 
-| Menu item | Protein | Price per portion | NPC target |
-| --- | --- | ---: | ---: |
-| House burger | `patty` | $1.25 | 500 |
-| Butter-basted steak | `steak` | $3.50 | 200 |
-| Onion steak duo | `medallion` | $5.50 | 100 |
+| Menu item | Protein | Ready portion | Whole package for five | NPC portions | NPC packages |
+| --- | --- | ---: | --- | ---: | ---: |
+| House burger | `patty` | $1.25 | Ground beef roll · $5 | 500 | 5 |
+| Butter-basted steak | `steak` | $3.50 | Strip loin · $14 | 200 | 3 |
+| Onion steak duo | `medallion` | $5.50 | Tenderloin · $22 | 100 | 2 |
 
 **Delivery.** The restaurant’s first successful purchase arrives immediately with free shipping. Later deliveries take 24 real hours with Standard for free, four hours with Express for $15 or one hour with Rush for $35. Pay from the restaurant treasury at checkout. Deliveries continue while the crew is away. The first stock read at or after the deadline adds the shipment once. Leftovers carry over. NPC restaurants start stocked and top up to the targets above on their first stock read each UTC day. No player restaurant receives that refill.
 
-**Inspect.** Send authenticated `GET /v1/restaurants/{id}/proteins`. Read `eligible`, `firstOrder`, `catalog`, `shipping`, `stock`, `pending`, `treasuryCents` and `serverTime`. Only eligible buyers receive the treasury balance and pending orders. Prices are in cents and times are Unix milliseconds. A catalog row gives `protein`, `menuId`, `label`, `unitCents` and `standardSeconds` for a standard medium cut. Each delivery option gives `id`, `hours` and `feeCents`.
+**Inspect.** Send authenticated `GET /v1/restaurants/{id}/proteins`. Read `eligible`, `firstOrder`, `catalog`, `shipping`, `stock`, `wholeStock`, `pending`, `treasuryCents` and `serverTime`. Only eligible buyers receive the treasury balance and pending orders. Prices are in cents and times are Unix milliseconds. Each catalog entry gives `protein`, `menuId`, `label`, `unitCents`, `standardSeconds` for medium, `wholeLabel`, `wholeCents` and `yieldCount`. Each delivery option gives `id`, `hours` and `feeCents`.
 
-**Buy.** Send authenticated `POST /v1/restaurants/{id}/proteins` with one line per distinct protein and 1–500 whole portions in total. Choose quantities. The supplier sorts each pack into thicknesses on delivery. Every pack has a standard piece. Packs of five or more include every bin.
+**Buy.** Send authenticated `POST /v1/restaurants/{id}/proteins`. Use one line per protein and format with a positive integer count. Combine [whole cuts](../artwork/review/career-stock-whole.png) and ready portions in one shipment. The limit is 500 portions including five per whole package. Ready portions always include a standard piece and orders of five or more of one type include all thicknesses. Whole packages cost 20% less per portion and arrive unsliced.
 
 ```json
 {
@@ -123,17 +123,38 @@ A player restaurant starts with an empty drawer. Open **Kitchen stock** from Car
   "shipping": "standard",
   "items": [
     {"protein": "patty", "portions": 20},
-    {"protein": "steak", "portions": 10},
+    {"protein": "steak", "portions": 5},
+    {"protein": "steak", "whole": 1},
     {"protein": "medallion", "portions": 5}
   ]
 }
 ```
 
-**Verify.** Expect HTTP 200 with the refreshed stock and a `receipt`. For this opening order, `subtotalCents` and `totalCents` are both 8750, `shippingCents` is zero, `instant` is true and `dueAt` equals `orderedAt`. The ledger records one `protein-purchase` of −8750 cents. The same basket sent with a new ID, `firstOrder: false` and `shipping: "express"` costs 10250 cents. Its receipt stays in `pending` until `dueAt`, 14,400,000 milliseconds later.
+**Verify.** Expect HTTP 200 with refreshed stock and a `receipt`. For this opening order, `subtotalCents` and `totalCents` are 8400, `shippingCents` is zero, `instant` is true and `dueAt` equals `orderedAt`. The ledger records one `protein-purchase` of −8400 cents. Expect 30 ready pieces in `stock` and `{"protein":"steak","units":1}` in `wholeStock`. On the receipt `unitCents` is 350 for each ready steak and 1400 for the whole loin. The same basket sent with a new ID, `firstOrder: false` and `shipping: "express"` costs 9900 cents. Its receipt stays in `pending` until `dueAt`, 14,400,000 milliseconds later.
 
 **Retry.** Reuse the original request ID and body after a timeout. The buyer receives the same receipt with current stock. A different buyer or basket using that ID gets HTTP 409. Send `firstOrder: true` when the buyer expects instant delivery. If another buyer already secured it, return 409 and ask for a delivery speed. Insufficient funds also return 409. Invalid baskets return 400 and unauthorized buyers get 403. Failed purchases leave the treasury, stock and first delivery allowance intact. See [ordering and fulfillment](../apps/server/src/protein-stock.ts).
 
-**Settle.** Charge a portion once. At close, credit the ingredient cost already paid on completed priced grill tickets against their supply expense. Credit completed regular portions for departed parties against operating cost. Both charges stop at zero. Shipping and unused waste stay paid. Complimentary NPC stock carries zero prepaid credit. For an onion steak upgrade, $5.50 of the $20 ingredient cost was already paid. The remaining charge is $14.50.
+**Settle.** At close, credit completed priced grill tickets against supplies and completed regular portions for departed parties against operating cost. Use the ready unit price for purchased portions, including those prepared in house. Both charges stop at zero. Five steaks receive $17.50 of credit against eligible costs. Buying a $14 loin saves the kitchen $3.50. Shipping and waste stay paid. Complimentary NPC stock receives no credit.
+
+## Portion meat
+
+During prep or open service, any clocked-in employee can choose **Portion meat** beside **Closet**. Leave Training first. Guests, training-only shifts and closing crews cannot prepare stock. Select a whole package and follow the [four guides](../artwork/review/career-portion-board.png) from left to right. Swipe all the way across each highlighted guide. The fourth valid swipe submits the batch automatically. Until then the package remains available to coworkers.
+
+**Command.** Send `kitchen.portion` with a unique `runId` of up to 100 characters, the package protein and four swipes. On a board 1,000 units wide, record each stroke’s horizontal position at the top, middle and bottom crossings. The guide centers are 200, 400, 600 and 800. All three integer positions must be within 90 units of that stroke’s center.
+
+```json
+{
+  "runId": "loin-001",
+  "protein": "steak",
+  "inputs": [[176,176,176],[400,400,400],[600,600,600],[812,812,812]]
+}
+```
+
+**Widths.** Compute each boundary as `(top + 2 × middle + bottom) / 4`. A standard piece spans 200 units. The [server](../apps/server/src/protein-prep.ts) fits all four boundaries together to minimize squared position error while the two outer edges stay fixed. Each piece can span 176, 188, 200, 212 or 224 units. The corresponding thicknesses are −12%, −6%, 0%, +6% and +12%. Their sum must be zero. No cut creates extra meat.
+
+**Result.** Consume one package, add five pieces to `proteinDrawer` and award 10 XP to `cook/mise` in one transaction. Return `runId`, `protein`, `thicknesses`, `accuracy` and `growth`. The [result](../artwork/review/career-portion-result.png) for this example is `[-12,12,0,6,-6]` at 90% accuracy. At medium, the [five steaks](../artwork/review/career-portion-drawer.png) take 7.04, 8.96, 8, 8.48 and 7.52 seconds respectively. To score alignment, average the absolute distance from the guide using the same 1, 2, 1 weights, then round `100 × (1 − mean distance / 90)`. Every completed batch yields five pieces.
+
+**Contention.** The first valid submission takes the last package. Reject the second worker’s attempt with 409. A matching retry by the same employee in the same shift with the same run ID and protein returns the original receipt without stock or XP changes. Invalid cuts return 400 before consumption.
 
 ## Read kitchen timing
 
@@ -363,11 +384,11 @@ Build the server and run the focused tests from the repository root.
 ```sh
 node node_modules/typescript/bin/tsc -p apps/server/tsconfig.json
 node --no-warnings --test tests/visual-tasks.test.mjs tests/cleanup.test.mjs tests/career.test.mjs tests/service-recovery.test.mjs
-node --no-warnings --test tests/burners.test.mjs tests/practice.test.mjs tests/egg-timer.test.mjs tests/cut-doneness.test.mjs tests/protein-orders.test.mjs
+node --no-warnings --test tests/burners.test.mjs tests/practice.test.mjs tests/egg-timer.test.mjs tests/cut-doneness.test.mjs tests/protein-orders.test.mjs tests/whole-cuts.test.mjs
 ```
 
 [Visual tests](../tests/visual-tasks.test.mjs) cover all games, invalid inputs, phase replay, perks, assistance and NPC handoffs. [Cleanup tests](../tests/cleanup.test.mjs) cover parallel work, pressure, handoffs, logout, orphaned sessions, restart, overtime and a month boundary. [Career tests](../tests/career.test.mjs) cover daily receipts and deferred settlement.
 
-Run `node tools/three/menu-fixture.mjs --render` to check that releasing the start button leaves the pan cooking and switching practice slots preserves heat. Run `node tools/three/pan-fixture.mjs --shared --render` to check reopening a live pan, switching on a full range and retaining its turn angle. [Stock tests](../tests/protein-orders.test.mjs) cover authorization, deliveries, purchase retries and two cooks racing for the last portion. [Cut tests](../tests/cut-doneness.test.mjs) check what the cook sees before and after heating, how browning varies and that the dial stays idle. [Timer tests](../tests/egg-timer.test.mjs) cover crew contention, wind duration, access, clock-out and built-in equipment.
+Run `node tools/three/menu-fixture.mjs --render` to check that releasing the start button leaves the pan cooking and switching practice slots preserves heat. Run `node tools/three/pan-fixture.mjs --shared --render` to check reopening a live pan, switching on a full range and retaining its turn angle. Run `node tools/three/portion-fixture.mjs --render` to check the board, results and drawer. [Whole-cut tests](../tests/whole-cuts.test.mjs) cover mixed shipments, guide alignment, ingredient credits and batch replay. [Stock tests](../tests/protein-orders.test.mjs) cover authorization, deliveries, purchase retries and two cooks racing for the last portion. [Cut tests](../tests/cut-doneness.test.mjs) check what the cook sees before and after heating, how browning varies and that the dial stays idle. [Timer tests](../tests/egg-timer.test.mjs) cover crew contention, wind duration, access, clock-out and built-in equipment.
 
 With Godot staged and `GODOT` set to its executable, run `node tools/three/order-fixture.mjs --render` and `node tools/three/recovery-fixture.mjs --render`. They use isolated in-memory restaurants. Inspect `run/models/career-expensive.png`, `career-deadline.png` and `career-recovery.png` for the ticket preview, step countdown and manager confirmation.

@@ -27,6 +27,8 @@ var staff_hub
 var current_floor: RestaurantFloor
 var current_task_panel: TaskPanel
 var prep_strip
+var portion_button: Button
+var portion_board
 var egg_timer
 var activity_window
 var care_window
@@ -246,6 +248,8 @@ func clear_screen() -> void:
 	current_floor = null
 	current_task_panel = null
 	prep_strip = null
+	portion_button = null
+	portion_board = null
 	egg_timer = null
 	activity_window=null
 	care_window=null
@@ -401,6 +405,11 @@ func navigate_back() -> void:
 		show_home()
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if is_instance_valid(portion_board):
+		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+			portion_board.close()
+			get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(staff_hub):
 		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
 			staff_hub.go_back()
@@ -597,6 +606,23 @@ func _open_station(ticket: Dictionary) -> void:
 
 var training_button: Button
 
+func open_portions() -> void:
+	if not is_instance_valid(current_floor) or current_floor.visits_blocked or not portion_button.visible:return
+	if latest_snapshot.shift.state!="open" or latest_snapshot.shift.get("closedTraining",false):return
+	send_movement(Vector2.ZERO)
+	current_floor.visits_blocked=true
+	portion_board=preload("res://scripts/portion_board.gd").new()
+	add_child(portion_board)
+	portion_board.setup(self)
+
+func refresh_portions(snapshot: Dictionary) -> void:
+	if not is_instance_valid(portion_button):return
+	var units:=0
+	for row in snapshot.get("wholeStock",[]):units+=int(row.units)
+	portion_button.visible=units>0 and snapshot.shift.state=="open" and not snapshot.shift.get("closedTraining",false)
+	portion_button.text="Portion meat  ·  %d"%units
+	if is_instance_valid(portion_board):portion_board.refresh(snapshot)
+
 func open_staff(training: bool) -> void:
 	if training and latest_snapshot.get("shift",{}).get("state")!="open":return
 	if presence_kind!="employee" or current_shift_id=="" or is_instance_valid(staff_hub) or is_instance_valid(activity_window):return
@@ -638,12 +664,20 @@ func show_shift() -> void:
 	var strip := HBoxContainer.new(); strip.name="ServiceStrip"; root.add_child(strip)
 	var state := Label.new(); state.name="Clock"; state.text = duty_clock(); state.size_flags_horizontal = Control.SIZE_EXPAND_FILL; state.add_theme_color_override("font_color", Color("80cdb1")); strip.add_child(state)
 	shift_label=state
+	state.clip_text=true
+	state.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	if presence_kind=="employee" and (current_role_id=="chef" or latest_snapshot.restaurant.ownerCharacterId==bootstrap.character.id):
 		var menu:=Button.new()
 		menu.text="Edit menu"
 		menu.pressed.connect(open_menu.bind(current_restaurant_id))
 		strip.add_child(menu)
 	if presence_kind=="employee":
+		portion_button=Button.new()
+		portion_button.name="PortionMeat"
+		portion_button.tooltip_text="Divide a whole cut into five portions for the grill."
+		portion_button.pressed.connect(open_portions)
+		strip.add_child(portion_button)
+		refresh_portions(latest_snapshot)
 		for label in ["Closet","Training"]:
 			var staff_button:=Button.new()
 			staff_button.text=label
@@ -744,6 +778,7 @@ func send_movement(direction: Vector2) -> void:
 func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	if str(snapshot.get("shift", {}).get("id", "")) != current_shift_id: return
 	latest_snapshot = snapshot
+	refresh_portions(snapshot)
 	if is_instance_valid(prep_strip):prep_strip.refresh(snapshot)
 	if is_instance_valid(egg_timer):egg_timer.refresh(snapshot)
 	if is_instance_valid(training_button):training_button.disabled=snapshot.shift.state!="open"
@@ -764,7 +799,7 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 			shift_label.add_theme_color_override("font_color",Color("f6c572"))
 			shift_label.tooltip_text="Still on duty\n"+"\n".join(people)+"\n$2/min for the restaurant plus $1/min per worker.\nRelief finishes any remaining cleanup after the last exit."
 	if is_instance_valid(current_floor):
-		current_floor.visits_blocked=is_instance_valid(staff_hub) or is_instance_valid(activity_window) or is_instance_valid(menu_window) or is_instance_valid(care_window)
+		current_floor.visits_blocked=is_instance_valid(staff_hub) or is_instance_valid(activity_window) or is_instance_valid(menu_window) or is_instance_valid(care_window) or is_instance_valid(portion_board)
 		current_floor.set_snapshot(snapshot)
 		if is_instance_valid(visit_note):visit_note.update_state(snapshot)
 	if is_instance_valid(current_task_panel): current_task_panel.set_state(snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
@@ -782,6 +817,12 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 			wallet_label.text="%s  ·  LV %d  ·  $%.2f"%[person.name,person.level,person.cashCents/100.]
 		guest_orders.acknowledge(command_id,result)
 	if is_instance_valid(activity_window):activity_window.acknowledge(command_id,result)
+	if result.has("thicknesses") and result.has("growth") and is_instance_valid(current_task_panel):
+		var growth: Dictionary=result.growth
+		var skill: Dictionary=current_task_panel.primaries.get(growth.node,{})
+		if skill:
+			for key in ["xp","points","rank"]:skill[key]=growth[key]
+		show_status("5 portions added   ·   %d%% accuracy   ·   +%d Mise en Place XP"%[result.accuracy,growth.amount])
 	if result.has("uses") and is_instance_valid(current_task_panel):
 		current_task_panel.uses=result.uses
 		current_task_panel.last_detail=""

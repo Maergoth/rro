@@ -19,6 +19,7 @@ var eligible:=false
 var closed:=false
 var asking:=false
 var no_stock:=false
+var has_whole:=false
 var pending:=false
 var error:=""
 
@@ -67,6 +68,7 @@ func refresh(snapshot: Dictionary) -> void:
 	monthly=shift.get("trainingAvailable",false)
 	eligible=snapshot.get("canDeclareTraining",false)
 	no_stock=snapshot.has("proteinDrawer") and not snapshot.proteinDrawer.any(func(p):return p.portions>0)
+	has_whole=snapshot.get("wholeStock",[]).any(func(p):return p.units>0)
 	if not eligible:asking=false
 	_render()
 
@@ -103,6 +105,8 @@ func _render() -> void:
 		notice.text="Use this month’s training hour? No sales. The restaurant still pays operating costs."
 	elif error:
 		notice.text=error
+	elif no_stock and has_whole:
+		notice.text="The drawer is empty. Choose Portion meat to stock it before opening."
 	elif no_stock:
 		notice.text="Empty protein drawer. The owner or chef can order in Kitchen stock before opening."
 	elif eligible:

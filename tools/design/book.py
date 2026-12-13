@@ -42,6 +42,7 @@ c.setAuthor("Rush & Revenue Online")
 ink="#112538"; green="#126257"; coral="#AC4530"; cream="#FBF8F0"; sand="#E9E4D7"
 gold="#FFC469"; muted="#456566"; mint="#DDEFE8"; paper="#FFFFFF"
 def clean(t):
+    t=re.sub(r"\[([^\]]+)\]\([^)]+\)",r"\1",t)
     t=re.sub(r";\s*([a-z])",lambda m:". "+m.group(1).upper(),t)
     return re.sub(r"\s+"," ",t.replace("`","").replace("**","").replace(";",".").replace("–","-").replace("—"," - ").replace("‑","-")).strip()
 def rect(x,y,w,h,tone,r=0):
@@ -178,11 +179,11 @@ appendix=["Career walkthrough","Active ability examples","Owner calendar","A day
     "Compete as a guest","Repeat orders and table calls","Read the kitchen","Check in person or step away",
     "Shared burners","Graphics and display","Who clicked first?","One wallet, separate workers",
     "Build from the lot","Learn the house menu","Shift and hourly offers","Limited editions",
-    "Compete for tips","Shop off the clock","Choose the local service window","Prep and training shifts","Read a cut and wind the timer","Order and select protein"]
+    "Compete for tips","Shop off the clock","Choose the local service window","Prep and training shifts","Read a cut and wind the timer","Order and select protein","Portion a whole cut"]
 # Pages 55 and 56 continue the walkthrough.
 rect(44,534,524,1,sand)
 for i,title in enumerate(appendix):
-    link(44+(i%2)*270,547+(i//2)*15,54 if i==0 else i+56,title)
+    link(44+(i%2)*270,547+(i//2)*14,54 if i==0 else i+56,title)
 end(733)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
@@ -523,16 +524,26 @@ for name,detail in [
     y=para(44,y+6,detail,524,11.2)+15
 end(check(y,"At an eight-second standard, a 12% thinner steak peaks at 7.04 seconds. Confirm the timer stays idle. Wind it to 60:00 and back to 00:04. Switch pans and check that it rings once."))
 page("Career systems","Order and select protein","Playable",0)
-y=para(44,111,"Owners and chefs buy portions with restaurant funds. Choose Kitchen stock on the Career screen or open it from Edit menu during a shift.",524,12.4,"Bold",green)+10
+y=para(44,111,"Owners and chefs buy ready portions or whole cuts with restaurant funds. Choose Kitchen stock on the Career screen or open it from Edit menu during a shift.",524,12.4,"Bold",green)+10
 for label,shot,info in [
-    ("Place a mixed order","career-stock-order","A burger patty costs $1.25, a steak $3.50 and a medallion $5.50. Buy up to 500 portions per order. Five or more of a type guarantee all five thicknesses. The first purchase arrives instantly."),
-    ("Balance cost and urgency","career-stock-tracking","Reorders arrive after 24 real hours with free shipping, four hours for $15 or one hour for $35. Charge once at checkout. Keep goods in transit out of the drawer. Apply the prepaid food cost at closing."),
+    ("Place a mixed order","career-stock-whole","Ready patties cost $1.25, steaks $3.50 and medallions $5.50. Five ready pieces of one type cover all five thicknesses. Each whole package counts as five toward the 500-portion limit. The first order arrives instantly."),
+    ("Balance cost and urgency","career-stock-whole-tracking","Reorders arrive after 24 real hours with free shipping, four hours for $15 or one hour for $35. Charge once at checkout. Keep goods in transit out of the drawer. Apply the prepaid food cost at closing."),
     ("Pick a pile","career-protein-drawer","Choose a piece at standard thickness, 6% or 12% thinner, or 6% or 12% thicker. Starting heat spends one portion. A double needs two pans. Switching pans spends nothing. A burn consumes the cut. Practice keeps its own supply.")]:
     txt(44,y+12,label,"Bold",12.3,green)
     photo(shot,44,y+21,252,141)
     para(310,y+22,info,258,11.4)
     y+=174
 end(check(y,"Two cooks pick the last thin steak. Only the first accepted start consumes it. The other cook can choose a different pile. Confirm the failed start occupies no burner."))
+page("Kitchen prep","Portion a whole cut","Playable",0)
+y=para(44,111,"A $14 strip loin replaces $17.50 of ready steaks. The crew saves 20% but has to make time for prep before those steaks can go on the grill.",524,12.4,"Bold",green)+10
+y=photo("career-portion-result",44,y,524,295)+15
+for name,detail in [
+    ("Buy for the crew you have","A ground beef roll costs $5, a strip loin $14 and a tenderloin $22. Each makes five portions. Keep ready stock for the rush. Only prepared pieces count toward new orders after the opening purchase."),
+    ("Make four swipes","During prep or service, choose Portion meat beside Closet. Any employee can cover. Swipe across each guide in either direction. The fourth valid swipe spends one package, fills the drawer and awards 10 Mise en Place XP."),
+    ("Read the five widths","An early cut makes the first piece thinner and leaves more for its neighbor. Fit all four boundaries together, keeping the total width fixed. Even cuts give the grill cook a consistent rhythm. Thin cuts can catch up a late order.")]:
+    txt(44,y,name,"Bold",12,green)
+    y=para(44,y+6,detail,524,11.2)+15
+end(check(y,"Swipe at 176, 400, 600 and 812 on a 1,000-unit board. Expect 90% accuracy and widths of −12%, +12%, standard, +6% and −6%. Starting the thinnest steak leaves four other pieces."))
 assert not overflow,overflow
 count=c.getPageNumber()-1
 c.save()

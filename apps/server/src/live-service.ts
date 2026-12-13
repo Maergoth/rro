@@ -1,6 +1,7 @@
 import { FloorRounds } from "./floor-rounds.js";
 import { Movement,collisionMap } from "./movement.js";
-import {availableMains,drawerStock,proteinFor} from "./protein-stock.js";
+import {availableMains,drawerStock,proteinFor,wholeStock} from "./protein-stock.js";
+import {portionWhole} from "./protein-prep.js";
 import { takeCut, startPan, leavePan, panScale, panHeat, panFailure, panRotation, type PanFailure } from "./pans.js";
 import { freeBurner, kitchenStatus } from "./burners.js";
 import { districtOverview, marketTerms, regionalMarket } from "./market.js";
@@ -776,7 +777,8 @@ export class LiveService extends EventEmitter {
     const cached = this.db.prepare("SELECT result_json FROM command_log WHERE character_id = ? AND command_id = ?").get(account.characterId, command.id) as any;
     if (cached) return json(cached.result_json, {});
     if (this.cookingShifts.has(shiftId)) this.expirePans(shiftId,Date.now(),undefined,inputAt);
-    if(shift.service_mode!=="open" && command.type!=="move" && !command.type.startsWith("timer."))
+    const prepping=command.type==="kitchen.portion" && shift.service_mode==="prep";
+    if(shift.service_mode!=="open" && !prepping && command.type!=="move" && !command.type.startsWith("timer."))
       throw new ApiError(409,"Service is closed. Use Training or the supply closet.");
     if(shift.state==="closing" && ["guest.challenge","guest.reorder"].includes(command.type))throw new ApiError(409,"Service has ended.");
     if((command.type.startsWith("task.") || command.type.startsWith("kitchen.") ||
@@ -788,6 +790,15 @@ export class LiveService extends EventEmitter {
     const cookKey=shiftId+":"+account.characterId;
     if(["move","floor.check","task.claim","kitchen.leave"].includes(command.type))this.atGrill.delete(cookKey);
     switch (command.type) {
+      case "kitchen.portion":
+        if(current.kind!=="employee")throw new ApiError(403,"Clock in to prepare whole cuts.");
+        if(shift.state!=="open" || inputAt<Number(shift.opened_at) || inputAt>=Number(shift.closes_at))
+          throw new ApiError(409,"Prep is available before opening and during service.");
+        result=portionWhole(this.db,String(shift.restaurant_id),shiftId,account.characterId,payload,inputAt);
+        this.atGrill.delete(cookKey);
+        this.bump(shiftId);
+        this.emitSnapshot(shiftId);
+        break;
       case "timer.wind":
       case "timer.set":
       case "timer.clear":
@@ -912,6 +923,7 @@ export class LiveService extends EventEmitter {
     // Burners and timing checks remain exclusive to the actual cook.
     if(!state.presences.some(p=>p.characterId===characterId && p.kind==="employee"))return state;
     state.proteinDrawer=drawerStock(this.db,String(state.shift.restaurantId));
+    state.wholeStock=wholeStock(this.db,String(state.shift.restaurantId));
     if(state.kitchen.timerSource)state.eggTimer=kitchenTimer(this.db,String(state.shift.id),state.serverTime);
     state.restedXp=restedXp(this.db,characterId);
     state.restedClaimed=restedClaimed(this.db,characterId,String(state.shift.id));

@@ -202,6 +202,7 @@ export interface Snapshot {
   restedClaimed?:boolean;
   canDeclareTraining?:boolean;
   proteinDrawer?:ReturnType<typeof import("./protein-stock.js").drawerStock>;
+  wholeStock?:ReturnType<typeof import("./protein-stock.js").wholeStock>;
   eggTimer?:ReturnType<typeof import("./egg-timer.js").kitchenTimer>;
   rewardProgress?:ReturnType<typeof import("./shift-loot.js").rewardProgress>;
   kitchen: import("./burners.js").KitchenStatus;

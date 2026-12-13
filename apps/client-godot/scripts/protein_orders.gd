@@ -23,6 +23,13 @@ var refresh: Button
 var balance: Label
 var hint: Label
 var rows: Dictionary = {}
+var whole_rows: Dictionary = {}
+var ready_tab: Button
+var whole_tab: Button
+var middle: Label
+var heading: Label
+var buying_whole := false
+var savings: Label
 var deliveries: Panel
 var orders_title: Label
 var orders_body: Label
@@ -77,37 +84,69 @@ func setup(host,id: String,from_menu := false) -> void:
 	card = panel(self,Rect2(123,46,1354,808),WHITE,42)
 	UI.mark(card,"cart",44,37,46,SEA)
 	UI.text(card,Rect2(109,23,408,63),"Kitchen stock",39,INK,860,HORIZONTAL_ALIGNMENT_LEFT,true)
-	hint = UI.text(card,Rect2(45,81,793,36),"Checking the walk-in…",19,MID,610)
+	ready_tab = button(card,Rect2(42,83,195,44),"Ready portions",_tab.bind(false),17)
+	whole_tab = button(card,Rect2(245,83,189,44),"Whole cuts",_tab.bind(true),17)
+	hint = UI.text(card,Rect2(451,79,405,53),"Checking the walk-in…",16,MID,650)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	balance = UI.text(card,Rect2(540,31,422,49),"",21,INK,780,RIGHT)
 	refresh = button(card,Rect2(984,31,133,49),"Refresh",_load_stock,18)
 	back = button(card,Rect2(1132,31,178,49),"Back to menu" if from_menu else "Done",close,18,INK,WHITE)
-	UI.text(card,Rect2(48,126,239,29),"CUT  /  MENU ITEM",15,MID,840)
-	UI.text(card,Rect2(321,126,282,29),"PORTIONS BY THICKNESS",15,MID,840,CENTER)
-	UI.text(card,Rect2(611,126,230,29),"ORDER QUANTITY",15,MID,840,CENTER)
+	UI.text(card,Rect2(48,131,239,29),"CUT  /  MENU ITEM",15,MID,840)
+	middle = UI.text(card,Rect2(321,131,282,29),"",15,MID,840,CENTER)
+	heading = UI.text(card,Rect2(611,131,230,29),"",15,MID,840,CENTER)
 	for protein in CUTS:
-		_build_row(protein,rows.size())
+		_build_row(protein,false)
+		_build_row(protein,true)
 	_build_deliveries()
 	_build_checkout()
+	_tab(false)
 	_load_stock()
 
-func _build_row(protein: String, i: int) -> void:
+func _tab(whole: bool) -> void:
+	buying_whole = whole
+	for tab in [ready_tab,whole_tab]:
+		var active: bool = (tab==whole_tab)==whole
+		UI.skin(tab,SEA if active else PALE,SEA if active else PALE,Color("008f97") if active else MINT,22)
+		for key in ["font_color","font_pressed_color","font_hover_color","font_focus_color"]:
+			tab.add_theme_color_override(key,WHITE if active else INK)
+	for protein in rows:
+		rows[protein].panel.visible = not whole
+		whole_rows[protein].panel.visible = whole
+	middle.text = "STOCK  /  SAVINGS" if whole else "PORTIONS BY THICKNESS"
+	heading.text = "ORDER WHOLE CUTS" if whole else "ORDER PORTIONS"
+	hint.text = "Slice each whole cut into 5 portions before grilling. Save 20% per portion." if whole else "Ready to grill. Buy at least 5 of one cut to get all five thicknesses."
+	if data.is_empty():hint.text = "Checking the walk-in…"
+	if stale:hint.text = "Stock unavailable. Refresh to reconnect."
+
+func _build_row(protein: String, whole: bool) -> void:
+	var group := whole_rows if whole else rows
+	var i := group.size()
 	var row := panel(card,Rect2(42,164+i*132,808,122),Color("eff7fa"))
 	var cut := Cut.new()
 	cut.protein = protein
+	cut.whole = whole
 	cut.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UI.place(row,cut,Rect2(10,18,88,88))
-	UI.text(row,Rect2(105,10,176,37),CUTS[protein],23,INK,850)
+	var name_label := UI.text(row,Rect2(105,10,185,37),"—" if whole else CUTS[protein],20 if whole else 23,INK,850)
 	var meal := UI.text(row,Rect2(105,45,179,28),"",16,MID,620)
 	var rate := UI.text(row,Rect2(105,77,180,32),"",18,SEA,760)
 	var available := UI.text(row,Rect2(280,9,279,33),"—",18,INK,780,CENTER)
-	var bins := {}
-	for level in BINS:
-		var cell := panel(row,Rect2(286+bins.size()*54,47,49,62),WHITE,13)
-		var label := "%+d%%"%level if level else "Std."
-		UI.text(cell,Rect2(0,2,49,26),label,14,MID,730,CENTER)
-		bins[level] = UI.text(cell,Rect2(0,24,49,34),"–",18,INK,840,CENTER)
-	var minus := button(row,Rect2(581,16,44,44),"−",_add.bind(protein,-1),24,WHITE)
-	var plus := button(row,Rect2(742,16,44,44),"+",_add.bind(protein,1),24,WHITE)
+	var line := {"panel":row,"meal":meal,"rate":rate,"available":available,"name_label":name_label,
+		"price":0,"qty":0,"yield_count":1,"saving":0,"shortcuts":[]}
+	group[protein] = line
+	if whole:
+		var comparison := panel(row,Rect2(292,44,258,67),MINT,17)
+		line.portion_cost = UI.text(comparison,Rect2(2,4,254,30),"",18,INK,820,CENTER)
+		line.discount = UI.text(comparison,Rect2(2,32,254,28),"",16,SEA,780,CENTER)
+	else:
+		line.bins = {}
+		for level in BINS:
+			var cell := panel(row,Rect2(286+line.bins.size()*54,47,49,62),WHITE,13)
+			var label := "%+d%%"%level if level else "Std."
+			UI.text(cell,Rect2(0,2,49,26),label,14,MID,730,CENTER)
+			line.bins[level] = UI.text(cell,Rect2(0,24,49,34),"–",18,INK,840,CENTER)
+	line.minus = button(row,Rect2(581,16,44,44),"−",_add.bind(line,-1),24,WHITE)
+	line.plus = button(row,Rect2(742,16,44,44),"+",_add.bind(line,1),24,WHITE)
 	var count := LineEdit.new()
 	count.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	count.text = "0"
@@ -120,14 +159,13 @@ func _build_row(protein: String, i: int) -> void:
 	count.add_theme_stylebox_override("normal",UI.box(WHITE,Color("bcdce4"),16))
 	count.add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,SEA,16,2))
 	UI.place(row,count,Rect2(632,16,103,44))
-	count.text_changed.connect(_typed.bind(protein))
-	count.focus_exited.connect(_commit.bind(protein))
+	line.count = count
+	count.text_changed.connect(_typed.bind(line))
+	count.focus_exited.connect(_commit.bind(line))
 	count.text_submitted.connect(func(_s):count.release_focus())
-	var shortcuts := []
-	for increment in [10,25,50]:
-		shortcuts.append(button(row,Rect2(581+shortcuts.size()*70,71,65,35),"+%d"%increment,_add.bind(protein,increment),16,Color("d3e9ef")))
-	rows[protein] = {"meal":meal,"rate":rate,"available":available,"bins":bins,"count":count,
-		"minus":minus,"plus":plus,"shortcuts":shortcuts,"price":0,"qty":0}
+	var increments := [2,5,10] if whole else [10,25,50]
+	for increment in increments:
+		line.shortcuts.append(button(row,Rect2(581+line.shortcuts.size()*70,71,65,35),"+%d"%increment,_add.bind(line,increment),16,Color("d3e9ef")))
 
 func _build_deliveries() -> void:
 	deliveries = panel(card,Rect2(42,572,808,200),Color("e3f6f1"),27)
@@ -145,7 +183,7 @@ func _build_deliveries() -> void:
 func _build_checkout() -> void:
 	var box := panel(card,Rect2(875,117,435,655),INK,30)
 	UI.text(box,Rect2(26,15,225,47),"Delivery speed",25,WHITE,820)
-	reset = button(box,Rect2(298,20,111,38),"Clear",_reset,16,Color("2c5a74"),WHITE)
+	reset = button(box,Rect2(298,20,111,38),"Clear all",_reset,16,Color("2c5a74"),WHITE)
 	for key in ["standard","express","rush"]:
 		var choice := UI.button(box,Rect2(24,73+shipping.size()*73,387,64),"",_choose.bind(key))
 		var title := UI.text(choice,Rect2(19,0,143,64),key.capitalize(),19,WHITE,820)
@@ -159,8 +197,9 @@ func _build_checkout() -> void:
 	UI.block(immediate,Rect2(23,130,341,1),Color("9edace"))
 	UI.text(immediate,Rect2(22,137,351,27),"Future deliveries",16,SEA,780)
 	summary = UI.text(immediate,Rect2(22,165,352,32),"",15,INK,680)
-	units = UI.text(box,Rect2(29,304,227,36),"Portions",19,WHITE,640)
-	food = UI.text(box,Rect2(214,304,191,36),"",20,WHITE,740,RIGHT)
+	units = UI.text(box,Rect2(29,292,227,33),"Portions",19,WHITE,640)
+	food = UI.text(box,Rect2(249,292,156,33),"",20,WHITE,740,RIGHT)
+	savings = UI.text(box,Rect2(29,321,378,26),"",16,MINT,710)
 	UI.text(box,Rect2(29,346,177,36),"Delivery",19,WHITE,640)
 	fee = UI.text(box,Rect2(214,346,191,36),"",20,WHITE,740,RIGHT)
 	UI.block(box,Rect2(27,396,382,1),Color("42728b"))
@@ -204,7 +243,7 @@ func _show_stock(result: Dictionary) -> void:
 	data = result
 	epoch = int(data.serverTime)-Time.get_ticks_msec()
 	next_refresh = Time.get_ticks_msec()+15000
-	hint.text = "Order five or more of a cut for all five thicknesses. Thinner cuts cook faster."
+	_tab(buying_whole)
 	var cash = data.treasuryCents
 	balance.text = "Restaurant funds    "+_money(int(cash)) if cash!=null else ""
 	if cash!=null:
@@ -218,16 +257,33 @@ func _show_stock(result: Dictionary) -> void:
 		row.price = int(item.unitCents)
 		row.meal.text = item.label
 		row.rate.text = _money(row.price)+" each"
+		var whole: Dictionary = whole_rows[item.protein]
+		whole.name_label.text = item.wholeLabel
+		whole.meal.text = item.label
+		whole.price = int(item.wholeCents)
+		whole.yield_count = int(item.yieldCount)
+		whole.rate.text = "%s for %d portions"%[_money(whole.price).trim_suffix(".00"),whole.yield_count]
+		whole.saving = row.price*whole.yield_count-whole.price
+		whole.portion_cost.text = _money(roundi(float(whole.price)/whole.yield_count))+" per portion"
+		whole.discount.text = "Save %s per portion"%_money(roundi(float(whole.saving)/whole.yield_count))
 		var quantities := {}
 		var stock := 0
 		var incoming := 0
+		var uncut := 0
+		var whole_due := 0
+		for lot in data.wholeStock:
+			if lot.protein==item.protein:uncut += int(lot.units)
 		for lot in data.stock:
 			if lot.protein!=item.protein:continue
 			stock += int(lot.portions)
 			quantities[int(lot.thickness)] = int(lot.portions)
 		for delivery in data.pending:
 			for lot in delivery.items:
-				if lot.protein==item.protein:incoming += int(lot.portions)
+				if lot.protein!=item.protein:continue
+				incoming += int(lot.get("portions",0))
+				whole_due += int(lot.get("whole",0))
+		whole.available.text = ("%d uncut"%uncut)+("   ·   %d due"%whole_due if whole_due else "")
+		whole.available.add_theme_color_override("font_color",SEA if uncut else MID)
 		row.available.text = ("%d in stock"%stock if stock else "Sold out")+("   ·   %d due"%incoming if incoming else "")
 		row.available.add_theme_color_override("font_color",SEA if stock else CORAL)
 		for level in BINS:
@@ -271,7 +327,7 @@ func _show_deliveries() -> void:
 	if not total:
 		orders_title.text = "No deliveries in transit"
 		orders_body.text = "Stock your first service" if data.firstOrder else "Plan the next service"
-		orders_detail.text = "Buy a mix of cuts for the mains on your menu. Double orders use two portions. Enter a quantity or use the quick buttons to add up to 500 portions per order."
+		orders_detail.text = "Mix ready portions and whole cuts in one order. Your quantities stay in the basket when you switch. Each whole cut counts as 5 of the 500 portions per order."
 		return
 	var order: Dictionary = data.pending[page]
 	var mins := maxi(0,ceili((int(order.dueAt)-epoch-Time.get_ticks_msec())/60000.))
@@ -279,9 +335,14 @@ func _show_deliveries() -> void:
 	orders_title.text = "%s delivery"%str(order.shipping).capitalize()
 	orders_body.text = ("Arrives in "+eta if mins else "Arriving now")+"    ·    "+_money(order.totalCents)+" paid"
 	var cuts := PackedStringArray()
+	var whole := PackedStringArray()
 	for item in order.items:
-		cuts.append("%s  × %d"%[CUTS[item.protein],item.portions])
-	orders_detail.text = "     ·     ".join(cuts)+"\nPortions become available on arrival, even while you’re away."
+		if item.has("whole"):whole.append("%s × %d"%[whole_rows[item.protein].name_label.text,item.whole])
+		else:cuts.append("%s × %d"%[CUTS[item.protein],item.portions])
+	var lines := PackedStringArray()
+	if cuts:lines.append("Ready     "+"    ·    ".join(cuts))
+	if whole:lines.append("Whole    "+"    ·    ".join(whole))
+	orders_detail.text = "\n".join(lines)
 
 func _process(_delta: float) -> void:
 	if data.is_empty() or busy or stale:return
@@ -292,35 +353,34 @@ func _process(_delta: float) -> void:
 	if request.is_empty() and not loading and (now>=next_refresh or data.pending.any(func(order):return int(order.dueAt)<=epoch+now)):
 		_load_stock()
 
-func _typed(text: String, protein: String) -> void:
-	var field: LineEdit = rows[protein].count
+func _typed(text: String, entry: Dictionary) -> void:
+	var field: LineEdit = entry.count
 	if text!="" and (not text.is_valid_int() or text.to_int()<0):
-		field.text = str(rows[protein].qty)
+		field.text = str(entry.qty)
 		field.caret_column = field.text.length()
 		return
-	rows[protein].qty = text.to_int()
+	entry.qty = text.to_int()
 	last_notice = ""
 	_update_totals()
 
-func _commit(protein: String) -> void:
-	rows[protein].count.text = str(rows[protein].qty)
+func _commit(entry: Dictionary) -> void:
+	entry.count.text = str(entry.qty)
 
-func _total() -> int:
+func _total(group: Dictionary) -> int:
 	var number := 0
-	for row in rows.values():number += int(row.qty)
+	for row in group.values():number += int(row.qty)
 	return number
 
-func _add(protein: String, increment: int) -> void:
-	var entry: Dictionary = rows[protein]
+func _add(entry: Dictionary, increment: int) -> void:
 	entry.qty = maxi(0,entry.qty+increment)
-	_commit(protein)
+	_commit(entry)
 	last_notice = ""
 	_update_totals()
 
 func _reset() -> void:
-	for key in rows:
-		rows[key].qty = 0
-		_commit(key)
+	for line in rows.values()+whole_rows.values():
+		line.qty = 0
+		_commit(line)
 	last_notice = ""
 	_update_totals()
 
@@ -334,16 +394,24 @@ func _message(text: String,warning := false) -> void:
 	note.add_theme_color_override("font_color",Color("ffd6a0") if warning else Color("cef6e9"))
 
 func _update_totals() -> void:
-	var count := _total()
+	var ready_total := _total(rows)
+	var whole := _total(whole_rows)
+	ready_tab.text = "Ready portions"+("  ·  %d"%ready_total if ready_total else "")
+	whole_tab.text = "Whole cuts"+("  ·  %d"%whole if whole else "  ·  −20%")
+	var count := ready_total
+	var saved := 0
+	for line in whole_rows.values():
+		count += line.qty*line.yield_count
+		saved += line.qty*line.saving
 	var sum := 0
 	var editing: bool = not busy and request.is_empty() and data.get("eligible",false)==true
-	for row in rows.values():
+	for row in rows.values()+whole_rows.values():
 		sum += int(row.qty)*int(row.price)
 		row.count.editable = editing
 		row.minus.disabled = not editing or row.qty<=0
-		row.plus.disabled = not editing or count>=LIMIT
+		row.plus.disabled = not editing or count+row.yield_count>LIMIT
 		for b in row.shortcuts:
-			b.disabled = not editing or count+int(b.text)>LIMIT
+			b.disabled = not editing or count+int(b.text)*row.yield_count>LIMIT
 	for id in shipping:
 		var option: Dictionary = shipping[id]
 		var active: bool = id==selected
@@ -356,7 +424,8 @@ func _update_totals() -> void:
 	var shipping_cost := 0 if data.get("firstOrder",false) or not count else int(shipping[selected].fee)
 	var total := sum+shipping_cost
 	var left := int(data.treasuryCents)-total if data.get("treasuryCents")!=null else 0
-	units.text = "%d portion%s"%[count,"" if count==1 else "s"]
+	units.text = "%d ready + %d whole"%[ready_total,whole] if whole else "%d ready portion%s"%[ready_total,"" if ready_total==1 else "s"]
+	savings.text = "%d portions after prep   ·   Save %s"%[count,_money(saved)] if whole else "Up to %d portions per order"%LIMIT
 	food.text = _money(sum)
 	fee.text = "—" if not count else _money(shipping_cost) if shipping_cost else "Free"
 	due.text = _money(total)
@@ -381,6 +450,7 @@ func _buy() -> void:
 		var items := []
 		for key in rows:
 			if rows[key].qty>0:items.append({"protein":key,"portions":rows[key].qty})
+			if whole_rows[key].qty>0:items.append({"protein":key,"whole":whole_rows[key].qty})
 		request = {"requestId":Crypto.new().generate_random_bytes(16).hex_encode(),"shipping":selected,"items":items,"firstOrder":data.firstOrder}
 	busy = true
 	_update_totals()
@@ -417,6 +487,7 @@ func close() -> void:
 class Cut:
 	extends Control
 	var protein: String
+	var whole := false
 	func _draw() -> void:
 		var center := Vector2(44,43)
 		draw_circle(center+Vector2(0,4),41,Color("d0e1e7"),true,-1,true)
@@ -426,6 +497,28 @@ class Cut:
 		var meat := Color("c44c45")
 		var fat := Color("ffcfad")
 		var edge := Color("783a3c")
+		if whole:
+			draw_set_transform(center,-.53,Vector2.ONE)
+			if protein=="patty":
+				for sign_x in [-1,1]:
+					draw_colored_polygon(PackedVector2Array([Vector2(sign_x*23,0),Vector2(sign_x*33,-7),Vector2(sign_x*33,7)]),edge)
+				draw_style_box(UI.box(meat,edge,11,2),Rect2(-27,-15,54,30))
+				draw_style_box(UI.box(Color("ffd892"),fat,4),Rect2(-11,-15,22,30))
+				draw_line(Vector2(-7,1),Vector2(7,1),edge,3,true)
+				draw_line(Vector2(-6,6),Vector2(6,6),edge,1,true)
+				draw_line(Vector2(-21,-8),Vector2(21,-8),Color("ffedd4aa"),3,true)
+			else:
+				var width := 18 if protein=="steak" else 12
+				draw_style_box(UI.box(meat,edge,12,2),Rect2(-29,-width,58,width*2))
+				draw_line(Vector2(-23,-width+4),Vector2(20,-width+4),fat,4,true)
+				draw_set_transform(center+Vector2(-18,11),-.53,Vector2(.51,1))
+				draw_circle(Vector2.ZERO,width,Color("eb7660"),true,-1,true)
+				draw_circle(Vector2.ZERO,width,fat,false,2,true)
+				draw_polyline(PackedVector2Array([Vector2(0,-width),Vector2(3,-2),Vector2(-4,width)]),fat,2,true)
+				draw_set_transform(center,-.53,Vector2.ONE)
+				for x in [-7,6,19]:
+					draw_line(Vector2(x,-width),Vector2(x,width),Color("fff0ce"),2,true)
+			return
 		if protein=="patty":
 			draw_circle(center+Vector2(0,3),27,edge,true,-1,true)
 			draw_circle(center,27,Color("a7483e"),true,-1,true)

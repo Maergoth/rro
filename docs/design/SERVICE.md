@@ -88,9 +88,9 @@ Give each guest ticket 75 seconds. Patient NPCs allow 90, time-sensitive 45 and 
 
 **Transitions** Reserve a reachable table. Host seats, Server greets and mixes the drinks, then records the meal. Prep, grill and plate in 1–3 steps. Server delivers. The duo repeats from prep with grilled tomato. Finish checkback, dessert, payment and Host reset. Resolve extra requests before the review.
 
-**Menu** Owner or working Chef picks from three mains and five drinks at −$2, base or +$3. NPCs try another venue if priced out. Weight affordable pairs by rating and demand. Roll 20% for enabled, affordable doubles. Lock orders at seating. An empty player kitchen needs a [stock order](../ACTIVITIES.md#order-kitchen-stock) from the owner, a hired Chef or a worker on Chef duty. The first shipment arrives immediately.
+**Menu** Owner or working Chef picks from three mains and five drinks at −$2, base or +$3. Weight affordable pairs by rating and demand. Roll 20% for enabled, affordable doubles with stock. Lock at seating. The [first purchase](../ACTIVITIES.md#order-kitchen-stock) arrives instantly. After that, count only uncommitted ready portions. Guests can leave for a rival.
 
-**Check** Stock two steaks. Seat a double butter-basted steak order. Remove steak from the menu. Both tickets remain. Completing either first leaves one plate pending. The second opens one inspection. Verify two portions spent. At reset verify one review.
+**Check** Buy one $14 strip loin. Before prep, steak is unavailable. Any employee can [portion it](../ACTIVITIES.md#portion-meat) in four swipes for five steaks and 10 Mise en Place XP. Seat a double and remove steak from the menu. Both tickets stay. After both cook, expect three steaks left, one inspection and one review at reset.
 
 ## S10 | Score a phase | Career
 

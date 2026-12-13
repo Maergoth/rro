@@ -118,7 +118,7 @@ func _process(_dt: float) -> void:
 		var drill=game.staff_hub.drills
 		grill=is_instance_valid(drill) and drill.kind=="sear"
 	var modal:=is_instance_valid(game.staff_hub) or is_instance_valid(game.menu_window) or is_instance_valid(game.care_window) or is_instance_valid(game.activity_window)
-	visible=grill or not modal or not idle
+	visible=grill or (not modal and not is_instance_valid(game.portion_board)) or not idle
 	if not visible:return
 	short=idle and not grill and now>=hint_until
 	size.y=54 if short else 149

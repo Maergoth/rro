@@ -189,10 +189,14 @@ Order more calls a server. A visitor may order again after each
 delivery until the check. Anyone who notices the call can cover it.
 Click a table or Kitchen to walk over, or use WASD and press F nearby.
 An in-person check can answer a call you missed. It leaves the ticket open.
-Owners and chefs can buy ready-cut portions in Kitchen stock from Career
-or Edit menu. The first order arrives immediately. Later orders take 24 hours
-with free shipping, four hours for $15, or one hour for $35. Order at least
-five of a protein to get all five thicknesses.
+Owners and chefs can open Kitchen stock from Career or Edit menu. Mix
+Ready portions with Whole cuts in one order. The first arrives immediately.
+Later orders take 24 hours with free shipping, four hours for $15, or one
+hour for $35. Five ready portions of one type cover all five thicknesses.
+Whole cuts save 20%. Before opening or during service, any employee can
+choose Portion meat beside Closet. Follow the guides from left to right,
+swiping all the way across each. The fourth swipe stocks five portions and
+earns 10 Mise en Place XP. Only prepared pieces count toward available meals.
 Choose a pile in the protein drawer before Start grilling. Each shows the
 thickness and count. Starting a pan takes one portion. Read the requested
 finish and standard time. Thicker cuts take longer and thinner ones cook faster.
@@ -238,8 +242,10 @@ with zipfile.ZipFile(dest) as archive:
     assert archive.testzip() is None
     assert sum(s.endswith(".ogg") for s in archive.namelist())==25
     for feature in ["shift-loot","character-checkout","movement","commute-xp","world-shop","server-tips",
-                    "protein-stock","portions","rested-xp","practice-grill","egg-timer","shift-prep"]:
+                    "protein-stock","protein-prep","portions","rested-xp","practice-grill","egg-timer","shift-prep"]:
         assert base+"dist/server/"+feature+".js" in archive.namelist()
+    for screen in ["portion_board","portion_surface","protein_orders"]:
+        assert base+"apps/client-godot/scripts/"+screen+".gd" in archive.namelist()
     assert sum(s.endswith(".bin") for s in archive.namelist())>930
 digest=hashlib.sha256(dest.read_bytes()).hexdigest()
 dest.with_suffix(".zip.sha256").write_text(digest+"  "+dest.name+"\n",encoding="ascii")

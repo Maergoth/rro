@@ -53,8 +53,15 @@ try{
   assert.doesNotMatch(output,/ERROR|WARNING/);
   assert.match(output,/Kitchen stock verified/);
   assert.equal(balance(),before);
-  assert.equal(db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(house.id).treasury_cents,88125);
-  assert.equal(db.prepare("SELECT count(*) n FROM protein_orders WHERE restaurant_id=?").get(house.id).n,3);
+  assert.equal(db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(house.id).treasury_cents,78525);
+  const receipts=db.prepare("SELECT * FROM protein_orders WHERE restaurant_id=? ORDER BY rowid").all(house.id);
+  assert.equal(receipts.length,3);
+  assert.deepEqual(receipts.map(row=>row.subtotal_cents),[25100,11250,125]);
+  assert.deepEqual(receipts.map(row=>row.shipping_cents),[0,1500,3500]);
+  assert.deepEqual(receipts.map(row=>JSON.parse(row.items_json).length),[6,4,1]);
+  const mixed=JSON.parse(receipts[1].items_json);
+  assert.equal(mixed.find(item=>item.protein==="steak" && item.whole).whole,2);
+  assert.equal(mixed.find(item=>item.protein==="steak" && item.portions).portions,10);
 }finally{
   live.stop();
   ws.close();
