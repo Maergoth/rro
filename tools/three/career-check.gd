@@ -22,6 +22,19 @@ func run() -> void:
 	root.add_child(game)
 	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	deadline=Time.get_ticks_msec()+42000
+	if not await check(func():return is_instance_valid(game.title_screen),"title"):return
+	var title=game.title_screen
+	if not game.bootstrap.is_empty() or is_instance_valid(game.current_editor) or not title.discord.disabled:
+		push_error("Title must wait for Play and leave Discord disabled")
+		quit(1)
+		return
+	await shot("career-title")
+	title.options.pressed.emit()
+	if not title.settings.visible or title.menu.visible:quit(1);return
+	await shot("career-options")
+	title.back.pressed.emit()
+	if not title.menu.visible or title.settings.visible:quit(1);return
+	title.play.pressed.emit()
 	if not await check(func():return is_instance_valid(game.current_editor),"appearance"):return
 	await shot("career-creator")
 	var edit=game.current_editor
@@ -59,6 +72,14 @@ func run() -> void:
 	screen.pick.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Skills"),"home"):return
 	await shot("career-home")
+	var region=game.bootstrap.character.homeRegionId
+	game.career_view.settings()
+	game.career_view.controls.title.pressed.emit()
+	await process_frame
+	if not is_instance_valid(game.title_screen) or not game.bootstrap.is_empty():quit(1);return
+	game.title_screen.play.pressed.emit()
+	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Skills"),"resume"):return
+	if game.bootstrap.character.homeRegionId!=region:quit(1);return
 	game.career_view.controls.Skills.pressed.emit()
 	await shot("career-skills")
 	game.career_view.dismiss()
@@ -133,7 +154,7 @@ func run() -> void:
 	if not await check(func():return game.current_shift_id=="","departure"):return
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("done"),"earnings"):return
 	await shot("career-recap")
-	print("Creator locks, wheel, training, crew selection, globe, property, schedule, crew seat, timed work and payout passed.")
+	print("Title, options, resume, creator locks, wheel, training, crew selection, globe, property, schedule, crew seat, timed work and payout passed.")
 	game.free()
 	await process_frame
 	quit(0)

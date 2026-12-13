@@ -8,6 +8,10 @@
 
 Open **[Play.cmd](Play.cmd)** on Windows with Node 24+ and Godot 4.4.1. The portable Windows playtest kit includes the runtimes. Extract to a writable folder. The source launcher stages artwork and builds the server. The first run takes longer. Keep the host process open. Everything is one Career world. [Read the detailed crew, skill and economy handoff](docs/CAREER.md).
 
+![Rush & Revenue Online title menu](artwork/review/career-title.png)
+
+Select **Play** to create a character or resume your career. **Options** saves display mode, frame limit and VSync. Use the arrow keys and Enter or click a button. Esc closes Options. Discord is disabled for this build. **Career settings → Return to title** keeps your progress.
+
 1. **Make your character.** Click Lock beside anything you want to keep, then Randomize on the current tab. Pick a hair swatch or use the color disk and brightness bar. The two hair dyes and two clothing dyes are independent.
 2. **Pick two strengths and five starting skill points.** Try a starter or mix branches. The largest investment names your class. Your duty can change every shift. Your character owns their $35,000 balance, skills and gear.
 3. **Create a crew, join with a code or continue solo.** Choose your home region on the globe. Gray countries are unavailable. A crew leader can buy a restaurant. Pick a furnished property for the fastest opening. Only the owner pays the deposit and signs for the loan.

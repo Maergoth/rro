@@ -4,7 +4,7 @@ Career is the only player flow. The shared world owns the addresses, competing r
 
 ## Play a five-person opening
 
-1. Open **Play.cmd**. Repeat on this PC for another local profile in this world. Each active window has its own profile. The next window takes the first available slot. Closing the last window stops the process. The world and profiles persist in `data/career.sqlite`.
+1. Open **Play.cmd** and select **Play** on the title screen. A fresh profile opens at character creation. A returning profile resumes its career. Repeat on this PC for another local profile in this world. Each active window has its own profile. The next window takes the first available slot. Closing the last window stops the process. The world and profiles persist in `data/career.sqlite`.
 2. **Appearance** gives each friend the same choices. Lock a field, then use **Randomize** to reroll the other fields on the current tab. Locks apply to randomization only. The color disk selects hue and saturation. The bar changes brightness. Each player starts with $35,000. Shop purchases come from that person's wallet.
 3. **Stats and skills** gives everyone two strengths at 75, six attributes at 50 and five starting points. A preset is editable. Clear the choices to mix trees. The save validates the budget and prerequisites together. Return to your look before committing if needed. A returning character resumes at the next incomplete step.
 4. One person selects **Create crew**, picks a home region, then clicks the invite code to copy it. The other four choose **Join crew** and enter it. Pick the same home region for local work and regular visits. A solo starter can use **Group up** at home later. Crew membership alone takes no money and creates no debts.

@@ -380,7 +380,8 @@ func confirm_quit() -> void:
 func settings() -> void:
 	var box:=modal("Career settings")
 	paragraph(box,102,"Progress saves automatically. The calendar follows New York time. You can return to the same world after closing the game.",90)
-	if not game.desktop_career:button(box,Rect2(44,211,638,58),"Log out",game.log_out,PALE)
+	controls.title=button(box,Rect2(44,211,638 if game.desktop_career else 310,58),"Return to title",game.show_title,PALE)
+	if not game.desktop_career:button(box,Rect2(372,211,310,58),"Log out",game.log_out,PALE)
 	paragraph(box,288,"Starting from scratch gives you a new career with no loan penalty. It closes your business and erases your current job, skills, inventory, cars, appearance and cash.",120,CORAL)
 	controls.reset=button(box,Rect2(44,440,638,58),"Start from scratch…",confirm_reset,PALE,CORAL)
 	button(box,Rect2(44,548,638,60),"Return to career",dismiss,LIME)

@@ -9,6 +9,9 @@ class TemporarySession:
 class Demo:
 	extends "res://scripts/main.gd"
 	func load_server_url() -> String:return OS.get_cmdline_user_args()[0]
+	func start_client() -> void:
+		api.session_token=store.load_token()
+		try_connect()
 	func _ready() -> void:
 		store=TemporarySession.new()
 		super._ready()

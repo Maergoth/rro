@@ -15,6 +15,7 @@ var timed_shift := false
 var shift_uses: Dictionary={}
 var desktop_career := false
 var career_view
+var title_screen
 
 var latest_snapshot: Dictionary = {}
 var current_floor: RestaurantFloor
@@ -61,7 +62,20 @@ func _ready() -> void:
 	build_debug_console()
 	log_debug("Client v%s started" % CLIENT_VERSION)
 	log_debug("Server: %s" % api.server_url)
-	try_connect()
+	start_client()
+
+func start_client() -> void:
+	show_title()
+
+func show_title() -> void:
+	clear_screen()
+	nav_stack.clear()
+	bootstrap = {}
+	title_screen = preload("res://scripts/title_screen.gd").new()
+	add_child(title_screen)
+	title_screen.play_requested.connect(try_connect)
+	title_screen.setup(CLIENT_VERSION)
+	log_debug("Title menu ready")
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_F12:
@@ -111,10 +125,18 @@ func try_connect() -> void:
 		else:
 			var err := "result=%d code=%d" % [result, code]
 			log_debug("[color=#e68472]Server unreachable[/color] (%s)" % err)
-			show_login()
-			show_status("Server offline — start the server and try again")
+			connection_failed()
 	)
-	http.request(api.server_url + "/health")
+	if http.request(api.server_url.trim_suffix("/") + "/health") != OK:
+		http.queue_free()
+		connection_failed()
+
+func connection_failed() -> void:
+	if is_instance_valid(title_screen):
+		title_screen.retry("World unavailable. Press Play to retry.")
+	else:
+		show_login()
+		show_status("Server offline — start the server and try again")
 
 func load_server_url() -> String:
 	if OS.has_environment("RRO_REMOTE_WORLD"):return OS.get_environment("RRO_REMOTE_WORLD")
@@ -169,6 +191,7 @@ func clear_screen() -> void:
 	for child in get_children():
 		if child != api and child != realtime and child != debug_console: child.queue_free()
 	screen_root = null
+	title_screen = null
 	career_view=null
 	current_editor=null
 	status_label = null
@@ -244,6 +267,8 @@ func load_bootstrap() -> void:
 		if not ok:
 			if code in [401, 403]:
 				store.clear(); api.session_token = ""; show_login(); show_status("Session expired. Log in again.")
+			elif is_instance_valid(title_screen):
+				title_screen.retry("Couldn’t load your career. Press Play to retry.")
 			else:
 				show_login(); show_status("Could not load the game right now. Your saved session was kept; retry when the server is available.")
 			return
@@ -282,11 +307,16 @@ func navigate_back() -> void:
 		show_home()
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if is_instance_valid(title_screen):return
 	if event is InputEventKey and event.pressed and not event.echo and timed_shift and is_instance_valid(current_task_panel) and event.keycode in [KEY_TAB,KEY_SPACE]:
 		current_task_panel.play_key(event.keycode)
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
+		if bootstrap.is_empty():
+			show_title()
+			get_viewport().set_input_as_handled()
+			return
 		if is_instance_valid(current_editor) and bootstrap.character.training.starter:return
 		if not current_shift_id.is_empty(): return
 		if is_instance_valid(career_view) and is_instance_valid(career_view.sheet):

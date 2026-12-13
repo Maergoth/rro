@@ -178,10 +178,23 @@ class Mark:
 			"hanger":
 				arc(12,6,3.2,1,2.5)
 				line([12,9,12,11,2,17,2,19,22,19,22,17,12,11])
+			"play":
+				draw_colored_polygon(PackedVector2Array([Vector2(5,2),Vector2(22,12),Vector2(5,22)]),tint)
+			"sliders":
+				for pair in [[8,5],[16,12],[10,19]]:
+					var x: int=pair[0]
+					var y: int=pair[1]
+					line([2,y,x-2.5,y])
+					line([x+2.5,y,22,y])
+					circle(x,y,2.5)
+			"chat":
+				line([8,19,3,22,4,16,2,13,2,8,5,4,9,3,15,3,19,4,22,8,22,13,19,17,15,19,8,19])
+				for x in [8,12,16]:circle(x,11,1.1,true)
 			"exit":
 				line([13,4,4,4,4,20,13,20])
 				line([10,12,22,12,17,7,22,12,17,17])
 			"check":line([4,12,10,18,21,6],2.5)
+			"left":line([16,5,9,12,16,19],2.2)
 			"right":line([8,5,15,12,8,19],2.2)
 			"arrow":
 				line([3,12,21,12,14,5,21,12,14,19],2.1)
