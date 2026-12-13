@@ -349,6 +349,16 @@ func run() -> void:
 	game.career_view.team_room.ready_button.pressed.emit()
 	if not await check(func():return game.career_view.team_room.crew.get("ready",false),"confirmed seat"):return
 	await shot("career-seat")
+	game.career_view.team_room.menu_button.pressed.emit()
+	if not await check(func():return is_instance_valid(game.menu_window),"menu editor"):return
+	if game.menu_window.bulk or game.menu_window.mains.size()!=3:quit(1);return
+	game.menu_window.doubles.pressed.emit()
+	await shot("career-menu")
+	game.menu_window.save.pressed.emit()
+	if not await check(func():return not is_instance_valid(game.menu_window),"save menu"):return
+	game.career_view.team_room.menu_button.pressed.emit()
+	if not await check(func():return is_instance_valid(game.menu_window) and game.menu_window.bulk,"double orders enabled"):return
+	game.menu_window.close()
 	game.career_view.team_room.open_button.pressed.emit()
 	if not await check(func():return is_instance_valid(game.current_task_panel) and game.current_task_panel.tasks.size()>0,"working"):return
 	await shot("career-live")

@@ -1,0 +1,65 @@
+import { createHash } from "node:crypto";
+import { ranks } from "./mastery.js";
+import type { Database, Snapshot } from "./types.js";
+
+function rollFor(key:string, characterId:string) {
+  // Deterministic per encounter and observer. Polling cannot improve a roll.
+  return createHash("sha256").update(key+"/"+characterId).digest().readUInt32BE(0) % 100;
+}
+
+export function tableCue(context:Record<string,unknown>, characterId:string, learned:Map<string,number>, now:number) {
+  const seconds = Math.max(0,Math.floor((now-Number(context.calledAt))/1000));
+  const skill = learned.get("server-recovery-1") ?? 0;
+  let roll = Number(context.senseRoll);
+  if (roll && context.senseSalt) roll = (roll-1+rollFor(String(context.senseSalt),characterId))%100+1;
+  if (seconds + 20*skill < roll) return "";
+  return seconds >= 120 ? "Still waiting" : seconds >= 80 ? "Waving" : seconds >= 40 ? "Looking for service" : "Glancing around";
+}
+
+export function kitchenRank(learned:Map<string,number>, role:string) {
+  return Math.min(3, role==="chef" ? learned.get("chef-expo-1") ?? 0 :
+    (learned.get("cook-stations-1") ?? 0) + (learned.get("cook-stations-4") ?? 0));
+}
+
+function kitchenCue(task:any, id:string, rank:number, now:number) {
+  const seconds = (task.dueAt-now)/1000;
+  if (!rank || seconds > rank*6 - rollFor(task.id,id)/20) return "";
+  return seconds <= 0 ? "Behind" : seconds <= 4 ? "Due now" : "Coming up";
+}
+
+// Keep the authoritative simulation snapshot intact. Feed each client an
+// independent projection, including the very first HTTP join response.
+export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
+  const learned = ranks(db,id);
+  const now = state.serverTime;
+  const parties = state.parties.map((p:any) => {
+    if (p.guestCharacterId === id) return p;
+    const {reorder,canReorder,...order} = p.order;
+    return {...p,order};
+  });
+  const tasks = state.tasks.flatMap((t:any) => {
+    const {senseRoll,senseSalt,...context} = t.context;
+    if (context.reorderStage === "call" && !context.answeredAt) {
+      const sense = tableCue(t.context,id,learned,now);
+      if (!sense) return [];
+      context.sense = sense;
+    }
+    const result = {...t,context};
+    if (context.reorderStage) {
+      delete context.calledAt;
+      delete context.respondBy;
+      if (!context.answeredAt) {
+        delete result.dueAt;
+        delete result.createdAt;
+      }
+    }
+    if (t.ownerRoleId === "cook" || t.ownerRoleId === "chef") {
+      const rank = kitchenRank(learned,t.ownerRoleId);
+      context.kitchenSense = kitchenCue(t,id,rank,now);
+      delete result.dueAt;
+      delete result.createdAt;
+    }
+    return [result];
+  });
+  return {...state,parties,tasks};
+}

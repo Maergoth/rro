@@ -71,7 +71,10 @@ assert.deepEqual(errors, [], `GDScript analyzer errors:\n${errors.map((error) =>
 assert.deepEqual(warnings, [], `GDScript analyzer warnings:\n${warnings.map((warning) => `${warning.file}: ${warning.code} — ${warning.message}`).join("\n")}`);
 
 const main = readFileSync(resolve(CLIENT, "scripts/main.gd"), "utf8");
-for (const capability of ["show_login", "show_home", "show_find_work", "show_shift", "show_my_restaurant", "show_character", "show_skills", "show_inventory", "send_guest_challenge", "targetTaskId", "dimension", "intensity", "repair_selected_builder_object", "guest.challenge"]) assert.ok(main.includes(capability), `Native client is missing ${capability}.`);
+for (const capability of ["show_login", "show_home", "show_find_work", "show_shift", "show_my_restaurant", "show_character", "show_skills", "show_inventory", "guest_orders.gd", "show_guest_care", "open_menu", "repair_selected_builder_object"]) assert.ok(main.includes(capability), `Native client is missing ${capability}.`);
+const guest=readFileSync(resolve(CLIENT,"scripts/guest_orders.gd"),"utf8");
+for(const capability of ["targetTaskId","intensity","guest.challenge","purchase.pressed.connect","Spend $"])
+  assert.ok(guest.includes(capability),`Guest request panel is missing ${capability}.`);
 const floor = readFileSync(resolve(CLIENT, "scripts/restaurant_floor.gd"), "utf8");
 for (const interaction of ["MOUSE_BUTTON_RIGHT", "MOUSE_BUTTON_MIDDLE", "build_action_requested", "movement_input", "draw_incident", "draw_avatar"]) assert.ok(floor.includes(interaction), `Floor implementation is missing ${interaction}.`);
 const builder = readFileSync(resolve(CLIENT, "scripts/builder_palette.gd"), "utf8");

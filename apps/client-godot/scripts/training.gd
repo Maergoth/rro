@@ -312,6 +312,10 @@ func skill_detail(key: String) -> void:
 		"capacity":body="Score more when you take a risky option instead of the controlled choice."
 		"capstone":body="Boost every action in this role across all branches, including risky choices."
 		_:body=skill.description
+	match key:
+		"server-recovery-1":body="Notice tables asking for more up to 20 seconds earlier per rank."
+		"cook-stations-1","cook-stations-4":body="Read the crust near doneness and sense when Cook tickets are due."
+		"chef-expo-1":body="Sense Chef deadlines sooner. Higher ranks give earlier warning."
 	var hint:=skill_cost(skill.cost)+"   ·   Select to learn"
 	if key in learned:hint="Already learned"
 	elif key in choices:hint="Selected   ·   Refund also removes later skills"

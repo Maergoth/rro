@@ -8,13 +8,14 @@ const SEA := Color("007b77")
 const MUTED := Color("4b687c")
 const PAPER := Color("fbfeff")
 const ICE := Color("e6f2f6")
-const LIME := Color("beef69")
 const GREEN := Color("d8f4e6")
 const RED := Color("b24029")
 const INGREDIENTS := ["Tomato", "Basil", "Onion", "Cheese", "Olives"]
 const RACKS := ["Plates", "Cups", "Cutlery"]
 const COLORS := [Color("f5a84c"), Color("43b99d"), Color("688fce")]
-const METER_MS := 3000
+const SEAR_SCALE_MS := 3000.0
+const SENSE_CHANCE := [0, 45, 75, 100]
+const SENSE_LEAD_MS := [0, 0, 150, 300]
 
 var instruction := ""
 var buttons: Array[Button] = []
@@ -47,7 +48,7 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	set_process(false)
 	match _game.kind:
 		"sear":
-			instruction = "Hold to cook. Release when the marker reaches the green zone."
+			instruction = "Hold to sear. Let go when the crust matches the sample."
 			var sear := _button("Sear", Rect2(12, 12, 936, 436))
 			sear.button_down.connect(_start_sear)
 			sear.button_up.connect(_release_sear)
@@ -336,36 +337,36 @@ func _draw_sear() -> void:
 	var target := int(_game.target)
 	var tolerance := int(_game.tolerance)
 	var held := _down_at >= 0
-	var perfect := absi(_elapsed - target) <= tolerance
-	var late := _elapsed > target + tolerance
-	var heat := float(_elapsed) / METER_MS
-	_draw_pan(heat, held)
-	_text(Rect2(471, 28, 470, 40), "TARGET DONENESS", 17, SEA)
+	_draw_pan(_elapsed / SEAR_SCALE_MS, held)
+	_box(Rect2(466, 12, 482, 321), Color("fff3db"), 28)
 	var style := "Light sear" if target < 1300 else ("Golden crust" if target < 1700 else "Deep sear")
-	_text(Rect2(471, 66, 470, 58), style, 39)
-	_text(Rect2(471, 132, 470, 44), "%.2f s    ±    %.2f s" % [target / 1000., tolerance / 1000.], 24, MUTED, false)
-	var width := 411.
-	var x := 499.
-	var ratio := width / METER_MS
-	_box(Rect2(x, 218, width, 45), Color("e6dcd0"), 15)
-	var begin := x + ratio * (target - tolerance)
-	var end := x + ratio * (target + tolerance)
-	_box(Rect2(begin, 214, end - begin, 53), Color("7bdd8a"), 10, SEA, 3)
-	draw_dashed_line(Vector2(x + ratio * target, 221), Vector2(x + ratio * target, 261), SEA, 2, 4)
-	for i in 4:
-		var tick := x + i * width / 3.
-		_text(Rect2(tick - 28, 273, 56, 34), "%d s" % i, 17, MUTED)
-	var mark := x + minf(1, heat) * width
-	_line(Vector2(mark, 212), Vector2(mark, 266), INK, 7)
-	_shape([mark - 12, 194, mark + 12, 194, mark, 210], INK)
-	var button := Rect2(493, 335, 424, 83)
-	var tint := LIME if perfect else (Color("ffb498") if late else (Color("ffcf72") if held else INK))
+	_text(Rect2(466, 21, 482, 52), style, 32)
+	var sample := Vector2(707, 199)
+	_plate(sample, 116)
+	_draw_cut(sample, target / SEAR_SCALE_MS)
+
+	# A single server roll decides whether the cook notices this cut turning.
+	# It never changes the pan's colour progression or the accepted hold time.
+	var rank := clampi(int(_game.get("senseRank", 0)), 0, 3)
+	var roll := clampi(int(_game.get("senseRoll", 50)), 0, 99)
+	var remaining := target - _elapsed
+	var message := "Searing…" if held else ("Checking…" if _done else "Hold to sear")
+	var tint := Color("ffcf72") if held else INK
+	if held and roll < SENSE_CHANCE[rank] and remaining >= -tolerance and remaining <= tolerance + SENSE_LEAD_MS[rank]:
+		var on_target := remaining <= tolerance
+		message = "Good crust" if on_target else "Almost…"
+		if rank >= 2:
+			tint = Color("fff5c3") if on_target else Color("ffad57")
+		if rank == 3:
+			# Give the strongest cue beside the food, where the player's looking.
+			for side in [-1, 1]:
+				for j in 3:
+					var ray := Vector2.from_angle((j - 1) * .34) * float(side)
+					var origin := Vector2(227, 234) + ray * 109
+					_line(origin, origin + ray * (22 if on_target else 12), tint, 6 if on_target else 4)
+	var button := Rect2(466, 352, 482, 92)
 	_box(button, tint, 31, SEA if _focus(0) else Color.TRANSPARENT, 4)
-	var message := "Hold to sear"
-	if held:message = "Release now!" if perfect else ("Too hot!" if late else "Keep holding")
-	if _done:message = "On target" if perfect else ("Overdone" if late else "Too soon")
-	if held or _done:message += "   %.2f s" % (_elapsed / 1000.)
-	_text(button, message, 26, INK if held or _done else PAPER)
+	_text(button, message, 28, INK if held else PAPER)
 
 func _draw_pan(heat: float, held: bool) -> void:
 	_box(Rect2(12, 12, 430, 432), Color("e0f1f3"), 30)
@@ -387,27 +388,34 @@ func _draw_pan(heat: float, held: bool) -> void:
 		var ray := Vector2.from_angle(i * 2.4)
 		var p := pos + ray * (104 + 13 * sin(i))
 		_disk(p, 2.5 + 1.7 * sin(heat * 68 + i), Color("e9b55a"))
-	var brown := clampf(heat * 1.8, 0, 1)
-	var charred := clampf((heat - .6) * 2.35, 0, 1)
-	var meat := Color("d86555").lerp(Color("c06a28"), brown).lerp(Color("524033"), charred)
-	draw_set_transform(pos, -.46 + _variant * .11)
-	var cut := [-102, 5, -95, -37, -62, -65, -20, -69, 52, -57, 91, -34, 103, -4, 91, 41, 66, 57, 32, 59, -16, 47, -59, 60, -88, 49]
-	_shape(cut, Color("762e21"))
-	_shape([-98, 3, -91, -36, -58, -61, -25, -65, 50, -53, 86, -33, 98, -3, 86, 36, 63, 50, 29, 53, -18, 42, -59, 54, -85, 41], Color("ffcc91").lerp(Color("946442"), brown))
-	_shape([-91, 1, -80, -31, -52, -53, 3, -55, 61, -41, 89, -10, 81, 28, 61, 40, 23, 47, -22, 34, -56, 46, -78, 31], meat)
-	for i in 6:
-		var x := -65 + i * 25
-		var border := absf(float(i) - 2.5) * 7
-		_line(Vector2(x - 13, -42 + border), Vector2(x + 13, 38 - border), Color(Color("50271a"), .19 + .68 * brown), 8)
-	for i in 26:
-		_disk(Vector2(76 * sin(i * 2.1), 30 * cos(i * 4.4)), 1.8, Color("ffe7b8") if i % 2 else Color("492822"))
-	draw_set_transform(Vector2.ZERO)
+	_draw_cut(pos, heat)
 	_ingredient(0, pos + Vector2(69, 67), .46, .1)
 	_ingredient(0, pos + Vector2(27, 91), .36, -.3)
 	_ingredient(1, pos + Vector2(-46, -79), .52, -.2)
 	if held:
+		var smoke := smoothstep(.18, .89, heat)
+		var steam := Color(PAPER, .21 + smoke * .39).lerp(Color("887564cf"), smoothstep(.7, .97, heat))
 		for i in 3:
 			var points := PackedVector2Array()
 			for j in 18:
-				points.append(pos + Vector2((i - 1) * 45 + 6 * sin(j * .5 + 19 * heat), -42 - 5 * j))
-			draw_polyline(points, Color(PAPER, .45), 5, true)
+				points.append(pos + Vector2((i - 1) * 45 + 6 * sin(j * .5 + 19 * heat), -42 - (3 + 2.5 * smoke) * j))
+			draw_polyline(points, steam, 3 + smoke * 5, true)
+
+# Draw the order and the pan from the same recipe. Grill marks widen with
+# heat so players can compare the crust even when hues are hard to distinguish.
+func _draw_cut(pos: Vector2, heat: float) -> void:
+	var brown := clampf(heat / .48, 0, 1)
+	var charred := clampf((heat - .48) / .4, 0, 1)
+	var meat := Color("de6960").lerp(Color("e9963b"), brown).lerp(Color("513125"), charred)
+	draw_set_transform(pos, -.46 + _variant * .11)
+	var cut := [-102, 5, -95, -37, -62, -65, -20, -69, 52, -57, 91, -34, 103, -4, 91, 41, 66, 57, 32, 59, -16, 47, -59, 60, -88, 49]
+	_shape(cut, Color("762e21"))
+	_shape([-98, 3, -91, -36, -58, -61, -25, -65, 50, -53, 86, -33, 98, -3, 86, 36, 63, 50, 29, 53, -18, 42, -59, 54, -85, 41], Color("ffcc91").lerp(Color("83452e"), brown * .6 + charred * .4))
+	_shape([-91, 1, -80, -31, -52, -53, 3, -55, 61, -41, 89, -10, 81, 28, 61, 40, 23, 47, -22, 34, -56, 46, -78, 31], meat)
+	for i in 6:
+		var x := -65 + i * 25
+		var border := absf(float(i) - 2.5) * 7
+		_line(Vector2(x - 13, -42 + border), Vector2(x + 13, 38 - border), Color(Color("3e2119"), .64 * brown + .36 * charred), 2 + 6 * brown + 8 * charred)
+	for i in 26:
+		_disk(Vector2(76 * sin(i * 2.1), 30 * cos(i * 4.4)), 1.8, Color("ffe7b8") if i % 2 else Color("492822"))
+	draw_set_transform(Vector2.ZERO)

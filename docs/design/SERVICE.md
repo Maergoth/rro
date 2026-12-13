@@ -1,6 +1,6 @@
 # Gameplay contracts
 
-Read [the campaign](CAMPAIGN.md) first. Career is the persistent game. Use [the walkthrough](../CAREER.md) for live controls and [the activity contract](../ACTIVITIES.md) for exact input rules. Build marks an unimplemented rule. Use the identifiers when writing issues, telemetry and tests.
+Read [the campaign](CAMPAIGN.md) first. Career is the persistent game. Use [the walkthrough](../CAREER.md) for live controls, [the activity contract](../ACTIVITIES.md) for exact input rules and [service recovery](SERVICE_RECOVERY.md) for evidence and tuning cases. Build marks an unimplemented rule.
 
 ## S01 | Shared world, bounded services | Architecture
 
@@ -58,7 +58,7 @@ Finish equipment → start solo, create or join a crew → confirm a duty → ow
 
 **Roster** The leader shares a code for this world. A ready worker accepts employment and holds a seat for ten minutes. Staff two each of Server, Cook and Host, one each of Manager, Business, Dishwasher and Chef, plus two visiting seats. Only the titleholder owns the loan.
 
-**Clock** Open for 1–24 real hours in one-hour steps. Check all dates against the owner's calendar. Reuse an open shift. NPCs handle vacant roles. In a partially filled pair, they wait 15 seconds before picking up open work.
+**Clock** Open for 1–24 real hours in one-hour steps. Check all dates against the owner's calendar. Reuse an open shift. NPCs handle vacant roles. In a partially filled pair, they wait 15 seconds for ordinary tickets and 105 seconds for unanswered table calls.
 
 **Check** Five players join a single shift. Another player tries to claim a held seat. Reject without losing the original job. Verify five personal payouts and one treasury.
 
@@ -84,13 +84,13 @@ Extend the live Manager priority game so a choice can move an idle NPC to an unc
 
 ## S09 | Advance a party | Career
 
-A numbered party spawns its first required activity. Completion unlocks the next role.
+Give each guest ticket 75 seconds. Patient NPCs allow 90, time-sensitive 45 and high-touch 60. Menu-curious NPCs allow 55 for Server jobs only.
 
-**Transitions** Host arrival → Server greeting, beverages, interview and seat order → Cook heat control → Chef inspection → Server delivery, checkback, dessert and payment → Host reset. Reset creates the review. Manager, Owner and Dishwasher queues can proceed independently.
+**Transitions** Host arrival → Server greeting, beverages, interview and seat order → Cook heat control → Chef inspection → Server delivery, checkback, dessert and payment → Host reset. Wait for extra requests before posting the review. They never replace a required step.
 
-**Invariant** Use party ID and expected service phase. A separately purchased challenge can add a ticket to this party without advancing its meal. A house job has no party. Never treat either as the missing required course.
+**Menu** Owner or working Chef picks mains. Lock choices on arrival. Draw by weight among House (70), special (22, +$8) and tasting (8, +$25). Visitors take one House plate if offered. On other draws, enabling doubles gives a 20% chance of a second identical Cook job for at least +$8.
 
-**Check** Create an extra split request during arrival. Finish it first. Arrival stays open and no review exists. Finish the 12 required stages. Exactly one table review exists.
+**Check** Seat a double special. Remove special from the menu. Both tickets remain. Completing either first leaves one plate pending. The second opens one inspection. At reset verify one review.
 
 ## S10 | Score a phase | Career
 
@@ -98,39 +98,39 @@ Start activity or Start cover → play three steps of one game → receive a tic
 
 **Input** Of 17 games, pour and sear use holds. Tray, prep, reset, scrub, spill and dispatch need ordered taps. Seat, order, rack, inspect, staff, invoice, budget, trash and maintenance take one pick. A correct step adds 8. A slow scrub or mop costs 10. See docs/ACTIVITIES.md for misses.
 
-**Formula** Start at 88 controlled or 43 risky. Add the game result, mastery minus 8, skills, room, clothing, bag and round((weighted mean after gear − 55) / 5). Subtract 0–18 for cover, S28 kitchen pressure, guest pressure and 3 per full five seconds late up to 28. Clamp to 5–100.
+**Formula** Start at 88 controlled or 43 risky. Add the game result, mastery minus 8, skills, room, clothing, bag and round((weighted mean after gear − 55) / 5). Subtract cover and S28 kitchen pressure. Late party steps lose 2 per full second up to 30. House steps lose 3 per full five seconds up to 28. Apply training relief and clamp to 5–100.
 
 **Check** Isolate an on-time controlled hit with mastery 5, mean 63.25 and an overshirt. Expect 88 + 8 − 3 + 2 + 1 = 96. Remove the shirt for 95. A repeated phase cannot advance twice.
 
 ## S11 | Purchase a rival challenge | Career
 
-A worker visits a live restaurant in their employed region. They can modify an untouched ticket for their own party or request extra work.
+A visiting worker modifies an untouched ticket for their party or requests extra work.
 
-**Price** Allergy $5, preference $8, split $12, pace $18, tasting $25. Light, Focused and Expert multiply by 1, 1.6 and 2.4. Round to the nearest $0.50. Show the final charge before submission. Debit the visitor's wallet only.
+**Price** Allergy $5, special $8, split $12, pace $18, tasting $25. Light, Focused and Expert multiply by 1, 1.6 and 2.4. Round to the nearest $0.50. Show the price and debit the visitor's wallet. Only the base price affects house sales, costs and stakes.
 
-**Limits** Same region, different employer. Reject self-targeting, stacked modifiers, started tasks and insufficient funds. Limit two requests per visit, three per party and eight per shift. Cooldown is 45 seconds. Apply S33 before charging.
+**Limits** Same region, different employer. Special and tasting must be on that table's menu. Reject self-targeting, stacking, started tasks and insufficient funds. Limit two per visit, three per party and eight per shift. Wait 45 seconds between purchases. An enabled pair of new specials or tastings uses two slots in one purchase. Regular reorders use no slots. Apply S33 before charging.
 
-**Check** Two simultaneous focused split requests target one fresh task. At most one succeeds and costs $19. A refused or repeated request cannot add another modifier.
+**Check** Two simultaneous Focused split checks target one fresh task. At most one succeeds for $19. Timing pressure cuts 40 seconds to 24. Mastery 5 allows 6.75 seconds per step. Buying changes neither score nor patience directly.
 
 ## S12 | Resolve defense | Career
 
-Last phase commits → compare execution against the purchased intensity.
+Compare execution against the purchased intensity. Resolve order revenue separately.
 
-**Win** Require every action controlled and average score of at least 72, 76 or 80 for Light, Focused or Expert. If defended, credit $1.50 and 10 XP, $3.25 and 22 XP, or $5.50 and 36 XP respectively. Add 1, 1 or 2 evidence points. Present both the charge and result.
+**Win** Require every action controlled and an average of at least 72, 76 or 80 for Light, Focused or Expert. If defended, credit $1.50 and 10 XP, $3.25 and 22 XP, or $5.50 and 36 XP respectively. Paid pressure changes the game. Neither purchase nor defense modifies scores or reviews directly.
 
-**Loss** A risky action loses the defense even if the score clears the threshold. Record pressure landed. A purchased but unfinished challenge is unresolved. A visitor's success does not automatically fail the entire opposing service.
+**Order** Charge 80% of the base price for supplies on each completed priced ticket. Earn its base price only after departure at 70+ with no missed steps or full seconds late. An unfinished challenge stays unresolved. A visitor's win alone cannot fail service.
 
-**Check** Three controlled scores of 75, 76 and 77 beat Focused. Change one to risky while holding the average constant. No defender bonus. Replaying settlement changes neither wallet.
+**Check** Three clean controlled scores of 75, 76 and 77 beat Focused. Change one to risky at the same mean. No defender bonus. Both earn $12 for the S11 split after departure and owe $9.60.
 
 ## S13 | Convert performance into demand | Career
 
-Party completes → create evidence by task → write one review → update house rating.
+NPCs start from the room. For visitors start all five dimensions at the mean completed ticket score divided by 20, bounded to 1–4.8.
 
-**Evidence** Each ticket adds clamp(round((quality − 60) / 5), −8, 8) to its review dimension. Ten evidence points move a dimension by one. Start with furniture-informed baselines. Bound scores, average food, service, cleanliness, value and ambience, then round to tenths.
+**Evidence** Lose the largest of 2 per started five points below 70, 3 per failed step or 2 per full second late. Multiply by 1.5 at $8 or 2 at $18, round up and cap at 18. With zero loss, 70–79 is neutral, 80–94 adds 1 and 95+ adds 2. Cap praise at 4 per dimension per party. Ten points equal one star.
 
-**Feedback** New review rating = round((20 × old + review) / 21, 2). Public draw blends 72% of that rating with 28% room rating. A room purchase affects future draw without rewriting review history.
+**Guest care** Before departure the Manager can restore up to half the net loss in one dimension, rounded down, once per party. Apology restores 1 free, a dish 3 for $12 or a partial comp 6 for $30. Debit the treasury immediately.
 
-**Check** Quality 85 adds 5 points. A 3.6 food baseline becomes 4.1. A review of 4.2 moves 3.50 to 3.53. An unrelated party's evidence stays fixed.
+**Check** At reset round the five-dimension mean to tenths. Move 15% toward a lower review or 5% toward a higher one. Round to hundredths. From 4.00, a 3.0 yields 3.85 or a 5.0 yields 4.05.
 
 ## S14 | Allocate finite arrivals | Career
 
@@ -138,7 +138,7 @@ Every eight seconds, select a restaurant and assign a party from its regional po
 
 **Budget** Every aligned five minutes, B = 24 + floor(0.6 × event-adjusted demand). Count people at arrival. Opening can spend up to five from the same pool. Paid player visits consume zero. Departure, closing and reopening never refund arrivals.
 
-**Selection** Weight = max(0.01, rating² × (0.5 + sanitation / 200) × plot attraction × (1 + 0.025 × access bonus)). Normalize across open houses. Among houses with fewer than eight parties, maximize (used + 3) × share fraction − covers. Clamp party size to remaining.
+**Selection** Blend 72% house rating and 28% room rating. Weight = max(0.01, blend² × (0.5 + sanitation / 200) × plot attraction × (1 + 0.025 × access bonus)). Normalize across open houses. Among houses with fewer than eight parties, maximize (used + 3) × share fraction − covers. Clamp party size to remaining.
 
 **Check** Demand 86 yields 75. With 73 spent, a five-person draw admits two. Restart during that window and get zero. With equal surroundings, ratings 4 and 3 split the weights 16 to 9.
 
@@ -156,9 +156,9 @@ At New York midnight settle yesterday, then bill personal upkeep once for the mo
 
 Resolve actual service, unattended service or a closed day for each property.
 
-**Crew** Live shifts charge $620 per hour plus covers, incidents, cleaning, repair and S28 closing time. Sales use departed covers, demand, task quality and furniture. Repay up to $250 of principal from positive funds. A shift touching two dates suppresses NPC service on both.
+**Crew** Charge $620 per hour plus covers, incidents, cleaning, repair and S28 closing time. Quality changes sales and waste. Above 44 covers per hour charge 55% of the standard check per excess cover. Count S13 recovery once. Repay up to $250 of principal from positive funds.
 
-**Away** Open, built houses without shifts split one NPC hour of district demand after live receipts. Cap at 90 guests per venue. Closed and unbuilt sites have no sales or staffing costs. All pay daily land, display and furniture upkeep.
+**Away** A shift touching two dates suppresses NPC service on both. Otherwise open, built houses split one NPC hour of remaining district demand at quality 80. Cap at 90 guests per venue. Closed and unbuilt sites pay only the daily land, display and furniture upkeep all sites owe.
 
 **Check** Miss two days. Close only the first. See one upkeep-only date and one NPC date. Reopen the save and verify the same two receipts and balance.
 

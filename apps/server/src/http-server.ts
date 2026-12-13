@@ -4,6 +4,7 @@ import { garage, supplier } from "./supplier.js";
 import { creatorPatch } from "./creator.js";
 import {buyStartingCar,requireStartingCar,startingCar} from "./starting-car.js";
 import {assertCanShop, assertStyleOwnership, changeStyle, styleShop} from "./style-shop.js";
+import { restaurantMenu, setMenu } from "./menu.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import type { ContentRegistry } from "./content.js";
@@ -328,6 +329,9 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const body=await readBody(req);
         return send(res,201,live.openShift(decodeURIComponent(match[1]!),account,1,body.hours??1));
       }
+      match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/menu$/);
+      if (method==="GET" && match) return send(res,200,restaurantMenu(db,decodeURIComponent(match[1]!)));
+      if (method==="POST" && match) return send(res,200,setMenu(db,decodeURIComponent(match[1]!),account.characterId,await readBody(req)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/schedule$/);
       if(method==="PUT" && match)return send(res,200,setSchedule(db,account,decodeURIComponent(match[1]!),await readBody(req)));
       match = url.pathname.match(/^\/v1\/shifts\/([^/]+)$/);
@@ -336,7 +340,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "GET" && match) {
         const shiftId=decodeURIComponent(match[1]!);
         live.heartbeat(account,shiftId);
-        return send(res,200,live.snapshot(shiftId));
+        return send(res,200,live.view(live.snapshot(shiftId),account.characterId));
       }
       match = url.pathname.match(/^\/v1\/shifts\/([^/]+)\/join$/);
       if (method === "POST" && match) return send(res, 200, live.join(account, decodeURIComponent(match[1]!), await readBody(req)));

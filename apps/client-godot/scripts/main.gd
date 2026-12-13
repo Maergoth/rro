@@ -21,6 +21,10 @@ var latest_snapshot: Dictionary = {}
 var current_floor: RestaurantFloor
 var current_task_panel: TaskPanel
 var activity_window
+var care_window
+var menu_window
+var guest_orders
+var wallet_label: Label
 var current_builder: BuilderPalette
 var treasury_label: Label
 var current_site
@@ -52,6 +56,8 @@ func _ready() -> void:
 	realtime.snapshot_received.connect(on_realtime_snapshot)
 	realtime.command_acknowledged.connect(on_command_ack)
 	realtime.realtime_error.connect(func(msg: String):
+		if is_instance_valid(care_window):care_window.close()
+		if is_instance_valid(guest_orders):guest_orders.failed()
 		if is_instance_valid(activity_window) and not activity_window.finished:activity_window.close()
 		show_status(msg)
 		log_debug("[WS] " + msg))
@@ -203,6 +209,9 @@ func clear_screen() -> void:
 	current_floor = null
 	current_task_panel = null
 	activity_window=null
+	care_window=null
+	menu_window=null
+	guest_orders=null
 	current_builder = null
 	current_site=null
 	current_inventory_panel = null
@@ -322,6 +331,16 @@ func navigate_back() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if is_instance_valid(title_screen) or is_instance_valid(car_picker):return
+	if is_instance_valid(menu_window):
+		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+			menu_window.close()
+			get_viewport().set_input_as_handled()
+		return
+	if is_instance_valid(care_window):
+		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+			care_window.close()
+			get_viewport().set_input_as_handled()
+		return
 	if is_instance_valid(activity_window):
 		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
 			activity_window.return_ticket()
@@ -403,6 +422,7 @@ func make_shell(section_title: String) -> VBoxContainer:
 	var logo := Label.new(); logo.text = "R&R  /  %s" % section_title.to_upper(); logo.add_theme_font_size_override("font_size", 23); logo.add_theme_color_override("font_color", Color("efbc54")); logo.size_flags_horizontal = Control.SIZE_EXPAND_FILL; top.add_child(logo)
 	var character: Dictionary = bootstrap.get("character", {})
 	var identity := Label.new(); identity.text = "%s  ·  LV %d  ·  $%.2f" % [character.get("name", "Operator"), int(character.get("level", 1)), float(character.get("cashCents", 0))/100.0]; identity.add_theme_color_override("font_color", Color("83cdb2")); top.add_child(identity)
+	wallet_label=identity
 	status_label = Label.new(); status_label.custom_minimum_size.y = 22; status_label.add_theme_color_override("font_color", Color("e78874")); root.add_child(status_label)
 	root.add_child(HSeparator.new())
 	return root
@@ -423,12 +443,29 @@ func join_shift(shift_id: String, kind: String, role_id: String) -> void:
 		guest_restriction = data.get("guestRestriction","")
 		timed_shift = data.get("timedService",false)
 		shift_uses=data.get("uses",{})
-		current_shift_id = shift_id; current_restaurant_id = str(data.get("restaurantId", "")); presence_kind = kind; current_role_id = str(data.get("roleId", role_id)); latest_snapshot = data.get("snapshot", {})
+		current_shift_id = shift_id; current_restaurant_id = str(data.get("restaurantId", "")); presence_kind = kind; current_role_id = "" if kind=="guest" else str(data.get("roleId",role_id)); latest_snapshot = data.get("snapshot", {})
 		realtime.connect_world(api.server_url, api.session_token); realtime.subscribe(shift_id); show_shift()
 	)
 
+func open_menu(house: String) -> void:
+	if is_instance_valid(menu_window) or is_instance_valid(activity_window) or is_instance_valid(care_window):return
+	var token:=screen_root
+	var shift:=current_shift_id
+	api.get_json("/v1/restaurants/"+house+"/menu",func(ok: bool, data: Dictionary, _code: int):
+		if not ok or shift!=current_shift_id or screen_root!=token or is_instance_valid(menu_window):return
+		if is_instance_valid(activity_window) or is_instance_valid(care_window) or is_instance_valid(title_screen):return
+		menu_window=load("res://scripts/menu_editor.gd").new()
+		add_child(menu_window)
+		menu_window.setup(self,house,data))
+
+func show_guest_care() -> void:
+	if current_role_id!="manager" or is_instance_valid(care_window) or is_instance_valid(activity_window):return
+	care_window=preload("res://scripts/guest_care.gd").new()
+	add_child(care_window)
+	care_window.setup(self)
+
 func begin_activity(ticket: Dictionary) -> void:
-	if is_instance_valid(activity_window) or current_shift_id.is_empty():return
+	if is_instance_valid(care_window) or is_instance_valid(activity_window) or current_shift_id.is_empty():return
 	activity_window=preload("res://scripts/activity_round.gd").new()
 	add_child(activity_window)
 	activity_window.setup(self,ticket)
@@ -439,7 +476,7 @@ func show_shift() -> void:
 	var title := str(latest_snapshot.get("restaurant", {}).get("name", "Live restaurant"))
 	var root := make_shell(title)
 	var strip := HBoxContainer.new(); strip.name="ServiceStrip"; root.add_child(strip)
-	var state := Label.new(); state.name="Clock"; state.text = "%s  ·  %s  ·  %s" % [presence_kind.to_upper(), current_role_id.to_upper(), shift_clock()]; state.size_flags_horizontal = Control.SIZE_EXPAND_FILL; state.add_theme_color_override("font_color", Color("80cdb1")); strip.add_child(state)
+	var state := Label.new(); state.name="Clock"; state.text = duty_clock(); state.size_flags_horizontal = Control.SIZE_EXPAND_FILL; state.add_theme_color_override("font_color", Color("80cdb1")); strip.add_child(state)
 	shift_label=state
 	if RestaurantFloor.IsoRoom.available():
 		var switch_view:=Button.new()
@@ -447,6 +484,11 @@ func show_shift() -> void:
 		switch_view.pressed.connect(func() -> void:
 			switch_view.text="Overhead floor" if current_floor.toggle_iso() else "3D floor")
 		strip.add_child(switch_view)
+	if presence_kind=="employee" and (current_role_id=="chef" or latest_snapshot.restaurant.ownerCharacterId==bootstrap.character.id):
+		var menu:=Button.new()
+		menu.text="Edit menu"
+		menu.pressed.connect(open_menu.bind(current_restaurant_id))
+		strip.add_child(menu)
 	if presence_kind=="employee":strip.add_child(crew_button(current_restaurant_id))
 	var leave := Button.new(); leave.text = "Clock out" if presence_kind=="employee" else "Leave"; leave.pressed.connect(request_leave_shift); strip.add_child(leave)
 	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(split)
@@ -457,6 +499,7 @@ func show_shift() -> void:
 		current_task_panel = TaskPanel.new()
 		current_task_panel.visual=true
 		current_task_panel.activity_started.connect(begin_activity)
+		current_task_panel.care_requested.connect(show_guest_care)
 		for ability in bootstrap.character.training.roles:current_task_panel.cover_costs[ability.id]=ability.cover
 		current_task_panel.uses=shift_uses
 		for node in bootstrap.character.web:
@@ -467,79 +510,14 @@ func show_shift() -> void:
 		panel.add_child(current_task_panel)
 		current_task_panel.set_state(latest_snapshot, str(bootstrap.character.id), current_role_id)
 	else:
-		panel.add_child(make_guest_panel())
+		guest_orders=preload("res://scripts/guest_orders.gd").new()
+		panel.add_child(guest_orders)
+		guest_orders.setup(self)
 
-func make_guest_panel() -> VBoxContainer:
-	var box := VBoxContainer.new(); var title := Label.new(); title.text = "GUEST INFLUENCE"; title.add_theme_font_size_override("font_size", 20); title.add_theme_color_override("font_color", Color("efbc54")); box.add_child(title)
-	var copy := Label.new()
-	copy.text = guest_restriction if guest_restriction else "Raise the difficulty of an untouched task or add a request to your table. The crew can earn a bonus for beating it."
-	copy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(copy)
-	if guest_restriction:return box
-	var challenge_option := OptionButton.new()
-	var challenges := [["allergy-declaration", "$5  ·  allergy protocol"], ["special-request", "$8  ·  off-menu preference"], ["split-check", "$12  ·  complex split"], ["impatient-pace", "$18  ·  accelerated pacing"], ["tasting-menu", "$25  ·  chef-guided tasting"]]
-	for option in challenges:
-		challenge_option.add_item(str(option[1]))
-		challenge_option.set_item_metadata(challenge_option.item_count - 1, str(option[0]))
-	box.add_child(challenge_option)
 
-	var target_option := OptionButton.new()
-	target_option.add_item("Create a new request for my party")
-	target_option.set_item_metadata(0, "")
-	var guest_party_id := ""
-	var character_id := str(bootstrap.get("character", {}).get("id", ""))
-	for party_value in latest_snapshot.get("parties", []):
-		var party: Dictionary = party_value
-		if str(party.get("guestCharacterId", "")) == character_id:
-			guest_party_id = str(party.get("id", ""))
-			break
-	for task_value in latest_snapshot.get("tasks", []):
-		var task: Dictionary = task_value
-		if str(task.get("partyId", "")) != guest_party_id or int(task.get("actionCount", 0)) > 0 or task.get("rivalry", null) != null: continue
-		target_option.add_item("Target: %s  ·  %s" % [str(task.get("label", "Service task")), str(task.get("ownerRoleId", "crew")).replace("-", " ").capitalize()])
-		target_option.set_item_metadata(target_option.item_count - 1, str(task.get("id", "")))
-	box.add_child(target_option)
 
-	var dimension_option := OptionButton.new()
-	var dimensions := [["timing-window", "Timing window"], ["precision", "Precision"], ["memory-order", "Memory & order"], ["coordination-handoff", "Coordination & handoff"], ["interruptions", "Interruptions"]]
-	for option in dimensions:
-		dimension_option.add_item(str(option[1]))
-		dimension_option.set_item_metadata(dimension_option.item_count - 1, str(option[0]))
-	box.add_child(dimension_option)
-
-	var intensity_option := OptionButton.new()
-	for option in [["light", "Light  ·  1× cost"], ["focused", "Focused  ·  1.6× cost"], ["expert", "Expert  ·  2.4× cost"]]:
-		intensity_option.add_item(str(option[1]))
-		intensity_option.set_item_metadata(intensity_option.item_count - 1, str(option[0]))
-	box.add_child(intensity_option)
-
-	var apply := Button.new()
-	var quote_challenge := func(_choice: int):
-		var dollars: int = [5,8,12,18,25][challenge_option.selected]
-		var rate: float = [1.0,1.6,2.4][intensity_option.selected]
-		apply.text = "Spend $%.2f on challenge"%(roundf(dollars*rate*2.0)/2.0)
-	challenge_option.item_selected.connect(quote_challenge)
-	intensity_option.item_selected.connect(quote_challenge)
-	quote_challenge.call(0)
-	apply.custom_minimum_size.y = 48
-	apply.pressed.connect(send_guest_challenge.bind(challenge_option, target_option, dimension_option, intensity_option))
-	box.add_child(apply)
-	var evidence := Label.new()
-	evidence.text = "Your party’s satisfaction and patience affect its review."
-	evidence.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	evidence.add_theme_color_override("font_color", Color("8fa1a1"))
-	box.add_child(evidence)
-	return box
-
-func send_guest_challenge(challenge_option: OptionButton, target_option: OptionButton, dimension_option: OptionButton, intensity_option: OptionButton) -> void:
-	var payload := {
-		"challenge": str(challenge_option.get_item_metadata(challenge_option.selected)),
-		"dimension": str(dimension_option.get_item_metadata(dimension_option.selected)),
-		"intensity": str(intensity_option.get_item_metadata(intensity_option.selected))
-	}
-	var target_task_id := str(target_option.get_item_metadata(target_option.selected))
-	if not target_task_id.is_empty(): payload["targetTaskId"] = target_task_id
-	realtime.send_command("guest.challenge", current_shift_id, payload)
+func duty_clock() -> String:
+	return ("Guest" if presence_kind=="guest" else "Employee   ·   "+current_role_id.capitalize())+"    ·    "+shift_clock()
 
 func shift_clock() -> String:
 	if latest_snapshot.get("shift",{}).get("state")=="closing":
@@ -556,7 +534,7 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	if str(snapshot.get("shift", {}).get("id", "")) != current_shift_id: return
 	latest_snapshot = snapshot
 	if is_instance_valid(shift_label):
-		shift_label.text="%s  ·  %s  ·  %s"%[presence_kind.capitalize(),current_role_id.capitalize(),shift_clock()]
+		shift_label.text=duty_clock()
 		if snapshot.shift.state=="closing":
 			var people: Array=[]
 			for p in snapshot.presences:
@@ -566,8 +544,17 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	if is_instance_valid(current_floor): current_floor.set_snapshot(snapshot)
 	if is_instance_valid(current_task_panel): current_task_panel.set_state(snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
 	if is_instance_valid(activity_window):activity_window.snapshot(snapshot.get("tasks",[]))
+	if is_instance_valid(care_window):care_window.refresh()
+	if is_instance_valid(guest_orders):guest_orders.refresh()
 
 func on_command_ack(command_id: String, result: Dictionary) -> void:
+	if is_instance_valid(care_window) and care_window.command==command_id:care_window.close()
+	if is_instance_valid(guest_orders):
+		if command_id==guest_orders.pending and result.has("costCents"):
+			var person: Dictionary=bootstrap.character
+			person.cashCents-=result.costCents
+			wallet_label.text="%s  ·  LV %d  ·  $%.2f"%[person.name,person.level,person.cashCents/100.]
+		guest_orders.acknowledge(command_id,result)
 	if is_instance_valid(activity_window):activity_window.acknowledge(command_id,result)
 	if result.has("uses") and is_instance_valid(current_task_panel):
 		current_task_panel.uses=result.uses

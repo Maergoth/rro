@@ -1,6 +1,6 @@
 # Rush & Revenue Online · Gameplay implementation guide
 
-**Document version 5.0** · [The regional campaign](design/CAMPAIGN.md) · [Rules S01–S34](design/SERVICE.md) · [47 acceptance cases for 89 activities](design/DRILLS.md) · [Printable, linked edition](../output/pdf/RRO-Game-Design.pdf) · [Run the builds](OPERATIONS.md)
+**Document version 5.1** · [The regional campaign](design/CAMPAIGN.md) · [Rules S01–S34](design/SERVICE.md) · [47 acceptance cases for 89 activities](design/DRILLS.md) · [Printable, linked edition](../output/pdf/RRO-Game-Design.pdf) · [Run the builds](OPERATIONS.md) · [Repeat orders and perception](ACTIVITIES.md#notice-a-table-and-take-a-repeat-order)
 
 **Rush & Revenue is a team war game disguised as a restaurant simulator.** The restaurant is your camp. The district is contested ground. The crew fights over addresses, skilled labor and a finite crowd of customers. A competitor can hurt your prospects simply by serving that crowd better. A player who takes a guest seat at a rival can also force a specific decision under pressure.
 
@@ -69,6 +69,14 @@ From **Skills**, select a role and choose **Practice**. Pick one station to try 
 
 **Live control rule.** A shift opens with an empty selection. A queue update must never choose, claim or launch a ticket. Selecting an offer previews it. Only **Start activity** or **Start cover** takes new work into play. **Resume** reopens a held claim. Career has no Space shortcut. Use three separately scored steps of the same game. Show the table and next station on a party handoff. Return to the floor with no selected ticket on completion or release. See [the handoff test and game list](CAREER.md#play-or-return-a-ticket).
 
+### Balance principle for Career
+
+An equal loss hurts three times as much as a gain helps. The house rating moves 15% of the gap to a lower review or 5% toward a higher one. A visitor can choose how hard a request will be and how much to spend. The game alone calculates the review. Use [the recovery analysis](design/SERVICE_RECOVERY.md) to reproduce the timing and loss thresholds and [the ledger rules](CAREER.md#choose-which-order-to-save) to check financial impact.
+
+The owner and on-duty Chef decide what new tables can order. Test a house-only menu against a tasting menu with doubles. In the first case, one ordinary plate can feed the pass. In the second, a double sends two parallel tasks to Cook. Inspect only after both finish. Each completed tasting plate costs $20. Each clean, on-time plate with quality 70 or more earns $25 if the table leaves normally. A double earns $10 net if both pass, loses $15 if one fails and loses $40 if both fail. These amounts cover the two add-ons before the regular check and operating expenses.
+
+A Manager can act once before departure. Show the current loss, the predicted change and the restaurant debit together. Refuse a second offer. Even the strongest remedy cannot get back more than half the lost evidence in the affected dimension. It cannot restore the missed sale. Keep positive and negative cases in [guest experience](../tests/guest-experience.test.mjs), [recovery](../tests/service-recovery.test.mjs), [menu](../tests/menu.test.mjs) and [settlement tests](../tests/settlement.test.mjs).
+
 ### Which routines become gameplay?
 
 Use the [restaurant flow study](design/RESTAURANT_FLOW.md) for operating sources and handoff tests. For a new ticket, identify two reasonable choices, the teammate affected and the existing result that changes. If everyone would always choose the same answer, automate it. These are proposed experiments in playtest order.
@@ -135,4 +143,4 @@ node tools/three/career.mjs --test --render
 
 Check the title, guided creator, thumbnail selection, reactions, locks, undo and review. Continue through role, preset, stats, skills, first car, equipment and crew. Resume after every committed step and check the personal balance. Then exercise building selection, roster updates on hiring and quitting, property purchase, calendar and ready check. Compare a practice result with a live ticket. Verify that only the latter pays and that a returned ticket retains the first score. The server checks simulate a year away and connect five players using HTTP and WebSockets. Record the failing command, IDs, expected state and actual result for a regression.
 
-Edit [CAMPAIGN.md](design/CAMPAIGN.md), [SERVICE.md](design/SERVICE.md) and [DRILLS.md](design/DRILLS.md) before regenerating the PDF with `python tools/design/book.py` (ReportLab and the Calibri and Georgia TrueType families, located using `RRO_BOOK_FONTS` or the Windows font directory). Use stable activity IDs. For a proposed activity specify the player's input, time or resource limit, state transition, failure outcome and a reproducible check. Keep tuning constants in one authoritative rule and test both sides of each threshold.
+Edit [CAMPAIGN.md](design/CAMPAIGN.md), [SERVICE.md](design/SERVICE.md) and [DRILLS.md](design/DRILLS.md) and run `npm run build:server` before regenerating the PDF with `python tools/design/book.py` (ReportLab and the Calibri and Georgia TrueType families, located using `RRO_BOOK_FONTS` or the Windows font directory). Use stable activity IDs. For a proposed activity specify the player's input, time or resource limit, state transition, failure outcome and a reproducible check. Keep tuning constants in one authoritative rule and test both sides of each threshold.

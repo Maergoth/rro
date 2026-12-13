@@ -150,9 +150,9 @@ export const RIVALRY_DIMENSIONS: Readonly<Record<RivalryDimensionId, RivalryDime
   "timing-window": {
     id: "timing-window",
     label: "Timing window",
-    telegraph: "The service window is shorter and lateness matters sooner.",
-    counterplay: "Claim early, use the controlled action, and finish each phase before the shortened due time.",
-    scorePressurePerRank: 2,
+    telegraph: "The ticket is due sooner. Each step is timed.",
+    counterplay: "Claim early and finish each step before time runs out.",
+    scorePressurePerRank: 0,
     dueWindowReductionMsPerRank: 8_000,
     priorityBoostPerRank: 2,
     handoffPenaltyPerRank: 0,
@@ -161,9 +161,9 @@ export const RIVALRY_DIMENSIONS: Readonly<Record<RivalryDimensionId, RivalryDime
   precision: {
     id: "precision",
     label: "Precision",
-    telegraph: "Mistakes carry extra score pressure and exact execution is rewarded.",
-    counterplay: "Use the controlled action in every phase and verify the result before advancing.",
-    scorePressurePerRank: 5,
+    telegraph: "Every step is timed. Pour and grill targets are narrower.",
+    counterplay: "Release close to the target and check the clock before each move.",
+    scorePressurePerRank: 0,
     dueWindowReductionMsPerRank: 0,
     priorityBoostPerRank: 1,
     handoffPenaltyPerRank: 0,
@@ -172,9 +172,9 @@ export const RIVALRY_DIMENSIONS: Readonly<Record<RivalryDimensionId, RivalryDime
   "memory-order": {
     id: "memory-order",
     label: "Memory and order",
-    telegraph: "The request carries extra ordered details that must remain intact.",
-    counterplay: "Follow the displayed phase order and use the controlled action without skipping a verification step.",
-    scorePressurePerRank: 4,
+    telegraph: "Each step has a time limit.",
+    counterplay: "Read the order first and follow each cue before the timer runs out.",
+    scorePressurePerRank: 0,
     dueWindowReductionMsPerRank: 0,
     priorityBoostPerRank: 1,
     handoffPenaltyPerRank: 0,
@@ -183,20 +183,20 @@ export const RIVALRY_DIMENSIONS: Readonly<Record<RivalryDimensionId, RivalryDime
   "coordination-handoff": {
     id: "coordination-handoff",
     label: "Coordination and handoff",
-    telegraph: "Off-role handoffs are less forgiving for this request.",
-    counterplay: "Keep the task with its owning role and use controlled actions through the handoff.",
-    scorePressurePerRank: 1,
+    telegraph: "This timed ticket moves higher in the queue.",
+    counterplay: "Choose someone ready to play all three steps before claiming.",
+    scorePressurePerRank: 0,
     dueWindowReductionMsPerRank: 0,
     priorityBoostPerRank: 2,
-    handoffPenaltyPerRank: 5,
+    handoffPenaltyPerRank: 0,
     addedComplexityPerRank: 0,
   },
   interruptions: {
     id: "interruptions",
     label: "Interruptions",
-    telegraph: "The request moves up the queue and adds visible interruption pressure.",
-    counterplay: "Assign an owner promptly and keep choosing controlled actions instead of rushing the interruption.",
-    scorePressurePerRank: 3,
+    telegraph: "This timed request jumps ahead of routine work.",
+    counterplay: "Check the queue and claim when ready to play.",
+    scorePressurePerRank: 0,
     dueWindowReductionMsPerRank: 0,
     priorityBoostPerRank: 5,
     handoffPenaltyPerRank: 0,
@@ -205,15 +205,15 @@ export const RIVALRY_DIMENSIONS: Readonly<Record<RivalryDimensionId, RivalryDime
 });
 
 export const RIVALRY_INTENSITIES: Readonly<Record<RivalryIntensityId, RivalryIntensityDefinition>> = Object.freeze({
-  light: { id: "light", rank: 1, label: "Light", costMultiplier: 1, overcomeScore: 72, bonusCashCents: 150, bonusXp: 10, reviewBonus: 1 },
-  focused: { id: "focused", rank: 2, label: "Focused", costMultiplier: 1.6, overcomeScore: 76, bonusCashCents: 325, bonusXp: 22, reviewBonus: 1 },
-  expert: { id: "expert", rank: 3, label: "Expert", costMultiplier: 2.4, overcomeScore: 80, bonusCashCents: 550, bonusXp: 36, reviewBonus: 2 },
+  light: { id: "light", rank: 1, label: "Light", costMultiplier: 1, overcomeScore: 72, bonusCashCents: 150, bonusXp: 10, reviewBonus: 0 },
+  focused: { id: "focused", rank: 2, label: "Focused", costMultiplier: 1.6, overcomeScore: 76, bonusCashCents: 325, bonusXp: 22, reviewBonus: 0 },
+  expert: { id: "expert", rank: 3, label: "Expert", costMultiplier: 2.4, overcomeScore: 80, bonusCashCents: 550, bonusXp: 36, reviewBonus: 0 },
 });
 
 export const RIVALRY_CHALLENGES: Readonly<Record<RivalryChallengeId, RivalryChallengeDefinition>> = Object.freeze({
-  "special-request": { id: "special-request", label: "Off-menu preference", baseCostCents: 800, activityId: "server-menu-interview", priority: 92, defaultDimension: "memory-order", allowedDimensions: ALL_DIMENSIONS },
+  "special-request": { id: "special-request", label: "Chef’s special", baseCostCents: 800, activityId: "server-menu-interview", priority: 92, defaultDimension: "memory-order", allowedDimensions: ALL_DIMENSIONS },
   "allergy-declaration": { id: "allergy-declaration", label: "Allergy protocol", baseCostCents: 500, activityId: "server-allergy-confirmation", priority: 100, defaultDimension: "precision", allowedDimensions: ALL_DIMENSIONS },
-  "split-check": { id: "split-check", label: "Complex split check", baseCostCents: 1200, activityId: "server-split-payment", priority: 86, defaultDimension: "memory-order", allowedDimensions: ALL_DIMENSIONS },
+  "split-check": { id: "split-check", label: "Complex split check", baseCostCents: 1200, activityId: "server-split-payment", priority: 86, defaultDimension: "timing-window", allowedDimensions: ALL_DIMENSIONS },
   "impatient-pace": { id: "impatient-pace", label: "Accelerated pacing request", baseCostCents: 1800, activityId: "manager-guest-recovery", priority: 96, defaultDimension: "timing-window", allowedDimensions: ALL_DIMENSIONS },
   "tasting-menu": { id: "tasting-menu", label: "Chef-guided tasting request", baseCostCents: 2500, activityId: "chef-taste-calibration", priority: 88, defaultDimension: "precision", allowedDimensions: ALL_DIMENSIONS },
 });
@@ -318,13 +318,15 @@ export function assessRivalryTarget(input: {
   if (!input.requestedTaskId) return failure("invalid-target", "Choose a live service task to challenge.");
   if (input.taskShiftId !== input.activeShiftId) return failure("invalid-target", "The target task is not part of this live shift.");
   if (input.taskPartyId !== input.sourcePartyId) return failure("invalid-target", "Guests may only complicate service attached to their own visible party request.");
-  if (input.taskState !== "open" && input.taskState !== "claimed") return failure("invalid-target", "Choose an open service task.");
+  if (input.taskState === "claimed") return failure("challenge-in-progress", "Staff have already claimed this ticket.");
+  if (input.taskState !== "open") return failure("invalid-target", "Choose an open service task.");
   if (input.actionCount !== 0) return failure("challenge-in-progress", "A challenge cannot change after staff begin its minigame.");
   if (input.alreadyModified) return failure("challenge-stacked", "That task already has a rival modifier; modifiers never stack.");
   return { ok: true };
 }
 
 export function assessRivalryCaps(input: {
+  quantity?: 1 | 2;
   now: number;
   lastChallengeAt: number | null;
   visitCount: number;
@@ -335,31 +337,27 @@ export function assessRivalryCaps(input: {
     const retryAt = input.lastChallengeAt + RIVALRY_LIMITS.cooldownMs;
     return failure("cooldown", `Rival challenges have a ${Math.round(RIVALRY_LIMITS.cooldownMs / 1000)} second cooldown.`, retryAt);
   }
-  if (input.visitCount >= RIVALRY_LIMITS.perVisit) return failure("visit-cap", `Each guest may issue at most ${RIVALRY_LIMITS.perVisit} challenges per visit.`);
-  if (input.partyCount >= RIVALRY_LIMITS.perParty) return failure("party-cap", `A guest party may issue at most ${RIVALRY_LIMITS.perParty} challenges in a shift.`);
-  if (input.shiftCount >= RIVALRY_LIMITS.perShift) return failure("shift-cap", `This shift has reached its cap of ${RIVALRY_LIMITS.perShift} rival challenges.`);
+  const count = input.quantity ?? 1;
+  if (input.visitCount + count > RIVALRY_LIMITS.perVisit) return failure("visit-cap", `Each guest may issue at most ${RIVALRY_LIMITS.perVisit} challenges per visit.`);
+  if (input.partyCount + count > RIVALRY_LIMITS.perParty) return failure("party-cap", `A guest party may issue at most ${RIVALRY_LIMITS.perParty} challenges in a shift.`);
+  if (input.shiftCount + count > RIVALRY_LIMITS.perShift) return failure("shift-cap", `Only ${RIVALRY_LIMITS.perShift} rival challenges fit in a shift.`);
   return { ok: true };
 }
 
-export function calculateRivalryActionEffect(metadata: RivalryMetadata, input: { controlled: boolean; offRole: boolean }): {
+export function calculateRivalryActionEffect(metadata: RivalryMetadata, _input: { controlled: boolean; offRole: boolean }): {
   pressure: number;
   mitigation: number;
   scorePenalty: number;
   mitigated: boolean;
   strategy: string;
 } {
-  const dimension = RIVALRY_DIMENSIONS[metadata.dimension];
-  const rank = RIVALRY_INTENSITIES[metadata.intensity].rank;
-  const basePressure = dimension.scorePressurePerRank * rank;
-  const handoffPressure = input.offRole ? dimension.handoffPenaltyPerRank * rank : 0;
-  const pressure = basePressure + handoffPressure;
-  const mitigation = input.controlled ? Math.ceil(pressure * 0.75) : 0;
+  // Difficulty is applied to the actual game. Retain legacy score fields for older clients.
   return {
-    pressure,
-    mitigation,
-    scorePenalty: Math.max(0, pressure - mitigation),
-    mitigated: input.controlled,
-    strategy: dimension.counterplay,
+    pressure: 0,
+    mitigation: 0,
+    scorePenalty: 0,
+    mitigated: false,
+    strategy: RIVALRY_DIMENSIONS[metadata.dimension].counterplay,
   };
 }
 

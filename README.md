@@ -40,11 +40,30 @@ Select **Play** to create a character or resume your career. **Options** saves d
 
 [Dish station](artwork/review/career-practice.png) · [Wash dishes](artwork/review/activity-scrub.png) · [Mop a spill](artwork/review/activity-spill.png) · [Repair the washer](artwork/review/activity-maintenance.png) · [Ticket preview](artwork/review/career-preview.png) · [Last call](artwork/review/career-closing.png) · [Ready to leave](artwork/review/career-washed.png)
 
+### Set the menu and defend a review
+
+Select **Edit menu** in Group up as the owner, or on the live floor as the owner or Chef. Offer any combination of the house plate, Chef’s special and tasting menu. Turning on doubles gives new NPC parties a one-in-five chance of ordering two plates. Two cooks can split the work. Both plates must be ready for inspection. Already seated parties keep their orders.
+
+![Owner menu and double orders](artwork/review/career-menu.png)
+
+**Order more.** A [seated visitor](artwork/review/career-reorder.png) can buy another round after the greeting. The [two-minute clock](artwork/review/career-reorder-wait.png) starts when the guest calls. The first worker to take the order stops it. A second order can follow delivery until the check. High-touch NPCs ask for an extra plate too.
+
+**Read the room.** Learn **Listen First** to spot a table earlier. Each worker sees their own cues, and [anyone who notices can cover](artwork/review/career-sense.png). At the grill, compare the [browning food](artwork/review/sear-novice.png) with the plated sample. **Station Setup** and **Doneness Read** give [cues near doneness](artwork/review/sear-ready.png). **Rail Order** warns the Chef about approaching deadlines. See [how perception works](docs/ACTIVITIES.md#notice-a-table-and-take-a-repeat-order).
+
+A $25 tasting plate commits $20 in supplies. Serve it on time, average at least 70 and avoid a single missed step to earn its sale when the party leaves. Two successful plates add $10 after supplies. One lost sale on a double leaves a $15 loss. The [balance guide](docs/design/SERVICE_RECOVERY.md) separates research, tuning choices and test cases.
+
+- **Guest.** [Choose a request and intensity](artwork/review/career-guest.png). A visitor can pay for a [shorter timer](artwork/review/career-deadline.png). The game computes the review from performance at that table. Spending never buys a rating or a score deduction. When doubles are allowed, [order two specials or tastings](artwork/review/career-pair.png) to commit both challenge slots at once. Each ticket has its own score.
+- **Crew.** Watch for demanding customers and expensive requests. Each full second overdue on a table costs two points before skill assistance. The house rating moves three times as far toward an equally distant lower review as it does toward a higher one.
+- **Manager.** Use [Guest care](artwork/review/career-recovery.png) before the party leaves. Compare an apology, a $12 dish or a $30 partial comp. Preview the effect before confirming. One recovery can restore at most half of one outstanding complaint. Wasted supplies stay on the bill.
+
 ### Implementation handoff
+
+- [Repeat orders](apps/server/src/reorders.ts) handle the seated menu and first response. [Perception](apps/server/src/perception.ts) gives each worker a separate view. Preserve the filter on join, subscription, broadcasts and snapshot requests. Run `node --test tests/reorders.test.mjs` after compiling the server. Test a handoff with a trained and an untrained character.
+- For the local Windows ZIP, import `apps/client-godot` with Godot 4.4.1 after staging the art. Set `GODOT` to the Windows executable and run `python tools/three/pack-alpha.py` after the server build and PDF export. The packer checks the source and compiled hashes for every texture and font. Extract the result to a new writable folder and launch `Play.cmd` there. Keep saves, editor settings and local credentials out of the archive.
 
 - [Career](docs/CAREER.md) documents the player flow, item ownership and calendar. [Activity directory](docs/ACTIVITIES.md) links the 89 ticket identifiers to their 17 games. Follow [visual-tasks.ts](apps/server/src/visual-tasks.ts) for server targets and judgments, [activity_round.gd](apps/client-godot/scripts/activity_round.gd) for station controls and [cleanup.ts](apps/server/src/cleanup.ts) for costs and kitchen pressure.
 - Run `npm run verify` and `npm run smoke:server`. Stage the runtime with `node tools/three/stage.mjs`, import `apps/client-godot` in Godot 4.4.1, then point `GODOT` at that executable. Use `node tools/three/career.mjs --test --render` for a disposable full playthrough. Use `node tools/three/closing-fixture.mjs --render` for a server covering the last dishes. Check that costs still rise with an empty sink until Clock out. Both write captures to `run/models`.
-- Build the server before running `python tools/design/book.py` with ReportLab and the Windows fonts. The design book reads the same gear modifiers as live play. Pages 59–61 separate current behavior from the next experiments. For the next pass, carry one pictured order across stations and test simultaneous claims before introducing another mechanic.
+- Build the server before running `python tools/design/book.py` with ReportLab and the Windows fonts. The design book reads the same gear modifiers as live play. Pages 59–66 separate current behavior from the next experiments. For the next pass, carry one pictured order across stations and test simultaneous claims before introducing another mechanic. Run the `order-fixture.mjs`, `recovery-fixture.mjs`, `sense-fixture.mjs` and `guest-fixture.mjs` scripts under `tools/three` with Node and the `--render` switch for isolated end-to-end checks.
 
 ## Open and build a restaurant
 
@@ -196,7 +215,7 @@ The server, Windows controls, content packs, comprehensive design document and 2
 | Roles | Seven duties, independent practice, 28 primaries, 196 passive skills and 14 limited-use abilities |
 | Work | 89 activities across 17 playable games, three steps per ticket, elective cover and role assistance |
 | Consequences | Late pressure, partial failure, spills, sanitation loss/recovery, party patience/satisfaction, evidence-based reviews, wages and XP |
-| Guest competition | Five paid, legitimate requests; manual task target, timing/precision/memory/handoff/interruption dimension, three intensities, caps, telegraphing, and staff counterplay |
+| Guest competition | Five paid requests with three intensity budgets, real input deadlines, automatic scoring, limited recovery and personal defense payouts |
 | Building | Generated plots, funded clearing, an editable shell bounded by the parcel, connected additions, free placement, floor painting, room tags, snapped walls/doors/arches, drag/move, four-way art rotation, collision, resale, wear and repair |
 | Furniture economy | 229 persistent items with price, upkeep, repair cost, comfort, appearance, cleanability, reliability, role/service effects, duplicate tapering, wear and breakage |
 | Role inventory | 45 persistent purchasable tools/consumables, seven role catalogs, four-slot loadouts, shop/inventory screen, stable icon IDs and procedural icon fallback |

@@ -2,9 +2,34 @@
 
 ## Play a table
 
-Follow the table number through arrival, greeting, drinks, menu, order, cooking, inspection, delivery, check-in, dessert, payment and reset. The final reset posts the review. Only tickets on that chain carry `handoff` in the snapshot and final acknowledgment. For example, a server finishing an order sees **Cook next**. A chef finishing inspection sees **Server next**. A supplemental guest request, cleanup ticket or practice round has no handoff.
+Follow the table number through arrival, greeting, drinks, menu, order, cooking, inspection, delivery, check-in, dessert, payment and reset. Both the main and repeat order chains carry `handoff` in the snapshot and final acknowledgment. A server finishing an order sees **Cook next**. A chef finishing inspection sees **Server next**. A standalone PvP challenge, cleanup ticket or practice round has no handoff.
+
+Use `party.order.mains` for the menu offered on arrival, `main` for the selected meal and `quantity` for how many plates to cook. A double order creates two heat-control tickets. The first completed plate shows **Other plate pending** until the second is ready. Both cooks feed one inspection. Reset posts the review only after all extra requests finish. If one is outstanding, the reset shows **Guest request pending** and the party stays in `servicePhase = "last-request"`. Finishing the last request then releases the table and posts exactly one review.
 
 Select a ticket to preview its game. Press **Start activity** for your station, **Start cover** to help another station or **Resume** for a ticket you already hold. Finish all three steps or use **Return ticket** or Esc to hand off the remaining work. Your score uses your training for the task’s role and includes a coverage penalty when your assigned role differs. A server can stay at dish to clear a rush, but a trained dishwasher can usually clear a larger batch.
+
+## Notice a table and take a repeat order
+
+A visitor can call for another dish from the end of the greeting until payment starts. High-touch NPCs ask once for another of their main after the first delivery. **Order more** and **Challenge** have separate rules.
+
+| Decision | Game rule |
+| --- | --- |
+| Order a round | Send `guest.reorder` with `{main: "special", quantity: 2}`. Check the **seated** menu. A House plate or special costs $8 extra, a tasting costs $25. Debit the entire amount once. Wait until delivery before asking again. No challenge allowance is consumed. |
+| Notice the table | A fixed roll from 1 to 100 belongs to this worker and this call. Reveal it when full seconds waiting + 20 per **Listen First** rank reaches that roll. Polling and changing seats cannot reroll. Even an untrained worker can spot the call by second 100. |
+| Read the cue | After the check succeeds, show **Glancing around** until second 40, **Looking for service** until 80, **Waving** until 120, then **Still waiting**. The worker who finished the greeting gets priority in their queue. A human Server's NPC partner waits 105 seconds before covering an unanswered call. |
+| Answer | Any worker who spots it may select **Start activity** or **Start cover**. Preview has no effect. The first claim records arrival and starts 75 seconds for intake. Returning the ticket preserves both times. Each full second of response beyond 120 costs two service points at intake completion, capped at 18. Use the larger loss from response, late completion, quality or misses. |
+| Serve | The intake makes one Cook ticket per plate. Both must finish before the extra Chef inspection, then a Server delivers. Main and repeat plates never share an inspection. Hold payment in `awaiting-delivery` if necessary. Score and charge supplies for each Cook ticket. Each Cook and Chef task also adds a dirty dish. |
+| Compete | `guest.challenge` can carry `quantity: 2` only for new specials or tastings on a menu with doubles enabled. Round the unit price first. Commit both receipts or neither. Two tickets consume both visit slots. Neither ticket can target a regular reorder. |
+
+Only the guest receives their live `order.reorder` status and response deadline. Filter join, HTTP and WebSocket data through `LiveService.view`. Reject a guessed call ID before the observer's check succeeds. Check again on claim. Once answered, the ticket is visible for handoff.
+
+## Read kitchen timing
+
+The due time of a Cook or Chef ticket stays on the server. Add **Station Setup** and **Doneness Read** ranks up to three for the Cook. Use **Rail Order** for the Chef. At zero ranks the queue shows no timing clue. Otherwise each ticket gives up to 6 seconds of warning per rank, less a fixed offset of 0–4.95 seconds per worker. Show **Coming up**, then **Due now** in the last four seconds, then **Behind**. A paid challenge may still have a separate input deadline.
+
+[At the grill](../artwork/review/activity-sear.png), judge the browning cut against the plated example. There is no visible target time. Doneness cue odds by rank are 0%, 45%, 75% and 100%. A success at rank one marks the correct window. Ranks two and three add 150 and 300 ms of [warning before it](../artwork/review/sear-early.png). Returning a ticket changes the helping worker's rank and preserves the target. Practice uses the same cues.
+
+Test with `node --test tests/reorders.test.mjs tests/rivalry-v1.test.mjs` after building the server. `node tools/three/guest-fixture.mjs --render` exercises both tabs in Godot.
 
 ## Client and server contract
 
@@ -16,12 +41,12 @@ Join via `POST /v1/shifts/{id}/join`, then authenticate and subscribe on `/v1/re
 {"type":"command","command":{"id":"job-43","type":"task.release","shiftId":"shift_id","payload":{"taskId":"task_id"}}}
 ```
 
-1. Preview `task.challengeKind`, `ownerRoleId`, `primary`, `phaseIndex`, `phaseCount`, `context.cleanup` and optional `handoff`. Preview never starts a timer or claims work.
+1. Preview `task.challengeKind`, `ownerRoleId`, `primary`, `phaseIndex`, `phaseCount`, `context.cleanup` and optional `handoff`. The table deadline `dueAt` already runs in the queue. Preview never starts a step timer or claims work.
 2. A visual claim returns `{taskId, claimed, offRole, rolePenalty, phaseIndex, challenge}`. The claimed task also exposes the challenge in snapshots. A character can run one visual ticket per shift at once. Claiming the same phase again keeps the original clock and target. If a perk reserved the ticket, the owner must still claim it visually before playing. A perk such as Drink Forgiveness can instead defer the step until food arrives.
-3. Read `challenge` as `{kind, seed, variant, target, sequence, tolerance, assist}`. Seed ranges from 0 to 999999 and variant from 0 to 2. The ticket ID and step determine the target. A new worker changes the assistance. All three steps use the same game. The server chooses new values after each accepted step.
+3. Read `challenge` as `{kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist}`. Seed ranges from 0 to 999999 and variant from 0 to 2. The ticket ID and step determine the target. A new worker changes the assistance. All three steps use the same game. The server chooses new values after each accepted step.
 4. Send the current zero-based `phase` and an array of whole numbers. The optional `action` must be one of the current phase’s actions. Omitting it chooses the first, controlled action. Choosing the second takes a risk. Neither changes the required inputs. The server checks ownership, elapsed time and the submitted inputs.
-5. Replies include `success`, `score`, `outcome`, `softened`, `challengeModifier`, `pressure`, `completed`, `nextPhaseIndex` and score components. An accepted miss advances the phase. A stale phase, another worker’s claim, an impossible hold or malformed input does not. Read the next challenge from the current snapshot. A completed ticket disappears and the final reply includes `growth`.
-6. Release or clock out to let someone else resume. A release retains earned step scores, phase, due time and visual mode. The next claimant starts a fresh clock for the remaining step. NPCs can complete unclaimed work during service. Legacy controls remain available only for tickets that have never been claimed visually.
+5. Replies include `success`, `score`, `outcome`, `softened`, `challengeModifier`, `pressure`, `completed`, `nextPhaseIndex` and score components. An accepted miss advances the phase. A stale phase, another worker’s claim, an impossible hold or malformed input does not. Read the next challenge from the current snapshot. A completed ticket disappears and the final reply includes `growth`. Table results also include `guestResult` with `dimension`, `delta`, `cents` and `served`.
+6. Release or clock out to let someone else resume. A release retains earned step scores, phase, due time and visual mode. The next claimant starts a fresh clock for the remaining step. NPCs can complete unclaimed work during service. A paid order or rivalry challenge requires a visual claim in career play. Legacy controls remain available only for ordinary tickets that have never been claimed visually.
 
 ### Input and scoring
 
@@ -34,11 +59,25 @@ Join via `POST /v1/shifts/{id}/join`, then authenticate and subscribe on `/v1/re
 
 An accurate, on-time step earns +8. For an ordered miss, count incorrect positions, including repeated taps. The loss is `24 + round(30 × wrong / length)`. Targets contain distinct indices. `target` on sequence games is the first tap.
 
-Use the activity role’s mastery M, from 0 to 16, and active rival intensity R, from 0 to 3. Hold tolerance in ms is `230 + round(7.5 × M) − 20 × R`. A scrub or spill allows `5600 + 150 × M − 200 × R` ms from the visual claim or last accepted step. Other games use `tolerance = max(0, M − 2 × R)` as a reduction in the miss penalty. Each role with any skill points invested grants a 1% chance of halving a miss penalty, rounded up. The server rolls that chance once per miss.
+Use the activity role’s mastery M, from 0 to 16, and active rivalry rank R, from 0 to 3. The base order price in `task.context.orderCents` sets tier T. Below 800 cents is tier 0, 800–1799 is tier 1 and 1800 or more is tier 2.
 
-The controlled base is 88 and the risky base is 43. Add the challenge modifier, attribute and gear bonus, furniture, accessory bonus and proficiency. Subtract lateness, coverage, kitchen pressure and rivalry penalties. Clamp to 5–100. Lateness costs 3 for each full five seconds past due, capped at 28. Proficiency includes the role’s mastery adjustment, trained bonuses for the chosen action, and any resistance to lateness and misses. The rounded mean of three scores determines batch size. Risky nonfinal steps on route, precision or process jobs scoring 55 or less can cause a spill. Cleanup actions cannot create another spill.
+- Hold tolerance in ms is `230 + round(7.5 × M) − 15 × T`. Subtract another `20 × R` on Precision challenges only. A scrub or spill allows `5600 + 150 × M` ms from the visual claim or last accepted step. Other games subtract M from the miss penalty.
+- A rival challenge or a tier 1–2 order has a separate step limit of `max(3500, 11000 − 2000 × R − 750 × T + 100 × M)` ms. When `challenge.timeLimitMs` is positive, subtract `task.elapsedMs` to initialize the countdown on every snapshot. The server times each step from claim or the prior accepted input. Late input counts as a miss with a base loss of 40, even if accurate. A zero step limit leaves the ordinary ticket deadline in force.
+- Each role with any skill points invested grants a 1% chance of halving a miss penalty, rounded up. The server rolls that chance once per miss. Softening reduces the score loss. It leaves the missed step in the guest’s history.
+
+The controlled base is 88 and the risky base is 43. Add the challenge modifier, attribute and gear bonus, furniture, accessory bonus and proficiency. Subtract lateness, coverage and kitchen pressure. Clamp to 5–100. Every full second past the table deadline costs 2 points, capped at 30. House tasks lose 3 per full five seconds, capped at 28. Proficiency includes the role’s mastery adjustment, trained bonuses for the chosen action, and any resistance to lateness and misses. The rounded mean of three scores determines batch size. Risky nonfinal steps on route, precision or process jobs scoring 55 or less can cause a spill. Cleanup actions cannot create another spill.
 
 A human completing a table ticket gets 20 XP in its primary skill. A house ticket, including cleanup, grants 10 XP. Every 100 XP grants one skill point in that primary. Spend it on linked specializations. Practice via `POST /v1/character/practice` uses the same challenge generator and judge with no live ticket, payout or XP. Send `{roleId}` to list games, then `{roleId, kind}` for an example. Submit `{roleId, kind, example, started, inputs}` to check it.
+
+## Paid orders and guest recovery
+
+For the restaurant’s decision, see [Choose which order to save](CAREER.md#choose-which-order-to-save). The guest uses `guest.challenge` with `{challenge, intensity, dimension}` and an optional `targetTaskId` for their own untouched ticket. A standalone request creates a supplementary ticket. Payment creates work without changing satisfaction or review evidence. Keep the guest’s actual spend in `rivalry.costCents` separate from the base price in `context.orderCents`.
+
+For example, an Expert tasting request costs the visitor $60. Its $25 base price gives tier 2. With 5 mastery the defending chef has 4 seconds per inspection. The sale requires no misses, an average of at least 70, and less than one full second of lateness. A completed dish uses $20 of supplies even if service fails. A successful dish earns $25 when the visit finishes, giving the restaurant $5 before shared costs. Abandoned visits earn no sale. A separate defense bonus requires controlled actions and an average of 72, 76 or 80 at Light, Focused or Expert respectively.
+
+At each table ticket completion, compare the score loss `max(0, 2 × ceil((70 − mean score) / 5))`, missed-step loss `3 × misses`, and lateness loss `2 × full seconds overdue`. Use only the largest. Multiply by 1, 1.5 or 2 for tiers 0, 1 or 2, round up and cap at 18. With no loss, an average of 80 earns one point of praise and 95 earns two, up to four per dimension per party. The server records these results in review evidence.
+
+Use `party.recovery.eligible` to show a recoverable complaint to the on-duty manager. Read `options[].offset`, `costCents` and `affordable` before confirmation. A confirmed `manager.recover` takes `{partyId, choice}`, where `choice` is `apology`, `dish` or `comp`. Only the first accepted command can spend restaurant funds or change the table. Details and examples are in [Service recovery](design/SERVICE_RECOVERY.md).
 
 ## Activity directory
 
@@ -117,7 +156,9 @@ Build the server and run the focused tests from the repository root.
 
 ```sh
 node node_modules/typescript/bin/tsc -p apps/server/tsconfig.json
-node --no-warnings --test tests/visual-tasks.test.mjs tests/cleanup.test.mjs tests/career.test.mjs
+node --no-warnings --test tests/visual-tasks.test.mjs tests/cleanup.test.mjs tests/career.test.mjs tests/service-recovery.test.mjs
 ```
 
 [Visual tests](../tests/visual-tasks.test.mjs) cover all games, invalid inputs, phase replay, perks, assistance and NPC handoffs. [Cleanup tests](../tests/cleanup.test.mjs) cover parallel work, pressure, handoffs, logout, orphaned sessions, restart, overtime and a month boundary. [Career tests](../tests/career.test.mjs) cover daily receipts and deferred settlement.
+
+With Godot staged and `GODOT` set to its executable, run `node tools/three/order-fixture.mjs --render` and `node tools/three/recovery-fixture.mjs --render`. They use isolated in-memory restaurants. Inspect `run/models/career-expensive.png`, `career-deadline.png` and `career-recovery.png` for the ticket preview, step countdown and manager confirmation.

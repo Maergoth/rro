@@ -546,6 +546,33 @@ CREATE TABLE IF NOT EXISTS review_evidence (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS restaurant_menus (
+  restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
+  mains_json TEXT NOT NULL,
+  bulk INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS party_orders (
+  party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+  menu_id TEXT NOT NULL,
+  order_cents INTEGER NOT NULL,
+  quantity INTEGER NOT NULL,
+  offered_json TEXT NOT NULL,
+  bulk INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS service_recoveries (
+  party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id),
+  command_id TEXT NOT NULL,
+  choice TEXT NOT NULL,
+  cost_cents INTEGER NOT NULL,
+  offset INTEGER NOT NULL,
+  dimension TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(character_id, command_id)
+);
+
 CREATE TABLE IF NOT EXISTS restaurant_reviews (
   id TEXT PRIMARY KEY,
   restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
@@ -600,6 +627,9 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   db.exec(SCHEMA);
   if (!db.prepare("SELECT 1 FROM pragma_table_info('characters') WHERE name='creator_json'").get()) {
     db.exec("ALTER TABLE characters ADD COLUMN creator_json TEXT");
+  }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='bulk'").get()) {
+    db.exec("ALTER TABLE party_orders ADD COLUMN bulk INTEGER NOT NULL DEFAULT 0");
   }
   try {
     db.exec("PRAGMA journal_mode = WAL;");

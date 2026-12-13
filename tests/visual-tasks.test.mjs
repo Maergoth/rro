@@ -10,6 +10,11 @@ import { challengeKind, judgeStep, visualChallenge } from "../dist/server/visual
 const registry = loadContent();
 const answer = c => c.sequence.length ? c.sequence : [c.target];
 const reject = (status, fn) => assert.throws(fn, error => error.status === status);
+const rival = (intensity = "expert", dimension = "precision") => ({
+  schemaVersion: 1, status: "active", challengeId: "special-request", dimension, intensity,
+  intensityRank: ["light", "focused", "expert"].indexOf(intensity) + 1, costCents: 800, appliedAt: 1,
+  source: {}, target: {}, telegraph: {}, counterplay: {}, rewards: {},
+});
 
 test("all activities have a consistent visual game and three distinct server-generated steps", () => {
   const kinds = new Set();
@@ -22,6 +27,7 @@ test("all activities have a consistent visual game and three distinct server-gen
     for (const phase_index of [0, 1, 2]) {
       const ticket = { ...task, phase_index };
       const c = visualChallenge(ticket, {});
+      assert.equal(c.timeLimitMs, 0);
       assert.equal(c.kind, expected);
       assert.deepEqual(c, visualChallenge(ticket, {}));
       assert.ok(Number.isInteger(c.seed) && c.seed >= 0 && c.seed < 1000000);
@@ -56,6 +62,47 @@ test("all activities have a consistent visual game and three distinct server-gen
   assert.deepEqual(kinds, new Set(["pour","sear","tray","prep","dispatch","scrub","spill","trash","maintenance","reset","inspect","rack","seat","staff","invoice","budget","order"]));
 });
 
+test("every paid game times all steps without changing the reward for the same correct action", () => {
+  for (const activity of registry.content.activities) {
+    for (const phase_index of [0, 1, 2]) {
+      const task = { id: activity.id, activity_id: activity.id, owner_role_id: activity.roleId, phase_index };
+      const ordinary = visualChallenge(task, { visualMastery: 2 });
+      for (const [level, limit] of [["light", 9200], ["focused", 7200], ["expert", 5200]]) {
+        const challenge = visualChallenge(task, { visualMastery: 2, rivalry: rival(level) });
+        assert.equal(challenge.timeLimitMs, limit);
+        assert.match(challenge.assist, /per step/);
+        const inputs = answer(ordinary);
+        assert.deepEqual(judgeStep(challenge, inputs, 3000, 0), judgeStep(ordinary, inputs, 3000, 0));
+        assert.deepEqual(judgeStep(challenge, inputs, limit, 0), judgeStep(ordinary, inputs, limit, 0));
+        const late = judgeStep(challenge, inputs, limit + 1, 0);
+        assert.equal(late.success, false);
+        assert.ok(late.modifier < 0);
+        assert.match(late.outcome, /Time expired/);
+        reject(400, () => judgeStep(challenge, [], limit + 1, 0));
+      }
+    }
+  }
+});
+
+test("order prices tighten NPC and rival timers and narrow only hold accuracy", () => {
+  for (const activity of registry.content.activities) {
+    const task = { id: activity.id, activity_id: activity.id, owner_role_id: activity.roleId, phase_index: 0 };
+    const ordinary = visualChallenge(task, {});
+    const hold = ["pour", "sear"].includes(ordinary.kind);
+    for (const [orderCents, tier] of [[0,0], [500,0], [799,0], [800,1], [1200,1], [1799,1], [1800,2], [2500,2]]) {
+      const npc = visualChallenge(task, { orderCents });
+      assert.equal(npc.timeLimitMs, tier ? 11000 - 750 * tier : 0);
+      assert.equal(npc.tolerance, ordinary.tolerance - (hold ? tier * 15 : 0));
+      const paid = visualChallenge(task, { orderCents, rivalry: rival() });
+      assert.equal(paid.timeLimitMs, 5000 - 750 * tier);
+      assert.equal(paid.tolerance, npc.tolerance - (hold ? 60 : 0));
+      const trained = visualChallenge(task, { orderCents, visualMastery: 16, rivalry: rival("focused", "timing-window") });
+      assert.equal(trained.timeLimitMs, 8600 - 750 * tier);
+      assert.equal(trained.tolerance, visualChallenge(task, { orderCents, visualMastery: 16 }).tolerance);
+    }
+  }
+});
+
 function crew(t, timed = true) {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027,0,3,18) });
   const db = createDatabase(":memory:", registry);
@@ -77,6 +124,27 @@ function crew(t, timed = true) {
   const claim = (taskId, who) => send("task.claim", { taskId, visual: true }, who);
   return { db, live, shift, hire, worker, send, ticket, read, claim };
 }
+
+test("the server judges expensive orders by its clock and starts a fresh timer on the next step", t => {
+  const { db, ticket, claim, send, read } = crew(t);
+  const taskId = ticket("server-menu-interview");
+  db.prepare("UPDATE service_tasks SET context_json = ? WHERE id = ?").run(JSON.stringify({ orderCents: 2500, rivalry: rival() }), taskId);
+  const { challenge } = claim(taskId);
+  assert.equal(challenge.timeLimitMs, 3500);
+  t.mock.timers.tick(3501);
+  assert.equal(read(taskId).elapsedMs, 3501);
+  assert.deepEqual(claim(taskId).challenge, challenge);
+  const late = send("task.action", { taskId, phase: 0, inputs: answer(challenge), elapsed: 1, elapsedMs: 1, success: true });
+  assert.equal(late.success, false);
+  assert.equal(late.challengeModifier, -40);
+  assert.match(late.outcome, /Time expired/);
+  const next = read(taskId);
+  assert.equal(next.elapsedMs, 0);
+  t.mock.timers.tick(3500);
+  const good = send("task.action", { taskId, phase: 1, inputs: answer(next.challenge) });
+  assert.equal(good.success, true);
+  assert.equal(good.challengeModifier, 8);
+});
 
 test("a pour needs an explicit start, validates elapsed time and accepts each phase once", t => {
   const { worker, send, ticket, read, claim } = crew(t, false);
@@ -199,12 +267,12 @@ test("training assists its own role, cross-role training softens misses and riva
   const softened = judgeStep(assisted, [0], 2500, 100);
   assert.equal(softened.softened, true);
   assert.ok(softened.modifier > miss.modifier && softened.modifier < 0);
-  const rivalry = { schemaVersion: 1, status: "active", challengeId: "special-request", dimension: "timing-window", intensity: "expert", intensityRank: 3,
-    costCents: 1, appliedAt: 1, source: {}, target: {}, telegraph: {}, counterplay: {}, rewards: {} };
+  const rivalry = rival();
   const task = { id: taskId, activity_id: "cook-heat-control", owner_role_id: "cook", phase_index: 0 };
   assert.equal(visualChallenge(task, { rivalry }).tolerance, 170);
   assert.equal(visualChallenge(task, { visualMastery: 16 }).tolerance, 350);
   const opposed = visualChallenge(task, { visualMastery: 1, rivalry });
+  assert.equal(opposed.timeLimitMs, 5100);
   assert.equal(opposed.target, assisted.target);
   assert.ok(opposed.tolerance < assisted.tolerance);
 });

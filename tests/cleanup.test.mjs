@@ -196,21 +196,38 @@ test("an orphaned join expires while a connected employee can stay to help",t=>{
 });
 
 test("handoff previews and final acknowledgments follow the actual table chain only",t=>{
-  const {id,live,owner,join,read,play}=kitchen(t);
+  const {db,id,live,owner,join,read,play}=kitchen(t);
   join(owner,"server");
-  const guest=read().parties[0];
+  const [guest,regular]=read().parties;
+  // This case isolates the regular chain and one explicit paid challenge.
+  // High-touch diners add a separate call after delivery (reorders.test.mjs).
+  db.prepare(`UPDATE parties SET traits_json='["quiet"]' WHERE id IN (?,?)`).run(guest.id,regular.id);
   assert.ok(read().tasks.filter(x=>!x.partyId).every(x=>x.handoff===undefined));
+  db.prepare("UPDATE party_orders SET quantity=2, menu_id='special', order_cents=800 WHERE party_id=?").run(guest.id);
   const extra=live.createTask(id,"server-seat-order",guest.id,null,{guestChallenge:true});
   assert.equal(read().tasks.find(x=>x.id===extra).handoff,undefined);
-  for(const label of ["Server next","Server next","Server next","Server next","Cook next","Chef next",
-    "Server next","Server next","Server next","Server next","Host next","Review posted"]){
-    const ticket=read().tasks.find(x=>x.partyId===guest.id && x.id!==extra);
-    assert.equal(ticket.handoff,label);
-    const replies=play(owner,ticket.id);
-    assert.equal(replies[0].handoff,undefined);
-    assert.equal(replies[2].handoff,label);
+  const reviews=party=>db.prepare("SELECT COUNT(*) n FROM restaurant_reviews WHERE party_id=?").get(party.id).n;
+  for(const party of [guest,regular]){
+    const labels=["Server next","Server next","Server next","Server next","Cook next",
+      ...(party===guest?["Other plate pending"]:[]),"Chef next",
+      "Server next","Server next","Server next","Server next","Host next",
+      party===guest?"Guest request pending":"Review posted"];
+    for(const label of labels){
+      const ticket=read().tasks.find(x=>x.partyId===party.id && x.id!==extra);
+      assert.equal(ticket.handoff,label);
+      const replies=play(owner,ticket.id);
+      assert.equal(replies[0].handoff,undefined);
+      assert.equal(replies[2].handoff,label);
+      if(label==="Other plate pending")assert.ok(!read().tasks.some(x=>x.partyId===party.id && x.ownerRoleId==="chef"));
+    }
+    if(party===guest){
+      assert.equal(reviews(guest),0);
+      assert.equal(read().parties.find(x=>x.id===guest.id).servicePhase,"last-request");
+      assert.equal(play(owner,extra)[2].handoff,undefined);
+    }
+    assert.equal(reviews(party),1);
+    assert.ok(!read().parties.some(x=>x.id===party.id));
   }
-  assert.ok(!read().parties.some(x=>x.id===guest.id));
 });
 
 test("a crew cleaning through month end stays playable. Daily upkeep and each overtime entry post once on their dates",t=>{

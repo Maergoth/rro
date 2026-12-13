@@ -173,15 +173,19 @@ txt(314,y,"THE REGIONAL CAMPAIGN","Bold",10,green)
 for i,brief in enumerate(briefs):
     link(314,y+26+i*24,i+3,brief[0].split(" | ")[1])
 para(315,y+132,"C01 defines the strategic loop. C02 and C03 trace a contested arrival and a paid visit. C04 turns the next design questions into two-crew tests.",237,11.6,"Text",muted)
-link(44,618,59,"A day on the floor")
-link(314,618,60,"Last call and the relief crew")
-rect(44,642,524,1,sand)
-link(44,669,50+len(briefs),"Career walkthrough")
-link(314,669,53+len(briefs),"Active ability examples")
-link(44,694,61,"Restaurant flow experiments")
-link(314,694,58,"Owner calendar")
-txt(44,725,"Source    /    docs/design, docs/CAREER.md and docs/ACTIVITIES.md","Text",10,muted)
-end(722)
+link(44,605,54,"Career walkthrough")
+link(314,605,57,"Active ability examples")
+link(44,628,58,"Owner calendar")
+link(314,628,59,"A day on the floor")
+rect(44,643,524,1,sand)
+link(44,662,60,"Last call and the relief crew")
+link(314,662,61,"Restaurant flow experiments")
+link(44,684,62,"Set the menu")
+link(44,706,64,"Compete as a guest")
+link(314,684,63,"Service recovery")
+link(314,706,65,"Repeat orders and table calls")
+link(44,728,66,"Read the kitchen")
+end(733)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
     [("Pool","75 diners"),("Equal draw","25.0% each"),("Improved house","37.2% target"),("Other houses","20.9% each")],
@@ -300,7 +304,7 @@ y=para(44,111,"A five-person crew can leave two duties to NPCs. The handoff on e
 y=photo("activity-pour",44,y,524,295)+21
 for title,detail in [
     ("Before opening","Scout the district, check which seats need coverage and try a station in Skills. Practice uses the same inputs and assistance as a live step. It grants no money or XP."),
-    ("Through the rush","Host seats the party. Server greets, pours, discusses the menu and records the order. Cook prepares it. Chef checks it. Server delivers, checks back, offers dessert and handles payment. Host resets the table and posts the review."),
+    ("Through the rush","Host seats the party. Server greets, pours, discusses the menu and records the order. Cook prepares it. Chef checks it. Server delivers, checks back, offers dessert and handles payment. The review waits for the reset and all extra requests."),
     ("Help another worker","Select a ticket to see the cost to cover. Start cover accepts it. Return ticket leaves completed steps and the deadline in place. The next worker uses their own training.")]:
     txt(44,y,title,"Bold",12.3,green)
     y=para(44,y+8,detail,524,11.5)+16
@@ -331,6 +335,42 @@ for title,owner,detail,test in [
     y=check(y,test)+18
 y=para(44,y,"Research and test cases    /    docs/design/RESTAURANT_FLOW.md links the receiving, table service, sanitation and closing sources to each proposal.",524,11.4,"Bold",green)
 end(y)
+for title,shot,intro,parts,fixture in [
+    ("Set the menu","career-menu","The owner can set the menu before opening. The owner or the Chef on duty can change it during service. Seated parties keep their original orders.",[
+    ("Volume","Select at least one main. NPC choice weights are 70 for House, 22 for Special and 8 for Tasting. Enabled dishes share the total. Allow doubles for a one-in-five chance of two Cook tickets. Hold inspection until both finish."),
+    ("Risk","A first House plate is included. A second adds $8. A special adds $8 per plate, Tasting $25. Supplies cost 80% on completion. Collect the extra at departure only with 70 or better, no misses and less than a full second overdue.")],
+    "A double tasting costs $40. Two clean plates earn $50. Losing one sale changes the net from +$10 to −$15. Changing tomorrow’s menu cannot change today’s seated orders."),
+    ("When a table goes wrong","career-recovery","A table gives up to two points of praise per ticket. Every full second past due costs two. A manager can protect the review before the guests leave.",[
+    ("One consequence per mistake","Use the largest loss from poor quality, misses or delay. Multiply it by 1.5 for orders from $8 or 2 from $18. Round up and cap at 18. Praise caps at four per dimension. Use the examples in docs/design/SERVICE_RECOVERY.md."),
+    ("One offer per party","Preview an apology, a complimentary dish or a partial comp. Restore up to half of one net loss, rounded down. Confirm before debiting the treasury. The offer never restores a lost sale.")],
+    "A 3.0 review drops 4.00 to 3.85. A 5.0 raises 4.00 to 4.05. One $30 comp can erase the $26.31 operating surplus in the worked 36-cover example."),
+    ("Compete as a guest","career-pair","Pick a request, intensity and target. If doubles are enabled, spend both slots on two new specials or tastings. Staff earn each sale separately.",[
+    ("Test of execution","Base windows are 9, 7 and 5 seconds for Light, Focused and Expert. Subtract 0.75 seconds at $8 or 1.5 at $18. Add 0.1 seconds per Mastery. Price uses the base order, excluding the visitor’s markup. The minimum is 3.5 seconds."),
+    ("Review at checkout","Wait for all additional requests. Start all five dimensions at the mean of completed ticket scores divided by 20, bounded to 1–4.8. Add the party’s evidence. A successful defense pays the worker separately.")],
+    "Two Expert tastings cost $120. A Chef at Mastery 5 gets four seconds per step. The house can earn $50 on $40 of supplies. The $70 markup adds no review penalty."),
+    ("Repeat orders and table calls","career-reorder","The guest can order another round after the greeting. Each delivery reopens ordering until the check. High-touch NPCs ask for a second helping after their first meal.",[
+    ("Who notices first?","Each worker rolls 1–100 once per call. Reveal the call when seconds waiting plus 20 per Listen First rank reaches the roll. A glance becomes a search for service at 40 seconds, a wave at 80 and an overdue call at 120."),
+    ("Who answers?","Anyone who spots the table can cover. Starting intake stops the wait. The kitchen gets one job per plate. Inspect once, then deliver. Payment waits for delivery. The guest pays $8 per extra House plate or special, $25 per tasting.")],
+    "Answer at 122.9 seconds and finish intake cleanly. Record a four-point service loss. A handoff cannot reset the wait. A clean plate can still sell.")]:
+    page("Service economics",title,"Career",0)
+    y=para(44,111,intro,524,12.4,"Bold",green)+12
+    y=photo(shot,44,y,524,295)+20
+    for name,detail in parts:
+        txt(44,y,name,"Bold",12.3,green)
+        y=para(44,y+8,detail,524,11.6)+18
+    end(check(y+2,fixture))
+page("Service timing","Read the kitchen","Career",0)
+y=para(44,111,"A new Cook judges the dish against a sample. Training helps the worker notice a change as it happens. Everyone faces the same target for a given plate.",524,12.4,"Bold",green)+14
+for label,shot,info in [
+    ("Learning the station","sear-novice","Hold to sear. Compare the cut in the pan with the sample on the right. Watch for browning and widening grill marks. Release to finish."),
+    ("Recognizing doneness","sear-ready","Add Station Setup and Doneness Read ranks, up to three. Cue odds rise from zero to 45%, 75% and 100%. At ranks two and three, a successful read starts 150 or 300 ms before the window.")]:
+    txt(44,y+12,label,"Bold",12.3,green)
+    photo(shot,44,y+24,302,146)
+    para(362,y+26,info,206,11.4)
+    y+=185
+txt(44,y+12,"Watching the queue","Bold",12.3,green)
+y=para(44,y+23,"Cook training or the Chef’s Rail Order can warn of a ticket deadline. Allow six seconds per rank minus a fixed offset under five seconds. At rank zero, show no warning. The timer for a paid challenge step is separate from food readiness.",524,11.6)+17
+end(check(y,"Hand a sear from a novice to a trained Cook. Preserve the plate and target. Recalculate cues for the new worker. Reopening the same step never rerolls its chance."))
 assert not overflow,overflow
 count=c.getPageNumber()-1
 c.save()

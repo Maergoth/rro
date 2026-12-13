@@ -69,7 +69,11 @@ test("release tooling preserves the clean V1 artifact boundary", () => {
   assert.match(release, /planning\/next-steps\.json/);
   assert.match(release, /if \(existsSync\(gameExe\)\)/);
   assert.match(rootReadme, /comprehensive design document/i);
-  assert.match(gdd, /Document version 4\.0/);
+  assert.match(gdd, /Document version 5\.1/);
+  assert.match(gdd, /ACTIVITIES\.md#notice-a-table-and-take-a-repeat-order/);
+  assert.match(text("docs/ACTIVITIES.md"), /Listen First/);
+  assert.match(gdd, /design\/RESTAURANT_FLOW\.md/);
+  assert.match(text("docs/design/SERVICE_RECOVERY.md"), /[Mm]anager/);
   assert.match(gdd, /design\/CAMPAIGN\.md/);
   const campaign = text("docs/design/CAMPAIGN.md");
   assert.equal(campaign.match(/^## C\d+ \|/gm).length, 4);

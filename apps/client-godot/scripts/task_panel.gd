@@ -26,6 +26,8 @@ var action_box: HBoxContainer
 var rehearsal:=false
 var visual:=false
 var begin: Button
+var care_button: Button
+signal care_requested
 var cleanup_button: Button
 var cleanup_only := false
 var closing := false
@@ -33,6 +35,8 @@ var kitchen_loss := 0
 var all_tasks: Array = []
 signal activity_started(task: Dictionary)
 const Round=preload("res://scripts/activity_round.gd")
+const MAINS={"house":"House plate","special":"Chef’s special","tasting":"Tasting menu"}
+const EXTRA_STEPS={"cook":"Cook","inspect":"Inspect","deliver":"Deliver"}
 var table_names: Dictionary={}
 var last_queue:=""
 var last_detail:=""
@@ -49,6 +53,12 @@ func _ready() -> void:
 	workload_label.add_theme_color_override("font_color", Color("8fa1a1"))
 	add_child(workload_label)
 	if visual:
+		care_button=Button.new()
+		care_button.custom_minimum_size=Vector2(315,46)
+		UI.primary(care_button)
+		care_button.pressed.connect(care_requested.emit)
+		add_child(care_button)
+		care_button.hide()
 		cleanup_button = Button.new()
 		cleanup_button.custom_minimum_size = Vector2(315,54)
 		cleanup_button.add_theme_font_size_override("font_size",14)
@@ -93,13 +103,18 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 	tasks = snapshot.get("tasks", [])
 	table_names={}
 	for party in snapshot.get("parties",[]):table_names[party.id]=party.tableLabel
-	if rehearsal:
+	if rehearsal or visual:
 		stage.clock_offset=float(snapshot.serverTime)-Time.get_unix_time_from_system()*1000.
 		tasks=tasks.duplicate()
-		tasks.sort_custom(func(a,b):return priority(a)>priority(b))
+		tasks.sort_custom(ticket_before)
 	refresh_workload(snapshot)
 	if visual:
 		all_tasks = tasks
+		var issues:=0
+		for p in snapshot.get("parties",[]):
+			if p.get("recovery",{}).get("eligible"):issues+=1
+		care_button.visible=current_role_id=="manager" and issues>0
+		care_button.text="Guest care    ·    %d waiting"%issues
 		closing = snapshot.shift.state=="closing"
 		var work: Dictionary=snapshot.get("cleanup",{})
 		kitchen_loss=int(work.get("penalty",0))
@@ -124,6 +139,11 @@ func filter_tickets() -> void:
 	var action:="Show all tickets" if cleanup_only else "Show cleanup"
 	if closing:action="Finish up or clock out"
 	if kitchen_loss and not closing:action+="    ·    Kitchen −%d"%kitchen_loss
+	if cleanup_only and not closing:
+		for task in all_tasks:
+			if unanswered(task):
+				action="Show all tickets    ·    %s calling"%table_names.get(task.partyId,"Table")
+				break
 	cleanup_button.text=cleanup_button.get_meta("counts")+"\n"+action
 	cleanup_button.disabled=closing
 	cleanup_button.tooltip_text="Cleanup helps Cook and Chef scores. More hands can wash big loads together."
@@ -147,7 +167,24 @@ func refresh_tickets() -> void:
 func priority(task: Dictionary) -> int:
 	if task.claimedByCharacterId==character_id:return 10000
 	if task.claimedByCharacterId!=null:return -10000
+	if visual and task.context.get("reorderStage")=="call":
+		if unanswered(task):return 8000 if task.context.get("assignedServerId")==character_id else 6000
+		return 3600 if current_role_id=="server" else 3400
 	return (2000 if task.ownerRoleId==current_role_id else 0)+(800 if task.rivalry else 0)+(400 if task.partyId else 0)+int(task.priority)
+
+func unanswered(task: Dictionary) -> bool:
+	return task.context.get("reorderStage")=="call" and not task.context.get("answeredAt")
+
+func ticket_before(a: Dictionary,b: Dictionary) -> bool:
+	var first:=priority(a)
+	var second:=priority(b)
+	if first==second and visual and unanswered(a) and unanswered(b):
+		return a.context.get("respondBy",a.get("dueAt",0))<b.context.get("respondBy",b.get("dueAt",0))
+	return first>second
+
+func order_label(context: Dictionary) -> String:
+	var label: String=MAINS.get(context.get("menuId"),"House plate")
+	return "%s ×%d"%[label,context.quantity] if context.get("quantity",1)>1 else label
 
 func refresh_workload(snapshot: Dictionary) -> void:
 	var selected_slot: Dictionary = {}
@@ -170,7 +207,10 @@ func refresh_workload(snapshot: Dictionary) -> void:
 
 func refresh_queue() -> void:
 	var key:=str(closing,cleanup_only,kitchen_loss)
-	for t in tasks:key+=str(t.id,t.get("claimedByCharacterId"),t.get("phaseIndex"),t.get("dueAt"))
+	for t in tasks:
+		var ctx: Dictionary=t.get("context",{})
+		key+=str(t.id,t.get("claimedByCharacterId"),t.get("phaseIndex"),t.get("dueAt"),ctx.get("orderCents"),
+			ctx.get("reorderStage"),ctx.get("answeredAt"),ctx.get("assignedServerId"),ctx.get("sense"),ctx.get("kitchenSense"))
 	if key==last_queue:
 		# Keep focus and mouse capture while a countdown ticks down.
 		for b in queue_box.get_children():
@@ -188,11 +228,11 @@ func refresh_queue() -> void:
 		var unavailable := not claimed_by.is_empty() and claimed_by != character_id
 		if not off_role: owned_count += 1
 		var button := Button.new()
-		var due_seconds := int((float(task.get("dueAt", 0)) - Time.get_unix_time_from_system() * 1000.0) / 1000.0)
+		var due_seconds := 0 if visual else int((float(task.get("dueAt", 0)) - Time.get_unix_time_from_system() * 1000.0) / 1000.0)
 		var marker := "YOUR ROLE" if not off_role else "COVER −%d"%cover_costs.get(task_role,18)
 		button.text = "%s  ·  %s\n%s  ·  %ds" % [str(task.get("label", "Work")), marker, str(task.get("lane", "now")).to_upper(), due_seconds]
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		if rehearsal:
+		if rehearsal or visual:
 			var prefix: String=("RIVAL  " if task.rivalry else "")+str(table_names.get(task.partyId,"House"))
 			button.set_meta("ticket",task.id)
 			button.text="%s   /   %s\n%s   ·   %ds"%[prefix,task.label,"YOURS" if claimed_by==character_id else marker,due_seconds]
@@ -200,11 +240,29 @@ func refresh_queue() -> void:
 			button.add_theme_font_size_override("font_size",14)
 			if visual:
 				if task.context.get("cleanup"):prefix="Cleanup"
+				if task.context.get("orderCents"):prefix+="  $%d"%int(task.context.orderCents/100.)
+				if task.context.get("plate") and task.context.quantity>1:prefix+="  %d/%d"%[task.context.plate,task.context.quantity]
+				if task.context.get("requestNumber"):prefix+="  %d/%d"%[task.context.requestNumber,task.context.requestCount]
+				if task.context.get("expectation") in ["time-sensitive","high-touch"]:prefix+="  Rush"
 				if kitchen_loss and task_role in ["cook","chef"]:marker+="  ·  Kitchen −%d"%kitchen_loss
-				button.set_meta("caption","%s   /   %s\n%s"%[prefix,Round.TITLES.get(task.get("challengeKind",""),task.label),"YOURS" if claimed_by==character_id else marker])
-				button.set_meta("due",task.dueAt)
+				var title: String=Round.TITLES.get(task.get("challengeKind",""),task.label)
+				var extra: String=task.context.get("reorderStage","")
+				if extra=="call":
+					prefix+=" calling" if unanswered(task) else " answered"
+					title=order_label(task.context)
+					if task.context.get("assignedServerId")==character_id:marker="YOUR TABLE"
+					elif not off_role:marker="CAN HELP"
+					if unanswered(task):button.set_meta("sense",task.context.get("sense","Ready to order"))
+					else:button.set_meta("answered",true)
+				elif EXTRA_STEPS.has(extra):
+					title="Extra order · "+EXTRA_STEPS[extra]
+				if task_role in ["cook","chef"] and task.context.has("kitchenSense"):
+					button.set_meta("sense",task.context.kitchenSense)
+				button.set_meta("caption","%s   /   %s\n%s"%[prefix,title,"YOURS" if claimed_by==character_id else marker])
+				if not button.has_meta("sense"):button.set_meta("due",task.dueAt)
 				set_time_left(button)
-			if task.rivalry:button.add_theme_color_override("font_color",Color("ffaf77"))
+			if visual and unanswered(task):button.add_theme_color_override("font_color",UI.GOLD)
+			elif task.rivalry:button.add_theme_color_override("font_color",Color("ffaf77"))
 			elif off_role:button.add_theme_color_override("font_color",Color("89a19e"))
 		button.custom_minimum_size = Vector2(315, 52)
 		button.disabled = unavailable
@@ -224,8 +282,13 @@ func refresh_queue() -> void:
 		highlight_ticket()
 
 func set_time_left(b: Button) -> void:
+	if b.has_meta("sense"):
+		var hint: String=b.get_meta("sense")
+		b.text=str(b.get_meta("caption"))+("   ·   "+hint if not hint.is_empty() else "")
+		return
 	var remaining:=ceili((float(b.get_meta("due"))-stage.clock_offset-Time.get_unix_time_from_system()*1000.)/1000.)
-	b.text=str(b.get_meta("caption"))+("   ·   %ds"%remaining if remaining>0 else "   ·   Late")
+	var prefix:="Finish in " if b.has_meta("answered") else ""
+	b.text=str(b.get_meta("caption"))+("   ·   %s%ds"%[prefix,remaining] if remaining>0 else "   ·   %ds late"%-remaining)
 
 func highlight_ticket() -> void:
 	for ticket in queue_box.get_children():
@@ -239,6 +302,8 @@ func highlight_ticket() -> void:
 func select_task(task: Dictionary) -> void:
 	selected_task = task
 	var key:=str(task.id,task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("context",{}).get("ability"),task.get("rivalry"),kitchen_loss if task.ownerRoleId in ["cook","chef"] else 0)
+	if visual and task.context.get("reorderStage"):
+		key+=str(task.context.get("reorderStage"),task.context.get("answeredAt"),task.context.get("assignedServerId"),task.context.get("sense"))
 	if last_detail==key:return
 	last_detail=key
 	if rehearsal:highlight_ticket()
@@ -277,6 +342,40 @@ func select_task(task: Dictionary) -> void:
 			consequence_label.text="%s    ·    %d / 100 XP\nFinish all %d steps for +%d XP."%[path.get("label","Practice"),int(path.get("xp",0))%100,task.phaseCount,20 if task.partyId else 10]
 			if task.context.get("ability"):consequence_label.text+="   "+str(task.context.ability).capitalize()+" active."
 			if task.get("handoff"):consequence_label.text+="\nHandoff    ·    "+task.handoff
+		if task.context.get("expectation"):
+			role_label.text=str(table_names.get(task.partyId,"Table"))+"    /    "+str(task.context.expectation).capitalize()+"    /    "+owner_role.capitalize()
+			if off_role:role_label.text+="   ·   Cover −%d"%cover_costs.get(owner_role,18)
+		if task.context.get("orderCents"):
+			var price:=int(task.context.orderCents)
+			var special: String=task.rivalry.challengeLabel if task.rivalry else {"tasting":"Tasting menu","house":"Extra house plate"}.get(task.context.get("menuId"),"Chef’s special")
+			prompt_label.text="%s   ·   $%d\n%s"%[special,int(price/100.),Round.TITLES[task.challengeKind]]
+			if task.context.get("requestNumber"):prompt_label.text+="   %d of %d"%[task.context.requestNumber,task.context.requestCount]
+			var cost:="$%.2f supplies    ·    "%(price*.008)
+			consequence_label.text=cost+("2× complaint" if price>=1800 else "1.5× complaint" if price>=800 else "Timed order")
+			if task.rivalry:consequence_label.text+="    ·    "+str(task.rivalry.intensity).capitalize()
+			consequence_label.text+="\nBeat the clock with no misses and a 70+ average."
+			if task.rivalry:consequence_label.text+="\n"+("Spot the mismatched plate before time runs out." if task.challengeKind=="inspect" else str(task.rivalry.counterplay.strategy))
+		if task.context.get("quantity",1)>1:
+			var part:="Plate %d of 2"%task.context.plate if task.context.get("plate") else "Double order"
+			consequence_label.text+="\n"+part+"    ·    Both plates must be ready."
+		var extra: String=task.context.get("reorderStage","")
+		if extra=="call":
+			var table: String=table_names.get(task.partyId,"Table")
+			var lead: bool=task.context.get("assignedServerId")==character_id
+			role_label.text=table+"    /    "+("YOUR TABLE" if lead else "ANYONE CAN HELP")
+			if off_role:role_label.text+="    ·    Cover −%d"%cover_costs.get(owner_role,18)
+			var cue: String=task.context.get("sense","Ready to order") if unanswered(task) else "Call answered"
+			prompt_label.text=cue+"\n"+order_label(task.context)
+			if unanswered(task):
+				var start_action:="Start cover" if off_role else "Start activity"
+				consequence_label.text=start_action+" answers the call.\nA long wait can lead to a complaint."
+			else:
+				consequence_label.text="Finish taking the order before it’s due.\nReturning this ticket keeps the call answered."
+		elif EXTRA_STEPS.has(extra):
+			var subtitle:=str(EXTRA_STEPS[extra])+" extra order"
+			if task.context.get("orderCents"):subtitle+="    ·    $%d"%int(task.context.orderCents/100.)
+			if task.context.get("requestNumber"):subtitle+="    ·    %d/%d"%[task.context.requestNumber,task.context.requestCount]
+			prompt_label.text=subtitle+"\n"+order_label(task.context)
 	var primary: Dictionary=primaries.get(task.get("primary",""),{})
 	if phase_index==0 and not task.rivalry and not task.context.get("guestChallenge") and not task.context.get("ability") and (claimed_by.is_empty() or claimed_by==character_id):
 		for perk in primary.get("perks",[]):

@@ -27,6 +27,8 @@ var step_label: Label
 var help: Label
 var effect: Label
 var result: Label
+var countdown: Label
+var deadline_ms:=0
 var release: Button
 var risk: Button
 var workspace
@@ -58,7 +60,10 @@ func setup(host,task: Dictionary) -> void:
 	UI.mark(panel,task.ownerRoleId,39,36,51,SEA)
 	var heading: String=TITLES.get(task.get("challengeKind",""),task.label)
 	UI.text(panel,Rect2(111,20,620,53),heading,35,INK,850)
-	UI.text(panel,Rect2(113,69,627,35),role+"    /    "+str(task.label),18,SEA,720)
+	var subtitle:=role+"    /    "+str(task.label)
+	if task.context.get("orderCents"):subtitle+="    ·    $%.2f order"%(task.context.orderCents/100.)
+	UI.text(panel,Rect2(113,69,622,35),subtitle,18,SEA,720)
+	countdown=UI.text(panel,Rect2(548,19,208,56),"",22,SEA,850,CENTER)
 	release=UI.button(panel,Rect2(773,34,231,56),"Return ticket",return_ticket,18)
 	UI.skin(release,INK,INK,Color("225c79"),27)
 	release.tooltip_text="Give the unfinished ticket back to the crew. Completed steps stay on the ticket."
@@ -97,12 +102,30 @@ func snapshot(tasks: Array) -> void:
 		if task.claimedByCharacterId==game.bootstrap.character.id and task.get("challenge"):
 			received=true
 			last_seen=task
+			if task.challenge.get("timeLimitMs",0)>0:
+				deadline_ms=Time.get_ticks_msec()+int(task.challenge.timeLimitMs)-int(task.get("elapsedMs",0))
 			if not waiting and phase!=int(task.phaseIndex):display_step()
 		elif received and not waiting:close()
 		return
 	if not waiting:
 		game.show_status("This ticket is no longer available.")
 		close()
+
+func _process(_delta: float) -> void:
+	if not received or waiting or finished or not is_instance_valid(countdown):return
+	# A timed input is separate from a ticket's due time or food readiness.
+	var kitchen: bool=last_seen.context.has("kitchenSense")
+	if kitchen and (not deadline_ms or last_seen.challenge.kind=="sear"):
+		countdown.text=last_seen.context.kitchenSense
+		countdown.add_theme_color_override("font_color",SEA)
+		return
+	var seconds: float=INF if kitchen else (last_seen.dueAt-Time.get_unix_time_from_system()*1000.-game.current_task_panel.stage.clock_offset)/1000.
+	var subtitle:="Ticket"
+	if deadline_ms!=0 and (deadline_ms-Time.get_ticks_msec())/1000.<=seconds:
+		seconds=(deadline_ms-Time.get_ticks_msec())/1000.
+		subtitle="Step"
+	countdown.text=("%s   %.1fs"%[subtitle,seconds]) if seconds>0. else ("Too late" if subtitle=="Step" else "%.1fs late"%-seconds)
+	countdown.add_theme_color_override("font_color",Color("bb492e") if seconds<3 else SEA)
 
 func display_step() -> void:
 	if is_instance_valid(workspace):
@@ -124,6 +147,8 @@ func display_step() -> void:
 	if last_seen.rivalry:effect.text="Rival challenge   ·   "+effect.text
 	if phase==0:result.text="Complete the ticket for +%d XP."%(20 if last_seen.partyId else 10)
 	if phase==0 and last_seen.context.get("cleanup"):result.text=CLEANUP[last_seen.context.cleanup]+"    ·    +10 XP"
+	if phase==0 and last_seen.context.get("orderCents"):
+		result.text="Finish on time with no misses and average 70+ to earn the sale."
 	risk.visible=phase_actions.size()>1
 	risky=false
 	style_risk()
@@ -143,12 +168,17 @@ func acknowledge(id: String, data: Dictionary) -> void:
 	if data.completed:
 		finished=true
 		release.text="Back to floor"
+		countdown.text=""
 		risk.hide()
 		effect.text="Ticket complete" + ("    ·    +%d XP"%data.growth.amount if data.get("growth") else "")
-		if last_seen.get("handoff"):
+		if data.get("handoff"):
 			var table: String=game.current_task_panel.table_names.get(last_seen.partyId,"Table")
-			effect.text+="    ·    "+table+"   /   "+last_seen.handoff
-		await get_tree().create_timer(1.1).timeout
+			effect.text+="    ·    "+table+"   /   "+data.handoff
+		if data.get("guestResult"):
+			var r: Dictionary=data.guestResult
+			if r.delta:effect.text+="    ·    %s %+d"%[str(r.dimension).capitalize(),int(r.delta)]
+			if r.cents:effect.text+="\n"+("$%.2f added at checkout."%(r.cents/100.) if r.served else "Order lost. Supplies cost $%.2f."%(r.cents*.008))
+		await get_tree().create_timer(1.85 if data.get("guestResult") else 1.1).timeout
 		if is_inside_tree():close()
 		return
 	# Snapshot and acknowledgement may arrive in either order.

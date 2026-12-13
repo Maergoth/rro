@@ -45,7 +45,14 @@ export function skillWeb(db:Database,reg:ContentRegistry,id:string){
     const key=role.id+"/"+branch.id,label=primaryLabel(role.id,branch.id,branch.label);
     const xp=Number(log.get(key)?.xp??0),rank=Math.floor(xp/100),points=rank-Number(log.get(key)?.spent??0);
     const actions=role.activityIds.filter(a=>actionNode.get(a)===key).map(a=>reg.activityById.get(a)?.label);
-    const skills=role.skills.filter(s=>s.branch===branch.id).map(s=>({id:s.id,label:s.label,effect:EFFECTS[s.effect.type]+" per rank on "+(role.id==="owner"?"business":role.label)+" tasks."}));
+    const hints:Record<string,string>={
+      "server-recovery-1":" Spot calls up to 20 seconds earlier per rank.",
+      "cook-stations-1":" Sense Cook deadlines and doneness.",
+      "cook-stations-4":" Sense Cook deadlines and doneness.",
+      "chef-expo-1":" Sense Chef deadlines sooner."
+    };
+    const skills=role.skills.filter(s=>s.branch===branch.id).map(s=>({id:s.id,label:s.label,
+      effect:EFFECTS[s.effect.type]+" per rank on "+(role.id==="owner"?"business":role.label)+" tasks."+(hints[s.id]??"")}));
     skills.unshift(...(abilities[key]??[]));
     const perks=skills.map((s,i)=>{
       const parent=i>=2?skills[i-2]!:null;

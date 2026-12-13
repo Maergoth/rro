@@ -5,6 +5,7 @@ import { signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { LiveService } from "../dist/server/live-service.js";
+import { ticketReaction } from "../dist/server/guest-experience.js";
 import {
   RIVALRY_CHALLENGES,
   RIVALRY_LIMITS,
@@ -26,7 +27,7 @@ function signupAccount(db, registry, label) {
   }).account;
 }
 
-function rivalryFixture({ includeStaff = false } = {}) {
+function rivalryFixture({ includeStaff = false, menu } = {}) {
   const registry = loadContent();
   const db = createDatabase(":memory:", registry);
   const live = new LiveService(db, registry, 10, 5);
@@ -42,6 +43,10 @@ function rivalryFixture({ includeStaff = false } = {}) {
   const guest = signupAccount(db, registry, "Visiting Rival");
   db.prepare("INSERT INTO employments (id, character_id, restaurant_id, region_id, role_id, hired_at) VALUES (?, ?, ?, ?, ?, ?)")
     .run(randomUUID(), guest.characterId, candidate.origin.id, candidate.target.region_id, "server", Date.now());
+  if (menu) {
+    db.prepare("INSERT INTO restaurant_menus (restaurant_id, mains_json, bulk) VALUES (?, ?, ?)")
+      .run(candidate.target.id, JSON.stringify(menu.mains), Number(menu.bulk));
+  }
   const guestJoin = live.join(guest, candidate.shift.id, { kind: "guest", partySize: 2 });
   const targetTask = guestJoin.snapshot.tasks.find((task) => task.partyId === guestJoin.partyId);
   assert.ok(targetTask, "Joining as a guest must create a visible party task.");
@@ -121,6 +126,18 @@ test("pure rivalry rules preserve all five challenges and bound dimensions, inte
     assert.equal(selection.ok, true);
     assert.equal(selection.costCents, cost);
     assert.equal(selection.intensity.id, "light");
+    assert.equal(selection.dimension.id, RIVALRY_CHALLENGES[challenge].defaultDimension);
+    assert.equal(selection.effect.scorePressure, 0);
+    assert.equal(selection.effect.handoffPenalty, 0);
+    assert.equal(selection.intensity.reviewBonus, 0);
+    assert.ok(selection.effect.priorityBoost > 0);
+  }
+  for (const rank of [1, 2, 3]) {
+    const timing = selectRivalryChallenge("impatient-pace", undefined, rank);
+    assert.equal(timing.effect.dueWindowReductionMs, 8000 * rank);
+    const handoff = selectRivalryChallenge("split-check", "coordination-handoff", rank);
+    assert.equal(handoff.effect.handoffPenalty, 0);
+    assert.equal(handoff.effect.dueWindowReductionMs, 0);
   }
 
   const focused = selectRivalryChallenge("allergy-declaration", "memory", 2);
@@ -141,6 +158,7 @@ test("pure rivalry rules preserve all five challenges and bound dimensions, inte
 
   const validTarget = { requestedTaskId: "task", taskShiftId: "shift", activeShiftId: "shift", taskPartyId: "party", sourcePartyId: "party", taskState: "open", actionCount: 0, alreadyModified: false };
   assert.equal(assessRivalryTarget(validTarget).ok, true);
+  assert.equal(assessRivalryTarget({ ...validTarget, taskState: "claimed" }).code, "challenge-in-progress");
   assert.equal(assessRivalryTarget({ ...validTarget, taskPartyId: "someone-else" }).code, "invalid-target");
   assert.equal(assessRivalryTarget({ ...validTarget, actionCount: 1 }).code, "challenge-in-progress");
   assert.equal(assessRivalryTarget({ ...validTarget, alreadyModified: true }).code, "challenge-stacked");
@@ -150,27 +168,193 @@ test("pure rivalry rules preserve all five challenges and bound dimensions, inte
   assert.equal(assessRivalryCaps({ now, lastChallengeAt: null, visitCount: RIVALRY_LIMITS.perVisit, partyCount: 0, shiftCount: 0 }).code, "visit-cap");
   assert.equal(assessRivalryCaps({ now, lastChallengeAt: null, visitCount: 0, partyCount: RIVALRY_LIMITS.perParty, shiftCount: 0 }).code, "party-cap");
   assert.equal(assessRivalryCaps({ now, lastChallengeAt: null, visitCount: 0, partyCount: 0, shiftCount: RIVALRY_LIMITS.perShift }).code, "shift-cap");
+  const pair = { now, lastChallengeAt: null, visitCount: 0, partyCount: 0, quantity: 2 };
+  assert.equal(assessRivalryCaps({ ...pair, shiftCount: RIVALRY_LIMITS.perShift - 2 }).ok, true);
+  assert.equal(assessRivalryCaps({ ...pair, shiftCount: RIVALRY_LIMITS.perShift - 1 }).code, "shift-cap");
 });
 
-test("pure counterplay reduces pressure and grants bounded rewards only when the crew overcomes it", () => {
+test("rivals never modify scores or reviews directly and a win still grants bounded rewards", () => {
   const selection = selectRivalryChallenge("tasting-menu", "precision", "expert");
   assert.equal(selection.ok, true);
   const metadata = rivalryMetadata(selection);
   const controlled = calculateRivalryActionEffect(metadata, { controlled: true, offRole: false });
-  const risky = calculateRivalryActionEffect(metadata, { controlled: false, offRole: false });
-  assert.ok(controlled.scorePenalty < risky.scorePenalty);
-  assert.equal(controlled.mitigated, true);
+  const risky = calculateRivalryActionEffect(metadata, { controlled: false, offRole: true });
+  assert.equal(controlled.scorePenalty, 0);
+  assert.equal(risky.scorePenalty, 0);
+  assert.equal(controlled.mitigated, false);
   const win = resolveRivalryOutcome(metadata, { scores: [88, 86, 84], controlledActions: 3, totalActions: 3 });
   assert.equal(win.overcome, true);
   assert.equal(win.bonusCashCents, 550);
-  assert.equal(win.reviewBonus, 2);
+  assert.equal(win.reviewBonus, 0);
   const loss = resolveRivalryOutcome(metadata, { scores: [88, 86, 84], controlledActions: 2, totalActions: 3 });
   assert.equal(loss.overcome, false);
   assert.equal(loss.bonusCashCents, 0);
   assert.equal(loss.reviewBonus, 0);
 });
 
-test("a visiting rival spends personal money on a visible targeted modifier and staff can overcome it for bonus reward and review evidence", () => {
+test("a rival cannot spend against a claimed ticket even before the first move", () => {
+  const { db, live, shift, guest, targetTask, staff } = rivalryFixture({ includeStaff: true });
+  try {
+    const cash = () => db.prepare("SELECT cash_cents FROM characters WHERE id = ?").get(guest.characterId).cash_cents;
+    const before = cash();
+    const payload = { taskId: targetTask.id, visual: true };
+    const { challenge } = live.handleCommand(staff, { id: "claim", type: "task.claim", shiftId: shift.id, payload });
+    assert.throws(() => live.handleCommand(guest, {
+      id: "too-late", type: "guest.challenge", shiftId: shift.id,
+      payload: { challenge: "impatient-pace", targetTaskId: targetTask.id },
+    }), /claimed/);
+    assert.equal(cash(), before);
+    assert.deepEqual(live.snapshot(shift.id).tasks.find(task => task.id === targetTask.id).challenge, challenge);
+    live.handleCommand(staff, { id: "handoff", type: "task.release", shiftId: shift.id, payload });
+    assert.throws(() => live.handleCommand(guest, {
+      id: "after-handoff", type: "guest.challenge", shiftId: shift.id,
+      payload: { challenge: "impatient-pace", targetTaskId: targetTask.id },
+    }), /already started/);
+    assert.equal(cash(), before);
+  } finally {
+    live.stop();
+    db.close();
+  }
+});
+
+test("a visitor pays only for the extra request while the full order stays at stake", () => {
+  const { db, live, shift, guest, targetTask } = rivalryFixture();
+  try {
+    db.prepare("UPDATE service_tasks SET context_json=json_set(context_json,'$.orderCents',800) WHERE id=?").run(targetTask.id);
+    const result = live.handleCommand(guest, {
+      id: "extra", type: "guest.challenge", shiftId: shift.id,
+      payload: { challenge: "split-check", intensity: "light", targetTaskId: targetTask.id },
+    });
+    assert.equal(result.costCents, 1200);
+    const task = db.prepare("SELECT context_json FROM service_tasks WHERE id=?").get(targetTask.id);
+    assert.equal(JSON.parse(task.context_json).orderCents, 2000);
+  } finally {
+    live.stop();
+    db.close();
+  }
+});
+
+function menuVisit(t, mains = ["house", "special", "tasting"], bulk = true) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 3, 16, 16) });
+  const { db, live, guest, shift, targetTask, targetRestaurant, guestPartyId } = rivalryFixture({ menu: { mains, bulk } });
+  t.after(() => { live.stop(); db.close(); });
+  const send = (payload, id = randomUUID()) => live.handleCommand(guest, {
+    type: "guest.challenge", id, shiftId: shift.id, payload,
+  });
+  const state = () => ({
+    cash: db.prepare("SELECT cash_cents FROM characters WHERE id = ?").get(guest.characterId).cash_cents,
+    debits: db.prepare(`SELECT reference_id, amount_cents FROM ledger_entries
+      WHERE character_id = ? AND category = 'rivalry-challenge-spend' ORDER BY reference_id`).all(guest.characterId),
+    tasks: live.snapshot(shift.id).tasks.filter(task => task.partyId === guestPartyId),
+    commands: db.prepare("SELECT COUNT(*) AS n FROM command_log WHERE character_id = ? AND command_type = 'guest.challenge'")
+      .get(guest.characterId).n,
+  });
+  const edit = (choices, doubles) => db.prepare("UPDATE restaurant_menus SET mains_json = ?, bulk = ? WHERE restaurant_id = ?")
+    .run(JSON.stringify(choices), Number(doubles), targetRestaurant.id);
+  return { db, live, guest, shift, targetTask, send, state, edit };
+}
+
+for (const [challenge, intensity, unitPrice, game] of [
+  ["special-request", "focused", 1300, "order"],
+  ["tasting-menu", "expert", 6000, "inspect"],
+]) {
+  test(`double ${challenge} keeps the menu at seating and issues two individually priced tickets exactly once`, t => {
+    const { live, guest, shift, targetTask, send, state, edit } = menuVisit(t);
+    edit(["house"], false);
+    const before = state();
+    const payload = { challenge, intensity, quantity: 2 };
+    const receipt = send(payload, "pair");
+    assert.equal(receipt.quantity, 2);
+    assert.equal(receipt.costCents, 2 * unitPrice);
+    assert.equal(receipt.taskIds.length, 2);
+    assert.equal(new Set(receipt.taskIds).size, 2);
+    assert.equal(receipt.taskId, receipt.taskIds[0]);
+    assert.equal(receipt.limits.visitRemaining, 0);
+    assert.equal(receipt.limits.partyRemaining, RIVALRY_LIMITS.perParty - 2);
+    assert.equal(receipt.limits.shiftRemaining, RIVALRY_LIMITS.perShift - 2);
+    const after = state();
+    assert.equal(after.cash, before.cash - 2 * unitPrice);
+    assert.equal(after.commands, 1);
+    assert.equal(after.debits.length, 2);
+    assert.equal(after.tasks.length, before.tasks.length + 2);
+    assert.deepEqual(after.tasks.find(task => task.id === targetTask.id), targetTask);
+    for (const [index, id] of receipt.taskIds.entries()) {
+      const ticket = after.tasks.find(task => task.id === id);
+      assert.equal(ticket.activityId, RIVALRY_CHALLENGES[challenge].activityId);
+      assert.equal(ticket.challengeKind, game);
+      assert.equal(ticket.context.guestChallenge, challenge);
+      assert.equal(ticket.context.requestNumber, index + 1);
+      assert.equal(ticket.context.requestCount, 2);
+      assert.equal(ticket.context.orderCents, RIVALRY_CHALLENGES[challenge].baseCostCents);
+      assert.equal(ticket.rivalry.target.taskId, id);
+      assert.equal(ticket.rivalry.costCents, unitPrice);
+      assert.equal(after.debits.find(row => row.reference_id === id).amount_cents, -unitPrice);
+    }
+    assert.deepEqual(send(payload, "pair"), receipt);
+    assert.deepEqual(state(), after);
+    t.mock.timers.tick(RIVALRY_LIMITS.cooldownMs + 1);
+    assert.throws(() => send({ challenge }), /per visit/);
+    live.leave(guest, shift.id);
+    live.join(guest, shift.id, { kind: "guest", partySize: 2 });
+    assert.throws(() => send(payload), /guest party/);
+    assert.deepEqual(state(), after);
+  });
+}
+
+for (const [change, mains, bulk] of [
+  ["doubles", ["house", "special"], false],
+  ["the special", ["house", "tasting"], true],
+]) {
+  test(`enabling ${change} after seating does not let a visitor order two specials`, t => {
+    const { edit, send, state } = menuVisit(t, mains, bulk);
+    edit(["house", "special", "tasting"], true);
+    const before = state();
+    assert.throws(() => send({ challenge: "special-request", quantity: 2 }), { status: 409 });
+    assert.deepEqual(state(), before);
+  });
+}
+
+test("double requests require two eligible new dishes, enough cash and two remaining visit slots", t => {
+  const { db, guest, targetTask, send, state } = menuVisit(t);
+  const pair = { challenge: "special-request", quantity: 2 };
+  const before = state();
+  for (const invalid of [
+    ...[0, 1.5, 3, "2"].map(quantity => ({ ...pair, quantity })),
+    ...["allergy-declaration", "split-check", "impatient-pace"].map(challenge => ({ ...pair, challenge })),
+    { ...pair, targetTaskId: targetTask.id },
+  ]) {
+    assert.throws(() => send(invalid), { status: 400 });
+    assert.deepEqual(state(), before);
+  }
+  const setCash = db.prepare("UPDATE characters SET cash_cents = ? WHERE id = ?");
+  setCash.run(1599, guest.characterId);
+  const short = state();
+  assert.throws(() => send(pair), /afford/);
+  assert.deepEqual(state(), short);
+  setCash.run(before.cash, guest.characterId);
+  send({ challenge: "special-request", quantity: 1 });
+  t.mock.timers.tick(RIVALRY_LIMITS.cooldownMs + 1);
+  const oneLeft = state();
+  assert.throws(() => send(pair), /per visit/);
+  assert.deepEqual(state(), oneLeft);
+});
+
+test("a failure posting the second visitor charge rolls back the whole double request", t => {
+  const { db, send, state } = menuVisit(t);
+  db.exec(`CREATE TEMP TRIGGER fail_pair BEFORE INSERT ON ledger_entries
+    WHEN NEW.category = 'rivalry-challenge-spend' AND EXISTS (
+      SELECT 1 FROM ledger_entries WHERE category = NEW.category AND character_id = NEW.character_id
+    ) BEGIN SELECT RAISE(ABORT, 'second charge failed'); END`);
+  const before = state();
+  const payload = { challenge: "tasting-menu", quantity: 2 };
+  assert.throws(() => send(payload, "pair"), /second charge failed/);
+  assert.deepEqual(state(), before);
+  db.exec("DROP TRIGGER fail_pair");
+  assert.equal(send(payload, "pair").costCents, 5000);
+  assert.equal(state().debits.length, 2);
+});
+
+test("a rival pays for a timed request, staff win a cash bonus and one ordinary review is recorded", () => {
   const { db, live, shift, guest, guestPartyId, targetTask, staff, originRestaurant, targetRestaurant } = rivalryFixture({ includeStaff: true });
   try {
     const guestBefore = db.prepare("SELECT cash_cents FROM characters WHERE id = ?").get(guest.characterId).cash_cents;
@@ -178,7 +362,7 @@ test("a visiting rival spends personal money on a visible targeted modifier and 
       id: "targeted-rivalry",
       type: "guest.challenge",
       shiftId: shift.id,
-      payload: { challenge: "allergy-declaration", targetTaskId: targetTask.id, dimension: "precision", intensity: "focused" },
+      payload: { challenge: "allergy-declaration", targetTaskId: targetTask.id, intensity: "focused" },
     });
     const guestAfter = db.prepare("SELECT cash_cents FROM characters WHERE id = ?").get(guest.characterId).cash_cents;
     assert.equal(result.costCents, 800);
@@ -206,13 +390,19 @@ test("a visiting rival spends personal money on a visible targeted modifier and 
     assert.equal(ledger.amount_cents, -800);
 
     const staffBefore = db.prepare("SELECT cash_cents FROM characters WHERE id = ?").get(staff.characterId).cash_cents;
-    live.handleCommand(staff, { id: "staff-claim", type: "task.claim", shiftId: shift.id, payload: { taskId: targetTask.id } });
+    assert.throws(() => live.handleCommand(staff, { id: "no-visual", type: "task.claim", shiftId: shift.id, payload: { taskId: targetTask.id } }), /visual/);
+    live.handleCommand(staff, { id: "staff-claim", type: "task.claim", shiftId: shift.id, payload: { taskId: targetTask.id, visual: true } });
     let finalResult = null;
     for (let phase = 0; phase < 3; phase += 1) {
       const current = live.snapshot(shift.id).tasks.find((task) => task.id === targetTask.id);
       assert.ok(current);
-      finalResult = live.handleCommand(staff, { id: `staff-action-${phase}`, type: "task.action", shiftId: shift.id, payload: { taskId: targetTask.id, action: current.phase.actions[0] } });
-      assert.equal(finalResult.rivalry.mitigated, true);
+      const { sequence, target, timeLimitMs } = current.challenge;
+      assert.equal(timeLimitMs, 7000);
+      const inputs = sequence.length ? sequence : [target];
+      finalResult = live.handleCommand(staff, { id: `staff-action-${phase}`, type: "task.action", shiftId: shift.id,
+        payload: { taskId: targetTask.id, action: current.phase.actions[0], phase, inputs } });
+      assert.equal(finalResult.rivalry.scorePenalty, 0);
+      assert.equal(finalResult.challengeModifier, 8);
     }
     assert.equal(finalResult.completed, true);
     assert.equal(finalResult.rivalry.resolution.overcome, true);
@@ -221,7 +411,9 @@ test("a visiting rival spends personal money on a visible targeted modifier and 
     assert.equal(JSON.parse(completed.context_json).rivalry.status, "overcome");
     const staffAfter = db.prepare("SELECT cash_cents FROM characters WHERE id = ?").get(staff.characterId).cash_cents;
     assert.ok(staffAfter - staffBefore >= 325);
-    assert.ok(db.prepare("SELECT 1 FROM review_evidence WHERE source_task_id = ? AND fact LIKE '%overcame%'").get(targetTask.id));
+    const evidence = db.prepare("SELECT fact, delta FROM review_evidence WHERE source_task_id = ?").all(targetTask.id);
+    assert.equal(evidence.length, 1);
+    assert.equal(evidence[0].delta, ticketReaction(finalResult.rivalry.resolution.averageScore, [], 0, context.orderCents).delta);
   } finally {
     live.stop();
     db.close();

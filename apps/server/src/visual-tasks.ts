@@ -1,5 +1,5 @@
 import { createHash, randomInt } from "node:crypto";
-import { isRivalryMetadata } from "./rivalry.js";
+import { isRivalryMetadata, RIVALRY_INTENSITIES } from "./rivalry.js";
 import { ApiError } from "./types.js";
 
 const games = {
@@ -47,7 +47,10 @@ export interface Challenge {
   target: number;
   sequence: number[];
   tolerance: number;
+  timeLimitMs: number;
   assist: string;
+  senseRank?: number;
+  senseRoll?: number;
 }
 
 // Targets depend on the ticket and step, never on which worker opens it or
@@ -59,17 +62,20 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   const seed = (hash.readUInt32LE(0) + phase * 7919) % 1_000_000;
   const variant = (hash[4]! + phase) % 3;
   const mastery = Number(context.visualMastery ?? 0);
-  const rival = isRivalryMetadata(context.rivalry) && context.rivalry.status === "active" ? context.rivalry.intensityRank : 0;
-  const shield = Math.max(0, mastery - 2 * rival);
+  const rival = isRivalryMetadata(context.rivalry) && context.rivalry.status === "active" ? context.rivalry : null;
+  const rank = rival ? RIVALRY_INTENSITIES[rival.intensity].rank : 0;
+  const price = Number(context.orderCents ?? 0);
+  const tier = price >= 1800 ? 2 : price >= 800 ? 1 : 0;
+  const timeLimitMs = rival || tier ? Math.max(3500, 11000 - 2000 * rank - 750 * tier + 100 * mastery) : 0;
   let target = (hash[5]! + phase) % 3;
   let sequence: number[] = [];
-  let tolerance = shield;
-  let assist = shield ? `Miss penalty reduced by ${shield}` : "Exact match";
+  let tolerance = mastery;
+  let assist = mastery ? `Miss penalty reduced by ${mastery}` : "Exact match";
   if (kind === "pour" || kind === "sear") {
     target = 950 + (hash.readUInt16LE(6) + phase * 397) % 1151;
     const extra = Math.round(7.5 * mastery);
-    tolerance = 230 + extra - 20 * rival;
-    assist = `Hold window ±${tolerance} ms${extra ? " (+" + extra + " ms)" : ""}`;
+    tolerance = 230 + extra - (rival?.dimension === "precision" ? 20 * rank : 0) - 15 * tier;
+    assist = kind === "sear" ? "Watch the crust as it browns" : `Hold window ±${tolerance} ms${extra ? " (+" + extra + " ms)" : ""}`;
   } else if (["scrub", "spill", "tray", "prep", "reset", "dispatch"].includes(kind)) {
     const order = [0, 1, 2, 3, 4];
     for (let i = 4; i > 0; i--) {
@@ -80,13 +86,15 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
     sequence = order.slice(phase).concat(order.slice(0, phase)).slice(0, length);
     target = sequence[0]!;
     if (kind === "scrub" || kind === "spill") {
-      tolerance = 5600 + mastery * 150 - rival * 200;
+      tolerance = 5600 + mastery * 150;
       assist = `Scrub within ${(tolerance / 1000).toFixed(2)} s`;
     }
   }
   const chance = Number(context.visualResist ?? 0);
-  assist = titles[task.owner_role_id] + " · " + assist + (chance ? ` · ${chance}% chance to halve a miss` : "");
-  return { kind, seed, variant, target, sequence, tolerance, assist };
+  const timer = timeLimitMs ? ` · ${timeLimitMs / 1000}s per step` : "";
+  assist = titles[task.owner_role_id] + timer + " · " + assist + (chance ? ` · ${chance}% chance to halve a miss` : "");
+  const senses = kind === "sear" ? {senseRank:Number(context.visualSenseRank ?? 0), senseRoll:hash.readUInt32LE(16+4*phase) % 100} : {};
+  return { kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist, ...senses };
 }
 
 export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number, resist: number) {
@@ -100,12 +108,15 @@ export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number
   }
   let penalty = 0;
   let outcome = "Correct";
-  if (hold) {
-    if (inputs[0] > elapsed + 250) throw new ApiError(400, "Hold duration exceeds elapsed time.");
+  if (hold && inputs[0] > elapsed + 250) throw new ApiError(400, "Hold duration exceeds elapsed time.");
+  if (challenge.timeLimitMs > 0 && elapsed > challenge.timeLimitMs) {
+    penalty = 40;
+    outcome = "Time expired";
+  } else if (hold) {
     const gap = Math.abs(inputs[0] - target);
     if (gap > tolerance) {
       penalty = Math.min(58, 22 + Math.floor((gap - tolerance) / 16));
-      outcome = `${gap} ms ${inputs[0] < target ? "early" : "late"}`;
+      outcome = kind === "sear" ? (inputs[0] < target ? "Too pale" : "Overdone") : `${gap} ms ${inputs[0] < target ? "early" : "late"}`;
     } else outcome = "On target";
   } else if (sequence.length) {
     const errors = sequence.filter((index, i) => inputs[i] !== index).length;

@@ -190,6 +190,7 @@ export interface CommandEnvelope {
 export interface Snapshot {
   protocol: "rro.v1";
   cleanup: import("./cleanup.js").CleanupSnapshot;
+  visitorReviews: Array<Record<string,unknown>>;
   shift: Record<string, unknown>;
   restaurant: Record<string, unknown>;
   layout: Record<string, unknown>;

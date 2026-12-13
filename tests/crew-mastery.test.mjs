@@ -14,6 +14,7 @@ import {train,training} from "../dist/server/training.js";
 import {actionNode,abilities,earn,skillWeb,specialize,uses,salesBonuses} from "../dist/server/mastery.js";
 import {startOver} from "../dist/server/career.js";
 import {worldDate} from "../dist/server/calendar.js";
+import {serviceWindow} from "../dist/server/guest-experience.js";
 
 const reg=loadContent(),regionId="us-mid-atlantic";
 function starter(role){
@@ -123,6 +124,7 @@ test("five friends choose builds before purchase, cover different seats together
 });
 
 function room(t){
+  t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,0,7,18)});
   const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,10,5);
   t.after(()=>{live.stop();db.close()});
   const player=member(db,10).account,id=player.characterId;
@@ -130,9 +132,15 @@ function room(t){
   const shift=live.openShift(house,player).id;
   const command=(type,payload,key=randomUUID())=>live.handleCommand(player,{id:key,type,shiftId:shift,payload});
   const complete=task=>{
-    command("task.claim",{taskId:task.id});
-    for(const phase of reg.activityById.get(task.activityId).phases)
-      command("task.action",{taskId:task.id,action:phase.actions[0]});
+    command("task.claim",{taskId:task.id,visual:true});
+    for(const [phase,step] of reg.activityById.get(task.activityId).phases.entries()){
+      const current=live.snapshot(shift).tasks.find(ticket=>ticket.id===task.id);
+      const c=current.challenge;
+      if(c.kind==="pour" || c.kind==="sear")t.mock.timers.tick(c.target);
+      const result=command("task.action",{taskId:task.id,phase,action:step.actions[0],
+        inputs:c.sequence.length?c.sequence:[c.target]});
+      assert.equal(result.success,true);
+    }
   };
   const active=party=>live.snapshot(shift).tasks.find(t=>t.partyId===party && !t.incidentId);
   const drinks=()=>{
@@ -240,7 +248,8 @@ test("all six other duties have two working limited-use examples driven by the s
     assert.equal(active(p).activityId,"cook-heat-control");
   }
   play(active(first),"hot-pass");
-  assert.equal(active(first).dueAt-active(first).createdAt,95000);
+  const trait=JSON.parse(value(first,"traits_json"))[0];
+  assert.equal(active(first).dueAt-active(first).createdAt,serviceWindow(trait,"chef")+20000);
   play(active(second),"steady-heat");
   play(active(first),"signature");
   play(active(second),"final-touch");

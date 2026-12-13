@@ -47,7 +47,7 @@ The 89 activities use 17 games. Cook and Chef share **Prep the order**. Each liv
 | Server | Load the tray | Tap the three food and drink items from left to right on the ticket. |
 | Server | Pour drinks | Hold to fill the glass. Release inside the green band. |
 | Cook and Chef | Prep the order | Tap the three ingredients in recipe order. |
-| Cook | Work the grill | Hold to sear. Release when the marker reaches the target doneness. |
+| Cook | Work the grill | Hold to sear. Compare the crust with the plated sample, then release. Station Setup and Doneness Read improve recognition. |
 | Chef | Check the plates | Compare each plate with the order. Select the plate with a substitution. |
 | Dishwasher | Wash the dishes | Tap four or five numbered spots in order before time runs out. |
 | Dishwasher | Sort the rack | Put the incoming item in the rack for cups, plates or cutlery. |
@@ -135,11 +135,55 @@ Pack the towel, notebook, pair, nose ring and coin. All 12 cells are occupied. F
 
 Compute the ticket's weighted mean after adding equipped work gear and one queued use to the matching stats. The attribute score is `round((mean − 55) / 5)`. Round once, with exact halves toward positive infinity. For a Server with Memory and Coordination at 75 and everything else at 50, the mean is 61.25 for +1. A basic pen adds 8 Memory and raises the mean to 63.25 for +2. Gear leaves permanent base stats unchanged.
 
-For S skill points invested and role level L, mastery is `min(16, min(6,L-1) + min(6,S) + floor(S/6))`. Mastery for the ticket's duty widens the pour and grill windows, gives more time to scrub or mop, or reduces penalties for incorrect matches. Rival pressure reduces that help. Each role with invested skill points adds one percentage point to the chance of halving a miss penalty.
+For S skill points invested and role level L, mastery is `min(16, min(6,L-1) + min(6,S) + floor(S/6))`. Mastery for the ticket's duty widens the pour and grill windows, gives more time to scrub or mop, or reduces penalties for incorrect matches. Each role with invested skill points adds one percentage point to the chance of halving a miss penalty.
 
 Start at 88 for Controlled or 43 for Risky. A correct step adds 8, except that a correct but slow scrub or mop costs 10. A miss costs points according to the [game's scoring rules](../apps/server/src/visual-tasks.ts). Add mastery minus eight, then one per capstone rank. A controlled action gets one extra per speed rank. A risky action gets two per capacity rank. Perception and stress offset one and two late points respectively. Safety and recovery each offset two points of a negative game result per rank. Mitigation stops at the size of the penalty.
 
-Add the attribute score, qualifying clothing and bag bonuses and furniture support. Subtract three points per full five seconds late up to 28, guest pressure, any kitchen backlog penalty and the cost of covering another duty, `max(0,18 - mastery - handoff ranks - 3 × cross-training ranks)`. Clamp to 5–100. See [training](../apps/server/src/training.ts), [gear stats](../apps/server/src/gear-stats.ts) and [phase scoring](../apps/server/src/live-service.ts).
+Add the attribute score, qualifying clothing and bag bonuses and furniture support. Subtract any kitchen backlog penalty and the cost of covering another duty, `max(0,18 - mastery - handoff ranks - 3 × cross-training ranks)`. For each step submitted after the ticket deadline, party work loses two points per full second up to 30. House work loses three per full five seconds up to 28. Apply skill mitigation and clamp to 5–100. See [training](../apps/server/src/training.ts), [gear stats](../apps/server/src/gear-stats.ts) and [phase scoring](../apps/server/src/live-service.ts).
+
+## Choose which order to save
+
+**Set the menu.** Before opening, the owner selects **Group up → Edit menu**. During service the owner or on-duty Chef can select **Edit menu**. Pick at least one main, choose whether to **Allow double orders** and press **Save menu**. New tables use the saved menu. Tables already in the restaurant keep the dishes offered on arrival, their order and its quantity. Cancel discards the draft.
+
+| Main | NPC weight | First plate | Second plate | Supplies on a completed pair |
+| --- | --- | --- | --- | --- |
+| House plate | 70 | Base check | +$8 | $6.40 extra |
+| Chef's special | 22 | +$8 | +$8 | $12.80 extra |
+| Tasting menu | 8 | +$25 | +$25 | $40 extra |
+
+The default has all three dishes and no doubles. Draw a main once per NPC party in proportion to enabled weights. Remove House and a Tasting menu becomes 8 in 30 instead of 8 in 100. With doubles enabled, 20% of these orders receive two of the same main. Player visitors get a single House plate if offered. Otherwise use the same draw as NPCs. Visitors can request a special or tasting only if their table had that option on arrival.
+
+**Coordinate the kitchen.** Doubles create two Cook tickets in parallel. Either can finish first. One completion leaves **Other plate pending**. The second opens exactly one Chef inspection. Score each Cook ticket separately. A second House plate adds $8 even if Chef's special is off the menu. During reset, wait for unfinished extra requests before posting the review.
+
+**Ticket deadline.** A player visitor or quiet NPC allows 75 seconds per ticket. Patient NPCs allow 90 seconds, time-sensitive 45 and high-touch 60. Menu-curious diners allow 55 for Server tickets and 75 for the rest.
+
+**Order more.** During a visit choose **Order more → dish → quantity → Call server**. After the greeting and before payment, you can order again once your previous delivery arrives. The wallet pays $8 per extra House plate or special and $25 per tasting. Doubles must be offered. A guest can order without qualifying for a challenge. One pair of dishes counts as one call. See [server checks and kitchen cues](ACTIVITIES.md#notice-a-table-and-take-a-repeat-order).
+
+**Take a call.** Learn Listen First to notice glances before a table waves. Any worker who spots the table can start the activity or cover. The first claim stops the two-minute wait. The order has its own intake, cooking, inspection and delivery. The original order can continue in parallel. Payment waits for the extra delivery.
+
+**Visitor spending.** A visitor can put pressure on an untouched ticket or order extra work under [S11–12](design/SERVICE.md#s11--purchase-a-rival-challenge--career). Base requests cost $5 for allergy protocol, $8 for the Chef’s special, $12 for a split, $18 for pacing and $25 for tasting. Light, Focused and Expert cost 1, 1.6 and 2.4 times base, rounded to the nearest $0.50. Only the visitor pays the markup. Timing pressure shortens the ticket by 8, 16 or 24 seconds respectively. Leave at least five seconds without extending an earlier deadline. The purchase itself changes neither score nor patience. Adding a request to an already priced plate combines their base amounts for the timer, sale and supply cost. The visitor pays for the added request at their selected intensity. A released visual ticket is already in progress and cannot take a modifier. Under **Challenge**, two new specials or two tastings can use both slots in one purchase when doubles are enabled. Both tickets have separate stakes. Two Expert tastings cost $120. Separate purchases need 45 seconds between them.
+
+**Step timer.** A priced order from $8 to under $18 is tier 1. At $18 and above it is tier 2. Use the base price to determine the tier. Other orders are tier 0. On a special NPC order start with 11 seconds per step. On a visitor challenge use 9, 7 or 5 for Light, Focused or Expert. Subtract 0.75 seconds per tier, add 0.1 seconds per point of Mastery and allow at least 3.5 seconds. Exceeding that limit counts as a miss. Holds lose 15 ms of tolerance per tier. Precision challenges remove an additional 20 ms per intensity rank.
+
+**Example.** A visitor spends $19 on a Focused split. A Server with Mastery 5 has 6.75 seconds per step. Complete it with three controlled, correct, on-time steps averaging 76. The worker earns an extra $3.25 and 22 XP for defending. The house owes $9.60 in supplies and earns $12 on departure. Miss one step at that same mean and the house still owes $9.60, earns nothing extra and loses five points in the affected review dimension. The defense bonus and sale have separate conditions.
+
+## Earn reviews and recover a table
+
+For each completed party ticket, use its rounded mean score, number of failed visual steps and full seconds overdue at completion. Keep the largest of these losses.
+
+| What happened | Evidence lost |
+| --- | --- |
+| Score below 70 | 2 per started five points short. Scores 65–69 lose 2, 60–64 lose 4. |
+| Incorrect step | 3 per step marked unsuccessful. A softened miss still counts. |
+| Late ticket | 2 per full second overdue. Training can soften the action score penalty. The guest still waited. |
+
+Multiply that loss by 1.5 for tier 1 or by 2 for tier 2. Round up and cap at 18 per ticket. With no loss, 70–79 earns zero, 80–94 earns +1 and 95–100 earns +2. Ordinary praise stops at +4 per party in each dimension. Other bonuses and Manager remedies are separate. Neither payment nor a successful defense awards review points.
+
+**Manager → Guest care.** Select a dissatisfied party during service before departure. The game identifies one affected dimension and shows what each offer would restore. Among dimensions with at least two net points lost, choose the largest gross loss, breaking ties by larger net loss and then alphabetically. A party can receive one remedy. **Apologize** restores up to 1 free, a **Complimentary dish** up to 3 for $12, or a **Partial comp** up to 6 for $30. Cap the recovery at half the net loss rounded down. Add the restored amount to satisfaction up to 100. Charge the full listed price to the restaurant treasury immediately, even if the effect is capped.
+
+**Worked table.** On a regular order at 64 with two failed steps and four seconds overdue, the three losses are 4, 6 and 8. Set the result to −8. If the table already had +3 in that dimension, its net loss is 5. Both paid remedies can restore only 2. The $12 dish leaves three points lost. The $30 comp would cost $18 more for the same result.
+
+**Reset.** NPCs use the room's five starting values. For a player visit, average the completed ticket means for that party, divide by 20, clamp to 1–4.8 and round to hundredths. Use that value for all five starting dimensions. A visiting player never chooses a rating. Apply evidence to food, service, cleanliness, value and ambience at ten points per star. Bound each to 1–5 and round the mean to tenths. Move the house rating 15% toward a lower review or 5% toward a higher one, rounded to hundredths. From 4.00, a review of 3.0 yields 3.85. From the same start, 5.0 yields 4.05. See [the research, tuning and acceptance cases](design/SERVICE_RECOVERY.md).
 
 ## Working abilities
 
@@ -163,11 +207,25 @@ At the scheduled end, service stops. Unfinished parties leave without a paid cov
 
 **Closing test.** Leave one employee clocked in for one minute after service, finish all cleanup, then clock out. Expect $2 in facility cost and $1 in labor. If everyone leaves on time with one batch left, expect $1.20 in facility cost. Verify one settlement on restart.
 
+## Check the operating result
+
+Use the [shared settlement formula](../apps/server/src/settlement.ts) for staffed and unattended service. All amounts below are cents. Use departed diners for covers and scheduled service hours for payroll. Let Q be the average of completed tickets' mean scores. An unattended hour uses Q = 80. Only round once for revenue and once for operating cost.
+
+| Component | Calculation |
+| --- | --- |
+| Menu and standard check | `menu = 1700 + 11 × event-adjusted demand`. The standard check B is `1.15 × menu`. |
+| Sales | `round(covers × menu × (0.75 + Q / 200) × furnishing)`. Furnishing is 1 plus the room's revenue percentage, bounded to 0.75–1.30. Add live sales bonuses separately. |
+| Supplies and waste per cover | `0.41 × B + 2 × (cost index − 75) + (supply pressure − 35) + 5 × (80 − Q)`. Supply pressure is 100 less the mean of produce, labor and fuel, floored at zero. |
+| Operating cost | `round(62000 × hours + covers × per-cover cost + max(0, covers − 44 × hours) × 0.55 × B)`. Subtract live savings to a minimum cost of zero. |
+| [Priced requests](../apps/server/src/guest-experience.ts) | Book 80% of base as supplies for every completed priced ticket. Add its full base to sales only for a departed party with score 70+, zero visual misses and zero full seconds overdue on that ticket. Exclude visitor markup. A Manager's remedy never reopens a lost sale. |
+
+**Margin test.** Use 36 covers in one hour, demand 86, cost index 75, supply pressure 35, Q = 80 and neutral furniture. With no bonuses, sales are $1,095.44 and operating cost is $1,069.13. That leaves $26.31 before other charges. One $30 comp turns this into a $3.69 loss. The treasury already paid the comp at the table. Show it once in the day's expenses. Keep incidents, property, upkeep, cleaning, repairs, closing charges and loan repayment separate.
+
 ## Owner calendar and scarce plots
 
 - Use the opening status button at home. Set weekly days and override individual dates through the next 365 days. The default is open daily. A date already covered by a shift must stay open. Week bit 0 is Monday. One server clock in America/New_York supplies civil dates, leap days and seasonal events. A month closes after its last actual day.
 - A live shift lasts 1–24 real hours. Check every touched date before opening. Opening again returns the existing shift. Its operating base is $620 per hour plus cover costs, cleaning, repair reserve and unresolved incidents. Settle revenue and expenses at shift end. Fixed costs post once per covered date, even across midnight. Repay the lesser of $250, principal and remaining positive treasury funds per live close.
-- On an open, built day without a shift, simulate one NPC hour. Use twelve five-minute budgets, subtract live NPC covers at player venues, then divide the remainder by rating squared, sanitation and plot attraction among eligible venues. Cap an unattended restaurant at 90 covers. Apply demand, furniture, per-guest costs, $620 staffing and a repair reserve. No phantom human skill gains, rivalry clears or personal pay.
+- On an open, built day without a shift, simulate one NPC hour. Use twelve five-minute budgets, subtract live NPC covers at player venues, then divide the remainder by rating squared, sanitation and plot attraction among eligible venues. Cap an unattended restaurant at 90 covers. Apply the operating formula at quality 80 plus cleaning and a repair reserve. No live perk bonuses, human skill gains, rivalry clears or personal pay.
 - A closed day or unbuilt site collects no sales, customers, shift payroll or active wear. Only passive land, display and furniture upkeep posts. At local startup, the server settles all elapsed dates in order. Offline expenses and NPC earnings apply even if no one connects. The displayed calendar summarizes the latest day. The database keeps all dates.
 - Settle personal upkeep first. An owner's treasury or a worker's wallet at or below zero at a real month-end adds one strike. A positive month-end clears the count. At twelve, a failed restaurant releases its address and ends employment there. Historical receipts stay. Workers keep their own money. The failed character receives the starting wallet and retains their build and gear. Each business failure adds one percentage point of annual interest on future borrowing. Interest capitalizes monthly at `round(principal cents × basis points / 120000)`. Initial APR is zero.
 - **Settings → Start from scratch** requires explicit confirmation and the current career generation. It clears personal progression, appearance, vehicle and equipment ownership and loan history, and releases an owned address. No reset during an active shift. The next run begins at appearance.
@@ -182,11 +240,13 @@ At the scheduled end, service stops. Unfinished parties leave without a paid cov
 | Clothing and bag | `POST /v1/character/style-shop` accepts buy, equip, unequip or continue. Pass `itemId` for item actions. Optional zero-based integer `x,y` sets a bag item's top left. Omitting both auto-fits a new item in row order. Only owned clothes can be saved as worn. |
 | Work gear | `POST /v1/character/inventory/purchase` takes `roleId`, `itemId` and `quantity`. The `equip` and `unequip` endpoints use `slotId`. Send consumables to `use` and verify the effect on the next matching phase. An unrelated duty's stats stay unchanged. |
 | Group up | `GET /v1/crew` returns the private party. `POST /v1/crew` supports create, join, solo, ready, unready and leave. Only the leader sees the invite. Pass the house ID and duty to ready. |
+| Menu | `GET /v1/restaurants/:id/menu` returns choices, mains and bulk. POST the draft to that route with unique enabled IDs in `mains` and boolean `bulk`. Reject empty menus, unknown dishes and unauthorized editors without changing the saved menu. Check each party's `order` on the shift snapshot. See [menu rules](../apps/server/src/menu.ts). |
 | Scout | `GET /v1/regions/:id/restaurants` joins the public venue, district cell, market, service status and staff. Each staff entry contains only `name`, `roleId` and `npc`. `POST /v1/restaurants/:id/apply` takes `roleId` and creates active employment. |
 | Practice | `POST /v1/character/practice` takes `roleId` to list stations. Include `kind` to receive an example. Send both fields with `example`, `started` and `inputs` to check the result without writing a live score. |
 | Play | Send `task.claim` with the chosen task ID and `visual: true`. Submit `task.action` with the same task ID, zero-based phase, listed action and inputs. `task.release` takes the task ID. Check the claimant and current phase before accepting input. |
 | Earn and spend | The final `task.action` acknowledgement returns growth. `POST /v1/character/specialize` takes node, perk and expected current level. Stale, mismatched and underspecified purchases reject before spending. |
 | Activate | Send `task.perk` with shift ID, unique command ID, task ID and perk ID. Check the returned use count. Replaying a command returns its original receipt. |
+| Guest care | Read `parties[].recovery`. The on-duty Manager sends `manager.recover` with `partyId` and `choice` of `apology`, `dish` or `comp`. Verify a single [recovery receipt](../apps/server/src/service-recovery.ts) after replay or restart. |
 | Schedule | `PUT /v1/restaurants/:id/schedule` takes today, week and the complete date override map. Read the current day from the server. Only current and future dates are editable. |
 | Extend | Add a mapping in `groups` and a paired entry in `abilities` in mastery.ts. Implement immediate checks in activate, completion in resolvePerk and financial changes in salesBonuses. Preserve identifiers and stored ranks. Update the UI hint and a test with both valid and rejected calls. |
 

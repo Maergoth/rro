@@ -65,7 +65,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
           if (!joined) throw new ApiError(403, "Join this shift before subscribing to its live state.");
           socket.subscribedShiftId = shiftId;
           live.heartbeat(socket.account,shiftId);
-          transmit(socket, { type: "snapshot", data: live.snapshot(socket.subscribedShiftId) });
+          transmit(socket, { type: "snapshot", data: live.view(live.snapshot(socket.subscribedShiftId),socket.account.characterId) });
           return;
         }
         if (message.type === "command") {
@@ -91,7 +91,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
   const snapshotListener = (shiftId: string, snapshot: Snapshot): void => {
     for (const client of wss.clients) {
       const socket = client as SessionSocket;
-      if (socket.subscribedShiftId === shiftId) transmit(socket, { type: "snapshot", data: snapshot });
+      if (socket.account && socket.subscribedShiftId === shiftId) transmit(socket, { type: "snapshot", data: live.view(snapshot,socket.account.characterId) });
     }
   };
   const closedListener = (shiftId: string): void => {

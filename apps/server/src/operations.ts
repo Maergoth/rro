@@ -6,6 +6,7 @@ import {closeMonths} from "./career.js";
 import {property,impact} from "./plots.js";
 import {displayUpkeep} from "./supplier.js";
 import {getFurnitureEffects} from "./layout-service.js";
+import {operatingResult,STAFF_QUALITY,supplyPressureFor} from "./settlement.js";
 
 function openingMask(db:Database,id:string){
   return Number(db.prepare("SELECT days FROM opening_weeks WHERE restaurant_id=?").get(id)?.days??127);
@@ -56,7 +57,7 @@ export function setSchedule(db:Database,account:AuthenticatedAccount,id:string,b
 function resolveDay(db:Database,reg:ContentRegistry,day:number){
   const start=midnight(day),end=midnight(day+1);
   const events=activeEvents(reg,start);
-  const regions=db.prepare(`SELECT DISTINCT g.id,g.demand,g.cost_index FROM regions g JOIN restaurants r
+  const regions=db.prepare(`SELECT DISTINCT g.id,g.demand,g.cost_index,g.resources_json FROM regions g JOIN restaurants r
     ON r.region_id=g.id WHERE r.status='active' AND r.opened_at<? AND r.is_npc=0`).all(end);
   for(const region of regions){
     const houses=db.prepare(`SELECT r.id,r.is_npc,r.build_width,r.rating,r.sanitation FROM restaurants r
@@ -65,6 +66,7 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
       JOIN restaurants r ON r.id=s.restaurant_id WHERE r.region_id=? AND r.is_npc=0 AND p.party_kind='npc'
       AND p.created_at>=? AND p.created_at<?`).get(region.id!,start,end);
     const demand=adjustedDemand(Number(region.demand),events);
+    const supplyPressure=supplyPressureFor(JSON.parse(String(region.resources_json)));
     const pool=Math.max(0,12*(24+Math.floor(demand*.6))-Number(used?.n??0));
     let total=0;
     const plans=houses.map(r=>{
@@ -84,13 +86,19 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
       const fx=getFurnitureEffects(db,reg,id);
       const daily=plot.upkeepCents+displayUpkeep(db,reg,id)+Math.round(fx.inventory.upkeepCentsPerShift);
       let covers=staffed?Math.min(90,Math.floor(pool*weight/total)):0;
-      let revenue=Math.round(covers*(1700+demand*11)*Math.min(1.3,Math.max(.75,1+fx.serviceModifiers.revenue/100)));
-      let expenses=staffed ? Math.round(62000+covers*(710+Number(region.cost_index)*3)+fx.inventory.repairReserveCentsPerShift):0;
+      let revenue=0,expenses=0;
+      if(staffed){
+        const base=operatingResult({covers,hours:1,demand,costIndex:Number(region.cost_index),
+          supplyPressure,quality:STAFF_QUALITY,revenueBonus:fx.serviceModifiers.revenue});
+        const cleaning=Math.round(Math.min(500,Math.max(0,fx.cleaningWorkload))*30);
+        revenue=base.revenue;
+        expenses=base.operatingCost+cleaning+Math.round(fx.inventory.repairReserveCentsPerShift);
+      }
       let passive=daily;
       if(crew){
         // Actual revenue and expenses were posted on shift settlement.
         const totals=db.prepare(`SELECT COALESCE(SUM(CASE WHEN l.category='shift-revenue' THEN l.amount_cents ELSE 0 END),0) income,
-          COALESCE(SUM(CASE WHEN l.category IN ('shift-costs','closing-facility','closing-labor','furniture-cleaning','furniture-repair-reserve','loan-payment') THEN -l.amount_cents ELSE 0 END),0) costs,
+          COALESCE(SUM(CASE WHEN l.category IN ('shift-costs','service-recovery','order-supplies','closing-facility','closing-labor','furniture-cleaning','furniture-repair-reserve','loan-payment') THEN -l.amount_cents ELSE 0 END),0) costs,
           COALESCE(SUM(CASE WHEN l.category IN ('property-upkeep','display-upkeep','furniture-upkeep') THEN -l.amount_cents ELSE 0 END),0) passive
           FROM ledger_entries l JOIN service_shifts s ON s.id=l.reference_id
           WHERE s.restaurant_id=? AND s.closed_at>? AND s.closed_at<=? AND l.reference_type='shift'`).get(id,start,end)!;

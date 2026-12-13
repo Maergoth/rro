@@ -1,5 +1,5 @@
 """Build a private local Windows playtest kit with the installed runtimes. No saves."""
-import os, shutil, zipfile, hashlib, subprocess
+import os, shutil, zipfile, hashlib, subprocess, re
 from pathlib import Path
 
 root=Path(__file__).resolve().parents[2]
@@ -37,20 +37,43 @@ def script(z,name,cmd,init=True):
     value=prefix+(startup if init else "")+r'"bin\node.exe" --no-warnings tools/three/'+cmd+suffix
     z.writestr(base+name+".cmd",value.replace("\n","\r\n").encode("ascii"))
 
+def package_imports(z):
+    # Ship only portable resource imports. Never include editor state, local
+    # paths or GPU shader caches from the development machine.
+    client = Path("apps/client-godot")
+    assets = [Path(key[len(base):]) for key in z.namelist()
+              if key.startswith(base+"apps/client-godot/assets/") and Path(key).suffix in {".png",".svg",".ttf"}]
+    for source in assets:
+        remap = Path(str(source)+".import")
+        match = re.search(r'^path="res://\.godot/imported/([^/"]+\.(?:ctex|fontdata))"$',
+                          remap.read_text(encoding="utf8"), re.MULTILINE)
+        assert match, f"Reimport {source} in Godot before packaging."
+        resource = client/".godot/imported"/match[1]
+        stamp = resource.with_suffix(".md5")
+        for name, path in (("source",source), ("dest",resource)):
+            checksum = hashlib.md5(path.read_bytes()).hexdigest()
+            assert f'{name}_md5="{checksum}"' in stamp.read_text(), f"Stale {path}. Run Godot --import."
+        for path in (remap, resource, stamp):
+            z.write(path,base+path.as_posix())
+    classes = client/".godot/global_script_class_cache.cfg"
+    z.write(classes,base+classes.as_posix())
+    print(f"Verified and packed {len(assets)} prepared textures and fonts.")
+
 with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
     for name,pattern in [("apps/client-godot/assets","*.png"),("apps/client-godot/assets","*.svg"),
                          ("apps/client-godot/assets/atlas","*.ttf"),("apps/client-godot/assets/atlas","*.txt"),
-                         ("apps/client-godot/assets/atlas","*.gdshader"),("apps/client-godot/assets/ui/atlas","*.png.import"),
+                         ("apps/client-godot/assets/atlas","*.gdshader"),
                          ("apps/client-godot/scripts","*.gd"),("apps/client-godot/runtime3d","*.gd"),
                          ("apps/client-godot/runtime3d","*.json"),("apps/client-godot/runtime3d","*.bin"),
                          ("dist/server","*.js"),("packages/game-data","*.json"),("node_modules/ws","*")]:
         for path in sorted(Path(name).rglob(pattern)):
             if path.is_file():z.write(path,base+path.as_posix())
+    package_imports(z)
     for item in ("apps/client-godot/main.tscn","apps/client-godot/project.godot","package.json",
                  "tools/three/career.mjs","tools/three/career-check.gd","tools/three/expand-region.mjs"):
         z.write(item,base+item)
     z.write("output/pdf/RRO-Game-Design.pdf",base+"Game design.pdf")
-    for doc in ["CAREER","ACTIVITIES","design/RESTAURANT_FLOW"]:
+    for doc in ["CAREER","ACTIVITIES","design/RESTAURANT_FLOW","design/SERVICE_RECOVERY","design/SERVICE","design/CAMPAIGN"]:
         z.write("docs/"+doc+".md",base+"docs/"+doc+".md")
     z.write("THIRD_PARTY_NOTICES.md",base+"THIRD_PARTY_NOTICES.md")
     z.write(node,base+"bin/node.exe")
@@ -59,7 +82,7 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
     z.writestr(base+"Read me.txt",f"""RUSH & REVENUE ONLINE    /    CAREER
 
 Extract the whole Rush and Revenue folder to a writable location and open Play.cmd.
-Allow the first run to import the artwork. Keep the console open during play.
+Artwork is already imported. Keep the console open during play.
 Choose Play to start or resume. Options saves display mode, frame limit and VSync.
 Esc closes Options. Discord is unavailable. Return to title is in Career settings.
 Follow each appearance step. Lock favorites before Randomize, or undo a change.
@@ -82,7 +105,17 @@ Esc or Return ticket hands off unfinished work. Show cleanup filters the queue.
 Dishes, waste, spills and repairs can slow the kitchen. After closing, the
 restaurant pays $2/min plus $1/min for each employee until they clock out.
 Help finish cleanup or clock out. Any remaining work adds relief time.
-Read docs/design/RESTAURANT_FLOW.md for the reasoning and proposed additions.
+The owner can Edit menu in Group up. Either owner or Chef can change it
+during service. Only new tables use changes. A double needs both Cook
+tickets before inspection. Priced extras require 70+, no misses and on-time
+service. Order more calls a server. A visitor may order again after each
+delivery until the check. Anyone who notices the call can cover it.
+Listen First helps spot calls. Station Setup and Doneness Read help a Cook
+judge the crust. Rail Order warns a Chef when kitchen tickets are nearly due.
+Visitors can also buy challenges. If doubles are allowed they can use both
+slots for two specials or two tastings. Reviews are automatic.
+Managers can choose Guest care and preview an offer before authorizing it.
+See docs/design/RESTAURANT_FLOW.md and SERVICE_RECOVERY.md for the research.
 Run Play.cmd again on this PC for the next local profile in the same world.
 The default world is local. For a separately hosted Career server, put its
 origin in world.cfg beside Play.cmd and use a server account. All friends need

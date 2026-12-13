@@ -1,5 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {training} from "./training.js";
+import {ranks} from "./mastery.js";
+import {kitchenRank} from "./perception.js";
 import {challengeKind, judgeStep, visualChallenge} from "./visual-tasks.js";
 import type {ContentRegistry} from "./content.js";
 import {ApiError, type Database} from "./types.js";
@@ -29,7 +31,7 @@ export function practice(db:Database,reg:ContentRegistry,id:string,body:Record<s
     throw new ApiError(400,"Start a new practice example.");
   task.id=checking?String(body.example):randomUUID();
   const resist=profile.roles.filter(r=>r.spent>0).length;
-  const challenge=visualChallenge(task,{visualMastery:role.mastery,visualResist:resist});
+  const challenge=visualChallenge(task,{visualMastery:role.mastery,visualResist:resist,visualSenseRank:kitchenRank(ranks(db,id),role.id)});
   if(checking)return judgeStep(challenge,body.inputs,now-stamp,resist);
   return {example:task.id,started:stamp,challenge};
 }

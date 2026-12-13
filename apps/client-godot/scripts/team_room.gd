@@ -23,6 +23,7 @@ var elapsed:=0.
 var create_button: Button
 var ready_button: Button
 var open_button: Button
+var menu_button: Button
 var leaving:=false
 var duty_buttons: Dictionary={}
 var plain_house: String=""
@@ -134,6 +135,7 @@ func draw_solo() -> void:
 	paragraph(left,37,107,541,"Your class reflects your skills. Choose a different job to learn it on shift. Trained specialists have an advantage. Covering another station costs extra until you train.")
 	paragraph(left,37,292,541,"Start with friends from Group up on your home screen. The business desk can be covered by an invited teammate.")
 	hours.visible=titleholder
+	if titleholder:menu_button=ui.button(left,Rect2(37,410,228,55),"Edit menu",ui.game.open_menu.bind(plain_house),TEAL,BLUE,18)
 	open_button=ui.button(roster,Rect2(921,30,320,58),"Clock in",clock_in,LIME,BLUE,19)
 
 func draw_team() -> void:
@@ -144,7 +146,8 @@ func draw_team() -> void:
 		var invite=ui.button(roster,Rect2(377,31,336,54),"Invite   "+crew.invite,copy_code,PALE,BLUE,18)
 		invite.tooltip_text="Copy your crew code"
 	var left=ui.panel(roster,Rect2(43,106,648,527),PALE,32)
-	ui.label(left,Rect2(24,10,602,53),house.name if house else "Choosing a property",24,BLUE,820)
+	ui.label(left,Rect2(24,10,432,53),house.name if house else "Choosing a property",24,BLUE,820)
+	if house and crew.leader:menu_button=ui.button(left,Rect2(466,11,162,49),"Edit menu",ui.game.open_menu.bind(house.id),TEAL,BLUE,17)
 	var count:=0
 	for i in crew.people.size():
 		var m: Dictionary=crew.people[i]
