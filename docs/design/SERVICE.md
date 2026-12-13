@@ -1,10 +1,10 @@
 # Gameplay contracts
 
-Career is the persistent game. The detailed handoff is in docs/CAREER.md. Build marks an unimplemented rule. Use the identifiers when writing issues, telemetry and tests. A command name identifies an operation and does not require a particular engine or transport.
+Read [the campaign](CAMPAIGN.md) first. Career is the persistent game. The detailed handoff is in docs/CAREER.md. Build marks an unimplemented rule. Use the identifiers when writing issues, telemetry and tests. A command name identifies an operation and does not require a particular engine or transport.
 
 ## S01 | Shared world, bounded services | Architecture
 
-Player intent → choose a location in a shared economy, then enter one small cooperative instance.
+Choose a site, defend it in a small team and compete for customers across the region.
 
 **World** One authoritative map contains country, region, address, restaurant ID and public status. A region owns its guest budget. A restaurant owns its plot, rating and rival wins. A shift owns its seats, parties and tickets. An account owns its wallet and equipment.
 
@@ -104,7 +104,7 @@ Claim a ticket → choose controlled or risky input for each of three ordered ph
 
 ## S11 | Purchase a rival challenge | Career
 
-Visiting player targets an untouched task or requests extra work before the party departs.
+A worker visits a live restaurant in their employed region. They can modify an untouched ticket for their own party or request extra work.
 
 **Price** Allergy $5, preference $8, split $12, pace $18, tasting $25. Light, Focused and Expert multiply by 1, 1.6 and 2.4. Round to the nearest $0.50. Show the final charge before submission. Debit the visitor's wallet only.
 
@@ -164,11 +164,11 @@ Resolve actual service, unattended service or a closed day for each property.
 
 ## S17 | Create and equip a character | Career
 
-Preview a build, customize appearance, buy equipment, assign a role slot and save.
+Play opens one appearance category at a time. Review lets players edit any step or shop before moving to stats.
 
 **Data** Two builds, 20 numbered faces, 14 skin tones, 20 haircuts plus shaved, two independent hair dyes and two clothing colors. Use 150% head scale. Persist item IDs separately from appearance. Validate the character's level, role, ownership and slot before equipping.
 
-**Presentation** Change the visible garment or held prop for equipped gear. Keep both hands and hair independent of facial geometry. The creator and slots are available. Complete the physical interaction animations per item as build work.
+**Presentation** Highlight the selection and play a short reaction on the live rig. Use a nod or turn in close-up. Keep a held tool away from the face. Randomize preserves locked fields across steps. Undo restores the previous look. Gear purchases persist separately.
 
 **Check** Buy a $9 pen with $35,000. Balance is $34,991. Reload the character. Changing shirt colors neither buys another pen nor transfers the original to another worker.
 
@@ -306,7 +306,7 @@ Show one current decision per view. Keep optional detail reachable without losin
 
 Test the world and the service independently. Keep the session protocol stable if the client engine changes.
 
-**Next playable work** First deliver the Manager dispatch in S08 with two competing claims. Then build the tray transfer in S27 and spill routing in S28 on one table. Add reconnect leases before scheduled groups. Replace the common timing interaction one activity at a time.
+**Next playable work** Use C04 to expose contested arrivals and test time away with two crews. For station work, try S08 with two competing claims, then S27 and S28 with one party. Add reconnect leases before scheduled groups. Replace timing controls one activity at a time.
 
 **Exit gates** Measure role wait time, off-role help, failed claims, completed tables, opponent clears, receipts per close and elapsed time to requeue. Report by region, player count and duty. Reproduce complaints with command IDs and content revision.
 

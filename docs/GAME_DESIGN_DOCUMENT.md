@@ -1,8 +1,20 @@
 # Rush & Revenue Online · Gameplay implementation guide
 
-**Document version 3.0** · [Rules S01–S34](design/SERVICE.md) · [47 acceptance cases for 89 activities](design/DRILLS.md) · [Printable, linked edition](../output/pdf/RRO-Game-Design.pdf) · [Run the builds](OPERATIONS.md)
+**Document version 4.0** · [The regional campaign](design/CAMPAIGN.md) · [Rules S01–S34](design/SERVICE.md) · [47 acceptance cases for 89 activities](design/DRILLS.md) · [Printable, linked edition](../output/pdf/RRO-Game-Design.pdf) · [Run the builds](OPERATIONS.md)
 
-The game combines a persistent placement contest with small cooperative shifts. The MMO layer is the shared map. Each crew makes two linked decisions. Where should we compete for a limited supply of customers? Which task should each player commit to before a deadline? Both decisions must change the next shift's starting conditions.
+**Rush & Revenue is a team war game disguised as a restaurant simulator.** The restaurant is your camp. The district is contested ground. The crew fights over addresses, skilled labor and a finite crowd of customers. A competitor can hurt your prospects simply by serving that crowd better. A player who takes a guest seat at a rival can also force a specific decision under pressure.
+
+Read [the four campaign briefs](design/CAMPAIGN.md) before implementing a new mechanic. The strategic loop is **choose ground → assemble a crew → run the camp → contest another crew → settle the result → adapt**. The MMO layer carries the contest between small, independently running encounters. House survival and profitable share of local demand are ongoing goals. No region-wide victory screen or automatic transfer of territory exists.
+
+| Strategy decision | What the player does | What changes for the next decision |
+| --- | --- | --- |
+| Establish a base | The owner commits capital to one address and chooses opening days. | Other owners lose that purchase opportunity. The address sets the nearest undefeated NPC opponents. |
+| Allocate a team | Friends bring individual builds to a shift. A human covers a station or entrusts it to NPCs. | Skills improve through performed work. Time spent covering another seat leaves a queue unattended. |
+| Win the next group of customers | A crew clears tables, protects reviews and invests in its room. | Eligible houses compete for the same remaining diners. Improving our draw lowers rivals’ target shares. |
+| Visit an opponent | A worker joins a live rival as a paying guest and risks personal money on a harder request. | The opposing crew can earn a defense bonus or lose time and review evidence. Travel time is a proposed cost in C04. |
+| Hold ground or rebuild | The owner balances payroll, equipment and debt against traffic. | Insolvency can release a site to the market. Workers keep their earned skills and equipment when an owner fails. |
+
+**Design test.** A minigame needs a decision outside its own score. For a split check, the defender can stay on the difficult ticket or help a waiting table. Trace the tradeoff through the party review, capacity and future allocation. Require a replayable example for both choices. Keep the restaurant vocabulary in the player interface.
 
 Use [Career](CAREER.md) for current formulas, commands and worked cases. **Build** identifies proposed rules. The input exercises in the drills specify planned minigames. The current client uses shared timing controls.
 
@@ -45,6 +57,7 @@ A new world has **130 NPC restaurants across 650 addresses** at **20% initial oc
 
 | Assignment | Read | Change and verify |
 | --- | --- | --- |
+| Camp and rival visit | [C01–C04](design/CAMPAIGN.md), S02, S11–14, S33 | [Visit and ticket validation](../apps/server/src/live-service.ts), [challenge terms](../apps/server/src/rivalry.ts), [regional budget](../apps/server/src/market.ts). Replay the same visit twice with different defender choices. |
 | World, regional draw and placements | S01, S03, S13–14, S19–20, S29, S32–34 | [World seed](../packages/game-data/core/world.json), [addresses and wins](../apps/server/src/opponents.ts), [market](../apps/server/src/market.ts), [placement tests](../tests/opponents.test.mjs) |
 | Ready check, seats, attendance and NPC relief | S04–08 | [Rehearsal state](../apps/server/src/rehearsal.ts), [service](../apps/server/src/live-service.ts), [lobby tests](../tests/rehearsal.test.mjs) |
 | Tickets, role controls, PvP and incidents | S09–12, S27–28 and the matching [activity cases](design/DRILLS.md) | Send an action for a specific claim and phase. Check the score, downstream job, timeout, duplicate input and final review. |
@@ -54,7 +67,9 @@ A new world has **130 NPC restaurants across 650 addresses** at **20% initial oc
 
 ## 5. Next playable work
 
-Career shares one three-step timing mechanic across activities. Build these slices in order and retain the timing control for activities awaiting their own inputs.
+Start with the [contested demand display and two-crew comparison in C04](design/CAMPAIGN.md#c04--build-the-next-campaign-decisions--build). Use the same recorded shift to compare time spent defending the camp with time spent away. A map trip with time in transit is a proposed experiment. Today a qualifying visitor joins a guest seat immediately.
+
+Career shares one three-step timing mechanic across activities. For the station work, build the following slices in order and retain the timing control for activities awaiting their own inputs.
 
 1. **Manager dispatch, S08.** Select an idle NPC and an unclaimed ticket. Show the travel delay, lost coverage and cooldown before commit. Recheck the claim and the last Host seat at commit. Run M01 with a human attempting to claim the reserved job during travel.
 2. **Party handoff and routing, S27–28.** Lock a party's order, prepare it and release the tray. Carry the same party and ticket IDs through every step. Block one route with a spill. Reject a second pickup. Include NPC takeover and a reviewed guest at the end.
@@ -66,13 +81,12 @@ Career shares one three-step timing mechanic across activities. Build these slic
 Run `npm ci` once with Node 24+, then `npm run verify` and `npm run smoke:server`. Set `GODOT` to Godot 4.4.1, import the client and run the relevant checks from the repository root.
 
 ```sh
+node tools/three/stage.mjs
 godot --headless --path apps/client-godot --import
-
 node --test tests/career.test.mjs tests/crew-mastery.test.mjs
-
-
+node tools/three/career.mjs --test --render
 ```
 
-The Godot check exercises the creator, locks, skill screen, crew, map, purchase, calendar, ready check, live ticket and payout. The server checks simulate a year away and connect five players using HTTP and WebSockets. Record the failing command, IDs, expected state and actual result for a regression.
+The Godot check exercises the title, guided creator, thumbnail selection, reactions, locks, undo, shop, review, skill screen, crew, map, purchase, calendar, ready check, live ticket and payout. The server checks simulate a year away and connect five players using HTTP and WebSockets. Record the failing command, IDs, expected state and actual result for a regression.
 
-Edit [SERVICE.md](design/SERVICE.md) and [DRILLS.md](design/DRILLS.md) before regenerating the PDF with `python tools/design/book.py` (ReportLab and the Calibri and Georgia TrueType families, located using `RRO_BOOK_FONTS` or the Windows font directory). Use stable activity IDs. For a proposed activity specify the player's input, time or resource limit, state transition, failure outcome and a reproducible check. Keep tuning constants in one authoritative rule and test both sides of each threshold.
+Edit [CAMPAIGN.md](design/CAMPAIGN.md), [SERVICE.md](design/SERVICE.md) and [DRILLS.md](design/DRILLS.md) before regenerating the PDF with `python tools/design/book.py` (ReportLab and the Calibri and Georgia TrueType families, located using `RRO_BOOK_FONTS` or the Windows font directory). Use stable activity IDs. For a proposed activity specify the player's input, time or resource limit, state transition, failure outcome and a reproducible check. Keep tuning constants in one authoritative rule and test both sides of each threshold.

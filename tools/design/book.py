@@ -24,6 +24,8 @@ acts=load("activities")["activities"]
 kits=load("role-equipment")["items"]
 world=load("world")
 
+briefs = [[line.strip() for line in block.splitlines() if line.strip()] for block in doc("design/CAMPAIGN").split("\n## ")[1:]]
+assert len(briefs)==4
 scenarios = [s.strip().splitlines() for s in doc("design/SERVICE").split("\n## ")[1:]]
 drills = [s.strip().split("\n### ") for s in doc("design/DRILLS").split("\n## ")[1:]]
 assert len(scenarios)==34 and len(drills)==len(roles)==7
@@ -71,7 +73,7 @@ def page(section,title,code,level=1):
     rect(44,50,524,1,sand)
     txt(44,93,title,"Title",23,ink,524)
     rect(44,745,524,1,sand)
-    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  03","Bold",9,muted)
+    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  04","Bold",9,muted)
     txt(417,765,"CONTENTS","Bold",9,green)
     c.linkRect("", "p2", (410,18,480,42),relative=0,thickness=0)
     txt(528,766,"%03d"%c.getPageNumber(),"Bold",12,ink)
@@ -138,7 +140,7 @@ chapters=["World and service boundaries","Addresses and ownership","Booking and 
           "PvP access and world scale"]
 # Links follow actual page groups. Single closing exercises share the loadout page.
 plan=[]
-start=21
+start=21+len(briefs)
 for role,(title,*items) in zip(roles,drills):
     assert title.strip()==role["label"]
     plan.append((start,role,items))
@@ -147,30 +149,52 @@ c.bookmarkPage("p1")
 c.addOutlineEntry("Rush & Revenue Online","p1",0)
 rect(0,0,W,H,ink)
 rect(43,46,62,5,gold)
-txt(43,79,"DESIGN     /     03                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
+txt(43,79,"DESIGN     /     04                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
 txt(40,156,"Rush & Revenue","Title",50,cream)
 txt(44,199,"ONLINE","Bold",21,gold)
-para(44,239,"A shared world allocates addresses and customers. Each shift resolves a small team's actions, then returns one result to the world.",516,18,"Text",paper,1.22)
+para(44,235,"A team war game disguised as a restaurant simulator. Hold a base, compete for a finite crowd and send players to rival restaurants. Every shift changes what the crew can do next.",516,17,"Text",paper,1.22)
 photo("career-start",0,333,612,345)
 txt(44,711,"34 SYSTEM CONTRACTS     /     89 ACTIVITIES     /     47 TEST CASES","Bold",12,gold)
 txt(44,747,"Career identifies playable rules. Build identifies proposed mechanics.","Text",12,cream)
 c.showPage()
-page("Design 03","Implementation index","Start here",0)
-y=para(44,117,"Read the inputs and state changes, then run the assertion. Career is the single persistent game. Build identifies proposed mechanics. Pages 50–54 walk through a five-person crew, skills, abilities and the calendar.",524,12.7)+20
+page("Design 04","Implementation index","Start here",0)
+y=para(44,117,"Start with the regional campaign. Career describes current play. Build identifies proposed mechanics. Each contract names a decision, the state it changes and a test.",524,12.7)+20
 txt(44,y,"SYSTEMS     /     TWO PER PAGE","Bold",10,green)
 txt(314,y,"MARKET AND DUTY TABLES","Bold",10,green)
-for i,title in enumerate(chapters):link(44,y+25+i*23,i+3,title)
-link(314,y+25,20,"Region and license matrix")
+for i,title in enumerate(chapters):link(44,y+25+i*23,i+3+len(briefs),title)
+link(314,y+25,20+len(briefs),"Region and license matrix")
 for i,(num,role,_) in enumerate(plan):link(314,y+48+i*23,num,role["label"])
-y+=235
-for term,body in [("World","Read S03, S14 and S32–34 before changing the map, NPC origins or regional concurrency."),("Shift","Read S02 and S06–12 before implementing a new activity or a new client."),("Fixtures","Use the activity ID beside each build proposal. Play and Risk list existing command choices in phase order.")]:
-    txt(315,y,term,"Bold",11,green)
-    y=para(315,y+7,body,241,11.2)+22
+y+=232
+txt(314,y,"THE REGIONAL CAMPAIGN","Bold",10,green)
+for i,brief in enumerate(briefs):
+    link(314,y+26+i*24,i+3,brief[0].split(" | ")[1])
+para(315,y+132,"C01 defines the strategic loop. C02 and C03 trace a contested arrival and a paid visit. C04 turns the next design questions into two-crew tests.",237,11.6,"Text",muted)
 rect(44,642,524,1,sand)
-link(44,669,50,"Career walkthrough")
-link(314,669,53,"Active ability examples")
-para(44,686,"Source files    /    docs/CAREER.md, design/SERVICE.md and design/DRILLS.md. Use docs/OPERATIONS.md for launch commands and test coverage.",524,11.6,"Text",muted)
+link(44,669,50+len(briefs),"Career walkthrough")
+link(314,669,53+len(briefs),"Active ability examples")
+para(44,686,"Source files    /    docs/design/CAMPAIGN.md, SERVICE.md, DRILLS.md and docs/CAREER.md. Use docs/OPERATIONS.md for launch commands and test coverage.",524,11.6,"Text",muted)
 end(722)
+panels=[
+    [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
+    [("Pool","75 diners"),("Equal draw","25.0% each"),("Improved house","37.2% target"),("Other houses","20.9% each")],
+    [("Visitor","$50 wallet"),("Focused","$19 spent"),("Deadline","40 s to 24 s"),("Defense","76 controlled")],
+    [("Observe","Show demand"),("Travel","Reserve a seat"),("Relieve","Cover a station"),("Compare","Two outcomes")]]
+for i,(head,intro,*items) in enumerate(briefs):
+    code,title,status=head.split(" | ")
+    assert len(items)==4 and items[-1].startswith("**Check**")
+    page(code+"   /   Regional campaign",title,status,0)
+    y=para(44,113,intro,524,13.1,"Bold",green,1.23)+17
+    for j,(term,value) in enumerate(panels[i]):
+        x=44+j*132
+        rect(x,y,128,51,ink,5)
+        txt(x+10,y+17,term.upper(),"Bold",9.2,gold,108)
+        txt(x+10,y+38,value,"Bold",13.1,paper,108)
+    y+=76
+    for item in items[:-1]:
+        _,term,detail=item.split("**",2)
+        txt(44,y,term,"Title",14.1,green,524)
+        y=para(44,y+8,detail,524,12.3,"Text",ink,1.27)+23
+    end(check(y-4,items[-1]))
 for i,title in enumerate(chapters):
     page("S%02d   +   S%02d"%(i*2+1,i*2+2),title,"Systems",0)
     y=contract(113,scenarios[2*i])
@@ -222,10 +246,10 @@ for start,role,items in plan:
         y=case(max(419,y+16),right,role)
         end(y)
 assert len(seen)==len(lookup)==89 and sum(len(items) for _,_,items in plan)==47
-assert c.getPageNumber()==50
+assert c.getPageNumber()==50+len(briefs)
 for title,shot,intro,parts,fixture in [
-    ("Create a worker","career-training","Each player starts with a personal wallet of $35,000. Choose appearance first, then allocate two strengths and five starting points.",[
-    ("Appearance","Lock any features you want to keep. Randomize rerolls unlocked fields on the current tab. Hair and clothes have separate primary and secondary colors. Shop purchases use your wallet."),
+    ("Create a worker","career-creator","Each player starts with a personal wallet of $35,000. Choose appearance first, then allocate two strengths and five starting points.",[
+    ("Appearance","Choose one category at a time. Lock favorites across steps. Randomize changes unlocked choices and Undo restores the prior look. Review lets you edit any category or visit the optional gear shop. Purchases use personal funds."),
     ("Starting build","Two attributes start at 75. The other six start at 50. Edit a preset or mix roles. Investment determines the class label. The work you take determines what you practice.")],
     "Save the appearance and close the game. Reopen at Stats. Choose Cook skills and take a Server seat."),
     ("Open with four friends","career-path","Use a single world. The leader creates a crew and sends a code. Friends join with independent wallets, appearances and training.",[

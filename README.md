@@ -1,6 +1,6 @@
 # Rush & Revenue Online
 
-**Claim an address in a shared world. Bring a small crew to each shift.** Every restaurant in a region competes for the same finite crowd. Your address determines the first NPC opponents you face. Each service has ten working seats across seven roles, plus two visitors. A paid visit can raise another crew's difficulty and put its next review at risk.
+**[The regional campaign](docs/design/CAMPAIGN.md)** is the starting point for design work. Rush & Revenue plays like a team war game. Each restaurant is a base. Crews compete for a finite customer pool, visit rival bases and try to keep their own address through good and bad months. Read the worked allocation and paid challenge examples before adding another minigame.
 
 **[Gameplay implementation guide](docs/GAME_DESIGN_DOCUMENT.md)** · [Design book](output/pdf/RRO-Game-Design.pdf) · [34 system contracts](docs/design/SERVICE.md) · [47 acceptance cases](docs/design/DRILLS.md) · [Run the builds](docs/OPERATIONS.md)
 
@@ -12,7 +12,7 @@ Open **[Play.cmd](Play.cmd)** on Windows with Node 24+ and Godot 4.4.1. The port
 
 Select **Play** to create a character or resume your career. **Options** saves display mode, frame limit and VSync. Use the arrow keys and Enter or click a button. Esc closes Options. Discord is disabled for this build. **Career settings → Return to title** keeps your progress.
 
-1. **Make your character.** Click Lock beside anything you want to keep, then Randomize on the current tab. Pick a hair swatch or use the color disk and brightness bar. The two hair dyes and two clothing dyes are independent.
+1. **Make your character.** Follow one appearance category at a time. Try a tile to see the change and a short reaction. Lock favorites before **Randomize**. **Undo** restores the previous look. Open any row on **Review** to change it. Gear is optional.
 2. **Pick two strengths and five starting skill points.** Try a starter or mix branches. The largest investment names your class. Your duty can change every shift. Your character owns their $35,000 balance, skills and gear.
 3. **Create a crew, join with a code or continue solo.** Choose your home region on the globe. Gray countries are unavailable. A crew leader can buy a restaurant. Pick a furnished property for the fastest opening. Only the owner pays the deposit and signs for the loan.
 4. **Group up.** Share the code with friends in the same world. Each picks a duty and presses Ready. The owner chooses the number of hours and opens. Friends clock in. NPCs fill gaps. Open Play again for another local profile. On separate PCs, configure [a shared world](docs/CAREER.md#play-a-five-person-opening). A crew code alone cannot connect different servers.
@@ -55,7 +55,13 @@ Select **Play** to create a character or resume your career. **Options** saves d
 
 ## Character creator
 
-**[Open the Fine contour character creator on Windows](artwork/3d/Create%20character.cmd)** from a local checkout, or run `godot --path artwork/3d res://fitting.tscn` with Godot 4.4.1. [Edit the shared rig in Blender](artwork/source/RRO-Fine-Contour.blend). The same creator opens after signup and from the game’s home screen.
+Career opens [Build](artwork/review/career-creator.png) after **Play** for a fresh profile. The model can [salute](artwork/review/career-salute.png), wave, nod, turn or stand tall. [Face choices](artwork/review/career-faces.png) use the player's current look. Drag to turn. Choose colors with a swatch or the disk and brightness bar. [Review](artwork/review/career-review.png) holds the optional gear shop. From home, editing starts at Review.
+
+The game uses [creator.gd](apps/client-godot/scripts/creator.gd), [static previews](apps/client-godot/scripts/creator_tile.gd) and [wardrobe.gd](artwork/3d/wardrobe.gd). Edit the source in `artwork/3d`, then run `node tools/three/stage.mjs` to refresh the client copy. Run `node tools/three/career.mjs --test --render` after import to exercise selection, locks, undo, color cancellation, review and save.
+
+### Standalone fitting studio
+
+**[Open the Fine contour character creator on Windows](artwork/3d/Create%20character.cmd)** from a local checkout, or run `godot --path artwork/3d res://fitting.tscn` with Godot 4.4.1. [Edit the shared rig in Blender](artwork/source/RRO-Fine-Contour.blend). This art review tool shares the in-game rig and has additional comparison controls.
 
 ![Full character and portrait in the Fine contour creator](artwork/review/creator.png)
 

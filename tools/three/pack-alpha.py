@@ -60,7 +60,8 @@ Extract the whole Rush and Revenue folder to a writable location and open Play.c
 Allow the first run to import the artwork. Keep the console open during play.
 Choose Play to start or resume. Options saves display mode, frame limit and VSync.
 Esc closes Options. Discord is unavailable. Return to title is in Career settings.
-Choose your appearance, stats and skills. Lock fields before randomizing.
+Follow each appearance step. Lock favorites before Randomize, or undo a change.
+Review any category or visit the optional gear shop. Then choose stats and skills.
 Create or join a crew, or continue solo. Pick a home on the globe.
 Gray countries are unavailable. Drag to rotate,
 scroll to zoom, right-click to recenter. District map shows rivals and free sites.

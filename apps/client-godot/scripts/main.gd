@@ -317,6 +317,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			show_title()
 			get_viewport().set_input_as_handled()
 			return
+		if is_instance_valid(current_editor) and current_editor.get("guide"):
+			current_editor.guide.back()
+			get_viewport().set_input_as_handled()
+			return
 		if is_instance_valid(current_editor) and bootstrap.character.training.starter:return
 		if not current_shift_id.is_empty(): return
 		if is_instance_valid(career_view) and is_instance_valid(career_view.sheet):
@@ -775,7 +779,16 @@ func open_studio(path: String, garage:=false) -> void:
 	canvas.add_child(view)
 	var editor=load(path).new()
 	current_editor=editor
-	if path==CREATOR_PATH:editor.first_setup=bootstrap.character.training.starter
+	if path==CREATOR_PATH:
+		editor.first_setup=bootstrap.character.training.starter
+		editor.guide=preload("res://scripts/creator.gd").new()
+		editor.guide.leave.connect(show_title)
+		view.transparent_bg=true
+		var sky:=preload("res://scripts/career_sky.gd").new()
+		sky.fitting=true
+		add_child(sky)
+		sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		move_child(sky,canvas.get_index())
 	if garage:editor.garage=true
 	editor.api=api
 	editor.session=bootstrap

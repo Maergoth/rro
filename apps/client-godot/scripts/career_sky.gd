@@ -2,6 +2,7 @@ extends Control
 # Distant waterfront, drawn behind the live globe and character.
 var winter := false
 var stage := false
+var fitting := false
 var soft := false
 
 func _ready() -> void:
@@ -83,6 +84,12 @@ func _draw() -> void:
 	ellipse(806,1030,1410,319,Color("ddfaf4") if winter else Color("ace68b"))
 	ellipse(1570,981,910,252,Color("9be2d9") if winter else Color("61d7a5"))
 	ellipse(-41,967,950,208,Color("87d5ce") if winter else Color("51c693"))
+	if fitting:
+		ellipse(441,766,286,52,Color("1b788564"))
+		ellipse(441,751,284,53,Color("36a5ab"))
+		ellipse(441,742,284,48,Color("fcfffe"))
+		ellipse(441,742,264,40,Color("b9eee1"))
+		ellipse(441,742,129,19,Color("78c7c2"))
 	if stage:
 		ellipse(431,703,270,46,Color("258da57f"))
 		ellipse(431,691,266,47,Color("45c3bb"))

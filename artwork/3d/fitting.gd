@@ -30,6 +30,7 @@ var locks: Dictionary={}
 var lock_buttons: Dictionary={}
 var wheel_panel: Panel
 var first_setup:=false
+var guide # Optional Career controls. The standalone studio keeps its comparison tools.
 var continue_button: Button
 var files: HBoxContainer
 var shop:=preload("res://shop.gd").new()
@@ -69,6 +70,19 @@ func _ready() -> void:
 	lens.keep_aspect=Camera3D.KEEP_WIDTH
 	strokes.set_shader_parameter("choice",0)
 	add_child(root)
+	if guide:
+		# Keep the standalone controls off screen and owned by the scene.
+		strip.hide()
+		for unused in [top,bottom,rail,panel]:strip.add_child(unused)
+		overlay.add_child(strip)
+		root.add_child(cafe)
+		mode=2
+		strokes.set_shader_parameter("enabled",true)
+		gear=preload("res://outfit_gear.gd").new()
+		add_child(overlay)
+		overlay.add_child(guide)
+		guide.setup(self)
+		return
 	root.add_child(cafe)
 	var table:=load_art("res://models/furniture/F048-craftsman-cafe-two-top.glb",0)
 	cafe.add_child(table)
@@ -293,6 +307,9 @@ func add_pickers(group: Control, keys: Array, prefix: String) -> void:
 		dyes[keys[i]]=pick
 
 func set_page(i: int) -> void:
+	if guide:
+		guide.go_to(guide.SHOP if i==2 else guide.UNIFORM if i==1 else 0)
+		return
 	if is_instance_valid(wheel_panel):wheel_panel.queue_free()
 	page=i
 	for j in pages.size():
@@ -320,6 +337,10 @@ func toggle_extra(i: int) -> void:
 func dye(color: Color,key: String) -> void:
 	if setting:return
 	look[key]=color.to_html(false)
+	if guide:
+		bodies[0].style(look)
+		guide.paint_color(key)
+		return
 	paint_swatch(key)
 	if key=="hair_primary":show_swatches("hair_color",Look.HAIR)
 	for body in bodies:
@@ -342,6 +363,9 @@ func lock_item(parent: Control,title: String,key: String) -> void:
 
 func toggle_lock(key: String) -> void:
 	locks[key]=not locks.get(key,false)
+	if guide:
+		guide.sync()
+		return
 	lock_buttons[key].text="Locked" if locks[key] else "Lock"
 	tint(lock_buttons[key],locks[key])
 
@@ -349,6 +373,7 @@ func shuffle() -> void:
 	if is_instance_valid(wheel_panel):wheel_panel.queue_free()
 	if page==2:return
 	var keys: Array=["hair","head","tone","broad","beard","hair_primary","hair_secondary"] if page==0 else FIELDS+["earrings","towel","primary","secondary"]
+	if guide:keys=["hair","head","tone","broad","beard","hair_primary","hair_secondary"]+FIELDS+["earrings","towel","primary","secondary"]
 	var palette: Array=Look.DYES.pick_random()
 	for key in keys:
 		if locks.get(key,false):continue
@@ -362,6 +387,9 @@ func shuffle() -> void:
 	else:dress()
 
 func show_dye(key: String) -> void:
+	if guide:
+		guide.open_color(key)
+		return
 	if is_instance_valid(wheel_panel):wheel_panel.queue_free()
 	wheel_panel=Panel.new()
 	var card:=color_style(Color("fbfeff"))
@@ -438,6 +466,9 @@ func load_look() -> void:
 	status.text="Saved look restored"
 
 func sync_fields() -> void:
+	if guide:
+		guide.sync()
+		return
 	setting=true
 	for i in 2:tint(frames[i],i==int(look.broad))
 	for key in dyes:paint_swatch(key)
@@ -593,6 +624,7 @@ func refresh() -> void:
 		caption.add_theme_color_override("font_color",TEAL if lit else MUTE)
 
 func _process(delta: float) -> void:
+	if guide:return
 	if auto:
 		angle+=delta*.55
 		refresh()
@@ -602,6 +634,7 @@ func _process(delta: float) -> void:
 			if body.visible:body.pose(motion,clock)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if guide:return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode>=KEY_1 and event.keycode<=KEY_8:
 		set_mode(event.keycode-KEY_1)
 		return

@@ -1,0 +1,538 @@
+extends Control
+## Career uses the same live wardrobe, inventory and save contract as the art studio.
+signal leave
+const UI = preload("res://scripts/atlas_ui.gd")
+const Tile = preload("res://scripts/creator_tile.gd")
+const SIZE := Vector2(1600, 900)
+const BLUE := Color("103e5d")
+const TEAL := Color("007c84")
+const FADED := Color("466d81")
+const PALE := Color("e6f3f7")
+const WHITE := Color("fbfeff")
+const LIME := Color("beef69")
+const CENTER := HORIZONTAL_ALIGNMENT_CENTER
+enum { BUILD, TONE, FACE, HAIR, DYE, BEARD, UNIFORM, PALETTE, REVIEW, SHOP }
+const NAMES := ["Build", "Skin tone", "Face", "Hairstyle", "Hair color", "Facial hair", "Uniform", "Uniform colors", "Review", "Gear shop"]
+const PROMPTS := [
+	"Choose a frame. Both fit every uniform.",
+	"Pick a swatch to see it on your character.",
+	"Try a face, then drag the model to check the profile.",
+	"Try a cut. You’ll pick the colors next.",
+	"Choose a pair or tap either color to mix your own.",
+	"Pick a style or keep a clean shave.",
+	"Use the arrows to try on each piece.",
+	"Pick a pair or mix your own colors.",
+	"Select a row to change it before you move on.",
+	"Buying gear is optional."
+]
+const KEYS := ["broad", "tone", "head", "hair", "", "beard", "", "", "", ""]
+const BEARDS := ["Clean shaven", "Stubble", "Moustache", "Goatee", "Short beard"]
+const PAIRS := ["Café", "Oxblood", "Navy", "Charcoal", "Cream", "Plum"]
+
+var edit
+var step := BUILD
+var group := 0
+var reviewing := false
+var card: Panel
+var body: Control
+var title: Label
+var hint: Label
+var counter: Label
+var progress: Array[ColorRect] = []
+var previous: Button
+var shuffle_button: Button
+var undo: Button
+var controls := {}
+var choices := {}
+var checks := {}
+var values := {}
+var extras := {}
+var prior := {}
+var saved := {}
+var message: Panel
+var note: Label
+var feedback: Tween
+var framed := false
+var zoom_in := 0.0
+var target := 0.0
+var elapsed := 0.0
+var reaction := ""
+var reaction_time := 1.5
+var pending := ""
+var wheel_key := ""
+var original := ""
+var popup: Control
+var rotating := false
+var leave_dialog: ConfirmationDialog
+
+func setup(host) -> void:
+	edit = host
+	size = SIZE
+	mouse_filter = MOUSE_FILTER_IGNORE
+	fit()
+	get_viewport().size_changed.connect(fit)
+	saved = edit.look.duplicate()
+	# The model is one continuous shot. Only the control area changes pages.
+	var logo := box(self, Rect2(51, 43, 54, 54), LIME, 27)
+	UI.mark(logo, "logo", 10, 10, 34, BLUE)
+	UI.text(self, Rect2(118, 38, 644, 64), "Create a character" if edit.first_setup else "Your character", 33, WHITE, 850)
+	card = box(self, Rect2(866, 46, 654, 808), WHITE, 42, true)
+	counter = UI.text(card, Rect2(44, 27, 290, 32), "", 16, TEAL, 800, HORIZONTAL_ALIGNMENT_LEFT, false, 2)
+	for i in REVIEW + 1:
+		progress.append(UI.block(card, Rect2(314 + i * 34, 41, 28, 6), PALE))
+	title = UI.text(card, Rect2(42, 65, 575, 71), "", 49, BLUE, 780, HORIZONTAL_ALIGNMENT_LEFT, true)
+	hint = UI.text(card, Rect2(44, 141, 570, 35), "", 19, FADED, 540)
+	previous = button(card, Rect2(43, 704, 158, 65), "Back", back, PALE)
+	edit.continue_button = button(card, Rect2(219, 704, 392, 65), "Next", forward, LIME, 23)
+	edit.status = UI.text(card, Rect2(34, 661, 586, 36), "", 16, TEAL, 650, CENTER)
+	var tray := box(self, Rect2(149, 789, 584, 70), Color("103e5def"), 35, true)
+	var left := button(tray, Rect2(10, 10, 50, 50), "", rotate_by.bind(-1), WHITE)
+	UI.mark(left, "left", 13, 13, 24, BLUE)
+	UI.text(tray, Rect2(65, 0, 152, 70), "Drag to turn", 18, WHITE, 600, CENTER)
+	var right := button(tray, Rect2(222, 10, 50, 50), "", rotate_by.bind(1), WHITE)
+	UI.mark(right, "right", 13, 13, 24, BLUE)
+	shuffle_button = button(tray, Rect2(292, 10, 170, 50), "Randomize", shuffle_look, LIME, 18)
+	shuffle_button.tooltip_text = "Reroll all unlocked choices"
+	undo = button(tray, Rect2(470, 10, 104, 50), "Undo", restore, WHITE, 18)
+	undo.disabled = true
+	message = box(self, Rect2(39, 680, 270, 52), BLUE, 26, true)
+	message.mouse_filter = MOUSE_FILTER_IGNORE
+	UI.mark(message, "check", 19, 12, 28, LIME)
+	note = UI.text(message, Rect2(49, 0, 204, 52), "", 20, WHITE, 710, CENTER)
+	message.hide()
+	# Reuse the server-backed shop and keep it mounted when leaving the optional step.
+	var shop_panel := ScrollContainer.new()
+	shop_panel.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	UI.place(card, shop_panel, Rect2(44, 164, 570, 490))
+	controls.shop_panel = shop_panel
+	shop_panel.add_child(edit.shop)
+	edit.shop.custom_minimum_size.x = 544
+	edit.shop.setup(edit, edit.session, edit.api)
+	edit.shop.listing.custom_minimum_size.y = 164
+	leave_dialog = ConfirmationDialog.new()
+	leave_dialog.title = "Leave the creator?"
+	leave_dialog.dialog_text = "Discard your changes to appearance? Purchased gear stays in your inventory."
+	leave_dialog.ok_button_text = "Discard changes"
+	leave_dialog.confirmed.connect(exit_creator)
+	add_child(leave_dialog)
+	edit.dress()
+	go_to(REVIEW if edit.session.character.appearance.get("creator") else BUILD)
+
+func fit() -> void:
+	var available := get_viewport().get_visible_rect().size
+	scale = Vector2.ONE * minf(available.x / SIZE.x, available.y / SIZE.y)
+	position = (available - SIZE * scale) * .5
+
+func box(parent: Control, rect: Rect2, fill: Color, radius: int, shadow := false) -> Panel:
+	var p := Panel.new()
+	var style := UI.box(fill, Color.TRANSPARENT, radius)
+	style.corner_detail = 16
+	if shadow:
+		style.shadow_size = 19
+		style.shadow_offset = Vector2(0, 9)
+		style.shadow_color = Color("105e8136")
+	p.add_theme_stylebox_override("panel", style)
+	UI.place(parent, p, rect)
+	return p
+
+func paint(b: Button, fill: Color, active := false) -> void:
+	var background := Color("daf7ed") if active else fill
+	UI.skin(b, background, TEAL if active else Color.TRANSPARENT, background.lerp(Color("b2ebed"), .38), mini(27, floori(b.size.y * .5)))
+	if active:
+		b.add_theme_stylebox_override("normal", UI.box(background, TEAL, 24, 3))
+	b.add_theme_stylebox_override("focus", UI.box(Color.TRANSPARENT, Color("159bb9"), 24, 2))
+	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		b.add_theme_color_override(state, BLUE)
+	b.add_theme_color_override("font_disabled_color", FADED)
+
+func button(parent: Control, rect: Rect2, text: String, action: Callable, fill := PALE, pt := 20) -> Button:
+	var b := UI.button(parent, rect, text, action, pt)
+	paint(b, fill)
+	b.pivot_offset = rect.size * .5
+	return b
+
+func blocked() -> bool:
+	return edit.saving or edit.shop.busy or is_instance_valid(popup) or leave_dialog.visible
+
+func forward() -> void:
+	if blocked():return
+	if step == REVIEW:
+		edit.save_look()
+	elif step == SHOP or reviewing:
+		go_to(REVIEW)
+	else:
+		go_to(step + 1)
+
+func back() -> void:
+	if is_instance_valid(popup):
+		close_color(false)
+		return
+	if blocked():return
+	if step == SHOP or reviewing:
+		go_to(REVIEW)
+	elif step == BUILD or (step == REVIEW and edit.session.character.appearance.get("creator")):
+		if saved == edit.look:exit_creator()
+		else:leave_dialog.popup_centered()
+	else:
+		go_to(step - 1)
+
+func exit_creator() -> void:
+	if edit.first_setup and not edit.session.character.appearance.get("creator"):leave.emit()
+	else:edit.finished.emit()
+
+func go_to(index: int, direct := false) -> void:
+	if blocked():return
+	step = index
+	reviewing = direct
+	edit.page = 2 if step == SHOP else 1 if step in [UNIFORM, PALETTE] else 0
+	edit.status.text = ""
+	message.hide()
+	counter.text = "OPTIONAL" if step == SHOP else "STEP %d OF %d" % [step + 1, REVIEW + 1]
+	for i in progress.size():
+		progress[i].visible = step != SHOP
+		progress[i].color = TEAL if i <= step else Color("cde3eb")
+	title.text = NAMES[step]
+	hint.text = PROMPTS[step]
+	previous.text = "Title" if step == BUILD and not direct else "Cancel" if step == REVIEW and edit.session.character.appearance.get("creator") else "Back"
+	previous.visible = not direct and step != SHOP
+	var next: Button = edit.continue_button
+	next.position.x = 219 if previous.visible else 43
+	next.size.x = 392 if previous.visible else 568
+	if step == REVIEW:next.text = "Next   ·   Stats & skills" if edit.first_setup else "Save appearance"
+	elif direct or step == SHOP:next.text = "Done"
+	else:next.text = "Next   ·   " + NAMES[step + 1]
+	shuffle_button.disabled = step == SHOP
+	undo.disabled = step == SHOP or prior.is_empty()
+	controls.shop_panel.visible = step == SHOP
+	hint.visible = step != SHOP
+	group = floori(float(edit.look[KEYS[step]]) / 8.0) if step in [FACE, HAIR] else 0
+	target = 1.0 if step in [FACE, HAIR, DYE, BEARD] else .52 if step == TONE else 0.0
+	edit.angle = -.24 if target > 0.0 else -.32
+	rotating = false
+	pending = ""
+	reaction = ""
+	reaction_time = 1.5
+	build_page()
+
+func build_page() -> void:
+	if is_instance_valid(body):
+		body.hide()
+		body.queue_free()
+	body = Control.new()
+	UI.place(card, body, Rect2(43, 187, 568, 478))
+	body.visible = step != SHOP
+	choices.clear()
+	checks.clear()
+	values.clear()
+	extras.clear()
+	edit.lock_buttons.clear()
+	edit.dyes.clear()
+	match step:
+		BUILD, FACE, HAIR, BEARD:portraits()
+		TONE:tones()
+		DYE, PALETTE:colors()
+		UNIFORM:clothes()
+		REVIEW:summary()
+	if KEYS[step] != "":lock_choice(KEYS[step], Rect2(145, 414, 278, 50))
+	sync()
+	body.modulate.a = 0.0
+	body.position.y += 14
+	var appear := body.create_tween().set_parallel().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	appear.tween_property(body, "modulate:a", 1.0, .16)
+	appear.tween_property(body, "position:y", 187.0, .21)
+
+func lock_choice(key: String, rect: Rect2) -> void:
+	var hold := button(body, rect, "", edit.toggle_lock.bind(key), PALE, 16)
+	hold.tooltip_text = "Keep this choice when randomizing"
+	edit.lock_buttons[key] = hold
+
+func label_for(key: String, i: int) -> String:
+	match key:
+		"head":return edit.Look.face_label(i)
+		"hair":return edit.Look.HAIR_LABELS[i]
+		"beard":return BEARDS[i]
+		"broad":return "Broad" if i else "Slim"
+		"tone":return "Tone %02d" % (i + 1)
+	return edit.GARMENTS[edit.FIELDS.find(key)][i]
+
+func option(rect: Rect2, i: int, fn: Callable) -> Button:
+	var tile := button(body, rect, "", fn)
+	choices[i] = tile
+	return tile
+
+func marker(tile: Button, i: int) -> void:
+	var check := box(tile, Rect2(tile.size.x - 34, 6, 28, 28), TEAL, 14)
+	check.mouse_filter = MOUSE_FILTER_IGNORE
+	UI.mark(check, "check", 4, 4, 20, Color.WHITE)
+	checks[i] = check
+
+func portraits() -> void:
+	var key: String = KEYS[step]
+	var count: int = 2 if step == BUILD else edit.Look.LIMITS[key]
+	var cols := 2 if step == BUILD else 3 if step == BEARD else 4
+	var width := (568.0 - (cols - 1) * 12.0) / cols
+	var height := 310 if step == BUILD else 184 if step == BEARD else 162
+	var start := group * 8
+	for i in range(start, mini(count, start + 8)):
+		var row := floori(float(i - start) / cols)
+		var x: float = ((i - start) % cols) * (width + 12)
+		var y := 43 if step == BUILD else 5 + row * (height + 11)
+		var b := option(Rect2(x, y, width, height), i, choose.bind(i, key))
+		var data: Dictionary = edit.look.duplicate()
+		data[key] = bool(i) if key == "broad" else i
+		var tile := Tile.new()
+		var text_height := 59 if step == BUILD else 39
+		UI.place(b, tile, Rect2(6, 6, width - 12, height - text_height - 6))
+		tile.setup(data, key)
+		UI.text(b, Rect2(3, height - text_height, width - 6, text_height), label_for(key, i), 25 if step == BUILD else 16, BLUE, 750, CENTER)
+		marker(b, i)
+	if count > 8:
+		var prev := button(body, Rect2(118, 352, 69, 46), "‹", browse.bind(-1), PALE, 27)
+		var more := button(body, Rect2(381, 352, 69, 46), "›", browse.bind(1), PALE, 27)
+		prev.disabled = start == 0
+		more.disabled = start + 8 >= count
+		UI.text(body, Rect2(190, 352, 188, 46), "%d – %d   of   %d" % [start + 1, mini(start + 8, count), count], 18, FADED, 650, CENTER)
+
+func browse(delta: int) -> void:
+	if blocked():return
+	group += delta
+	build_page()
+
+func tones() -> void:
+	for i in edit.Look.SKIN.size():
+		var x: float = (i % 5) * 115.0
+		var y := 30.0 + floori(i / 5.0) * 121.0
+		var b := option(Rect2(x, y, 108, 111), i, choose.bind(i, "tone"))
+		var swatch := box(b, Rect2(19, 8, 70, 70), Color(edit.Look.SKIN[i]), 35)
+		swatch.mouse_filter = MOUSE_FILTER_IGNORE
+		UI.text(b, Rect2(0, 79, 108, 27), "%02d" % (i + 1), 16, BLUE, 700, CENTER)
+		marker(b, i)
+
+func colors() -> void:
+	var hair := step == DYE
+	var keys := ["hair_primary", "hair_secondary"] if hair else ["primary", "secondary"]
+	for i in 2:
+		var x: float = i * 294
+		UI.text(body, Rect2(x, 7, 272, 35), ["Primary", "Secondary"][i], 19, BLUE, 730, CENTER)
+		var mix := button(body, Rect2(x, 48, 274, 78), "", edit.show_dye.bind(keys[i]), PALE)
+		mix.text = "Mix color"
+		edit.dyes[keys[i]] = mix
+		lock_choice(keys[i], Rect2(x + 25, 139, 224, 43))
+	UI.text(body, Rect2(0, 215, 568, 32), "Color pairs", 19, FADED, 720, CENTER)
+	var columns := 5 if hair else 3
+	var width := 104 if hair else 181
+	for i in (edit.Look.HAIR.size() if hair else edit.Look.DYES.size()):
+		var y := 260 + floori(float(i) / columns) * 98
+		var b := option(Rect2((i % columns) * (width + 11), y, width, 87), i, pair.bind(i))
+		var colorset := pair_values(i)
+		for k in 2:
+			var swatch := box(b, Rect2(width * .5 - 37 + 34 * k, 22 if hair else 9, 43, 43), Color(colorset[k]), 22)
+			swatch.mouse_filter = MOUSE_FILTER_IGNORE
+		if not hair:UI.text(b, Rect2(0, 52, width, 30), PAIRS[i], 16, BLUE, 650, CENTER)
+		marker(b, i)
+
+func pair_values(i: int) -> Array:
+	if step != DYE:return edit.Look.DYES[i]
+	var base: String = edit.Look.HAIR[i]
+	return [base, Color(base).lerp(Color("b08158"), .41).to_html(false)]
+
+func pair(i: int) -> void:
+	if blocked():return
+	remember()
+	if step == DYE:edit.choose(i, "hair_color")
+	else:edit.preset(i)
+	celebrate("Hair color" if step == DYE else PAIRS[i])
+
+func paint_color(key: String) -> void:
+	if not edit.dyes.has(key):return
+	var b: Button = edit.dyes[key]
+	var fill := Color(edit.look[key])
+	paint(b, fill)
+	for state in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
+		b.add_theme_color_override(state, BLUE if fill.get_luminance() > .5 else WHITE)
+
+func open_color(key: String) -> void:
+	if blocked():return
+	wheel_key = key
+	original = edit.look[key]
+	popup = Control.new()
+	UI.place(self, popup, Rect2(Vector2.ZERO, SIZE))
+	var shade := UI.block(popup, Rect2(866, 46, 654, 808), Color("103e5d39"))
+	shade.mouse_filter = MOUSE_FILTER_STOP
+	var panel := box(popup, Rect2(977, 203, 432, 498), WHITE, 36, true)
+	edit.wheel_panel = panel
+	UI.text(panel, Rect2(0, 24, 432, 54), key.capitalize(), 29, BLUE, 780, CENTER)
+	var wheel = load("res://runtime3d/dye_wheel.gd").new()
+	UI.place(panel, wheel, Rect2(50, 81, 330, 280))
+	wheel.setup(Color(original))
+	wheel.changed.connect(edit.dye.bind(key))
+	button(panel, Rect2(30, 401, 163, 60), "Cancel", close_color.bind(false))
+	button(panel, Rect2(207, 401, 196, 60), "Done", close_color.bind(true), LIME)
+
+func close_color(accept: bool) -> void:
+	if not is_instance_valid(popup):return
+	if not accept:edit.dye(Color(original), wheel_key)
+	popup.hide()
+	popup.queue_free()
+	popup = null
+	edit.wheel_panel = null
+	if accept and edit.look[wheel_key] != original:
+		remember()
+		prior[wheel_key] = original
+		celebrate("Color applied")
+	sync()
+
+func clothes() -> void:
+	for i in 4:
+		var key: String = edit.FIELDS[i]
+		var y := i * 87
+		UI.text(body, Rect2(0, y + 3, 125, 56), ["Shirt", "Apron", "Trousers", "Shoes"][i], 19, BLUE, 730)
+		button(body, Rect2(121, y + 4, 49, 50), "‹", cycle.bind(key, -1), PALE, 26)
+		values[key] = UI.text(body, Rect2(171, y, 218, 58), "", 19, BLUE, 650, CENTER)
+		button(body, Rect2(390, y + 4, 49, 50), "›", cycle.bind(key, 1), PALE, 26)
+		lock_choice(key, Rect2(455, y + 4, 110, 50))
+	for i in 2:
+		var key: String = edit.EXTRAS[i]
+		var x: float = i * 293
+		extras[key] = button(body, Rect2(x, 349, 273, 59), "", accessory.bind(i))
+		lock_choice(key, Rect2(x + 50, 417, 173, 41))
+
+func cycle(key: String, direction: int) -> void:
+	choose(posmod(int(edit.look[key]) + direction, edit.Look.LIMITS[key]), key)
+
+func accessory(i: int) -> void:
+	if blocked():return
+	remember()
+	edit.toggle_extra(i)
+	var key: String = edit.EXTRAS[i]
+	celebrate(key.capitalize() + (" on" if edit.look[key] else " off"))
+
+func summary() -> void:
+	var data: Dictionary = edit.look
+	for i in REVIEW:
+		var y := i * 49
+		var row := button(body, Rect2(0, y, 568, 45), "", go_to.bind(i, true), PALE)
+		UI.text(row, Rect2(22, 0, 193, 45), NAMES[i], 17, BLUE, 720)
+		UI.mark(row, "right", 525, 12, 21, TEAL)
+		if i in [DYE, PALETTE]:
+			for k in 2:
+				var key: String = ["hair_primary","hair_secondary"][k] if i == DYE else ["primary","secondary"][k]
+				var swatch := box(row, Rect2(433 + 38 * k, 7, 31, 31), Color(data[key]), 16)
+				swatch.mouse_filter = MOUSE_FILTER_IGNORE
+		else:
+			var text := label_for("top", data.top) + "  ·  " + label_for("apron", data.apron) if i == UNIFORM else label_for(KEYS[i], int(data[KEYS[i]]))
+			UI.text(row, Rect2(182, 0, 323, 45), text, 17, FADED, 590, HORIZONTAL_ALIGNMENT_RIGHT)
+	controls.shop = button(body, Rect2(0, 404, 568, 62), "Gear shop    ·    " + edit.shop.money(edit.shop.wallet.cashCents) + " available", go_to.bind(SHOP), Color("ffecbe"), 19)
+
+func sync() -> void:
+	if not is_instance_valid(body):return
+	var data: Dictionary = edit.look
+	for key in edit.lock_buttons:
+		var hold: Button = edit.lock_buttons[key]
+		var locked: bool = edit.locks.get(key, false)
+		hold.text = ("Locked" if locked else "Lock") if step in [DYE, PALETTE, UNIFORM] else ("Locked" if locked else "Lock this choice")
+		paint(hold, PALE, locked)
+	for key in edit.dyes:paint_color(key)
+	for key in values:values[key].text = label_for(key, data[key])
+	for key in extras:
+		var disabled: bool = key == "towel" and data.apron == 2
+		extras[key].disabled = disabled
+		extras[key].text = "Towel needs apron" if disabled else key.capitalize() + ("   ·   On" if data[key] else "   ·   Off")
+		paint(extras[key], PALE, data[key] and not disabled)
+	for i in choices:
+		var chosen := false
+		if step in [DYE, PALETTE]:
+			var combination := pair_values(i)
+			chosen = combination == ([data.hair_primary, data.hair_secondary] if step == DYE else [data.primary, data.secondary])
+		else:chosen = int(data[KEYS[step]]) == i
+		paint(choices[i], PALE, chosen)
+		checks[i].visible = chosen
+
+func remember() -> void:
+	prior = edit.look.duplicate()
+	undo.disabled = false
+
+func choose(i: int, key: String) -> void:
+	if blocked() or int(edit.look[key]) == i:return
+	remember()
+	edit.choose(i, key)
+	celebrate(label_for(key, i))
+	if choices.has(i):
+		var b: Button = choices[i]
+		var bounce := b.create_tween()
+		bounce.tween_property(b, "scale", Vector2.ONE * .95, .065)
+		bounce.tween_property(b, "scale", Vector2.ONE, .23).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+func shuffle_look() -> void:
+	if blocked() or step == SHOP:return
+	var last: Dictionary = edit.look.duplicate()
+	edit.shuffle()
+	if last != edit.look:
+		prior = last
+		undo.disabled = false
+		go_to(step, reviewing)
+		celebrate("New look")
+	else:celebrate("No changes")
+
+func restore() -> void:
+	if blocked() or prior.is_empty():return
+	edit.look = prior
+	prior = {}
+	edit.dress()
+	go_to(step, reviewing)
+	celebrate("Restored")
+
+func celebrate(text: String) -> void:
+	var pool := ["nod","turn"] if target > .8 else ["wave","salute","proud","nod","turn"]
+	pool.erase(reaction)
+	pending = pool.pick_random()
+	if feedback:feedback.kill()
+	note.text = text
+	message.show()
+	message.position.y = 685
+	message.modulate.a = 0.0
+	feedback = message.create_tween()
+	feedback.tween_property(message, "modulate:a", 1.0, .12)
+	feedback.parallel().tween_property(message, "position:y", 669.0, .24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	feedback.tween_interval(.74)
+	feedback.tween_property(message, "modulate:a", 0.0, .23)
+	feedback.tween_callback(message.hide)
+
+func rotate_by(direction: int) -> void:
+	edit.angle += direction * PI * .25
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			back()
+			get_viewport().set_input_as_handled()
+		elif not blocked() and event.keycode in [KEY_Q, KEY_E]:
+			rotate_by(1 if event.keycode == KEY_E else -1)
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		rotating = event.pressed and not blocked() and event.position.x < 845 * scale.x + position.x
+	if event is InputEventMouseMotion and rotating and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		edit.angle -= event.relative.x * .009 / scale.x
+
+func _process(delta: float) -> void:
+	if not edit or edit.bodies.is_empty():return
+	var actor = edit.bodies[0]
+	elapsed += delta
+	if pending != "" and reaction_time >= 1.5:
+		reaction = pending
+		pending = ""
+		reaction_time = 0.0
+	reaction_time += delta * (6.0 if pending != "" else 1.0)
+	actor.pose(0, 0., 0., sin(elapsed * 1.87) * .84)
+	if reaction_time < 1.5:actor.react(reaction, reaction_time)
+	edit.root.rotation.y = -edit.angle + sin(elapsed * .78) * .022
+	zoom_in = lerpf(zoom_in, target, 1.0 - exp(-delta * 10.8)) if framed else target
+	framed = true
+	var screen := get_viewport().get_visible_rect().size
+	var ppm := lerpf(336., 870., zoom_in) * scale.y
+	var center := position.x + 441.0 * scale.x
+	var camera: Camera3D = edit.lens
+	camera.size = screen.x / ppm
+	camera.rotation = Vector3(-.038, 0, 0)
+	var anchor := 1.66
+	var baseline := position.y + lerpf(184., 344., zoom_in) * scale.y
+	camera.position = Vector3((screen.x * .5 - center) / ppm, anchor + (baseline - screen.y * .5) / ppm, 0) + camera.basis.z * 12.0

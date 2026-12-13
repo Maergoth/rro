@@ -225,6 +225,95 @@ func pose(action: int, t: float, weight:=1., breath:=0.) -> void:
 		swing_joint("Hand"+side,Basis(Vector3.RIGHT,trailing+.2*lifted)*Basis(Vector3.UP,.66 if s<0 else 0.))
 
 
+## Creator reactions run after pose(0, ...) each frame. Timing is in seconds.
+## The feet stay planted. Motion travels through the chest, head and free arm.
+func react(kind: String, elapsed: float) -> void:
+	if elapsed<=0. or elapsed>=1.5:return
+	var t:=elapsed
+	if kind in ["salute","wave","thumbs_up"]:
+		# Never raise a held tool toward the face.
+		for item in rig.get_children():
+			if item is BoneAttachment3D and item.bone_name in ["Hand_L","Forearm_L"]:
+				kind="nod"
+				break
+	var lift:=_beat(t,.06,.45,.89,1.44)
+	var accent:=_beat(t,.33,.53,.55,.83)
+	var chest:=Vector3.ZERO
+	var head:=Vector3.ZERO
+	var open_arm:=0.
+	match kind:
+		"nod":
+			# A small anticipatory chin lift, downbeat and softer rebound.
+			var dip:=_beat(t,.14,.39,.43,.74)
+			chest.x=.057*_beat(t,.18,.47,.52,.94)
+			head.x=.212*dip-.065*_beat(t,0.,.14,.15,.28)-.072*_beat(t,.57,.77,.8,1.14)
+			head.z=.051*_beat(t,.31,.78,.83,1.32)
+		"turn":
+			# The eye line leads the shoulders through two three-quarter views.
+			var glance:=_beat(t,0.,.3,.38,.81)-.68*_beat(t,.56,.94,1.03,1.44)
+			var follow:=_beat(t,.06,.42,.49,.93)-.68*_beat(t,.68,1.03,1.12,1.5)
+			chest.y=.195*follow
+			head=Vector3(-.045*lift,.52*glance-chest.y,.065*glance)
+		"proud":
+			var gather:=_beat(t,0.,.16,.17,.32)
+			chest=Vector3(.052*gather-.082*lift,-.128*lift,.053*lift)
+			head=Vector3(.071*gather-.058*lift+.061*accent,.18*lift,-.113*lift)
+			open_arm=.18*lift+.046*accent
+		"salute":
+			chest=Vector3(-.027*lift,.042*lift,.018*lift)
+			head=Vector3(.133*_beat(t,.36,.59,.62,.93)-.034*lift,-.112*lift,-.039*lift)
+		"wave","thumbs_up":
+			# This rig has a shared finger curl. Use an open-palm greeting.
+			chest=Vector3(.033*lift,-.089*lift,.058*lift)
+			head=Vector3(.091*accent,.124*lift,-.169*lift)
+		_:return
+	_add_rotation("Spine",Basis.from_euler(chest))
+	_add_rotation("Head",Basis.from_euler(head))
+	if carrying:
+		# Keep the tray horizontal even while the shoulders turn.
+		orient("UpperArm_R",Basis.IDENTITY)
+	elif open_arm>0.:
+		_add_rotation("UpperArm_R",Basis(Vector3.BACK,-open_arm))
+	if open_arm>0.:
+		_add_rotation("UpperArm_L",Basis(Vector3.BACK,open_arm))
+	if kind in ["salute","wave","thumbs_up"]:_greet(t,kind=="salute")
+
+static func _beat(t: float, start: float, peak: float, release: float, end: float) -> float:
+	return smoothstep(start,peak,t)*(1.-smoothstep(release,end,t))
+
+func _add_rotation(joint: String, spin: Basis) -> void:
+	var i: int=bind[joint][0]
+	var axes: Basis=bind[joint][1]
+	var delta: Quaternion=(axes.inverse()*spin*axes).get_rotation_quaternion()
+	rig.set_bone_pose_rotation(i,rig.get_bone_pose_rotation(i)*delta)
+
+func _greet(t: float, salute: bool) -> void:
+	# Lead with the elbow. Express the three directions in chest space, then
+	# remove the parent's rotation so the wrist can follow its own arc.
+	var raise_arm:=_beat(t,.02,.43,.94,1.43)
+	var curl:=_beat(t,.07,.47,.9,1.38)
+	var palm:=_beat(t,.11,.51,.89,1.42)
+	var flick:=sin((t-.45)*TAU*2.45)*_beat(t,.36,.51,.91,1.12)
+	var upper: Basis
+	var lower: Basis
+	var hand: Basis
+	if salute:
+		upper=Basis(Vector3.BACK,1.29*raise_arm)*Basis(Vector3.RIGHT,-.385*raise_arm)
+		lower=Basis(Vector3.BACK,.91*curl)*Basis(Vector3.RIGHT,-2.755*curl)
+		hand=Basis(Vector3.BACK,.91*palm)*Basis(Vector3.RIGHT,-2.988*palm)
+	else:
+		upper=Basis(Vector3.BACK,.665*raise_arm)*Basis(Vector3.RIGHT,-.56*raise_arm)
+		lower=Basis(Vector3.BACK,.08*curl+.094*flick)*Basis(Vector3.RIGHT,-2.58*curl)
+		hand=Basis(Vector3.BACK,.078*palm+.41*flick)*Basis(Vector3.RIGHT,-2.95*palm)
+		# Spread the twist along the forearm instead of bending the wrist sideways.
+		var fore_axis: Vector3=rests.Hand_L.origin-rests.Forearm_L.origin
+		lower*=Basis(fore_axis.normalized(),1.14*curl)
+		hand*=Basis(Vector3(-.023,-.156,.026).normalized(),1.47*palm)
+	swing_joint("UpperArm_L",upper)
+	swing_joint("Forearm_L",upper.inverse()*lower)
+	swing_joint("Hand_L",lower.inverse()*hand)
+
+
 ## Place the palm centre on the grip. Keep an outward elbow pole, allowing
 ## the chest to turn independently of the implement.
 func grip(side: String, target: Vector3, direction: Vector3) -> float:

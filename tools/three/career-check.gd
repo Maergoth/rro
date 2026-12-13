@@ -21,7 +21,7 @@ func run() -> void:
 	game=load("res://scripts/main.gd").new()
 	root.add_child(game)
 	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	deadline=Time.get_ticks_msec()+42000
+	deadline=Time.get_ticks_msec()+57000
 	if not await check(func():return is_instance_valid(game.title_screen),"title"):return
 	var title=game.title_screen
 	if not game.bootstrap.is_empty() or is_instance_valid(game.current_editor) or not title.discord.disabled:
@@ -38,19 +38,81 @@ func run() -> void:
 	if not await check(func():return is_instance_valid(game.current_editor),"appearance"):return
 	await shot("career-creator")
 	var edit=game.current_editor
+	var guide=edit.guide
+	if guide.step!=guide.BUILD or edit.bodies.size()!=1:quit(1);return
+	var motion:=InputEventMouseMotion.new()
+	motion.position=guide.choices[1].get_global_rect().get_center()
+	root.push_input(motion,true)
+	await process_frame
+	if edit.get_viewport().gui_get_hovered_control()!=guide.choices[1]:push_error("Blocked thumbnail");quit(1);return
+	for down in [true,false]:
+		var click:=InputEventMouseButton.new()
+		click.position=motion.position
+		click.button_index=MOUSE_BUTTON_LEFT
+		click.pressed=down
+		click.button_mask=MOUSE_BUTTON_MASK_LEFT if down else 0
+		root.push_input(click,true)
+		await process_frame
+	if not edit.look.broad:push_error("Build tile did not receive mouse input");quit(1);return
+	guide.reaction_time=1.5
+	guide.pending="salute"
+	await shot("career-salute")
+	if not edit.look.broad or guide.reaction!="salute":quit(1);return
+	edit.continue_button.pressed.emit()
+	guide.choices[8].pressed.emit()
+	await shot("career-tone")
+	guide.previous.pressed.emit()
+	if not edit.look.broad or edit.look.tone!=8:quit(1);return
+	guide.choices[0].pressed.emit()
+	edit.continue_button.pressed.emit()
+	guide.choices[5].pressed.emit()
+	edit.continue_button.pressed.emit()
+	guide.browse(1)
+	guide.choices[11].pressed.emit()
+	await shot("career-faces")
 	var saved_head: int=edit.look.head
 	edit.lock_buttons.head.pressed.emit()
+	edit.continue_button.pressed.emit()
+	guide.browse(1)
+	guide.browse(1)
+	guide.choices[16].pressed.emit()
+	await shot("career-hair")
+	edit.continue_button.pressed.emit()
 	edit.lock_buttons.hair_primary.pressed.emit()
 	var tint: String=edit.look.hair_primary
-	for i in 3:edit.shuffle()
+	var before: Dictionary=edit.look.duplicate()
+	guide.shuffle_button.pressed.emit()
 	if edit.look.head!=saved_head or edit.look.hair_primary!=tint:push_error("Randomizer ignored locks");quit(1);return
-	edit.choose(0,"beard")
-	edit.choose(0,"hair")
-	edit.choose(5,"tone")
-	edit.choose(0,"broad")
+	guide.undo.pressed.emit()
+	if edit.look!=before:quit(1);return
 	edit.dyes.hair_primary.pressed.emit()
 	await shot("career-wheel")
-	edit.wheel_panel.queue_free()
+	edit.dye(Color("843344"),"hair_primary")
+	guide.back()
+	if edit.look.hair_primary!=tint:quit(1);return
+	edit.dyes.hair_secondary.pressed.emit()
+	edit.dye(Color("d08150"),"hair_secondary")
+	guide.close_color(true)
+	await shot("career-dye")
+	edit.continue_button.pressed.emit()
+	guide.choices[2].pressed.emit()
+	await shot("career-beard")
+	edit.continue_button.pressed.emit()
+	guide.cycle("top",1)
+	guide.cycle("apron",1)
+	guide.pending="wave"
+	await shot("career-uniform")
+	edit.continue_button.pressed.emit()
+	guide.choices[2].pressed.emit()
+	await shot("career-palette")
+	edit.continue_button.pressed.emit()
+	guide.controls.shop.pressed.emit()
+	await shot("career-shop")
+	guide.back()
+	guide.go_to(guide.FACE,true)
+	edit.continue_button.pressed.emit()
+	if guide.step!=guide.REVIEW or edit.look.hair_secondary!="d08150":quit(1);return
+	await shot("career-review")
 	edit.continue_button.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.training_view),"training"):return
 	await shot("career-training")
