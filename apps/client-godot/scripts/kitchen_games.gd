@@ -32,6 +32,7 @@ var _sear_touch := -1
 var _last_check := ""
 var _check_until := 0
 var live_grill := false
+var blocked_label := ""
 var pan_scale := 1.0
 var pan_cue := ""
 var _picks: Array[int] = []
@@ -107,10 +108,17 @@ func _button(title: String, area: Rect2) -> Button:
 # only the browning illustration and a manual reading while at the pan.
 func show_pan(scale_ms: float) -> void:
 	pan_scale = maxf(1.0, scale_ms)
+	blocked_label = ""
 	buttons[0].name = "Turn now"
 	buttons[0].disabled = false
 	buttons[1].disabled = false
 	_start_sear()
+
+func burner_status(reason: String) -> void:
+	if _done or _down_at>=0 or not live_grill or blocked_label==reason:return
+	blocked_label=reason
+	buttons[0].disabled=not reason.is_empty()
+	queue_redraw()
 
 func finish_pan() -> void:
 	set_process(false)
@@ -448,6 +456,10 @@ func _draw_sear() -> void:
 	if live_grill:
 		if _done:
 			_text(button, "Turned", 28, PAPER)
+			return
+		if blocked_label:
+			_text(Rect2(466, 359, 482, 42), blocked_label, 26, PAPER)
+			_text(Rect2(466, 400, 482, 32), "You can return the ticket", 18, GREEN)
 			return
 		var title := "Turn now" if held else "Start pan"
 		if buttons[0].disabled:title = "Turning…" if held else "Starting…"

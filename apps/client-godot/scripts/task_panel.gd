@@ -40,7 +40,9 @@ const EXTRA_STEPS={"cook":"Cook","inspect":"Inspect","deliver":"Deliver"}
 var table_names: Dictionary={}
 var last_queue:=""
 var last_detail:=""
-var active_pans:=0
+const BurnerBoard=preload("res://scripts/burner_board.gd")
+var burners: BurnerBoard
+var owns_pan:=false
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 10)
@@ -55,6 +57,8 @@ func _ready() -> void:
 	workload_label.add_theme_color_override("font_color", Color("8fa1a1"))
 	add_child(workload_label)
 	if visual:
+		burners=BurnerBoard.new()
+		add_child(burners)
 		care_button=Button.new()
 		care_button.custom_minimum_size=Vector2(315,46)
 		UI.primary(care_button)
@@ -112,15 +116,15 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 	refresh_workload(snapshot)
 	if visual:
 		all_tasks = tasks
-		active_pans=0
-		for ticket in tasks:
-			if ticket.claimedByCharacterId==character_id and ticket.context.get("panActive"):active_pans+=1
+		burners.refresh(snapshot.get("kitchen",{}),character_id)
+		owns_pan=burners.by_ticket.values().any(func(pan):return pan.workerId==character_id)
 		var issues:=0
 		for p in snapshot.get("parties",[]):
 			if p.get("recovery",{}).get("eligible"):issues+=1
 		care_button.visible=current_role_id=="manager" and issues>0
 		care_button.text="Guest care    ·    %d waiting"%issues
 		closing = snapshot.shift.state=="closing"
+		show_burners()
 		var work: Dictionary=snapshot.get("cleanup",{})
 		kitchen_loss=int(work.get("penalty",0))
 		var counts := []
@@ -135,6 +139,10 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 			workload_label.add_theme_color_override("font_color",UI.GOLD)
 		filter_tickets()
 	else:refresh_tickets()
+
+func show_burners() -> void:
+	if not visual:return
+	burners.visible=not closing and (current_role_id in ["cook","chef"] or owns_pan or selected_task.get("challengeKind")=="sear")
 
 func toggle_cleanup() -> void:
 	cleanup_only=not cleanup_only
@@ -212,6 +220,7 @@ func refresh_workload(snapshot: Dictionary) -> void:
 
 func refresh_queue() -> void:
 	var key:=str(closing,cleanup_only,kitchen_loss)
+	if visual:key+=str(burners.by_ticket)
 	for t in tasks:
 		var ctx: Dictionary=t.get("context",{})
 		key+=str(t.id,t.get("claimedByCharacterId"),t.get("phaseIndex"),t.get("dueAt"),ctx.get("orderCents"),
@@ -265,7 +274,9 @@ func refresh_queue() -> void:
 					var reading: String=task.context.get("checkedTime","")
 					button.set_meta("sense",task.context.kitchenSense if reading.is_empty() else "Checked · "+reading)
 				if task.context.get("panActive"):
-					prefix=task.context.get("panLabel",prefix)
+					var pan: Dictionary=burners.by_ticket.get(task.id,{})
+					prefix=pan.get("label",task.context.get("panLabel",prefix))
+					if unavailable:marker=pan.get("workerName","Crew")
 					title="Cooking"
 					button.set_meta("sense",task.context.get("panCue",""))
 				button.set_meta("caption","%s   /   %s\n%s"%[prefix,title,"YOURS" if claimed_by==character_id else marker])
@@ -290,7 +301,6 @@ func refresh_queue() -> void:
 	title_label.text = "ROLE WORKBOARD  ·  %d OWNED" % owned_count
 	if rehearsal:
 		title_label.text = "Tickets   ·   %d in your role"%owned_count
-		if active_pans:title_label.text+="   /   %d/4 pans"%active_pans
 		highlight_ticket()
 
 func set_time_left(b: Button) -> void:
@@ -313,8 +323,9 @@ func highlight_ticket() -> void:
 
 func select_task(task: Dictionary) -> void:
 	selected_task = task
+	show_burners()
 	var key:=str(task.id,task.context.get("panActive"),task.context.get("panCue"),task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("context",{}).get("ability"),task.get("rivalry"),kitchen_loss if task.ownerRoleId in ["cook","chef"] else 0)
-	if task.get("challengeKind")=="sear":key+=str(active_pans,task.context.get("panAttended"))
+	if visual and task.get("challengeKind")=="sear":key+=str(burners.kitchen.get("available"),burners.kitchen.get("capacity"),task.context.get("panAttended"))
 	if visual and task.context.get("reorderStage"):
 		key+=str(task.context.get("reorderStage"),task.context.get("answeredAt"),task.context.get("assignedServerId"),task.context.get("sense"))
 	if last_detail==key:return
@@ -412,10 +423,12 @@ func select_task(task: Dictionary) -> void:
 			begin.text="Step away" if task.context.get("panAttended") else "Visit kitchen"
 			prompt_label.text=task.context.panLabel+"\n"+str(task.context.get("panCue") if task.context.get("panCue") else "Cooking")
 			consequence_label.text="This pan can burn. Check the kitchen to see the crust and turn it."
-		elif task.get("challengeKind")=="sear" and active_pans>=4 and claimed_by.is_empty():
-			begin.text="All four pans in use"
-			begin.disabled=true
-			consequence_label.text="Turn one of your pans in the kitchen before starting this one."
+		elif task.get("challengeKind")=="sear" and not burners.kitchen.get("available"):
+			var missing: bool=not burners.kitchen.get("capacity")
+			if claimed_by.is_empty():
+				begin.text="No working burners" if missing else "All burners in use"
+				begin.disabled=true
+			consequence_label.text="Ask the owner to repair or install a range." if missing else "The crew shares these burners. You can start when someone frees one."
 		UI.primary(begin)
 		begin.custom_minimum_size=Vector2(146,54)
 		begin.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -470,6 +483,7 @@ func show_empty_detail() -> void:
 	stage.configure("process", 0)
 	if visual:
 		stage.hide()
+		show_burners()
 		role_label.text="READY WHEN YOU ARE"
 		prompt_label.text="Select a ticket to preview it."
 		consequence_label.text="Only Start activity or Start cover puts you to work. Return a ticket to let another worker take it."

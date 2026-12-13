@@ -476,13 +476,16 @@ test("trained cooks sense each stage away from the stove and cannot undo a hot p
   const history=JSON.parse(db.prepare("SELECT history_json FROM service_tasks WHERE id=?").get(taskId).history_json);
   assert.equal(history[0].visual.outcome,"Abandoned");
   assert.equal(left.context.panAt,undefined);
+  assert.equal(live.snapshot(shiftId).kitchen.occupied,0);
 });
 
-test("four independently staggered pans free the cook, keep cues private and accept turns in recipe order", t => {
+test("two cooks split one six-burner range while keeping their own sensing rolls and readings private", t => {
   const f=table(t);
   const {db,live,shiftId,partyId,cook,server,guest,claim,send}=f;
+  live.join(server,shiftId,{kind:"employee",roleId:"cook"});
   db.prepare("INSERT INTO action_perks VALUES(?, 'cook-stations-1', 3)").run(cook.characterId);
   const view=(who=cook)=>live.view(live.snapshot(shiftId),who.characterId);
+  assert.equal(view().kitchen.capacity,6);
   const panTask=()=>live.createTask(shiftId,"cook-heat-control",partyId,null,{});
   const pans=[];
   for (let i=1;i<=4;i++) {
@@ -496,17 +499,26 @@ test("four independently staggered pans free the cook, keep cues private and acc
   }
   assert.equal(new Set(pans.map(p=>p.label)).size,4);
   live.simulateNpc(shiftId);
-  const fifth=panTask();
-  assert.throws(()=>claim(cook,fifth),/four pans/);
-  // Other workers have independent capacity. The stove does not reserve their seats.
-  claim(server,fifth);
-  assert.match(send(server,"kitchen.start",{taskId:fifth,phase:0}).panLabel,/^Pan 1/);
-  send(server,"kitchen.leave",{taskId:fifth,phase:0});
+  const partner=[panTask(),panTask()];
+  for (const [index,taskId] of partner.entries()) {
+    claim(server,taskId);
+    assert.ok(send(server,"kitchen.start",{taskId,phase:0}).panLabel.startsWith("Pan "+(index+5)+" · "));
+    send(server,"kitchen.leave",{taskId,phase:0});
+  }
+  const full=view().kitchen;
+  assert.equal(full.occupied,6);
+  assert.equal(full.available,0);
+  assert.deepEqual(full,view(server).kitchen);
+  assert.deepEqual(full.burners.map(b=>b.slot),[1,2,3,4,5,6]);
+  assert.deepEqual(full.burners.map(b=>b.workerId),[cook,cook,cook,cook,server,server].map(p=>p.characterId));
+  assert.equal(new Set(full.burners.map(b=>b.applianceId)).size,1);
+  assert.equal(new Set(full.burners.map(b=>b.position)).size,6);
+  for (const worker of [cook,server]) assert.throws(()=>claim(worker,panTask()),/All 6 burners/);
   const checking=floorVisit(f,cook,"kitchen");
   assert.deepEqual(checking.pans.map(p=>p.label),pans.map(p=>p.label));
   assert.ok(checking.pans.every(p=>p.message==="Still pale"));
   const other=floorVisit(f,server,"kitchen");
-  assert.deepEqual(other.pans.map(p=>p.taskId),[fifth]);
+  assert.deepEqual(other.pans.map(p=>p.taskId),partner);
   const ticket=live.createTask(shiftId,"server-seat-order",null,null,{});
   claim(cook,ticket);
   const order=pans.toSorted((a,b)=>a.at-b.at);
@@ -516,8 +528,10 @@ test("four independently staggered pans free the cook, keep cues private and acc
     assert.equal(pan(cook).context.panCue,"Ready to turn");
     for (const observer of [server,guest]) {
       const hidden=pan(observer);
-      for (const key of ["panCue","panLabel","panAt","burner","panAttended"])
+      for (const key of ["panCue","panLabel","panAt","burner","burnerObjectId","burnerPosition","panAttended"])
         assert.equal(hidden.context[key],undefined);
+      const shared=view(observer).kitchen.burners.find(b=>b.taskId===payload.taskId);
+      assert.deepEqual(Object.keys(shared).sort(),["applianceId","label","position","slot","taskId","workerId","workerName"]);
       for (const key of ["challenge","elapsedMs","dueAt","createdAt"]) assert.equal(hidden[key],undefined);
     }
     if (!i) {
@@ -529,6 +543,7 @@ test("four independently staggered pans free the cook, keep cues private and acc
     assert.deepEqual(check.pans.find(p=>p.taskId===payload.taskId),{...payload,label,message:"Ready to turn"});
     const result=send(cook,"kitchen.turn",payload);
     assert.ok(result.success);
+    assert.ok(view().kitchen.available>=i+1);
     assert.equal(pan(cook).state,"open");
     assert.equal(pan(cook).phaseIndex,1);
     const remaining=view().checkResult;
@@ -595,5 +610,6 @@ test("last call clears unfinished pans and does not score them after service",t=
   assert.equal(row.state,"expired");
   assert.equal(row.action_count,0);
   const ctx=JSON.parse(row.context_json);
-  for (const key of ["panAt","panAttended","burner","panLabel"]) assert.equal(ctx[key],undefined);
+  for (const key of ["panAt","panAttended","burner","burnerObjectId","burnerPosition","panLabel"]) assert.equal(ctx[key],undefined);
+  assert.equal(live.snapshot(shiftId).kitchen.occupied,0);
 });

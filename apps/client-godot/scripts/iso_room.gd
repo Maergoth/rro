@@ -57,13 +57,13 @@ func _ready() -> void:
 	env.background_mode=Environment.BG_COLOR
 	env.background_color=Color("#102e2b")
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color=Color("#fff8f7")
-	env.ambient_light_energy=.61
+	env.ambient_light_color=Color("#f6f9ff")
+	env.ambient_light_energy=.54
 	lens.environment=env
 	for i in 2:
 		var sun:=DirectionalLight3D.new()
 		sun.rotation_degrees=Vector3(-54,-28,0) if i==0 else Vector3(-32,134,0)
-		sun.light_energy=.36 if i==0 else .21
+		sun.light_energy=.16 if i==0 else .15
 		sun.light_color=Color("#ffefdc") if i==0 else Color("#dce9ff")
 		sun.shadow_enabled=i==0
 		if i==0:sunlight=sun
@@ -90,6 +90,9 @@ func refresh_lighting() -> void:
 	sunlight.shadow_bias = .045
 	sunlight.shadow_normal_bias = .6
 	var lights := int(Video.values.get("lamps",2))
+	# In Compatibility, shadow-casting lights accumulate in additive passes.
+	# Reserve headroom for those passes instead of washing out light surfaces.
+	lens.environment.ambient_light_energy = .61 - (.14 if quality>0 else 0.) - (.07 if lights==2 else 0.)
 	viewport_3d.positional_shadow_atlas_size = 2048 if lights == 2 else 0
 	for lamp in overhead:
 		lamp.visible = lights > 0
@@ -110,7 +113,7 @@ func place_lights(layout: Dictionary) -> void:
 		light.position = spot + Vector3.UP*2.29
 		light.omni_range = 4.8
 		light.omni_attenuation = 1.3
-		light.light_energy = .18
+		light.light_energy = .064/sqrt(float(centers.size()))
 		light.light_color = Color("ffdda7")
 		light.shadow_bias = .05
 		light.shadow_normal_bias = .6
@@ -183,6 +186,8 @@ func refresh_camera() -> void:
 	var back:=Vector3(sin(angle)*cos(PI/6),.5,cos(angle)*cos(PI/6))
 	lens.position=focus+pan+back*55
 	lens.look_at(focus+pan,Vector3.UP)
+	# Keep short screen-space shadows aligned with the sun during rotation.
+	renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*sunlight.basis.z)
 	for segment in walls:segment[0].visible=segment[1].dot(back)<.01
 	camera_changed.emit()
 

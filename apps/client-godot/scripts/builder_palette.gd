@@ -12,6 +12,8 @@ var rotation_label: Label
 var selected_label: Label
 var sections: VBoxContainer
 var layout: Dictionary={}
+var burner_sizes: Dictionary={}
+var capacity_note := Label.new()
 func _ready() -> void:
 	add_theme_constant_override("separation", 8)
 	var title := Label.new()
@@ -19,6 +21,9 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 19)
 	title.add_theme_color_override("font_color", Color("efbc54"))
 	add_child(title)
+	capacity_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	capacity_note.hide()
+	add_child(capacity_note)
 	var instructions := Label.new()
 	instructions.text = "Left-drag flooring and objects. Right-click or R rotates. Middle-drag pans. Every purchase is server-priced and collision-checked."
 	instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -65,6 +70,7 @@ func rebuild() -> void:
 	add_catalog_button(walls, "Service door opening\nUses painted plaster edge price", select_catalog.bind("door", "painted-plaster", "Service door · click a cell edge"))
 	add_catalog_button(walls, "Dining arch opening\nUses painted plaster edge price", select_catalog.bind("arch", "painted-plaster", "Dining arch · click a cell edge"))
 	var by_category := {}
+	burner_sizes.clear()
 	for item in content.get("furniture", []):
 		var category := str(item.get("category", "Other"))
 		if not by_category.has(category): by_category[category] = []
@@ -74,12 +80,26 @@ func rebuild() -> void:
 		for item in by_category[category]:
 			var item_id := str(item.get("id", ""))
 			var item_name := str(item.get("name", "Object"))
+			var selection := item_name
 			var scores: Dictionary=item.get("ratings",{})
 			var details: String="Form %d    ·    Function %d"%[scores.get("form",0),scores.get("function",0)]
-			add_catalog_button(catalog, "%s\n%s\n$%.2f   ·   Upkeep $%.2f / shift" % [item_name,details,float(item.get("costCents",0))/100.,float(item.get("upkeepCents",0))/100.],select_catalog.bind("object", item_id, "%s · right-click to rotate" % item_name))
+			var burners := int(item.get("burners",0))
+			if burners>0:
+				burner_sizes[item_id]=burners
+				details+="\n+%d shared burners"%burners
+				selection+="   ·   %d burners"%burners
+			add_catalog_button(catalog, "%s\n%s\n$%.2f   ·   Upkeep $%.2f / shift" % [item_name,details,float(item.get("costCents",0))/100.,float(item.get("upkeepCents",0))/100.],select_catalog.bind("object", item_id, "%s · right-click to rotate" % selection))
 
 func set_layout(data: Dictionary) -> void:
 	layout=data
+	if data.has("kitchen"):
+		var working:=int(data.kitchen.capacity)
+		var down:=int(data.kitchen.disabled)
+		capacity_note.show()
+		capacity_note.add_theme_color_override("font_color",Color("8fe5d2" if working else "ffbd79"))
+		capacity_note.text="Kitchen   ·   %d shared burners"%working
+		if down:capacity_note.text+="   ·   %d offline"%down
+		if not working:capacity_note.text+="\nRepair or install a range or griddle to sear."
 	for child in sections.get_children():
 		sections.remove_child(child)
 		child.queue_free()
@@ -124,3 +144,5 @@ func add_catalog_button(parent: VBoxContainer, text: String, callback: Callable)
 
 func set_selected_object(object: Dictionary) -> void:
 	selected_label.text = "Selected: %s · %s · %.1f%% wear\nDrag to move · right-click to rotate" % [object.get("definitionId", "object"), str(object.get("state", "operational")).capitalize(), float(object.get("wear", 0))]
+	if burner_sizes.has(object.get("definitionId","")):
+		selected_label.text+="\n%d shared burners"%burner_sizes[object.definitionId]

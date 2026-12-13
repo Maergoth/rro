@@ -37,7 +37,15 @@ The due time of a Cook or Chef ticket stays on the server. Add **Station Setup**
 
 [At the grill](../artwork/review/career-pan-start.png), compare the browning cut to the plated example. In live service tap **Start pan**, then **Turn now**. Practice remains a single hold-and-release drill. Neither shows the numeric target.
 
-**Start.** A worker with a claimed visual sear sends `kitchen.start {taskId,phase}`. Allocate the first free burner from 1 to 4 for this worker. Stamp the server start time and return the pan label and scale. Reject a duplicate start, stale phase or fifth pan. An attended sear occupies the active work slot. A live sear cannot be scored through ordinary `task.action`.
+**Start.** A worker with a claimed visual sear sends `kitchen.start {taskId,phase}`. The server checks the shared kitchen when the pan starts. Claiming a ticket alone reserves no space. Bind the pan to a free appliance and position, assign the lowest unused display number, stamp the server time and return the pan label and scale. Reject a duplicate start, stale phase or a start without a free working burner. An attended sear occupies the active work slot. A live sear cannot be scored through ordinary `task.action`.
+
+**Shared capacity.** Sum the installed furniture definitions’ `burners` values. Only operational or worn equipment below 100 wear contributes. Both six-burner range models provide six each. Two cooks on one range can start three each or divide the six however they like. A pan stays on the same appliance and keeps its display number even when another range is sold. Moving or selling a hot appliance fails. Turning, burning, expiring or abandoning a pan releases that position. NPC sears require a free burner and resolve in one simulation pass.
+
+| Source | What the client receives |
+| --- | --- |
+| Builder layout `kitchen` | Working `capacity` and `disabled` burner count. Show the total and flag repairs. |
+| Shift snapshot `kitchen` | Adds `occupied`, `available` and a `burners` array of active pans. Each entry has `slot`, `applianceId`, `position`, `taskId`, `label`, `workerId` and `workerName`. |
+| [Board](../artwork/review/career-pan-shared.png) and [large kitchens](../artwork/review/career-pan-grid.png) | Show six slots per page. Show coworkers’ names publicly and keep heat readings, warning rolls and turn controls private to the cook. |
 
 **Time.** Each pan’s browning value is floor(elapsed server milliseconds / scale). For normal plates the scale is 8 and a target of 950–2100 takes 7.6–16.8 seconds. A pan burns at target + tolerance + 300. With a paid or rival step deadline, use the smaller of 8 and timeLimitMs / burn threshold. The deadline runs from the start of the step. Waiting to start the pan eats into that time.
 
@@ -47,7 +55,7 @@ The due time of a Cook or Chef ticket stays on the server. Add **Station Setup**
 
 **Failure.** Burn, deadline expiry or abandonment of an active pan advances that step once for 5/100. A missed step can lose the paid sale and hurt the review. A failed final step earns no payout or XP. Other pans keep their clocks. Returning a ticket before the pan starts is still allowed.
 
-**Test.** Run `node tools/three/sense-fixture.mjs --walk --render` and `node tools/three/pan-fixture.mjs --render`. Both use disposable data. The pan test accelerates heating and travel. The server tests in `tests/reorders.test.mjs` verify timing with a controlled clock. Check routing separately with `tests/floor-visits.test.mjs`.
+**Test.** Run `node tools/three/sense-fixture.mjs --walk --render` and `node tools/three/pan-fixture.mjs --render`. Both use disposable data. Add `--shared` to the pan test to see two cooks, a full stove, repairs and a second appliance. `tests/burners.test.mjs` covers competing starts and equipment changes. The pan test accelerates heating and travel. The server tests in `tests/reorders.test.mjs` verify timing with a controlled clock. Check routing separately with `tests/floor-visits.test.mjs`.
 
 Test with `node --test tests/reorders.test.mjs tests/rivalry-v1.test.mjs` after building the server. `node tools/three/guest-fixture.mjs --render` exercises both tabs in Godot.
 
@@ -62,7 +70,7 @@ Join via `POST /v1/shifts/{id}/join`, then authenticate and subscribe on `/v1/re
 ```
 
 1. Preview `task.challengeKind`, `ownerRoleId`, `primary`, `phaseIndex`, `phaseCount`, `context.cleanup` and optional `handoff`. The table deadline `dueAt` already runs in the queue. Preview never starts a step timer or claims work.
-2. A visual claim returns `{taskId, claimed, offRole, rolePenalty, phaseIndex, challenge}`. The claimed task also exposes the challenge in snapshots. A character can actively work one ticket and also have up to four pans cooking, including the current one. Claiming the same phase again keeps the original clock and target. If a perk reserved the ticket, the owner must still claim it visually before playing. A perk such as Drink Forgiveness can instead defer the step until food arrives.
+2. A visual claim returns `{taskId, claimed, offRole, rolePenalty, phaseIndex, challenge}`. The claimed task also exposes the challenge in snapshots. A character can actively work one ticket and leave other pans cooking while the crew has enough burners. An attended pan uses both one active work slot and one shared burner. Claiming the same phase again keeps the original clock and target. If a perk reserved the ticket, the owner must still claim it visually before playing. A perk such as Drink Forgiveness can instead defer the step until food arrives.
 3. Read `challenge` as `{kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist}`. Seed ranges from 0 to 999999 and variant from 0 to 2. The ticket ID and step determine the target. A new worker changes the assistance. All three steps use the same game. The server chooses new values after each accepted step.
 4. Send the current zero-based `phase` and an array of whole numbers. The optional `action` must be one of the current phase’s actions. Omitting it chooses the first, controlled action. Choosing the second takes a risk. Neither changes the required inputs. The server checks ownership, elapsed time and the submitted inputs.
 5. Replies include `success`, `score`, `outcome`, `softened`, `challengeModifier`, `pressure`, `completed`, `nextPhaseIndex` and score components. An accepted miss advances the phase. A stale phase, another worker’s claim, an impossible hold or malformed input does not. Read the next challenge from the current snapshot. A completed ticket disappears and the final reply includes `growth`. Table results also include `guestResult` with `dimension`, `delta`, `cents` and `served`.

@@ -240,6 +240,9 @@ test("all six other duties have two working limited-use examples driven by the s
   const value=(p,key)=>db.prepare("SELECT * FROM parties WHERE id=?").get(p)[key];
   const newTask=activityId=>({id:live.createTask(shift,activityId,null,null,{}),activityId});
   const first=party(),second=party();
+  // Exercise the main course perk chain. Random high-touch reorders can
+  // insert a hidden call here and have their own perception tests.
+  db.prepare(`UPDATE parties SET traits_json='["patient"]' WHERE id IN (?,?)`).run(first,second);
   const start=value(first,"satisfaction");
   play(active(first),"warm-welcome");
   assert(value(first,"satisfaction")>start);

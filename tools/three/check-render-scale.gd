@@ -15,14 +15,37 @@ func check(valid: bool, message: String) -> void:
 	push_error(message)
 
 func check_view(frame: Control, view: SubViewport) -> void:
-	var physical := frame.size * root.get_final_transform().get_scale()
+	var physical: Vector2 = frame.size * root.get_final_transform().get_scale()
 	var target := Vector2i((physical * Video.render_scale()).round())
 	check(view.size == target, "%s expected %s pixels, got %s" % [frame.name, target, view.size])
 	check(view.msaa_3d == Video.antialiasing(), "%s did not apply MSAA" % frame.name)
 
+func check_preferences() -> void:
+	# Exercise both old display formats in memory. Never change desktop mode.
+	var prefs := ConfigFile.new()
+	prefs.set_value("display","fullscreen",true)
+	Video.read_preferences(prefs,root)
+	check(Video.values.mode == "Windowed fullscreen", "Lost fullscreen preference")
+	prefs.set_value("display","mode","Borderless")
+	prefs.set_value("display","fullscreen",false)
+	prefs.set_value("display","ink",3)
+	prefs.set_value("display","cel",0)
+	prefs.set_value("display","rim",2)
+	Video.read_preferences(prefs,root)
+	check(Video.values.mode == "Windowed fullscreen", "Lost borderless preference")
+	check(Video.current_preset() == "High", "Appearance selected a custom quality level")
+	for preset in Video.PRESETS:
+		Video.preset(preset)
+		check(Video.current_preset() == preset, "Preset mismatch")
+		check(Video.values.ink==3 and Video.values.cel==0 and Video.values.rim==2, "Preset changed appearance")
+		check(Video.values.mode=="Windowed fullscreen", "Preset changed window mode")
+	Video.reset_appearance()
+	check(Video.current_preset() == "Ultra", "Resetting appearance changed quality")
+
 func run() -> void:
-	Video.values = {"fps":0, "vsync":false, "mode":"Windowed"}
-	Video.preset("High")
+	check_preferences()
+	Video.read_preferences(ConfigFile.new(),root)
+	Video.values.vsync = false
 	Video.apply_quality(root)
 	var main := Control.new()
 	root.add_child(main)

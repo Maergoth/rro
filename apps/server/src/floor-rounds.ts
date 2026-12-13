@@ -135,7 +135,7 @@ export class FloorRounds {
         if (ctx.panAt!=null) pans.push({taskId:t.id,phase:t.phase_index,label:ctx.panLabel,
           message:panReading(visualChallenge(t,ctx),ctx.panAt,now,true)});
       }
-      pans.sort((a,b)=>a.label.localeCompare(b.label));
+      pans.sort((a,b)=>a.label.localeCompare(b.label, "en", {numeric:true}));
       const pan=pans[0];
       if (pan) return this.report(route,pan.label+" · "+pan.message,pan.taskId,rail,pans);
       const first=tickets[0];

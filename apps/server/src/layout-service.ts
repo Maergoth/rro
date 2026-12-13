@@ -1,3 +1,4 @@
+import { assertApplianceIdle, kitchenCapacity } from "./burners.js";
 import { placeHouse } from "./opponents.js";
 import { buildRate, debt, property, purchaseSpec } from "./plots.js";
 import { frontage } from "./supplier.js";
@@ -187,7 +188,8 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
     parking:parking(db,restaurantId),
     lot:lotSize(db,restaurantId),outside:lotProps(db,restaurantId),
     connections:connections(db,restaurantId),
-    ...(builder?{debtCents:debt(db,restaurantId),tableOptions:tableOptions(registry),frontage:frontage(db,restaurantId),parkingOptions:bayOptions(registry),treasuryCents:restaurant.treasury_cents}:{}),
+    ...(builder?{kitchen:kitchenCapacity(db,registry,restaurantId),debtCents:debt(db,restaurantId),
+      tableOptions:tableOptions(registry),frontage:frontage(db,restaurantId),parkingOptions:bayOptions(registry),treasuryCents:restaurant.treasury_cents}:{}),
     width: restaurant.build_width,
     height: restaurant.build_height,
     cellMeters: registry.content.construction.grid.cellMeters,
@@ -347,6 +349,7 @@ export function moveObject(db: Database, registry: ContentRegistry, account: Aut
   if (!object) throw new ApiError(404, "Placed object not found.");
   const definition = registry.furnitureById.get(object.definition_id);
   if (!definition) throw new ApiError(409, "This object's content definition is unavailable.");
+  assertApplianceIdle(db,restaurantId,objectId,definition);
   const x = integer(body.x, "x");
   const y = integer(body.y, "y");
   const rotation = normalizeRotation(body.rotation);
@@ -385,6 +388,7 @@ export function sellObject(db: Database, registry: ContentRegistry, account: Aut
   const object = db.prepare("SELECT * FROM object_instances WHERE id = ? AND restaurant_id = ?").get(objectId, restaurantId) as any;
   if (!object) throw new ApiError(404, "Placed object not found.");
   const definition = registry.furnitureById.get(object.definition_id);
+  assertApplianceIdle(db,restaurantId,objectId,definition);
   const refund = Math.max(0, Math.round((definition?.costCents ?? 0) * 0.4 * (1 - object.wear / 150)));
   transaction(db, () => {
     db.prepare("DELETE FROM object_instances WHERE id = ?").run(objectId);

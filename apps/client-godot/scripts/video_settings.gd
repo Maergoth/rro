@@ -1,22 +1,26 @@
 extends RefCounted
 ## A career, a local co-op seat and a remote character share this machine's video settings.
 const FILE := "user://display.cfg"
+const QUALITY := ["scale","aa","sun","lamps","rays","ao"]
+const APPEARANCE := ["ink","cel","rim"]
 const PRESETS := {
-	"Performance":[75,0,1,1,0,0,0,0,0],
-	"Balanced":[100,2,1,1,1,1,1,0,0],
-	"High":[100,4,1,1,1,2,2,1,1],
-	"Ultra":[150,4,1,1,2,3,2,2,2],
+	"Performance":[75,0,0,0,0,0],
+	"Balanced":[100,2,1,1,0,0],
+	"High":[100,4,2,2,1,1],
+	"Ultra":[150,4,3,2,2,2],
 }
-const QUALITY := ["scale","aa","ink","cel","rim","sun","lamps","rays","ao"]
 const VALUES := {
 	"scale":[75,100,125,150], "aa":[0,2,4],
 	"ink":[0,1,2,3], "cel":[0,1,2], "rim":[0,1,2],
 	"sun":[0,1,2,3], "lamps":[0,1,2], "rays":[0,1,2], "ao":[0,1,2],
-	"fps":[0,30,60,90,120,144,165,240], "vsync":[true,false], "mode":["Windowed","Fullscreen","Borderless"]
+	"fps":[0,30,60,90,120,144,165,240], "vsync":[true,false], "mode":["Windowed","Fullscreen","Windowed fullscreen"]
 }
 static var values := {}
 static var window_size := Vector2i.ZERO
 static var atlas_quality := -1
+
+static func reset_appearance() -> void:
+	for key in APPEARANCE:values[key] = 1
 
 static func preset(name: String) -> void:
 	for i in QUALITY.size():
@@ -50,21 +54,28 @@ static func sizes(window: Window) -> Array[Vector2i]:
 	if choices.is_empty():choices.append(Vector2i(960,540))
 	return choices
 
-static func load_display(window: Window) -> void:
+static func read_preferences(prefs: ConfigFile, window: Window) -> void:
 	values = {"fps":0,"mode":"Windowed","vsync":true}
-	if window.mode == Window.MODE_FULLSCREEN:values.mode = "Borderless"
+	if window.mode == Window.MODE_FULLSCREEN:values.mode = "Windowed fullscreen"
 	if window.mode == Window.MODE_EXCLUSIVE_FULLSCREEN:values.mode = "Fullscreen"
 	preset("High")
+	reset_appearance()
 	window_size = window.size
+	# Both older formats used the borderless desktop mode. An explicit
+	# choice in a newer save takes precedence over the old toggle.
+	if prefs.get_value("display","fullscreen",false):values.mode = "Windowed fullscreen"
+	for key in VALUES:
+		var value: Variant = prefs.get_value("display",key,values[key])
+		if key == "mode" and value is String and value == "Borderless":value = "Windowed fullscreen"
+		if typeof(value) == typeof(values[key]) and value in VALUES[key]:values[key] = value
+	var dims: Variant = prefs.get_value("display","window_size",Vector2i.ZERO)
+	if dims is Vector2i and dims in sizes(window):window_size = dims
+
+static func load_display(window: Window) -> void:
 	var prefs := ConfigFile.new()
-	if prefs.load(FILE) == OK:
-		if prefs.get_value("display","fullscreen",false):values.mode = "Borderless"
-		for key in VALUES:
-			var value: Variant = prefs.get_value("display",key,values[key])
-			if typeof(value) == typeof(values[key]) and value in VALUES[key]:values[key] = value
-		var dims: Variant = prefs.get_value("display","window_size",null)
-		if dims is Vector2i and dims in sizes(window):window_size = dims
-		apply_window(window)
+	var saved := prefs.load(FILE) == OK
+	read_preferences(prefs,window)
+	if saved:apply_window(window)
 	apply_quality(window)
 
 static func apply_window(window: Window) -> void:

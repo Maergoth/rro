@@ -83,6 +83,8 @@ for (const activity of activities) {
   assert.ok(["now", "next", "prevent", "admin"].includes(activity.lane));
 }
 for (const item of furniture) {
+  if (item.burners !== undefined) assert.ok(item.category === "Kitchen" && Number.isSafeInteger(item.burners) &&
+    item.burners > 0, `${item.id} needs a positive whole number of cooking positions`);
   assert.ok(Number.isInteger(item.costCents) && item.costCents >= 0, `${item.id} price`);
   assert.ok(Number.isInteger(item.width) && item.width > 0 && Number.isInteger(item.height) && item.height > 0, `${item.id} footprint`);
   assert.ok(item.stats && Object.keys(item.stats).length > 0, `${item.id} modifiers`);

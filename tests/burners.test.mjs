@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { signup } from "../dist/server/auth.js";
+import { loadContent } from "../dist/server/content.js";
+import { createDatabase } from "../dist/server/database.js";
+import { foundRestaurant, getLayout, placeObject, moveObject, repairObject, sellObject } from "../dist/server/layout-service.js";
+import { LiveService } from "../dist/server/live-service.js";
+import { generatePlots } from "../dist/server/plots.js";
+
+const registry=loadContent();
+function kitchen(t,structure="Furnished") {
+  t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
+  const db=createDatabase(":memory:",registry);
+  const live=new LiveService(db,registry,10,5);
+  t.after(()=>{live.stop();db.close();});
+  const player=username=>signup(db,registry,{
+    username,displayName:username,email:username+"@example.invalid",password:randomUUID(),
+  }).account;
+  const owner=player("Harper");
+  const regionId="us-mid-atlantic";
+  const plot=generatePlots(owner.characterId).find(p=>p.area==="Rural" && p.structure===structure);
+  const house=foundRestaurant(db,registry,owner,{
+    regionId,site:69,name:"Copper Skillet",finance:true,plotId:plot.id,ownerOptIn:true,
+  }).id;
+  const shiftId=live.openShift(house,owner).id;
+  const hire=(name,roleId)=>{
+    const who=player(name);
+    db.prepare(`INSERT INTO employments (id, character_id, restaurant_id, region_id, role_id, hired_at)
+      VALUES (?, ?, ?, ?, ?, ?)`).run(randomUUID(),who.characterId,house,regionId,roleId,Date.now());
+    live.join(who,shiftId,{kind:"employee",roleId});
+    return who;
+  };
+  live.join(owner,shiftId,{kind:"employee",roleId:"cook"});
+  const send=(account,type,payload,id=randomUUID())=>live.handleCommand(account,{id,shiftId,type,payload});
+  const ticket=(activity="cook-heat-control",priority=999)=>live.createTask(shiftId,activity,null,null,{},priority);
+  const read=id=>db.prepare("SELECT * FROM service_tasks WHERE id=?").get(id);
+  const status=()=>live.snapshot(shiftId).kitchen;
+  const claim=(who,taskId=ticket())=>{
+    send(who,"task.claim",{taskId,visual:true});
+    return {taskId,phase:0};
+  };
+  const place=(definitionId,x,y)=>placeObject(db,registry,owner,house,{definitionId,x,y});
+  const cookAway=(who=owner)=>{
+    const payload=claim(who);
+    send(who,"kitchen.start",payload);
+    send(who,"kitchen.leave",payload);
+    return payload;
+  };
+  return {db,live,owner,house,shiftId,hire,send,ticket,read,status,claim,place,cookAway};
+}
+
+test("only installed sear surfaces count, including the starter and NPC ranges",t=>{
+  const {db,live,house,status}=kitchen(t);
+  const count=id=>registry.furnitureById.get(id).burners??0;
+  for (const [id,burners] of [["range",6],["six-burner-range",6],["plancha-commercial",2],
+    ["essential-restaurant-range",5],["precision-restaurant-range",7],["reclaimed-plancha-griddle",2],
+    ["essential-combi-oven",0],["precision-fry-station",0],["prep",0],["pass",0]]) assert.equal(count(id),burners,id);
+  const layout=getLayout(db,registry,house);
+  assert.deepEqual(layout.kitchen,{capacity:6,disabled:0});
+  assert.ok(layout.objects.some(o=>o.definitionId==="range"));
+  assert.deepEqual(status(),{capacity:6,disabled:0,available:6,occupied:0,burners:[]});
+  const npc=db.prepare("SELECT id FROM restaurants WHERE is_npc=1 AND build_width>0 LIMIT 1").get();
+  const neighbor=live.openShift(npc.id,null).id;
+  const snapshot=live.snapshot(neighbor);
+  assert.ok(snapshot.layout.objects.some(o=>o.definitionId==="range"));
+  assert.equal(snapshot.kitchen.capacity,6);
+});
+
+test("the final burner goes to the first actual start across all roles, with no private fallback",t=>{
+  const {db,live,house,shiftId,owner,hire,cookAway,claim,status,send,ticket}=kitchen(t);
+  const cook=hire("Jordan","cook"), cover=hire("Blake","server");
+  assert.equal(live.openShift(house,cook).id,shiftId);
+  assert.equal(db.prepare("SELECT count(*) n FROM service_shifts WHERE restaurant_id=?").get(house).n,1);
+  for(let i=0;i<5;i++) cookAway();
+  const final=claim(cook),waiting=claim(cover);
+  assert.equal(status().available,1);
+  const command=send(cook,"kitchen.start",final,"last");
+  assert.deepEqual(send(cook,"kitchen.start",final,"last"),command);
+  assert.equal(command.panLabel,"Pan 6");
+  assert.equal(status().available,0);
+  assert.throws(()=>send(cover,"kitchen.start",waiting),/All 6 burners/);
+  assert.throws(()=>send(owner,"task.claim",{taskId:ticket()}),/All 6 burners/);
+  assert.throws(()=>claim(owner),/All 6 burners/);
+  send(cook,"kitchen.turn",final);
+  assert.equal(status().available,1);
+  assert.equal(send(cover,"kitchen.start",waiting).panLabel,"Pan 6");
+  assert.throws(()=>send(cook,"kitchen.start",{...final,phase:1}),/All 6 burners/);
+  assert.equal(status().burners.at(-1).workerId,cover.characterId);
+  live.leave(owner,shiftId);
+  assert.equal(status().occupied,1);
+  t.mock.timers.tick(30000);
+  live.tick();
+  assert.equal(status().available,6);
+  assert.equal(status().occupied,0);
+});
+
+test("a bare shell needs a real installation, and broken or disabled equipment needs repair",t=>{
+  const {db,live,owner,house,shiftId,send,ticket,status,claim,place,read}=kitchen(t,"Empty shell");
+  assert.equal(status().capacity,0);
+  const task=ticket();
+  assert.throws(()=>claim(owner,task),/No burners installed/);
+  const prep=claim(owner,ticket("cook-mise-plan"));
+  send(owner,"task.release",prep);
+  const griddle=place("essential-plancha-griddle",4,3);
+  assert.deepEqual(griddle.layout.kitchen,{capacity:2,disabled:0});
+  const pending=claim(owner,task);
+  const set=db.prepare("UPDATE object_instances SET state=?, wear=? WHERE id=?");
+  for (const [state,wear] of [["disabled",0],["operational",100],["broken",0]]) {
+    set.run(state,wear,griddle.id);
+    assert.equal(status().capacity,0);
+    assert.equal(status().disabled,2);
+    assert.throws(()=>send(owner,"kitchen.start",pending),/No working burners/);
+    assert.equal(read(task).action_count,0);
+  }
+  const repair=repairObject(db,registry,owner,house,griddle.id);
+  assert.deepEqual(repair.layout.kitchen,{capacity:2,disabled:0});
+  set.run("worn",76,griddle.id);
+  assert.equal(status().available,2);
+  send(owner,"kitchen.start",pending);
+  assert.equal(status().available,1);
+  const point=live.view(live.snapshot(shiftId),owner.characterId).checkSpots.find(s=>s.id==="kitchen");
+  assert.deepEqual([point.markerX,point.markerY],[5.5,4]);
+  assert.throws(()=>sellObject(db,registry,owner,house,griddle.id),/Finish the pans/);
+  assert.throws(()=>moveObject(db,registry,owner,house,griddle.id,{x:1,y:2}),/Finish the pans/);
+  send(owner,"kitchen.turn",pending);
+  send(owner,"task.release",pending);
+  assert.equal(sellObject(db,registry,owner,house,griddle.id).layout.kitchen.capacity,0);
+  assert.throws(()=>claim(owner),/No burners installed/);
+});
+
+test("multiple appliances add distinct positions and a single cook can use them all",t=>{
+  const {db,live,house,shiftId,owner,send,claim,place,cookAway,status}=kitchen(t);
+  db.prepare("UPDATE restaurants SET treasury_cents=2000000 WHERE id=?").run(house);
+  const range=place("six-burner-range",1,8);
+  const plancha=place("plancha-commercial",7,12);
+  assert.equal(plancha.layout.kitchen.capacity,14);
+  const hot=Array.from({length:14},()=>cookAway());
+  const {burners}=status();
+  assert.equal(new Set(burners.map(b=>b.applianceId+"/"+b.position)).size,14);
+  assert.equal(burners.filter(b=>b.applianceId===range.id).length,6);
+  assert.equal(burners.filter(b=>b.applianceId===plancha.id).length,2);
+  assert.throws(()=>claim(owner),/All 14 burners/);
+  send(owner,"floor.check",{spotId:"kitchen"});
+  const view=()=>live.view(live.snapshot(shiftId),owner.characterId);
+  for(let i=0;i<120 && view().walkingTo;i++)live.applyMovement(.25);
+  assert.deepEqual(view().checkResult.pans.map(p=>p.taskId),hot.map(p=>p.taskId));
+  const griddle=burners.filter(b=>b.applianceId===plancha.id);
+  for(const {taskId} of griddle) send(owner,"kitchen.turn",{taskId,phase:0});
+  assert.equal(sellObject(db,registry,owner,house,plancha.id).layout.kitchen.capacity,12);
+  assert.equal(status().available,0);
+  assert.deepEqual(status().burners,burners.filter(b=>b.applianceId!==plancha.id));
+});
+
+test("NPCs cannot skip the equipment constraint and may prep while the line is blocked",t=>{
+  const {db,owner,live,shiftId,place,ticket,cookAway,read,status}=kitchen(t,"Empty shell");
+  const hot=ticket("cook-heat-control",9999);
+  const prep=ticket("cook-mise-plan",9000);
+  t.mock.timers.tick(16000);
+  live.simulateNpc(shiftId);
+  assert.equal(read(hot).state,"open");
+  assert.equal(read(prep).state,"completed");
+  place("essential-plancha-griddle",2,4);
+  const a=cookAway(),b=cookAway();
+  assert.equal(status().available,0);
+  live.simulateNpc(shiftId);
+  assert.equal(read(hot).state,"open");
+  for (const step of [a,b]) {
+    assert.equal(read(step.taskId).claimed_by_character_id,owner.characterId);
+    assert.equal(read(step.taskId).action_count,0);
+  }
+  assert.equal(db.prepare("SELECT count(*) n FROM review_evidence WHERE source_task_id=?").get(hot).n,0);
+  live.leave(owner,shiftId);
+  live.simulateNpc(shiftId);
+  assert.equal(read(hot).state,"completed");
+  assert.equal(status().available,2);
+});

@@ -486,6 +486,9 @@ func begin_activity(ticket: Dictionary) -> void:
 			realtime.send_command("kitchen.leave",current_shift_id,{"taskId":ticket.id,"phase":ticket.phaseIndex})
 		else:current_floor.request_visit("kitchen")
 		return
+	if ticket.get("challengeKind")=="sear" and not ticket.claimedByCharacterId and not latest_snapshot.get("kitchen",{}).get("available"):
+		show_status("No free burners. Check the kitchen or choose another task.")
+		return
 	if is_instance_valid(care_window) or is_instance_valid(activity_window) or current_shift_id.is_empty():return
 	activity_window=preload("res://scripts/activity_round.gd").new()
 	add_child(activity_window)

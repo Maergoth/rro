@@ -49,6 +49,11 @@ func setup(host) -> void:
 	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	UI.text(self, Rect2(63, 21, 1000, 74), "Choose your first car", 52, PAPER, 760, HORIZONTAL_ALIGNMENT_LEFT, true)
 	UI.text(self, Rect2(65, 91, 1150, 39), "Form boosts payouts while parked. Function speeds up deliveries and unlocks more routes.", 21, INK, 660)
+	var leave := UI.button(self,Rect2(1024,33,184,50),"     Back to title",func():
+		if not busy:game.show_title()
+	,18)
+	UI.skin(leave,INK,INK,Color("225c79"),25)
+	UI.mark(leave,"left",15,13,23,PAPER)
 	var cash := panel(self, Rect2(1230, 42, 301, 69), INK, 35)
 	UI.text(cash, Rect2(0, 0, 301, 69), money(wallet) + "   available", 22, PAPER, 720, CENTER)
 	var stock: Dictionary = {"items": []}

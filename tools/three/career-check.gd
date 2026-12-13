@@ -164,6 +164,10 @@ func run() -> void:
 	await shot("career-review")
 	edit.continue_button.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.training_view),"training"):return
+	game.career_view.controls.title.pressed.emit()
+	if not await check(func():return is_instance_valid(game.title_screen),"back to title from training"):return
+	game.title_screen.play.pressed.emit()
+	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.training_view),"resume training"):return
 	await shot("career-direction")
 	var train=game.career_view.training_view
 	if train.role_id!="" or train.stat_buttons or train.nodes or train.save:quit(1);return
@@ -274,6 +278,18 @@ func run() -> void:
 	game.title_screen.play.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Skills"),"resume"):return
 	if game.bootstrap.character.homeRegionId!=region:quit(1);return
+	game.show_creator()
+	if not await check(func():return is_instance_valid(game.current_editor) and game.current_editor.guide.saved.size()>0,"edit appearance"):return
+	guide=game.current_editor.guide
+	guide.edit.look.broad=not guide.saved.broad
+	guide.open_store("bag")
+	guide.back_to_title.pressed.emit()
+	await process_frame
+	if not guide.leave_dialog.visible:push_error("Shop exit lost the pending appearance");quit(1);return
+	guide.leave_dialog.get_ok_button().pressed.emit()
+	if not await check(func():return is_instance_valid(game.title_screen),"leave shop"):return
+	game.title_screen.play.pressed.emit()
+	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Skills"),"resume after shop"):return
 	game.career_view.controls.Skills.pressed.emit()
 	await shot("career-skills")
 	var practice=game.career_view.training_view
@@ -323,6 +339,10 @@ func run() -> void:
 	await shot("career-market")
 	ui.buy.pressed.emit()
 	if not await check(func():return is_instance_valid(game.current_site) and not game.current_site.plan.is_empty(),"restaurant"):return
+	if not game.current_site.plan.has("kitchen") or game.current_site.catalog.get("range",{}).get("burners")!=6:
+		push_error("Site editor did not receive kitchen capacity or the six-burner range")
+		quit(1)
+		return
 	await shot("career-site")
 	game.navigate_back()
 	await shot("career-owner")

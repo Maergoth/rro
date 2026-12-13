@@ -9,7 +9,7 @@ func _initialize() -> void:
 func shot(name_key: String) -> void:
 	for n in 8:await process_frame
 	await RenderingServer.frame_post_draw
-	var image := root.get_texture().get_image()
+	var image: Image = root.get_texture().get_image()
 	print(name_key," ",image.get_size())
 	if image.save_png(folder.path_join("career-"+name_key+".png")) != OK:quit(1)
 
@@ -28,21 +28,39 @@ func run() -> void:
 	title.options.pressed.emit()
 	var panel = title.settings
 	await shot("display")
-	panel.tabs.Lighting.pressed.emit()
+	if panel.tabs.keys() != ["Display","Quality","Appearance"] or panel.presets.High.visible:
+		push_error("Unexpected graphics tabs or presets on Display")
+		quit(1)
+		return
+	panel.tabs.Quality.pressed.emit()
+	if not panel.presets.High.visible or panel.rows.ao.wrap.get_rect().end.y > panel.hint.position.y:
+		push_error("Quality controls overlap or are hidden")
+		quit(1)
+		return
 	for name_key in ["Performance","Balanced","High","Ultra"]:
 		panel.presets[name_key].pressed.emit()
 		if Video.current_preset()!=name_key:quit(1);return
 		await shot("lighting-"+name_key)
-	panel.tabs["Cel shading"].pressed.emit()
-	panel.rows.ink.next.pressed.emit()
-	if Video.current_preset()!="Custom":quit(1);return
+	panel.tabs.Appearance.pressed.emit()
+	panel.rows.ink.choices[2].pressed.emit()
+	if Video.current_preset()!="Ultra" or Video.values.ink!=2 or panel.presets.Ultra.visible:
+		push_error("A style change affected the quality preset")
+		quit(1)
+		return
 	await shot("cel")
-	panel.presets.High.pressed.emit()
+	panel.tabs.Quality.pressed.emit()
+	panel.rows.aa.prev.pressed.emit()
+	if Video.current_preset()!="Custom":quit(1);return
+	panel.reset.pressed.emit()
+	if Video.current_preset()!="High" or Video.values.ink!=2:quit(1);return
+	panel.tabs.Appearance.pressed.emit()
+	panel.reset.pressed.emit()
+	if Video.current_preset()!="High" or Video.values.ink!=1:quit(1);return
 	# Hold the pose still and verify individual switches affect actual pixels.
 	if root.size.x<=1920:
 		panel.scene.set_process(false)
 		for key in ["rim","cel","ink","sun","lamps","rays","ao","aa","scale"]:
-			panel.switch("Cel shading" if key in panel.GROUPS["Cel shading"] else "Lighting")
+			panel.switch("Appearance" if key in Video.APPEARANCE else "Quality")
 			var before: String = await pixels(panel)
 			panel.change(key,1)
 			var after: String = await pixels(panel)
@@ -51,7 +69,7 @@ func run() -> void:
 				quit(1)
 				return
 			panel.change(key,-1)
-		print("All nine quality switches changed the rendered scene.")
+		print("All nine quality and appearance controls changed the rendered scene.")
 	title.back.pressed.emit()
 	title.play.pressed.emit()
 	while not is_instance_valid(game.current_editor):await process_frame
@@ -63,14 +81,14 @@ func run() -> void:
 		quit(1)
 		return
 	editor.guide.graphics_requested.emit()
-	game.video_panel.tabs["Cel shading"].pressed.emit()
+	game.video_panel.tabs.Quality.pressed.emit()
 	game.video_panel.presets.Ultra.pressed.emit()
 	await shot("creator-settings")
 	if studio.size!=Vector2i(Vector2(root.size)*1.5):quit(1);return
 	game.video_panel.done.pressed.emit()
 	await shot("creator-ultra")
 	var tile: Button = editor.guide.choices[1]
-	var center := root.get_final_transform() * tile.get_global_rect().get_center()
+	var center: Vector2 = root.get_final_transform() * tile.get_global_rect().get_center()
 	var move := InputEventMouseMotion.new()
 	move.position = center
 	root.push_input(move)
@@ -85,8 +103,38 @@ func run() -> void:
 		push_error("Creator hit test failed at "+str(center))
 		quit(1)
 		return
+	# Save a non-default look, clear the in-memory values and reload.
+	editor.guide.graphics_requested.emit()
+	game.video_panel.tabs.Appearance.pressed.emit()
+	game.video_panel.rows.cel.choices[2].pressed.emit()
+	game.video_panel.done.pressed.emit()
 	Video.preset("Performance")
+	Video.reset_appearance()
 	Video.load_display(root)
-	if Video.current_preset()!="Ultra":quit(1);return
+	if Video.current_preset()!="Ultra" or Video.values.cel!=2:quit(1);return
+	# A changed appearance must survive Cancel, then allow an explicit exit
+	# without committing the draft or navigating through all earlier steps.
+	var guide = editor.guide
+	guide.forward()
+	await process_frame
+	if guide.step!=guide.TONE or not guide.back_to_title.is_visible_in_tree():quit(1);return
+	guide.back_to_title.pressed.emit()
+	await process_frame
+	if not guide.leave_dialog.visible:quit(1);return
+	guide.leave_dialog.get_cancel_button().pressed.emit()
+	await process_frame
+	if guide.leave_dialog.visible or not editor.look.broad:quit(1);return
+	guide.back_to_title.pressed.emit()
+	await process_frame
+	guide.leave_dialog.get_ok_button().pressed.emit()
+	await process_frame
+	if not is_instance_valid(game.title_screen) or is_instance_valid(game.current_editor):quit(1);return
+	game.title_screen.play.pressed.emit()
+	while not is_instance_valid(game.current_editor):await process_frame
+	if game.current_editor.look.broad:quit(1);return
+	game.current_editor.guide.back_to_title.pressed.emit()
+	await process_frame
+	if not is_instance_valid(game.title_screen):quit(1);return
+	print("Back to title preserves saved choices and protects unfinished appearances")
 	print("Graphics presets, save, live preview and scaled creator input passed")
 	quit(0)

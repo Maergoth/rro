@@ -302,6 +302,7 @@ const preservedObjects = legacyProductionObjects.map(([id, name, category, tier,
   if (!profile) throw new Error(`Missing production profile for preserved furniture ${id}`);
   return finishFurniture({
     id, name, category, style: tier === "iconic" ? "Heritage" : "Modern", tier, costCents, width, height,
+    ...(id === "six-burner-range" ? { burners: 6 } : id === "plancha-commercial" ? { burners: 2 } : {}),
     symbol: name.slice(0, 1), legacyAssetId, durability: tier === "premium" || tier === "iconic" ? 92 : 78,
     utilities: utilityDefaults[category] ?? [], stats, tags: ["launch-baseline"],
   }, profile);
@@ -361,6 +362,7 @@ const catalogObjects = catalogLines.flatMap(([lineId, baseName, category, baseCo
     id,
     name: `${collection.label} ${baseName}`,
     category,
+    ...(lineId === "restaurant-range" ? { burners: stats.capacity } : lineId === "plancha-griddle" ? { burners: 2 } : {}),
     style: collection.style,
     tier: collection.tier,
     costCents: Math.round(baseCost * collection.cost / 100) * 100,

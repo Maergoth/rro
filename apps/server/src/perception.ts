@@ -62,6 +62,8 @@ export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
         delete context.panLabel;
       }
       delete context.burner;
+      delete context.burnerObjectId;
+      delete context.burnerPosition;
       delete context.panAt;
       delete result.elapsedMs;
       delete result.challenge;

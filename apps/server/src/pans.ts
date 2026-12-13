@@ -1,11 +1,12 @@
 import { ApiError, type Database } from "./types.js";
 import { visualChallenge, type Challenge } from "./visual-tasks.js";
+import { freeBurner } from "./burners.js";
+import type { ContentRegistry } from "./content.js";
 
 // One rate per recipe, unchanged when the cook steps away. The grill artwork
 // and judgeStep both use the same 0–5000 browning scale as the practice game.
 const NORMAL_SCALE = 8;
 const OVERDONE_WINDOW = 300;
-const BURNERS = [1, 2, 3, 4];
 export type PanFailure = "Burnt" | "Time expired" | "Abandoned";
 export type PanSample = {taskId:string, phase:number, label:string, message:string};
 export type PanNotice = {taskId:string, phase:number, at:number, outcome:PanFailure, message:string};
@@ -41,16 +42,7 @@ export function panReading(challenge:Challenge, started:number, now:number, manu
   return manual ? "Still pale" : "";
 }
 
-export function freeBurner(db:Database, shift:string, worker:string) {
-  const occupied = db.prepare(`SELECT json_extract(context_json,'$.burner') AS burner
-    FROM service_tasks WHERE service_shift_id=? AND state='claimed' AND owner_role_id='cook'
-    AND claimed_by_character_id=? AND json_extract(context_json,'$.panAt') IS NOT NULL`).all(shift,worker);
-  const slot = BURNERS.find(i => !occupied.some(p => p.burner===i));
-  if (!slot) throw new ApiError(409,"All four pans are cooking. Turn a pan first.");
-  return slot;
-}
-
-export function startPan(db:Database, shift:string, worker:string, payload:Record<string,unknown>) {
+export function startPan(db:Database, registry:ContentRegistry, shift:string, worker:string, payload:Record<string,unknown>) {
   const task = db.prepare(`SELECT t.*, p.table_label FROM service_tasks t LEFT JOIN parties p ON t.party_id=p.id
     WHERE t.id=? AND t.service_shift_id=? AND t.state='claimed' AND t.claimed_by_character_id=?`)
     .get(String(payload.taskId??""),shift,worker) as any;
@@ -59,11 +51,11 @@ export function startPan(db:Database, shift:string, worker:string, payload:Recor
   const challenge = visualChallenge(task,context);
   if (!context.visual || challenge.kind!=="sear" || context.panAt!=null)
     throw new ApiError(409,"Choose a sear that has not started.");
-  const burner = freeBurner(db,shift,worker);
-  const panLabel = "Pan "+burner+(task.table_label ? " · "+task.table_label : "");
+  const place = freeBurner(db,registry,shift);
+  const panLabel = "Pan "+place.burner+(task.table_label ? " · "+task.table_label : "");
   const panAt = Date.now();
   db.prepare("UPDATE service_tasks SET context_json=?, updated_at=? WHERE id=?")
-    .run(JSON.stringify({...context,panAt,burner,panLabel,panAttended:true}),panAt,task.id);
+    .run(JSON.stringify({...context,panAt,...place,panLabel,panAttended:true}),panAt,task.id);
   return {taskId:task.id,panActive:true,panScale:panScale(challenge),panLabel};
 }
 

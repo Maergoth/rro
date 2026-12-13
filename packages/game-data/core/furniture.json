@@ -128,6 +128,7 @@
     "id": "range",
     "name": "Six-Burner Range",
     "category": "Kitchen",
+    "burners": 6,
     "style": "Industrial",
     "costCents": 240000,
     "width": 3,

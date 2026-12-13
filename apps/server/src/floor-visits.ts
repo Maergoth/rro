@@ -1,4 +1,5 @@
 import type { FurnitureDefinition, Snapshot } from "./types.js";
+import { canHeat } from "./burners.js";
 
 type Point = { x: number; y: number };
 export interface CheckSpot extends Point {
@@ -77,7 +78,7 @@ type Layout = {
   width: number; height: number;
   cells: (Point & { walkable: number; roomTag: string })[];
   walls: (Point & { edge: string; openingType: string })[];
-  objects: (Point & { definitionId: string; rotation: number })[];
+  objects: (Point & { definitionId: string; rotation: number; state?:string; wear?:number })[];
 };
 type Anchor = { markerX: number; markerY: number; approaches: number[] };
 
@@ -106,7 +107,7 @@ export function checkSpots(
     for (let y = obj.y; y < obj.y + h; y++) {
       for (let x = obj.x; x < obj.x + w; x++) free[index(x, y)] = 0;
     }
-    return [{ x: obj.x, y: obj.y, w, h, def }];
+    return [{ x: obj.x, y: obj.y, w, h, def, working:canHeat(obj.state??"operational",obj.wear??0) }];
   });
 
   // Treat one-sided wall records as blocking both ways, like live movement.
@@ -158,7 +159,7 @@ export function checkSpots(
   // middle of that edge and leave other sides free for adjacent tables.
   const tables: Anchor[] = [];
   const stations: (Anchor & { rank: number })[] = [];
-  for (const { x, y, w, h, def } of fixtures) {
+  for (const { x, y, w, h, def, working } of fixtures) {
     const dining = def.category === "Dining" && !def.id.includes("chair");
     if (!dining && def.category !== "Kitchen") continue;
     const markerX = x + w / 2, markerY = y + h / 2;
@@ -173,7 +174,7 @@ export function checkSpots(
     const distance = (n: number) => (n % width + 0.5 - markerX) ** 2 + (Math.floor(n / width) + 0.5 - markerY) ** 2;
     approaches.sort((a, b) => distance(a) - distance(b));
     if (dining) tables.push({ markerX, markerY, approaches });
-    else stations.push({ markerX, markerY, approaches, rank: /range|stove/.test(def.id) ? 0 : def.id.includes("prep") ? 1 : 2 });
+    else if (working) stations.push({ markerX, markerY, approaches, rank: def.burners ? 0 : def.id.includes("prep") ? 1 : 2 });
   }
   stations.sort((a, b) => a.rank - b.rank);
 

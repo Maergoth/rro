@@ -79,6 +79,104 @@ func step_away(id: String,round_view) -> void:
 	if not pan.context.get("panActive") or pan.claimedByCharacterId!=screen.bootstrap.character.id or pan.phaseIndex!=0:
 		fail("A pan was released or scored early")
 
+func shared_burners(args: PackedStringArray) -> void:
+	var own: Array=[args[1],args[2],args[4],args[6],args[7],args[8],args[9]]
+	var panel:=screen.current_task_panel
+	var board=panel.burners
+	stage="checking an out-of-service stove"
+	panel.select_task(task(own[0]))
+	await process_frame
+	if not board.visible or not panel.begin.disabled or board.kitchen.capacity!=0 or board.kitchen.disabled!=6:
+		fail("Searing should be disabled with all six burners out of service")
+		return
+	await capture("career-pan-disabled.png")
+	print("Repair the range")
+	while board.kitchen.available!=6:await process_frame
+	stage="another cook fills the range while Reese is choosing a pan"
+	var cold=await start(own[0])
+	print("Maya takes six burners")
+	while board.kitchen.available!=0:await process_frame
+	if board.kitchen.occupied!=6 or not cold.workspace.buttons[0].disabled or cold.release.disabled:
+		fail("A cold claim should still respond to a full stove")
+		return
+	cold.workspace.buttons[0].pressed.emit()
+	if cold.waiting:
+		fail("This burner is already taken")
+		return
+	cold.release.pressed.emit()
+	while task(own[0]).state!="open":await process_frame
+	print("Maya frees three burners")
+	while board.kitchen.available!=3:await process_frame
+	stage="sharing one six-burner range"
+	for i in 3:
+		var active=await start_pan(own[i])
+		await step_away(own[i],active)
+	panel.select_task(task(own[3]))
+	await process_frame
+	if not panel.begin.disabled or board.kitchen.capacity!=6 or board.kitchen.occupied!=6:
+		fail("A seventh pan should be blocked")
+		return
+	for i in 6:
+		if not board.labels[i].text.contains("Maya" if i<3 else "You"):
+			fail("The burner board should identify each cook, got "+board.labels[i].text)
+			return
+	while screen.current_floor.visits_blocked:await process_frame
+	screen.current_floor.request_visit("kitchen")
+	while not screen.latest_snapshot.get("checkResult"):await process_frame
+	var note=screen.visit_note
+	if note.pan_buttons.size()!=3 or not note.pan_buttons.has(own[0]):
+		fail("Maya's pans cannot be turned by Reese")
+		return
+	await capture("career-pan-shared.png")
+	print("Install second range")
+	stage="starting seven pans and inspecting six at once"
+	while board.kitchen.capacity!=12:await process_frame
+	if panel.begin.disabled:
+		fail("A free burner should unblock the selected ticket")
+		return
+	for i in range(3,7):
+		var active=await start_pan(own[i])
+		await step_away(own[i],active)
+	while screen.current_floor.visits_blocked:await process_frame
+	if board.kitchen.occupied!=10 or board.kitchen.available!=2:
+		fail("The second range should contribute six more burners")
+		return
+	board.page_button.pressed.emit()
+	if not board.labels[3].text.contains("10") or not board.labels[3].text.contains("You"):
+		fail("Missing shared slot 10")
+		return
+	print("Inspect the larger kitchen")
+	while not task(own[6]).context.get("panCue"):await process_frame
+	screen.current_floor.request_visit("kitchen")
+	while note.pan_buttons.size()!=7:await process_frame
+	var zones: Array[Rect2]=[]
+	for i in 6:
+		var btn: Button=note.pan_buttons[own[i]]
+		if not btn.is_visible_in_tree() or btn.disabled or btn.size.x<120:
+			fail("First page should show six enabled controls")
+			return
+		for rect in zones:
+			if btn.get_global_rect().intersects(rect):
+				fail("Two burner controls overlap")
+				return
+		zones.append(btn.get_global_rect())
+	if note.pan_buttons[own[6]].is_visible_in_tree() or not note.alert.text.contains("Pan 10"):
+		fail("The seventh pan belongs on page two but its sensed cue should remain visible")
+		return
+	await capture("career-pan-grid.png")
+	note.forward.pressed.emit()
+	await process_frame
+	if not note.pan_buttons[own[6]].is_visible_in_tree() or note.pan_buttons[own[0]].is_visible_in_tree():
+		fail("Wrong pan on page two")
+		return
+	note.pan_buttons[own[6]].pressed.emit()
+	while task(own[6]).actionCount!=1:await process_frame
+	if board.kitchen.occupied!=9 or task(own[0]).actionCount!=0:
+		fail("Only the selected burner should free up")
+		return
+	print("Verified shared burners, no heat, six-slot contention, seven personal pans and a second-page turn")
+	quit(0)
+
 func run() -> void:
 	create_timer(34.0).timeout.connect(fail.bind("timeout"))
 	root.add_child(screen)
@@ -92,6 +190,9 @@ func run() -> void:
 	var third_id:=args[4]
 	var prep_id:=args[5]
 	while not is_instance_valid(screen.current_task_panel) or not screen.realtime.authenticated:await process_frame
+	if args.size()>6:
+		await shared_burners(args)
+		return
 	stage="turning a time-limited sear in person"
 	var round_view=await start_pan(timed_id)
 	if not round_view.last_seen.challenge.timeLimitMs:

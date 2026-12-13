@@ -73,7 +73,7 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
     package_imports(z)
     for item in ("apps/client-godot/main.tscn","apps/client-godot/project.godot","package.json",
                  "tools/three/career.mjs","tools/three/career-check.gd","tools/three/check-graphics.gd",
-                 "tools/three/check-render-scale.gd","tools/three/expand-region.mjs"):
+                 "tools/three/check-render-scale.gd","tools/three/check-lighting.gd","tools/three/expand-region.mjs"):
         z.write(item,base+item)
     z.write("output/pdf/RRO-Game-Design.pdf",base+"Game design.pdf")
     for doc in ["CAREER","ACTIVITIES","design/RESTAURANT_FLOW","design/SERVICE_RECOVERY","design/SERVICE","design/CAMPAIGN"]:
@@ -86,13 +86,15 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
 
 Extract the whole Rush and Revenue folder to a writable location and open Play.cmd.
 Artwork is already imported. Keep the console open during play.
-Choose Play to start or resume. Open Options to preview four graphics presets.
-High uses native pixels and 4x MSAA. Ultra renders at 150% per axis.
-Choose Windowed, Fullscreen or Borderless. Adjust resolution, VSync,
-frame limit, outlines and shadows independently.
-Ray-traced contact shadows only use visible surfaces in the depth buffer.
-Access Graphics inside the creator or via Career settings at home.
-Esc closes Options. Discord is unavailable. Return to title is in Career settings.
+Choose Play to start or resume. Open Options for a live preview.
+Display controls Windowed, Fullscreen, Windowed fullscreen, size, VSync and frame cap.
+Quality has four presets. High uses native pixels and 4x MSAA. Ultra renders at
+150% per axis. Contact shadows and ambient occlusion use visible surfaces.
+Appearance sets ink, cel shading and rim light. These choices survive preset changes.
+Reset applies to the current tab. Esc closes Options.
+Open Graphics in the creator or through Career settings at home.
+Back to title leaves setup. Confirm to discard unfinished edits or cancel to stay.
+Play resumes at the last saved step. Discord is unavailable.
 Follow each appearance step. Lock favorites before Randomize, or undo a change.
 Review the look, choose a role and a preset. Edit two strengths under Stats.
 Spend five skill points on Skills. Buy a first car out of the $10,000 wallet.
@@ -122,7 +124,8 @@ Click a table or Kitchen to walk over, or use WASD and press F nearby.
 An in-person check can answer a call you missed. It leaves the ticket open.
 Choose Start pan. Tap the food, press F or right-click to check the crust.
 Turn now scores the sear. Step away or Esc keeps food cooking at the same heat.
-You can tend four pans while working other tickets. Visit Kitchen to inspect
+The whole crew shares the installed burners. If a six-burner range is full,
+someone must finish a pan before a seventh can start. Visit Kitchen to inspect
 and turn individual pans. Burnt or abandoned pans cost the step.
 Listen First helps spot calls. Station Setup and Doneness Read help a Cook
 judge the crust. Rail Order warns a Chef when kitchen tickets are nearly due.

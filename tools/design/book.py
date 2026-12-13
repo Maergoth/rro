@@ -186,7 +186,7 @@ link(44,687,64,"Compete as a guest")
 link(314,687,65,"Repeat orders and table calls")
 link(44,707,66,"Read the kitchen")
 link(314,707,67,"Check in person or step away")
-link(44,727,68,"Four pans on the grill")
+link(44,727,68,"Shared burners")
 link(314,727,69,"Graphics and display")
 end(733)
 panels=[
@@ -385,23 +385,23 @@ for label,shot,info in [
     para(324,y+26,info,244,11.4)
     y+=183
 end(y)
-page("Service timing","Four pans on the grill","Career",0)
-y=para(44,111,"Each cook has four burners and can actively work one task. Starting a pan takes one burner. Leaving it frees the cook while the dish stays on the stove.",524,12.4,"Bold",green)+10
-y=photo("career-pan-burn",44,y,524,295)+16
+page("Service timing","Shared burners","Career",0)
+y=para(44,111,"Two cooks share one six-burner range. If Maya has four pans on, the team can start two more. Walking away frees the cook and keeps the burner occupied.",524,12.4,"Bold",green)+10
+y=photo("career-pan-shared",44,y,524,295)+16
 for name,detail in [
-    ("Read the board","Pan 1 burnt, Pan 2 was turned, and Pan 3 still needs attention. Keep each button in its original position until the cook inspects again. An extra click must never turn the next piece of food."),
+    ("Read the board","Each slot shows who owns the pan. Only that cook gets doneness cues. Lock the stove in place while hot. A second working range adds its own burners. Repair a broken range to recover its slots."),
     ("Score by the server clock","For a target of 1,500 and tolerance of 250, normal heat enters the good window at 10 seconds and leaves it at 14. The pan burns at 16.4 seconds. Paid and rival challenges keep the deadline that began with the step."),
     ("Carry the mistake forward","A burn, expiry or abandonment costs the step, scoring 5 out of 100. A miss can lose the sale and lower the review. Reopen unfinished work for the crew. A failed final step earns no XP or pay.")]:
     txt(44,y,name,"Bold",12.1,green)
     y=para(44,y+7,detail,524,11.3)+16
-end(check(y,"Start four pans. Reject a fifth. Turn a later pan first, burn another and verify that both remaining clocks and scores are unchanged."))
+end(check(y,"Split six pans across two cooks. Reject a seventh pan. Turn one, start its replacement and check that the five other clocks stay unchanged."))
 page("Client options","Graphics and display","Career",0)
 y=para(44,111,"Open Options at the title, Graphics in the creator, or Graphics & display at home. Compare settings on a live room or keep the character in view.",524,12.4,"Bold",green)+10
 y=photo("career-lighting-High",44,y,524,295)+16
 for name,detail in [
-    ("Choose a starting point","Performance renders at 75%. Balanced uses native resolution and 2× MSAA. High adds 4× MSAA, local shadows and contact rays. Ultra renders at 150% on each axis with more detailed shadows."),
-    ("Keep the silhouette readable","Change ink width, cel contrast and rim light separately. Point lights use room fixtures when available. Sun and lamp shadows use shadow maps. Short contact rays sample only visible surfaces in screen space."),
-    ("Choose the display","Fullscreen follows the monitor. Windowed sizes fit the desktop. Scale the render separately from UI layout. Frame limit and VSync persist independently of the preset. All choices save on this machine.")]:
+    ("Quality","Performance renders at 75%. Balanced uses native resolution and 2× MSAA. High adds 4× MSAA, local shadows and contact rays. Ultra renders at 150% on each axis with more detailed shadows."),
+    ("Appearance","Pick ink width, cel shading and rim light. Presets leave these choices intact. Reset appearance restores fine outlines, classic shading and soft rim light. Each reset affects only the active tab."),
+    ("Display","Windowed allows a choice of resolution. Fullscreen and Windowed fullscreen use the desktop resolution. Frame limit and VSync persist independently of the preset. All choices save on this machine.")]:
     txt(44,y,name,"Bold",12.1,green)
     y=para(44,y+7,detail,524,11.3)+16
 end(check(y,"At 3840 × 2160 change High to Ultra. The creator draws 5760 × 3240 pixels. Clicking the same visible thumbnail still selects the same build."))

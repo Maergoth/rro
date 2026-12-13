@@ -277,9 +277,15 @@ func draw_toolbar() -> void:
 	var count:=0
 	for b in plan.parking:
 		if b.space:count+=1
-	box(Rect2(12,12,258,56),INK,9,Color("527269"))
+	box(Rect2(12,12,258,77 if plan.has("kitchen") else 56),INK,9,Color("527269"))
 	text_at(Vector2(141,29),"%s   ·   %d m²"%[plan.lot.name,plan.lot.width*plan.lot.height/4],14,GOLD,246)
 	text_at(Vector2(141,50),"Building %d m²    ·    %d bays    ·    %s / shift"%[plan.width*plan.height/4,count,cash(plan.lot.upkeepCents)],12,PALE,248)
+	if plan.has("kitchen"):
+		var kitchen: Dictionary=plan.kitchen
+		var label: String="%d shared burners"%kitchen.capacity
+		if kitchen.disabled:label+="    ·    %d offline"%kitchen.disabled
+		elif not kitchen.capacity:label="Install a range or griddle to sear"
+		text_at(Vector2(141,70),label,13,MINT if kitchen.capacity else GOLD,248)
 	button_at(Rect2(size.x-276,12,113,36),"Anchors","pins",snap_visible)
 	button_at(Rect2(size.x-158,12,43,36),"↶","left")
 	button_at(Rect2(size.x-110,12,43,36),"↷","right")
@@ -288,7 +294,9 @@ func draw_toolbar() -> void:
 	if hover:
 		var label: String=LABELS[hover.slot]
 		if hover.slot=="clear":label=hover.ob.kind+"   ·   Clear for "+cash(hover.ob.costCents)
-		elif hover.slot=="indoor":label=catalog[hover.sku].name+"   ·   Drag or click"
+		elif hover.slot=="indoor":
+			var item: Dictionary=catalog[hover.sku]
+			label=item.name+("   ·   %d shared burners"%item.burners if item.get("burners") else "   ·   Drag or click")
 		elif hover.sku:label=item_for(hover.sku).name+"   ·   Click to change"
 		elif hover.slot in FRONT:label="Bay %d   /   %s"%[hover.ref+1,label]
 		hint=label

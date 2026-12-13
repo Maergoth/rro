@@ -535,8 +535,12 @@ func start_steps(parent) -> void:
 	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if data.character.training.starter:
 		open_training()
+		controls.title=button(sheet,Rect2(112,10,183,46),"     Back to title",leave_training,WHITE,BLUE,18,"left")
 		return
 	var box:=panel(self,Rect2(141,117,1318,666),WHITE,51,true)
+	controls.title=button(box,Rect2(1086,34,183,46),"     Back to title",func():
+		if not refreshing:game.show_title()
+	,PALE,BLUE,18,"left")
 	label(box,Rect2(55,35,710,40),"8   /   CREW",17,SEA,870)
 	label(box,Rect2(52,79,1209,72),"Who are you opening with?",43,DEEP,880)
 	label(box,Rect2(56,154,1193,46),data.character.training.classLabel+"    ·    "+money(data.character.cashCents)+" in your wallet    ·    You can change crews later.",20,MID)
@@ -564,6 +568,20 @@ func start_steps(parent) -> void:
 	game.status_label=status
 
 const TEAL_START=Color("a6ebd8")
+func leave_training() -> void:
+	if training_view.saving:return
+	if training_view.direction=="":
+		game.show_title()
+		return
+	var confirm:=ConfirmationDialog.new()
+	confirm.title="Return to title?"
+	confirm.dialog_text="Your saved appearance will stay. Discard the unfinished role, stats and skills?"
+	confirm.ok_button_text="Discard and leave"
+	confirm.confirmed.connect(game.show_title)
+	confirm.canceled.connect(confirm.queue_free)
+	add_child(confirm)
+	confirm.popup_centered()
+
 func choose_path(action: String) -> void:
 	if refreshing:return
 	refreshing=true

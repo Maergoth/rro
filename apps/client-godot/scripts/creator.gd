@@ -71,6 +71,9 @@ var original := ""
 var popup: Control
 var rotating := false
 var leave_dialog: ConfirmationDialog
+var back_to_title: Button
+var graphics: Button
+var returning_to_title := false
 
 func setup(host) -> void:
 	edit = host
@@ -87,9 +90,11 @@ func setup(host) -> void:
 	# The model is one continuous shot. Only the control area changes pages.
 	var logo := box(self, Rect2(51, 43, 54, 54), LIME, 27)
 	UI.mark(logo, "logo", 10, 10, 34, BLUE)
-	heading = UI.text(self, Rect2(118, 38, 644, 64), "Create a character" if edit.first_setup else "Your character", 33, WHITE, 850)
+	heading = UI.text(self, Rect2(118, 38, 352, 64), "Create a character" if edit.first_setup else "Your character", 33, WHITE, 850)
 	heading_text = heading.text
-	var graphics := button(self,Rect2(667,43,146,51),"      Graphics",func():graphics_requested.emit(),WHITE,18)
+	back_to_title = button(self,Rect2(477,43,179,51),"     Back to title",request_title,WHITE,18)
+	UI.mark(back_to_title,"left",14,14,23,BLUE)
+	graphics = button(self,Rect2(667,43,146,51),"      Graphics",func():graphics_requested.emit(),WHITE,18)
 	UI.mark(graphics,"sliders",17,14,23,BLUE)
 	card = box(self, Rect2(866, 46, 654, 808), WHITE, 42, true)
 	counter = UI.text(card, Rect2(44, 27, 290, 32), "", 16, TEAL, 800, HORIZONTAL_ALIGNMENT_LEFT, false, 2)
@@ -196,13 +201,25 @@ func back() -> void:
 	if step == SHOP or reviewing:
 		go_to(REVIEW)
 	elif step == BUILD or (step == REVIEW and edit.session.character.appearance.get("creator")):
+		returning_to_title = false
 		if saved == edit.look:exit_creator()
 		else:leave_dialog.popup_centered()
 	else:
 		go_to(step - 1)
 
+func request_title() -> void:
+	var draft: Dictionary = edit.look
+	if is_instance_valid(loadout):
+		if loadout.locked() or leave_dialog.visible:return
+		# Trying on an item changes the preview, but not the underlying draft.
+		draft = loadout.base
+	elif blocked():return
+	returning_to_title = true
+	if saved == draft:exit_creator()
+	else:leave_dialog.popup_centered()
+
 func exit_creator() -> void:
-	if edit.first_setup and not edit.session.character.appearance.get("creator"):leave.emit()
+	if returning_to_title or (edit.first_setup and not edit.session.character.appearance.get("creator")):leave.emit()
 	else:edit.finished.emit()
 
 func go_to(index: int, direct := false) -> void:
@@ -221,8 +238,8 @@ func go_to(index: int, direct := false) -> void:
 		progress[i].color = TEAL if i <= step else Color("cde3eb")
 	title.text = NAMES[step]
 	hint.text = PROMPTS[step]
-	previous.text = "Title" if step == BUILD and not direct else "Cancel" if step == REVIEW and edit.session.character.appearance.get("creator") else "Back"
-	previous.visible = not direct and step != SHOP
+	previous.text = "Cancel" if step == REVIEW and edit.session.character.appearance.get("creator") else "Back"
+	previous.visible = not direct and step != SHOP and step != BUILD
 	var next: Button = edit.continue_button
 	next.position.x = 219 if previous.visible else 43
 	next.size.x = 392 if previous.visible else 568
@@ -423,6 +440,8 @@ func allowed_values(key: String) -> Array:
 
 func open_store(section: String) -> void:
 	if blocked() or edit.first_setup:return
+	graphics.hide()
+	back_to_title.position.x = 433
 	card.hide()
 	tray.hide()
 	message.hide()
@@ -434,6 +453,8 @@ func open_store(section: String) -> void:
 	loadout.setup(self, section)
 
 func close_store() -> void:
+	graphics.show()
+	back_to_title.position.x = 477
 	sky.fitting_x=441.
 	sky.queue_redraw()
 	loadout.hide()

@@ -1,5 +1,5 @@
 // After building the server and staging the client, set GODOT to the executable.
-// node tools/three/pan-fixture.mjs [--render]
+// node tools/three/pan-fixture.mjs [--render] [--shared]
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -22,6 +22,7 @@ const registry = loadContent(), db = createDatabase(":memory:", registry);
 const live = new LiveService(db, registry, 10, 5, false, true);
 const http = createHttpServer(db, registry, live), realtime = attachRealtime(http, db, live);
 const scratch = mkdtempSync(join(tmpdir(), "rro-pan-"));
+const shared = process.argv.includes("--shared");
 let pulse;
 try {
   const { account, sessionToken } = signup(db, registry, {
@@ -48,6 +49,49 @@ try {
   const thirdId = live.createTask(shift.id, "cook-heat-control", parties[3], null, {}, 108);
   const prepId = live.createTask(shift.id, "cook-mise-plan", null, null, {}, 108);
   const timedId = live.createTask(shift.id, "cook-heat-control", null, null, { orderCents: 800 }, 108);
+  const extra = [];
+  const checkpoints = [];
+  if (shared) {
+    // Reese uses the client. Maya is a second authenticated cook, using the
+    // same live commands on the same stock range as Reese.
+    const { account: maya } = signup(db, registry, {
+      username: "fixture_Maya", displayName: "Maya", email: "maya@example.invalid", password: randomUUID() + "Z9!",
+    });
+    db.prepare("UPDATE characters SET home_region_id=? WHERE id=?").run(house.region_id, maya.characterId);
+    db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
+      .run(randomUUID(), maya.characterId, house.id, house.region_id, "cook", Date.now());
+    live.join(maya, shift.id, {kind:"employee", roleId:"cook"});
+    const send = (type, payload) => live.handleCommand(maya,{ id:randomUUID(),shiftId:shift.id,type,payload });
+    const range = db.prepare("UPDATE object_instances SET state=? WHERE restaurant_id=? AND definition_id='range'");
+    assert.equal(range.run("broken", house.id).changes, 1);
+    const sear = () => live.createTask(shift.id, "cook-heat-control", null, null, {}, 88);
+    const theirs = Array.from({length: 6}, sear);
+    extra.push(...Array.from({length: 4}, sear));
+    checkpoints.push(
+      ["Repair the range", () => range.run("operational", house.id)],
+      ["Maya takes six burners", () => {
+        for (const taskId of theirs) {
+          send("task.claim", {taskId, visual:true});
+          send("kitchen.start", {taskId, phase:0});
+          send("kitchen.leave", {taskId, phase:0});
+        }
+      }],
+      ["Maya frees three burners", () => {
+        send("floor.check", {spotId:"kitchen"});
+        for(let i = 0; i < 128; i++) live.applyMovement(.1);
+        for(const taskId of theirs.slice(3)) send("kitchen.turn", {taskId, phase:0});
+      }],
+      ["Install second range", () => {
+        db.prepare(`INSERT INTO object_instances (id,restaurant_id,definition_id,grid_x,grid_y,rotation,placed_at,updated_at)
+          VALUES(?,?,'range',20,3,0,?,?)`).run(randomUUID(), house.id, Date.now(), Date.now());
+      }],
+      ["Inspect the larger kitchen", () => {
+        setHeat(panId,-2,0);
+        setHeat(otherId,-.9,0);
+        setHeat(extra[3],-.95,3);
+      }],
+    );
+  }
   // A sensed table competes with the player's own pan for the cue strip.
   live.createTask(shift.id, "server-seat-order", parties[1], null, {
     menuId: "house", quantity: 1, reorderStage: "call", senseRoll: 0, answeredAt: 0,
@@ -88,41 +132,60 @@ try {
   const game = spawn(process.env.GODOT || "godot", [
     ...(render ? ["--resolution", "1600x900", "--position", "4000,4000", "--disable-vsync"] : ["--headless"]),
     "--path", "apps/client-godot", "--log-file", join(scratch, "pan.log"),
-    "--script", "../../tools/three/check-pan.gd", "--", shift.id, panId, otherId, timedId, thirdId, prepId,
+    "--script", "../../tools/three/check-pan.gd", "--", shift.id, panId, otherId, timedId, thirdId, prepId, ...extra,
   ], { windowsHide: true, timeout: 45000, env: {
     ...process.env, APPDATA: scratch, LOCALAPPDATA: scratch, HOME: scratch,
     XDG_DATA_HOME: scratch, XDG_CACHE_HOME: scratch, XDG_CONFIG_HOME: scratch,
     RRO_CAREER_TOKEN: sessionToken, RRO_CAREER_URL: "http://127.0.0.1:" + http.address().port,
   } });
   let output = "";
-  for (const stream of [game.stdout, game.stderr]) stream.on("data", chunk => { output += chunk; process.stdout.write(chunk); });
+  for (const stream of [game.stdout, game.stderr]) stream.on("data", chunk => {
+    output += chunk;
+    process.stdout.write(chunk);
+    if (checkpoints.length && output.includes(checkpoints[0][0])) {
+      checkpoints.shift()[1]();
+      live.emitSnapshot(shift.id);
+    }
+  });
   const [status, signal] = await once(game, "close");
   clearInterval(pulse);
   assert.equal(status, 0, "Godot pan fixture failed " + (signal ?? ""));
   assert.doesNotMatch(output, /SCRIPT ERROR/);
-  assert.match(output, /Verified concurrent pans/);
-  assert.ok(warmed && scorched);
-  const pan = read(panId);
-  assert.equal(pan.phase_index, 1);
-  assert.equal(pan.action_count, 1);
-  assert.equal(JSON.parse(pan.context_json).panAt, undefined);
-  assert.equal(JSON.parse(pan.history_json)[0].visual.outcome, "Burnt");
-  assert.equal(JSON.parse(pan.history_json)[0].visual.success, false);
-  for (const id of [otherId, timedId]) {
-    const turned = read(id);
-    assert.equal(turned.phase_index, 1);
-    assert.equal(turned.action_count, 1);
-    assert.equal(JSON.parse(turned.history_json)[0].visual.success, true);
+  if (shared) {
+    assert.equal(checkpoints.length, 0);
+    assert.match(output, /Verified shared burners/);
+    const turns = JSON.parse(read(extra[3]).history_json);
+    assert.equal(turns.length, 1);
+    assert.equal(turns[0].visual.success, true);
+    assert.equal(read(timedId).action_count, 0);
+    const ownStarts = db.prepare("SELECT count(*) AS n FROM command_log WHERE character_id=? AND command_type='kitchen.start'").get(worker);
+    assert.equal(ownStarts.n, 7);
+    console.log("Verified two players shared six slots before a second installed range added six more.");
+  } else {
+    assert.match(output, /Verified concurrent pans/);
+    assert.ok(warmed && scorched);
+    const pan = read(panId);
+    assert.equal(pan.phase_index, 1);
+    assert.equal(pan.action_count, 1);
+    assert.equal(JSON.parse(pan.context_json).panAt, undefined);
+    assert.equal(JSON.parse(pan.history_json)[0].visual.outcome, "Burnt");
+    assert.equal(JSON.parse(pan.history_json)[0].visual.success, false);
+    for (const id of [otherId, timedId]) {
+      const turned = read(id);
+      assert.equal(turned.phase_index, 1);
+      assert.equal(turned.action_count, 1);
+      assert.equal(JSON.parse(turned.history_json)[0].visual.success, true);
+    }
+    assert.equal(read(prepId).action_count, 0);
+    // The third pan was still cooking when Godot quit. Disconnecting is
+    // itself a failed step, and cannot silently put the pan back on the rail.
+    assert.equal(read(thirdId).action_count, 1);
+    assert.equal(JSON.parse(read(thirdId).history_json)[0].visual.outcome, "Abandoned");
+    const log = db.prepare("SELECT command_type FROM command_log WHERE character_id=? AND command_type LIKE 'kitchen.%' ORDER BY rowid").all(worker);
+    assert.deepEqual(log.map(row => row.command_type), ["kitchen.start", "kitchen.turn",
+      "kitchen.start", "kitchen.leave", "kitchen.start", "kitchen.leave", "kitchen.start", "kitchen.leave", "kitchen.turn"]);
+    console.log("Verified both turn scores, automatic burn, and independent pan histories.");
   }
-  assert.equal(read(prepId).action_count, 0);
-  // The third pan was still cooking when Godot quit. Disconnecting is
-  // itself a failed step, and cannot silently put the pan back on the rail.
-  assert.equal(read(thirdId).action_count, 1);
-  assert.equal(JSON.parse(read(thirdId).history_json)[0].visual.outcome, "Abandoned");
-  const log = db.prepare("SELECT command_type FROM command_log WHERE character_id=? AND command_type LIKE 'kitchen.%' ORDER BY rowid").all(worker);
-  assert.deepEqual(log.map(row => row.command_type), ["kitchen.start", "kitchen.turn",
-    "kitchen.start", "kitchen.leave", "kitchen.start", "kitchen.leave", "kitchen.start", "kitchen.leave", "kitchen.turn"]);
-  console.log("Verified both turn scores, automatic burn, and independent pan histories.");
 } finally {
   clearInterval(pulse);
   await realtime.close();

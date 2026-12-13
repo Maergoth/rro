@@ -1,5 +1,6 @@
 import { FloorRounds } from "./floor-rounds.js";
-import { freeBurner, startPan, leavePan, panHeat, panFailure, type PanFailure } from "./pans.js";
+import { startPan, leavePan, panHeat, panFailure, type PanFailure } from "./pans.js";
+import { freeBurner, kitchenStatus } from "./burners.js";
 import { regionalMarket } from "./market.js";
 import { addCovers, cleanupState, clockOut, finishWork, kitchenPenalty, queues, workload } from "./cleanup.js";
 import { gearForAction, spendBoost } from "./gear-stats.js";
@@ -643,7 +644,9 @@ export class LiveService extends EventEmitter {
           this.moveIntents.delete(shiftId+":"+account.characterId);
           result=this.rounds.go(this.snapshot(shiftId),current,String(payload.spotId??""));
         } else if (command.type==="kitchen.start") {
-          result=startPan(this.db,shiftId,account.characterId,payload);
+          // Claiming a recipe does not reserve hardware. Check availability
+          // and occupy the physical burner together on the actual start.
+          result=transaction(this.db,()=>startPan(this.db,this.registry,shiftId,account.characterId,payload));
           this.cookingShifts.add(shiftId);
           this.bump(shiftId);
         } else if (command.type==="kitchen.leave") {
@@ -768,6 +771,7 @@ export class LiveService extends EventEmitter {
     }
     return {
       protocol: "rro.v1",
+      kitchen: kitchenStatus(this.db,this.registry,shiftId,shift.restaurant_id),
       cleanup: cleanupState(this.db,shift).snapshot,
       visitorReviews:this.db.prepare(`SELECT v.party_id AS partyId,v.rating,v.summary FROM parties p
         JOIN restaurant_reviews v ON v.party_id=p.id JOIN shift_presences s
@@ -877,7 +881,8 @@ export class LiveService extends EventEmitter {
     // brings their own training and starts a new clock for the unfinished step.
     return !!this.db.prepare(`UPDATE service_tasks SET claimed_by_character_id=NULL, state='open', updated_at=?,
       context_json=json_remove(context_json,'$.claimedRoleId','$.offRole','$.rolePenalty',
-        '$.panAt','$.panAttended','$.burner','$.panLabel','$.visualSenseRank','$.visualMastery','$.visualResist','$.visualStartedAt')
+        '$.panAt','$.panAttended','$.burner','$.burnerObjectId','$.burnerPosition','$.panLabel',
+        '$.visualSenseRank','$.visualMastery','$.visualResist','$.visualStartedAt')
       WHERE service_shift_id=? AND claimed_by_character_id=? AND state='claimed' AND (? IS NULL OR id=?)`)
       .run(Date.now(),shiftId,characterId,taskId,taskId).changes;
   }
@@ -898,7 +903,7 @@ export class LiveService extends EventEmitter {
       AND claimed_by_character_id=? AND state='claimed' AND id<>? AND json_extract(context_json,'$.visual')=1
       AND (json_extract(context_json,'$.panAt') IS NULL OR json_extract(context_json,'$.panAttended')=1)`)
       .get(shiftId,account.characterId,task.id)) throw new ApiError(409, "Finish or release your current activity first.");
-    if (payload.visual===true && challengeKind(task)==="sear") freeBurner(this.db,shiftId,account.characterId);
+    if (challengeKind(task)==="sear") freeBurner(this.db,this.registry,shiftId);
     const offRole = current.role_id !== task.owner_role_id;
     const roles = training(this.db,this.registry,account.characterId).roles;
     const ability=roles.find(r=>r.id===task.owner_role_id);
@@ -957,6 +962,7 @@ export class LiveService extends EventEmitter {
     if (turnPan !== (context.panAt!=null)) throw new ApiError(409,turnPan ? "That pan is no longer heating." : "Turn your pan in the kitchen.");
     if (!turnPan && !this.rehearsal && visual && challengeKind(task)==="sear")
       throw new ApiError(409,"Start the pan before turning it.");
+    if (!turnPan && challengeKind(task)==="sear") freeBurner(this.db,this.registry,shiftId);
     if (turnPan) {
       if (task.claimed_by_character_id!==account.characterId || !visual)
         throw new ApiError(409,"This is not your pan.");
@@ -971,6 +977,8 @@ export class LiveService extends EventEmitter {
       delete context.panLabel;
       delete context.panAttended;
       delete context.burner;
+      delete context.burnerObjectId;
+      delete context.burnerPosition;
     }
     if (context.reorderStage && !visual) throw new ApiError(409,"Start this order in visual mode.");
     if(!this.rehearsal && !visual && (context.rivalry || context.orderCents))throw new ApiError(409,"Start this order in visual mode.");
@@ -1626,10 +1634,14 @@ export class LiveService extends EventEmitter {
       const cutoff=Date.now()-(working?15000:0);
       // A partner should not automatically pick up every call before the
       // player has a chance to read their section. Other jobs can still move.
-      const task = this.db.prepare(`SELECT * FROM service_tasks WHERE service_shift_id = ? AND owner_role_id = ?
+      // NPC steps resolve inside this single simulation pass. Skip blocked
+      // sears, while still letting the cook handle other prep on the rail.
+      const hotLineBlocked=role.id==="cook" && !kitchenStatus(this.db,this.registry,shiftId,shift.restaurant_id).available;
+      const candidates = this.db.prepare(`SELECT * FROM service_tasks WHERE service_shift_id = ? AND owner_role_id = ?
         AND state = 'open' AND created_at<=? AND (?=0 OR json_extract(context_json,'$.reorderStage') IS NOT 'call'
           OR json_extract(context_json,'$.answeredAt')>0 OR created_at<=?)
-        ORDER BY priority DESC, due_at LIMIT 1`).get(shiftId, role.id,cutoff,working,Date.now()-105000) as any;
+        ORDER BY priority DESC, due_at LIMIT ?`).all(shiftId,role.id,cutoff,working,Date.now()-105000,hotLineBlocked?-1:1) as any[];
+      const task=candidates.find(candidate=>!hotLineBlocked || challengeKind(candidate)!=="sear");
       if (!task) continue;
       const activity = this.registry.activityById.get(task.activity_id);
       if (!activity) continue;
@@ -1863,7 +1875,7 @@ export class LiveService extends EventEmitter {
         // Unfinished tables leave without generating a paid cover. Only the
         // real outstanding work remains available for the closing crew.
         this.db.prepare(`UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL,updated_at=?,
-          context_json=json_remove(context_json,'$.panAt','$.panAttended','$.burner','$.panLabel')
+          context_json=json_remove(context_json,'$.panAt','$.panAttended','$.burner','$.burnerObjectId','$.burnerPosition','$.panLabel')
           WHERE service_shift_id=? AND state IN ('open','claimed') AND json_extract(context_json,'$.cleanup') IS NULL`)
           .run(shift.closes_at,shiftId);
         this.db.prepare("UPDATE parties SET state='walked-out' WHERE service_shift_id=? AND departed_at IS NULL").run(shiftId);
@@ -1883,7 +1895,7 @@ export class LiveService extends EventEmitter {
       settleOpponent(this.db,shiftId);
       this.db.prepare("UPDATE shift_cleanup SET dishes=0,trash=0,spills=0,maintenance=0 WHERE shift_id=?").run(shiftId);
       this.db.prepare(`UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL,updated_at=?,
-        context_json=json_remove(context_json,'$.panAt','$.panAttended','$.burner','$.panLabel')
+        context_json=json_remove(context_json,'$.panAt','$.panAttended','$.burner','$.burnerObjectId','$.burnerPosition','$.panLabel')
         WHERE service_shift_id=? AND state IN ('open','claimed')`).run(now,shiftId);
       this.db.prepare("UPDATE service_shifts SET state = 'closed', closed_at = ?, version = version + 1 WHERE id = ?").run(now, shiftId);
       this.db.prepare("UPDATE shift_presences SET left_at = COALESCE(left_at, ?), last_seen_at = ? WHERE service_shift_id = ?").run(now, now, shiftId);

@@ -63,6 +63,7 @@ export interface FurnitureDefinition {
   id: string;
   name: string;
   category: string;
+  burners?: number;
   style: string;
   tier?: string;
   costCents: number;
@@ -188,6 +189,7 @@ export interface CommandEnvelope {
 }
 
 export interface Snapshot {
+  kitchen: import("./burners.js").KitchenStatus;
   checkSpots?: import("./floor-visits.js").CheckSpot[];
   walkingTo?: string;
   checkResult?: {id:string,spotId:string,at:number,message:string,taskId?:string,pan?:boolean,phase?:number,

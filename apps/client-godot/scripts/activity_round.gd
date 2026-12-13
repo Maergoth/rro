@@ -111,6 +111,19 @@ static func pan_messages(snapshot: Dictionary,worker: String,except: String="") 
 		lines.append(notice.message)
 	return lines
 
+static func pan_summary(lines: Array[String]) -> String:
+	if lines.size()<=4:return "    /    ".join(lines)
+	var by_state: Dictionary={}
+	for text in lines:
+		var parts:=text.split("·")
+		var state:=parts[-1].strip_edges()
+		if not by_state.has(state):by_state[state]=[]
+		by_state[state].append(parts[0].trim_prefix("Pan ").strip_edges())
+	var groups: Array[String]=[]
+	for state in by_state:
+		groups.append(state+"   "+", ".join(by_state[state]))
+	return "    /    ".join(groups)
+
 # Only display information the server has already revealed to this worker.
 func watch_other_tickets(tasks: Array) -> void:
 	var best:=0
@@ -136,7 +149,7 @@ func watch_other_tickets(tasks: Array) -> void:
 		var table: String=game.current_task_panel.table_names.get(ticket.partyId,"")
 		message=source+("    ·    "+table if table else "")+"    ·    "+reading
 	var pans:=pan_messages(game.latest_snapshot,game.bootstrap.character.id,task_id)
-	if pans:message="     /     ".join(pans.slice(0,4))
+	if pans:message=pan_summary(pans)
 	cue.visible=not message.is_empty()
 	cue.text=message
 	if cue.visible:
@@ -158,7 +171,25 @@ func send_pan(operation: String) -> void:
 	command=game.realtime.send_command("kitchen."+operation,game.current_shift_id,payload)
 
 func cook_pan() -> void:
+	if not pan_active and not game.latest_snapshot.get("kitchen",{}).get("available"):return
 	send_pan("turn" if pan_active else "start")
+
+func update_burners() -> void:
+	if waiting or pan_active or not pan_tip.visible or not is_instance_valid(workspace):return
+	var kitchen: Dictionary=game.latest_snapshot.get("kitchen",{})
+	var capacity:=int(kitchen.get("capacity",0))
+	var available:=int(kitchen.get("available",0))
+	var blocked:=""
+	if not capacity:
+		pan_tip.text="The owner needs to install or repair a range before this can cook."
+		blocked="No working burners"
+	elif not available:
+		pan_tip.text="The crew is using every burner. Wait here or return this ticket."
+		blocked="All burners in use"
+	else:
+		pan_tip.text="%d of %d shared burners free. Your pan keeps cooking if you step away."%[available,capacity]
+	workspace.burner_status(blocked)
+	risk.disabled=not blocked.is_empty()
 
 func toggle_risk() -> void:
 	if waiting or finished:return
@@ -188,6 +219,7 @@ func snapshot(tasks: Array) -> void:
 			if task.challenge.get("timeLimitMs",0)>0:
 				deadline_ms=Time.get_ticks_msec()+int(task.challenge.timeLimitMs)-int(task.get("elapsedMs",0))
 			if not waiting and phase!=int(task.phaseIndex):display_step()
+			update_burners()
 		elif received and not waiting:close()
 		return
 	if not waiting:
@@ -228,7 +260,6 @@ func display_step() -> void:
 	help.text=workspace.instruction
 	help.size.y=35 if challenge.kind=="sear" else 69
 	pan_tip.visible=challenge.kind=="sear"
-	pan_tip.text="You can tend four pans. Each keeps cooking while you’re away."
 	effect.text=challenge.assist
 	if last_seen.rivalry:effect.text="Rival challenge   ·   "+effect.text
 	if phase==0:result.text="Complete the ticket for +%d XP."%(20 if last_seen.partyId else 10)

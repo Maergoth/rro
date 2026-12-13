@@ -3,6 +3,7 @@ extends Panel
 const UI=preload("res://scripts/atlas_ui.gd")
 const Round=preload("res://scripts/activity_round.gd")
 const CENTER=HORIZONTAL_ALIGNMENT_CENTER
+const PAGE_SIZE:=6
 var game
 var caption: Label
 var alert: Label
@@ -12,6 +13,9 @@ var dismissed:=""
 var pan_buttons: Dictionary={}
 var cards: Dictionary={}
 var pan_sample:=-1
+var page:=0
+var previous: Button
+var forward: Button
 
 # The color is a snapshot of the crust at inspection time. Never animate it
 # toward the target or reveal its progress after walking away.
@@ -40,6 +44,10 @@ func setup(host) -> void:
 	alert.hide()
 	action=UI.button(self,Rect2(),"",respond,16)
 	UI.skin(action,Color("167163"),UI.MINT,Color("218979"),20)
+	previous=UI.button(self,Rect2(8,4,57,30),"‹",change_page.bind(-1),21)
+	forward=UI.button(self,Rect2(8,4,57,30),"›",change_page.bind(1),21)
+	previous.tooltip_text="Previous six pans"
+	forward.tooltip_text="Next six pans"
 	get_parent().resized.connect(arrange)
 	arrange()
 	hide()
@@ -55,7 +63,8 @@ func arrange() -> void:
 	elif alert.visible:
 		notices=32 if alert.text.length()<49 else 56
 		if width<700 and alert.text.length()>100:notices=76
-	size=Vector2(width,head+notices+(108 if cards else 0))
+	var rows:=2 if count>4 else 1
+	size=Vector2(width,head+notices+(102*rows+6 if cards else 0))
 	position=Vector2((area.x-size.x)*.5,area.y-73-size.y).round()
 	caption.position=Vector2(20,0)
 	caption.size=Vector2(size.x-(175 if action.visible else 40),head)
@@ -64,12 +73,24 @@ func arrange() -> void:
 	alert.size=Vector2(size.x-28,notices)
 	action.position=Vector2(size.x-148,10)
 	action.size=Vector2(136,44)
+	previous.visible=count>PAGE_SIZE
+	forward.visible=count>PAGE_SIZE
 	if not cards:return
-	var span:=floorf((width-16)/count)
-	var x:=8.
+	if count>PAGE_SIZE:
+		forward.position.x=size.x-65
+		previous.disabled=page==0
+		forward.disabled=(page+1)*PAGE_SIZE>=count
+		caption.position.x=68
+		caption.size.x=width-136
+	var cols:=3 if rows==2 else count
+	var span:=floorf((width-16)/cols)
+	var index:=-page*PAGE_SIZE-1
 	for id in cards:
+		index+=1
 		var card: Panel=cards[id]
-		card.position=Vector2(x,head)
+		card.visible=index>=0 and index<PAGE_SIZE
+		if not card.visible:continue
+		card.position=Vector2(11+(index%cols)*span,head+102*floori(float(index)/cols))
 		card.size=Vector2(span-6,96)
 		var sketch: Control=card.get_node("Pan")
 		sketch.visible=card.size.x>=198
@@ -81,7 +102,10 @@ func arrange() -> void:
 		var turn: Button=pan_buttons[id]
 		turn.size.x=minf(166,card.size.x-16)
 		turn.position.x=roundf((card.size.x-turn.size.x)*.5)
-		x+=span
+
+func change_page(direction: int) -> void:
+	page=clampi(page+direction,0,maxi(0,ceili(float(cards.size())/PAGE_SIZE)-1))
+	update_state(game.latest_snapshot)
 
 func show_pans(sample: Dictionary) -> void:
 	# Leave every pan in its original slot until the next inspection. A
@@ -92,6 +116,7 @@ func show_pans(sample: Dictionary) -> void:
 			card.queue_free()
 		cards.clear()
 		pan_buttons.clear()
+		page=0
 		pan_sample=int(sample.get("at",-1))
 		for pan in sample.get("pans",[]):
 			var card:=Panel.new()
@@ -142,13 +167,15 @@ func update_state(snapshot: Dictionary) -> void:
 		return
 	var sample: Dictionary=snapshot.get("checkResult") if snapshot.get("checkResult") else {}
 	var messages:=Round.pan_messages(snapshot,game.bootstrap.character.id)
-	# Manual readings are frozen. Don't repeat a matching skill cue below
-	# the same cut, but let the cook know if the skill sees a change.
-	for pan in sample.get("pans",[]):
-		messages.erase(pan.label+"  ·  "+pan.message)
-	alert.text="    /    ".join(messages.slice(0,4))
-	alert.visible=not messages.is_empty()
 	show_pans(sample if sample.get("pans") else {})
+	# Suppress a duplicate only when its card is on this page. Cues for
+	# other burners and changes since the manual check remain visible.
+	if cards:
+		var shown:=cards.keys().slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE)
+		for pan in sample.pans:
+			if pan.taskId in shown:messages.erase(pan.label+"  ·  "+pan.message)
+	alert.text=Round.pan_summary(messages)
+	alert.visible=not messages.is_empty()
 	if cards and not messages:
 		alert.text="The heat stays on. Turn each pan separately."
 		alert.show()
@@ -156,7 +183,8 @@ func update_state(snapshot: Dictionary) -> void:
 	if sample and sample.id!=dismissed:
 		reading=sample
 		var age:=maxi(0,floori((snapshot.serverTime-sample.at)/1000.))
-		caption.text="Kitchen" if cards else sample.message
+		caption.text="Your pans" if cards else sample.message
+		if cards.size()>PAGE_SIZE:caption.text+="   %d/%d"%[page+1,ceili(float(cards.size())/PAGE_SIZE)]
 		if sample.spotId=="kitchen":caption.text+="   ·   "+("Just checked" if age==0 else "%ds ago"%age)
 		if cards:caption.text+="   ·   F to check again"
 		action.visible=not cards and sample.has("taskId")

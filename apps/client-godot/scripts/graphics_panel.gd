@@ -9,28 +9,29 @@ const GOLD := Color("ffcc79")
 const CENTER := HORIZONTAL_ALIGNMENT_CENTER
 const PRESETS := ["Performance","Balanced","High","Ultra"]
 const GROUPS := {
-	"Display":["mode","size","fps","vsync"],
-	"Cel shading":["scale","aa","cel","ink","rim"],
-	"Lighting":["sun","lamps","rays","ao"]
+	"Display":["mode","size","vsync","fps"],
+	"Quality":Video.QUALITY,
+	"Appearance":Video.APPEARANCE
 }
 const INFO := {
-	"mode":["Display mode",Video.VALUES.mode,"Fullscreen uses your monitor’s native resolution. Borderless lets you switch apps more easily."],
+	"mode":["Display mode",Video.VALUES.mode,"Fullscreen uses the whole display. Windowed fullscreen lets you switch apps more easily."],
 	"size":["Resolution",[],"Choose a window size that fits your desktop."],
-	"fps":["Frame limit",[],"A lower cap saves power. VSync can also limit the frame rate."],
+	"fps":["Frame cap",[],"A lower cap saves power. VSync can also limit the frame rate."],
 	"vsync":["VSync",["On","Off"],"Match the monitor’s refresh cycle to reduce tearing."],
 	"scale":["Render scale",[],"100% matches the display. Higher settings render extra pixels for finer edges."],
 	"aa":["Antialiasing",["Off","2× MSAA","4× MSAA"],"Smooth the edges of 3D models. Higher settings use more graphics memory."],
 	"cel":["Cel shading",["Soft","Classic","High contrast"],"Change the contrast between bands of light and shadow on characters."],
 	"ink":["Ink outlines",["Off","Fine","Medium","Bold"],"Trace silhouettes and overlapping objects with dark ink."],
 	"rim":["Rim light",["Off","Soft","Bright"],"Catch a sliver of light along hair, clothes and equipment."],
-	"sun":["Sun shadows",["Off","Low","High","Ultra"],"More detail preserves thin shadows under tables and chairs."],
+	"sun":["Directional shadows",["Off","Low","High","Ultra"],"Raise the sun’s shadow resolution to keep thin table legs and chair backs in focus."],
 	"lamps":["Point lights",["Off","Lights only","With shadows"],"Light the room from overhead fixtures. Local shadows cost more to draw."],
-	"rays":["Ray-traced shadows",["Off","Screen space","Fine screen space"],"Trace short rays against visible surfaces. Hidden objects can’t cast these contact shadows."],
+	"rays":["Contact shadows",["Off","Screen space","Fine screen space"],"Trace short rays across visible surfaces. Objects outside the view can’t cast these shadows."],
 	"ao":["Ambient occlusion",["Off","Subtle","Deep"],"Darken nearby corners and contact points using the scene’s depth."],
 }
 var layout := Control.new()
 var card := Panel.new()
 var done: Button
+var reset: Button
 var hint: Label
 var badge: Label
 var samples: Label
@@ -58,41 +59,66 @@ func _ready() -> void:
 	card.add_theme_stylebox_override("panel",border)
 	UI.text(card,Rect2(43,21,445,76),"Graphics",48,CREAM,770,HORIZONTAL_ALIGNMENT_LEFT,true)
 	badge = UI.text(card,Rect2(448,37,232,50),"",18,GOLD,740,HORIZONTAL_ALIGNMENT_RIGHT)
-	for i in PRESETS.size():
-		var preset: String = PRESETS[i]
-		presets[preset] = UI.button(card,Rect2(43+i*163,113,154,51),preset,set_preset.bind(preset),18)
 	for i in GROUPS.size():
 		var name_key: String = GROUPS.keys()[i]
-		tabs[name_key] = UI.button(card,Rect2(44+i*216,193,208,49),name_key,switch.bind(name_key),20)
+		tabs[name_key] = UI.button(card,Rect2(44+i*216,108,208,52),name_key,switch.bind(name_key),20)
+	for i in PRESETS.size():
+		var preset: String = PRESETS[i]
+		presets[preset] = UI.button(card,Rect2(43+i*163,182,154,48),preset,set_preset.bind(preset),18)
 	for group_name in GROUPS:
 		for i in GROUPS[group_name].size():
 			var key: String = GROUPS[group_name][i]
-			var row := Control.new()
-			UI.place(card,row,Rect2(45,264+i*73,640,70))
-			UI.text(row,Rect2(0,0,295,68),INFO[key][0],21,CREAM,630)
-			UI.block(row,Rect2(0,68,638,1),Color("32575c"))
-			var prev := arrow(row,key,-1,299)
-			var next := arrow(row,key,1,590)
-			var value := UI.button(row,Rect2(349,6,239,54),"",change.bind(key,1),20)
-			UI.skin(value,Color.TRANSPARENT,Color.TRANSPARENT,Color("204b53"),25)
-			row.mouse_entered.connect(explain.bind(key))
-			for btn in [prev,value,next]:
-				btn.focus_entered.connect(explain.bind(key))
-				btn.mouse_entered.connect(explain.bind(key))
-			rows[key] = {"wrap":row,"value":value,"prev":prev,"next":next}
+			if group_name == "Appearance":style_row(key,i)
+			else:step_row(key,i,group_name == "Quality")
 	hint = UI.text(card,Rect2(46,627,638,74),"",18,DIM,530)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var reset := UI.button(card,Rect2(44,719,255,59),"Restore defaults",restore,19)
+	reset = UI.button(card,Rect2(44,719,255,59),"Reset display",restore,19)
 	UI.skin(reset,INK,Color("548185"),Color("24555d"),30)
 	done = UI.button(card,Rect2(315,719,369,59),"Done",close,22)
 	UI.primary(done)
+	get_window().size_changed.connect(window_changed)
+
+func window_changed() -> void:
+	if visible and section == "Display":refresh.call_deferred()
+
+func step_row(key: String, index: int, dense: bool) -> void:
+	var row := Control.new()
+	var y := 241 + index*63 if dense else 205 + index*104
+	UI.place(card,row,Rect2(45,y,640,62))
+	UI.text(row,Rect2(0,0,272,60),INFO[key][0],21,CREAM,630)
+	UI.block(row,Rect2(0,61,638,1),Color("32575c"))
+	var prev := arrow(row,key,-1,276)
+	var value := UI.button(row,Rect2(328,4,258,52),"",change.bind(key,1),20)
+	var next := arrow(row,key,1,590)
+	UI.skin(value,Color.TRANSPARENT,Color.TRANSPARENT,Color("204b53"),25)
+	value.add_theme_color_override("font_disabled_color",DIM)
+	row.mouse_entered.connect(explain.bind(key))
+	for btn in [prev,value,next]:
+		btn.focus_entered.connect(explain.bind(key))
+		btn.mouse_entered.connect(explain.bind(key))
+	rows[key] = {"wrap":row,"value":value,"prev":prev,"next":next}
+
+func style_row(key: String,index: int) -> void:
+	var row := Control.new()
+	UI.place(card,row,Rect2(45,199+index*149,640,115))
+	UI.text(row,Rect2(0,0,640,39),INFO[key][0],22,CREAM,670)
+	var labels: Array = INFO[key][1]
+	var stride := 648.0 / labels.size()
+	var choices: Array[Button] = []
+	for i in labels.size():
+		var btn := UI.button(row,Rect2(i*stride,51,stride-9,53),labels[i],select_style.bind(key,i),19)
+		btn.focus_entered.connect(explain.bind(key))
+		btn.mouse_entered.connect(explain.bind(key))
+		choices.append(btn)
+	row.mouse_entered.connect(explain.bind(key))
+	rows[key] = {"wrap":row,"choices":choices}
 
 func fit() -> void:
 	layout.scale = Vector2.ONE * minf(size.x/1600.0,size.y/900.0)
 	layout.position = (size - layout.size*layout.scale)*.5
 
 func arrow(row: Control,key: String,signum: int,x: int) -> Button:
-	var b := UI.button(row,Rect2(x,10,48,48),"",change.bind(key,signum))
+	var b := UI.button(row,Rect2(x,6,48,48),"",change.bind(key,signum))
 	UI.skin(b,Color("214a50"),Color.TRANSPARENT,Color("38656c"),24)
 	UI.mark(b,"left" if signum<0 else "right",12,12,24,GOLD)
 	return b
@@ -133,7 +159,7 @@ func _process(delta: float) -> void:
 
 func explain(key: String) -> void:
 	if key == "size" and Video.values.mode != "Windowed":
-		hint.text = "Use Render scale under Cel shading to change the 3D resolution in fullscreen."
+		hint.text = "Both fullscreen modes use your desktop resolution. Change Render scale under Quality to adjust 3D detail."
 	else:
 		hint.text = INFO[key][2]
 
@@ -147,28 +173,44 @@ func highlight(btn: Button,active: bool,tab := false) -> void:
 func switch(tab: String) -> void:
 	section = tab
 	for key in tabs:highlight(tabs[key],section==key,true)
+	reset.text = "Reset " + section.to_lower()
 	refresh()
-	explain(GROUPS[section][0])
+	match section:
+		"Quality":hint.text = "Choose a preset or adjust individual settings. Your appearance preferences stay the same."
+		"Appearance":hint.text = "Choose your style. These settings stay the same across all quality presets."
+		_:explain("mode")
 
 func refresh() -> void:
 	var active := Video.current_preset()
-	badge.text = active if active=="Custom" else active+" preset"
-	for preset in presets:highlight(presets[preset],active==preset)
+	badge.text = active+" quality"
+	for preset in presets:
+		presets[preset].visible = section == "Quality"
+		if section == "Quality":highlight(presets[preset],active==preset)
 	for key in rows:
 		var row: Dictionary = rows[key]
 		row.wrap.visible = key in GROUPS[section]
 		if not row.wrap.visible:continue
+		if key in Video.APPEARANCE:
+			for i in row.choices.size():
+				highlight(row.choices[i],Video.values[key] == Video.VALUES[key][i])
+			continue
 		var locked: bool = key == "size" and Video.values.mode != "Windowed"
 		row.prev.visible = not locked
 		row.next.visible = not locked
 		row.value.disabled = locked
+		row.value.mouse_default_cursor_shape = CURSOR_ARROW if locked else CURSOR_POINTING_HAND
 		match key:
 			"size":
-				var dims := get_window().size
-				row.value.text = "%d × %d"%[dims.x,dims.y]+("  ·  Native" if locked and dims==DisplayServer.screen_get_size(get_window().current_screen) else "")
+				var dims := DisplayServer.screen_get_size(get_window().current_screen) if locked else get_window().size
+				row.value.text = "%d × %d"%[dims.x,dims.y]+("  ·  Native" if locked else "")
 			"fps":row.value.text = "%d FPS"%Video.values.fps if Video.values.fps else "Unlimited"
 			"scale":row.value.text = str(Video.values.scale)+"%"
 			_:row.value.text = INFO[key][1][Video.VALUES[key].find(Video.values[key])]
+
+func select_style(key: String,index: int) -> void:
+	Video.values[key] = Video.VALUES[key][index]
+	explain(key)
+	apply(false)
 
 func change(key: String,direction: int) -> void:
 	var window := get_window()
@@ -186,20 +228,26 @@ func change(key: String,direction: int) -> void:
 	apply(key in ["mode","size"])
 
 func restore() -> void:
-	Video.preset("High")
-	Video.values.vsync = true
-	Video.values.fps = 0
-	Video.values.mode = "Windowed"
-	Video.window_size = Vector2i(1440,810)
-	hint.text = "Restored High quality and the default window."
-	apply(true)
+	match section:
+		"Quality":set_preset("High")
+		"Appearance":
+			Video.reset_appearance()
+			hint.text = "Restored fine outlines, classic cel shading and soft rim light."
+			apply(false)
+		"Display":
+			Video.values.vsync = true
+			Video.values.fps = 0
+			Video.values.mode = "Windowed"
+			Video.window_size = Vector2i(1440,810)
+			hint.text = "Restored windowed mode and VSync with no frame cap."
+			apply(true)
 
 func set_preset(preset: String) -> void:
 	Video.preset(preset)
 	hint.text = {
 		"Performance":"Fewer pixels and simpler lighting for a faster frame rate.",
 		"Balanced":"Native pixels, 2× MSAA and a smaller shadow map.",
-		"High":"Native pixels, fine ink, 4× MSAA and screen-space contact shadows.",
+		"High":"Native pixels, 4× MSAA and screen-space contact shadows.",
 		"Ultra":"150% render scale, 4× MSAA and the most detailed shadows. Best on a powerful GPU."
 	}[preset]
 	apply(false)
