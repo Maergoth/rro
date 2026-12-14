@@ -103,7 +103,7 @@ test("five friends choose builds before purchase, cover different seats together
   }
   // Seed specific tickets so every role can be exercised without waiting
   // for the whole kitchen chain or relying on idle rotation work.
-  for(const activity of ["cook-mise-plan","server-contextual-greeting","chef-plate-inspection","dishwasher-rack-geometry"])
+  for(const activity of ["manager-operations-board","cook-mise-plan","server-contextual-greeting","chef-plate-inspection","dishwasher-rack-geometry"])
     live.createTask(shift.id,activity,null,null,{},999);
   const snap=live.snapshot(shift.id);
   assert.equal(snap.presences.length,5);
@@ -112,7 +112,7 @@ test("five friends choose builds before purchase, cover different seats together
   const command=(i,type,payload)=>exchange(sockets[i],{type:"command",command:{id:randomUUID(),type,shiftId:shift.id,payload}},"command.ack");
   for(let i=0;i<5;i++){
     // The titleholder has no mandatory opening quiz. Volunteer for the
-    // Manager's existing check-in and earn progress for the work performed.
+    // Manager's seeded exercise and earn progress for the work performed.
     const duty=roles[i]==="owner"?"manager":roles[i];
     const {id:taskId,phaseCount}=snap.tasks.find(t=>t.ownerRoleId===duty);
     await command(i,"task.claim",{taskId});

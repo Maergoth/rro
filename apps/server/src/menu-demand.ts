@@ -4,7 +4,8 @@ import type {restaurantMenu} from "./menu.js";
 import {neighborhood} from "./market-sites.js";
 import {marketTerms} from "./market.js";
 import {activeEvents} from "./calendar.js";
-import {ingredientCost,supplyPressureFor} from "./settlement.js";
+import {ingredientCost,supplyPressureFor,LIVE_HOUR_CENTS,STAFF_SHARE} from "./settlement.js";
+import {supplementCost} from "./menu-board.js";
 
 // Price the basic meal once per cover. An ordered upgrade is a separate
 // table ticket. Neither changing the menu nor charging more changes its cost.
@@ -14,12 +15,16 @@ type Menu=ReturnType<typeof restaurantMenu>;
 type Audience={rating:number,base:number,cost:number,localDemand:number};
 type Pair={menuId:string,drinkId:string,quantity:number,orderCents:number,extra:number,weight:number};
 
+export function baseMealCents(demand:number){
+  return 1700+11*demand;
+}
+
 export function audience(db:Database,id:string,reg:ContentRegistry,at=Date.now()):Audience {
   const row=db.prepare(`SELECT r.*,h.rating,d.cell FROM restaurants h JOIN regions r ON r.id=h.region_id
     LEFT JOIN district_sites d ON d.restaurant_id=h.id WHERE h.id=?`).get(id)!;
   const region=marketTerms(row,activeEvents(reg,at));
   const area=row.cell==null?region:neighborhood(region,Number(row.cell));
-  const base=1700+11*region.demand;
+  const base=baseMealCents(region.demand);
   const cost=ingredientCost(base,area.costIndex,supplyPressureFor(area.resources));
   return {rating:Number(row.rating),base,cost,localDemand:area.demand};
 }
@@ -80,13 +85,13 @@ export function chooseMeal(menu:Menu,group:Audience,percentile?:number) {
 // Preview integrates the actual order probabilities over 100 equally likely
 // budgets. The forecast is for one guest, before reviews, dining bonuses,
 // labor, fixed costs or failed service, never a promise of net profit.
-export function forecast(menu:Menu,group:Audience) {
+export function forecast(menu:Menu,group:Audience,covers=24) {
   const offers=pairs(menu,group);
   const budgets=Array.from({length:100},(_,i)=>spendingRoom(group,(i+.5)/100));
   const plans=(Object.keys(bands) as PriceBand[]).map(id=>{
     const change=bands[id];
     const shares:Record<string,number>={};
-    let reach=0,extras=0;
+    let reach=0,extras=0,costs=0;
     for(const cap of budgets){
       const choices=available(offers,cap-change,menu.bulk);
       if(!choices.length)continue;
@@ -95,14 +100,23 @@ export function forecast(menu:Menu,group:Audience) {
       for(const option of choices){
         const chance=option.weight/total;
         extras+=chance*option.extra;
+        costs+=chance*(supplementCost(option.menuId,menu)+supplementCost(option.drinkId,menu)+
+          (option.quantity>1?Math.max(640,supplementCost(option.menuId,menu)):0));
         for(const key of [option.menuId,option.drinkId])shares[key]=(shares[key]??0)+chance;
       }
     }
     const mean=extras/Math.max(1,reach);
     const check=reach?group.base+change+Math.round(mean):0;
-    const food=reach?Math.round(group.cost+.8*mean):0;
+    const food=reach?Math.round(group.cost+costs/reach):0;
     for(const key of Object.keys(shares))shares[key]=Math.round(1000*shares[key]!/reach)/10;
-    return {id,change,reach,check,food,margin:check-food,shares,base:group.base+change};
+    const margin=check-food;
+    const overheadCents=Math.round(LIVE_HOUR_CENTS*(1-STAFF_SHARE));
+    const staff=(n:number)=>LIVE_HOUR_CENTS-overheadCents+Math.round(Math.max(0,n-44)*.55*group.base*1.15);
+    const laborCents=staff(covers),revenueCents=check*covers,suppliesCents=food*covers;
+    const profitCents=revenueCents-suppliesCents-laborCents-overheadCents;
+    const breakEven=Array.from({length:80},(_,i)=>i+1).find(n=>n*margin>=staff(n)+overheadCents)??0;
+    return {id,change,reach,check,food,margin,shares,base:group.base+change,
+      laborCents,overheadCents,revenueCents,suppliesCents,profitCents,breakEven,covers};
   });
   return {rating:group.rating,low:group.base+budgets[89]!,high:group.base+budgets[10]!,plans};
 }

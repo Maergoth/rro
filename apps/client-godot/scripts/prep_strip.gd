@@ -31,6 +31,8 @@ var plan_button: Button
 var plan
 var balance: Dictionary={}
 var last_minutes:=0
+var seating_lead:=0
+var locked:=false
 var reached:=false
 var expanded:=false
 var stock_button: Button
@@ -99,7 +101,7 @@ func setup(host,snapshot: Dictionary) -> void:
 	refresh(snapshot)
 
 func _seat(value: int) -> void:
-	if not can_seat or seating_request or limit==value or game.current_shift_id!=shift_id:return
+	if not can_seat or locked or seating_request or limit==value or game.current_shift_id!=shift_id:return
 	seating_request=game.realtime.send_command("shift.seating",shift_id,{"limit":value})
 	_render()
 
@@ -108,7 +110,7 @@ func _toggle_plan() -> void:
 	_render()
 
 func _schedule(minutes: int) -> void:
-	if not can_seat or seating_request or game.current_shift_id!=shift_id or last_minutes==minutes:return
+	if not can_seat or locked or seating_request or game.current_shift_id!=shift_id or last_minutes==minutes:return
 	seating_request=game.realtime.send_command("shift.seating",shift_id,{"lastSeatingMinutes":minutes})
 	_render()
 
@@ -123,22 +125,24 @@ func refresh(snapshot: Dictionary) -> void:
 	lobby_size=0
 	for group in shift.get("openingQueue",[]):
 		if int(group.get("arrivedAt",0))<=int(snapshot.get("serverTime",0)):lobby_size+=int(group.size)
-	if shift.get("id")!=shift_id or shift.get("state")!="open" or (npc_house and not shift.get("prepUntil") and not lobby_size):
+	reached=shift.get("lastSeatingReached",false)
+	if shift.get("id")!=shift_id or shift.get("state")!="open" or (npc_house and not shift.get("prepUntil") and not lobby_size and not reached):
 		_reset()
 		return
 	closed=closed or shift.get("closedTraining",false)
 	until=int(shift.prepUntil) if shift.get("prepUntil") else 0
 	offset=int(snapshot.serverTime)-Time.get_ticks_msec()
-	single_hour=int(shift.get("closesAt",0))-int(shift.get("openedAt",0))==3600000
+	single_hour=shift.get("manualClose",false) or int(shift.get("closesAt",0))-int(shift.get("openedAt",0))==3600000
 	monthly=shift.get("trainingAvailable",false)
 	eligible=not npc_house and snapshot.get("canDeclareTraining",false)
 	limit=int(shift.get("seatingLimit",8))
 	last_minutes=int(shift.get("lastSeatingMinutes",0))
-	reached=shift.get("lastSeatingReached",false)
+	seating_lead=int(shift.get("seatingLeadMinutes",0))
+	locked=shift.get("seatingLocked",false)
 	balance=snapshot.get("balance",{})
 	var proprietor: bool=snapshot.restaurant.get("ownerCharacterId")==game.bootstrap.character.id
 	can_seat=not npc_house and (game.current_role_id=="manager" or proprietor)
-	can_edit_menu=not npc_house and (game.current_role_id=="chef" or proprietor)
+	can_edit_menu=game.current_role_id in ["chef","manager"] or (not npc_house and proprietor)
 	plan.staffing(game,snapshot.restaurant,proprietor,until>0 and not closed)
 	circulation=snapshot.get("parties",[]).size()
 	alert={} if npc_house else snapshot.get("stockAlert",{})
@@ -167,11 +171,12 @@ func _render() -> void:
 		return
 	show()
 	set_process(not closed and seconds>0)
-	seating.visible=can_seat and not closed and not asking and not pending
-	plan_button.visible=seating.visible and not balance.is_empty()
+	var controls:=can_seat and not closed and not asking and not pending
+	seating.visible=controls and not locked
+	plan_button.visible=controls and not balance.is_empty()
 	plan.visible=plan_button.visible and expanded
-	plan_button.text="Hide plan" if plan.visible else "Shift plan" if not last_minutes else "Plan  ·  %d min"%last_minutes
-	if plan.visible:plan.refresh(balance,last_minutes,limit==0,seating_request!="")
+	plan_button.text="Hide plan" if plan.visible else "Shift plan" if not last_minutes or locked else "Plan  ·  %d min"%(seating_lead+last_minutes)
+	if plan.visible:plan.refresh(balance,last_minutes,limit==0,seating_request!="",seating_lead,locked)
 	if seating.visible:
 		for value in limits:
 			var b: Button=limits[value]
@@ -185,6 +190,7 @@ func _render() -> void:
 	clock.text="Training only" if closed else "Doors in %d:%02d"%[floori(seconds/60.),seconds%60]
 	if not closed and not seconds:
 		clock.text="Stock forecast" if alert.get("minutesLeft") else "Low stock" if alert.get("free",0)>0 else "Seating paused" if alert or limit==0 else "Seating"
+		if locked:clock.text="Last seating"
 	clock.add_theme_color_override("font_color",MINT if closed else GOLD)
 	declare.visible=eligible and not closed and not asking and not pending
 	confirm.visible=eligible and not closed and asking and not pending
@@ -197,10 +203,12 @@ func _render() -> void:
 		notice.text="Use this month’s training hour? No sales. The restaurant still pays operating costs."
 	elif error:
 		notice.text=error
+	elif locked:
+		notice.text="No new arrivals. Finish current tables and cleanup." if circulation else "No new arrivals. Finish cleanup before clocking out."
+	elif reached:
+		notice.text="Seating stopped early." + (" Choose Open to resume until %d min before close."%seating_lead if can_seat and seating_lead else " Finish current tables.")
 	elif npc_house:
 		notice.text="Equip your gear or practice before the doors open." if seconds else "The first parties are coming in."
-	elif reached:
-		notice.text="Last seating reached. Finish current tables." + (" Open cancels the stop." if can_seat else "")
 	elif alert.has("alternative"):
 		var dish: Dictionary=alert.alternative
 		var remaining: String="%d main%s left"%[alert.free,"s" if alert.free!=1 else ""] if alert.free else "Sold out"
@@ -224,7 +232,7 @@ func _render() -> void:
 	elif limit==0:
 		notice.text="New arrivals paused. Finish current tables while costs continue."
 	elif not seconds:
-		notice.text=("%d parties seated   ·   "%circulation if circulation!=1 else "1 party seated   ·   ")+("At three tables, new parties can go to rivals." if limit==3 else "Slow arrivals to give the kitchen time to catch up.")
+		notice.text=("%d parties seated   ·   "%circulation if circulation!=1 else "1 party seated   ·   ")+("Last seating %d min before close."%(seating_lead+last_minutes) if seating_lead else "Slow arrivals to give the kitchen time to catch up.")
 	elif limit==3:
 		notice.text="Up to three parties at once. Change the limit anytime."
 	elif no_stock and has_whole:
@@ -232,13 +240,13 @@ func _render() -> void:
 	elif no_stock:
 		notice.text="Empty protein drawer. The owner or chef can order in Kitchen stock before opening."
 	elif eligible:
-		notice.text="Doors open after prep. Set your pace or reserve this hour for training."
+		notice.text="Prep time"
 	elif not single_hour:
-		notice.text="Doors open when prep ends. Choose a 1-hour shift for training without guests."
+		notice.text="Guests can enter after prep."
 	elif not monthly:
-		notice.text="Doors open when prep ends. This restaurant already used its training hour this month."
+		notice.text="Guests can enter after prep."
 	else:
-		notice.text="Doors open when prep ends unless your owner or manager reserves the hour for training."
+		notice.text="Guests can enter after prep."
 	if lobby_size and not closed and not asking and not pending and not error:
 		var waiting:="%d guest%s outside"%[lobby_size,"" if lobby_size==1 else "s"]
 		notice.text=waiting+"   ·   "+notice.text

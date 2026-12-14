@@ -39,6 +39,9 @@ var staff_button
 var shop_button: Button
 const ServiceClock=preload("res://scripts/regional_clock.gd")
 var forecast: Label
+var traffic_text: Dictionary={}
+var change_line: Label
+const WINDOWS=[["breakfast","Breakfast","07:00 – 10:00"],["lunch","Lunch","11:00 – 14:00"],["dinner","Dinner","17:00 – 20:00"]]
 var roles: Array
 
 func setup(parent,house:="",initial:="server",owner:=false,duration:=1) -> void:
@@ -156,6 +159,8 @@ func clear() -> void:
 	roster.size=panel.size
 	roster.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	hours.hide()
+	traffic_text.clear()
+	change_line=null
 	prep_note=null
 	feedback.text=""
 
@@ -190,41 +195,38 @@ func draw_solo() -> void:
 	clear()
 	choose_duty(700,105,titleholder)
 	var left=ui.panel(roster,Rect2(43,112,630,496),PALE,36)
-	ui.label(left,Rect2(37,24,555,60),ui.data.character.training.classLabel,28,BLUE,820)
+	var venue: String=""
+	if ui.data.employment and ui.data.employment.restaurantId==plain_house:venue=ui.data.employment.restaurantName
+	for house in ui.data.ownedRestaurants:
+		if house.id==plain_house:venue=house.name
+	ui.label(left,Rect2(31,13,568,45),venue,25,BLUE,830)
+	var now=ui.panel(left,Rect2(24,67,582,105),BLUE,24)
+	forecast=ui.label(now,Rect2(21,10,539,46),"",25,WHITE,830)
+	change_line=ui.label(now,Rect2(22,54,535,37),"",17,TEAL,680)
+	for i in WINDOWS.size():
+		var item: Array=WINDOWS[i]
+		var y:=187+46*i
+		ui.label(left,Rect2(37,y,159,40),item[1],19,BLUE,800)
+		ui.label(left,Rect2(211,y,173,40),item[2],17,MID,650)
+		traffic_text[item[0]]=ui.label(left,Rect2(398,y,190,40),"",18,GREEN,790,HORIZONTAL_ALIGNMENT_RIGHT)
 	if titleholder:
-		paragraph(left,37,94,541,"You keep the menu, stock and seating controls on any job.")
-		staffing(left,Rect2(37,183,217,54),plain_house)
-		if staff_policy:
-			var description: String="NPCs cover unfilled jobs." if staff_policy.enabled else "Players handle all stations."
-			var caption=ui.label(left,Rect2(270,177,327,67),description+"\n"+("Set for this shift." if staff_policy.locked else "Saved for future shifts."),17,BLUE,720)
-			caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	elif promotion:
-		var current: String="—" if promotion.quality==null else "%.1f%%"%promotion.quality
-		ui.label(left,Rect2(37,89,554,39),"Promoted   ·   Choose any job" if promotion.unlocked else "Hired as "+role_name(hired_role),22,GREEN,810)
-		ui.label(left,Rect2(37,136,552,41),"%d / %d job XP    ·    %s / %d%% quality"%[promotion.xp,promotion.requiredXp,current,promotion.requiredQuality],19,BLUE,760)
-		var note=ui.label(left,Rect2(37,180,545,68),"Meet both goals here to unlock other jobs. Quality averages your last 10 tickets as "+role_name(hired_role)+"." if not promotion.unlocked else "Your promotion lets you change jobs for each shift at this restaurant.",17,MID,620)
-		note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		staffing(left,Rect2(31,338,273,50),plain_house)
+		menu_button=ui.button(left,Rect2(316,338,282,50),"Edit menu",ui.game.open_menu.bind(plain_house),TEAL,BLUE,18)
 	else:
-		paragraph(left,37,107,541,"Your class reflects your skills. Choose a job for this shift. You can still cover other stations, and cross-training reduces the score penalty for doing so.")
-	forecast=ui.label(left,Rect2(37,259,554,133),"",18,GREEN,760)
+		var hired: String="Hired as "+role_name(hired_role) if promotion and not promotion.unlocked else "Choose a job for this shift"
+		ui.label(left,Rect2(36,341,545,49),hired,20,GREEN,790)
 	refresh_forecast()
-	hours.visible=titleholder
+	hours.hide()
 	if titleholder:
 		prep_note=ui.label(roster,Rect2(710,566,588,72),"",17,GREEN,690)
 		prep_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		_prep_notice(hours.value)
-	if titleholder:menu_button=ui.button(left,Rect2(37,410,228,55),"Edit menu",ui.game.open_menu.bind(plain_house),TEAL,BLUE,18)
-	if ui.game.can_open_work_shop():shop_button=ui.button(left,Rect2(286 if titleholder else 37,410,228,55),"Gear shop",open_shop,ORANGE,BLUE,18)
+	ui.button(left,Rect2(31,406,273,58),"Service Standards",ui.game.show_service_standards,WHITE,BLUE,18)
+	if ui.game.can_open_work_shop():shop_button=ui.button(left,Rect2(316,406,282,58),"Shop",open_shop,ORANGE,BLUE,18)
 	open_button=ui.button(roster,Rect2(921,30,320,58),"Clock in as "+role_name(role) if titleholder else "Clock in",clock_in,LIME,BLUE,19)
 
-func _prep_notice(value: float) -> void:
-	if not is_instance_valid(prep_note):return
-	if hours.visible and int(value)>1:
-		prep_note.text="5 min prep   ·   Choose a 1-hour shift to train without guests."
-	else:
-		prep_note.text="5 min prep   ·   Monthly training requires a 1-hour shift."
-	prep_note.tooltip_text="Staff clock in during prep. After five minutes guests can enter unless the owner or manager reserves the hour for training."
-	prep_note.mouse_filter=MOUSE_FILTER_STOP
+func _prep_notice(_value: float) -> void:
+	if is_instance_valid(prep_note):prep_note.text="5 minutes to prep before guests enter."
 
 func open_shop() -> void:
 	if pending or leaving or saving_staff():return
@@ -262,7 +264,7 @@ func draw_team() -> void:
 		feedback.text="Your group is together. Once the owner buys a property, each teammate can take a seat."
 	elif crew.ready:
 		if crew.leader or act:
-			hours.visible=crew.leader and not act
+			hours.hide()
 			open_button=ui.button(roster,Rect2(918,32,324,54),"Clock in" if act else "Start prep",clock_in,LIME,BLUE,19)
 		else:ui.label(roster,Rect2(863,30,389,54),"Waiting for the owner to start prep",18,GREEN,750)
 		ready_button=ui.button(roster,Rect2(720,568,588,58),"Change duty",post.bind("unready"),ORANGE)
@@ -280,7 +282,7 @@ func draw_team() -> void:
 	ui.button(roster,Rect2(1059,667,262,48),("Confirm" if leaving else ("Disband crew" if crew.leader else "Leave crew")),leave,PALE,RED,17)
 	feedback.size.x=965
 	if not leaving and ui.game.can_open_work_shop():
-		shop_button=ui.button(roster,Rect2(860,667,180,48),"Gear shop",open_shop,ORANGE,BLUE,17)
+		shop_button=ui.button(roster,Rect2(860,667,180,48),"Shop",open_shop,ORANGE,BLUE,17)
 		feedback.size.x=791
 
 func refresh_forecast() -> void:
@@ -295,10 +297,23 @@ func refresh_forecast() -> void:
 		for region in country.regions:
 			if region.id!=zone:continue
 			var service: Dictionary=region.get("service",{})
-			forecast.text=ServiceClock.headline(service)+"\n"+ServiceClock.forecast(service)
-			forecast.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-			forecast.tooltip_text=ServiceClock.details(service)
-			forecast.mouse_filter=Control.MOUSE_FILTER_STOP
+			var venue_id: String=plain_house if plain_house else crew.house.id
+			var pace: Dictionary={}
+			for site in region.get("sites",[]):
+				if site.id==venue_id:
+					pace=site.location.get("pace",{})
+					break
+			var period: String=service.get("period","off")
+			var status: String=pace.get(period,"Busy") if service.get("rush",false) else "Quiet"
+			forecast.text=ServiceClock.headline(service)+"   ·   "+status
+			var change:=ServiceClock.forecast(service)
+			if is_instance_valid(change_line):
+				change_line.text=change
+				for key in traffic_text:
+					traffic_text[key].text=pace.get(key,"Busy")
+					traffic_text[key].add_theme_color_override("font_color",GREEN if pace.get(key)=="Busiest" else MID)
+			else:
+				forecast.text+="\n"+change
 			return
 
 func leave() -> void:
@@ -336,10 +351,9 @@ func choose_duty(x: int,y: int,desk: bool) -> void:
 		var b=ui.button(roster,Rect2(x+10,y+30+i*61,588,53),text,choose.bind(r.id),TEAL if r.id==role else PALE,BLUE,18)
 		b.tooltip_text="Clock in as "+r.label+" to earn 10% more character XP on this job’s tasks."
 		if r.id=="owner":b.tooltip_text="Cover the business desk. Financial control stays with the restaurant owner on any job."
-		elif r.cover>0:b.tooltip_text+="\nCovering this station from another job costs %d quality points."%r.cover
 		if promotion and not promotion.unlocked and r.id!=hired_role:
 			b.disabled=true
-			b.tooltip_text="Earn a promotion here to change jobs."
+			b.tooltip_text=""
 			b.add_theme_color_override("font_disabled_color",MID)
 		duty_buttons[r.id]=b
 		i+=1
@@ -361,7 +375,7 @@ func clock_in() -> void:
 	pending=true
 	var id: String=plain_house if plain_house else crew.house.id
 	var duty:=role
-	ui.game.api.post_json("/v1/restaurants/%s/shifts"%id,{"hours":int(hours.value)},func(ok: bool,data: Dictionary,_status: int):
+	ui.game.api.post_json("/v1/restaurants/%s/shifts"%id,{"hours":1},func(ok: bool,data: Dictionary,_status: int):
 		pending=false
 		if ok:ui.game.join_shift(data.id,"employee",duty)
 		else:feedback.text=data.error.message)

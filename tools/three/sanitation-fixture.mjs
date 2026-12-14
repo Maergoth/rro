@@ -39,7 +39,7 @@ try {
   const guests=live.snapshot(shift).parties;
   assert.ok(guests.length>=2);
   for(const [i,kind] of ["friend","critic"].entries())
-    db.prepare("UPDATE parties SET special_guest=?,unbussed_covers=size,service_phase='server-two-bite-check' WHERE id=?")
+    db.prepare("UPDATE parties SET special_guest=?,unbussed_covers=size,state='dining',service_phase='server-two-bite-check' WHERE id=?")
       .run(kind,guests[i].id);
   const critic=guests[1];
   db.prepare("DELETE FROM guest_standards WHERE party_id IN (?,?)").run(guests[0].id,critic.id);
@@ -67,7 +67,7 @@ try {
   const render=process.argv.includes("--render");
   if(render)mkdirSync("run/models",{recursive:true});
   const game=spawn(process.env.GODOT || "godot",[
-    ...(render?["--resolution","1600x900","--position","4000,4000","--disable-vsync"]:["--headless"]),
+    ...(render?["--resolution","1600x900","--position","4000,4000","--disable-vsync","--audio-driver","Dummy"]:["--headless"]),
     "--path","apps/client-godot","--log-file",join(scratch,"sanitation.log"),
     "--script","../../tools/three/check-sanitation.gd","--",shift
   ],{windowsHide:true,timeout:50000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,

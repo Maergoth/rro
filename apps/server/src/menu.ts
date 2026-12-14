@@ -1,4 +1,5 @@
 import { ApiError, type Database } from "./types.js";
+import {boardDraft,readBoard,customize,type Board} from "./menu-board.js";
 
 import {bands,type PriceBand} from "./menu-demand.js";
 
@@ -6,24 +7,46 @@ import {bands,type PriceBand} from "./menu-demand.js";
 // to the dishes still available, so an unavailable main is never rolled.
 // Ingredient numbers match the illustrated mise en place on the prep bench.
 export const ingredients = ["Tomato", "Basil", "Onion", "Cheese", "Olives"];
-function cooking(...heat:("grill"|"baste"|"onion")[]){
+// A main includes one side. The garnish and the duo's starter are separate.
+export const sides = [
+  {id:"fries",label:"Fries"},
+  {id:"salad",label:"Side salad"},
+  {id:"potatoes",label:"Roasted potatoes"},
+  {id:"vegetables",label:"Seasonal vegetables"},
+];
+const sideIds=sides.map(side=>side.id);
+export const starters=[
+  {id:"tomato",label:"Grilled tomato",cents:500},
+  {id:"garden",label:"Garden salad",cents:600},
+];
+export const desserts=[
+  {id:"cake",label:"Chocolate cake",cents:800},
+  {id:"sundae",label:"Berry sundae",cents:700},
+];
+const starterIds=starters.map(dish=>dish.id);
+const dessertIds=desserts.map(dish=>dish.id);
+// Live stage duration for a medium, standard cut. Browning targets stay in
+// artwork units. Only legacy tasks use the abbreviated grillRate.
+function cooking(...stages:["grill"|"baste"|"onion",number][]){
+  const heat=stages.map(([action])=>action);
+  const heatSeconds=stages.map(([,seconds])=>seconds);
   const steps=heat.length;
-  return {heat,steps,difficulty:["","Easy","Standard","Expert"][steps]!,
-    phaseCounts:{prep:1,sear:steps,inspect:steps,order:2,tray:3}};
+  return {heat,heatSeconds,steps,difficulty:["","Easy","Standard","Expert"][steps]!,
+    phaseCounts:{prep:1,sear:steps,inspect:3,order:2,tray:1}};
 }
 // These are promises to the table. Actual heat, prep and finishing times
 // depend on the selected dish, cut and cook, independently of service pace.
 export const coursePace = {smallPlate:8*60,main:15*60} as const;
 export const mains = [
-  { id:"house",label:"House burger",targetSeconds:coursePace.main,cents:0,kind:"main",weight:70,...cooking("grill"),
-    protein:"beef" as const,grillRate:8,cut:"Burger",side:"Tomato",garnish:[0],sear:1480,crust:"Golden crust",
+  { id:"house",label:"House burger",targetSeconds:coursePace.main,cents:0,kind:"main",weight:70,...cooking(["grill",480]),
+    protein:"beef" as const,grillRate:8,cut:"Burger",side:"Fries",garnish:[0],sear:1480,crust:"Golden crust",
     method:"Slice the tomato. Turn the patty a quarter turn and match the requested finish." },
-  { id:"special",label:"Butter-basted steak",targetSeconds:coursePace.main,cents:800,kind:"main",weight:22,...cooking("grill","baste"),
-    protein:"beef" as const,grillRate:4.2,cut:"Steak",side:"Herb butter",garnish:[0,1],sear:1900,crust:"Deep sear",
+  { id:"special",label:"Butter-basted steak",targetSeconds:coursePace.main,cents:800,kind:"main",weight:22,...cooking(["grill",480],["baste",60]),
+    protein:"beef" as const,grillRate:4.2,cut:"Steak",side:"Roasted potatoes",garnish:[0,1],sear:1900,crust:"Deep sear",
     method:"Prep tomato and basil. Crosshatch the steak, then spoon butter over it three times." },
-  { id:"tasting",label:"Onion steak duo",targetSeconds:coursePace.main,cents:2500,kind:"main",weight:8,...cooking("grill","baste","onion"),
-    protein:"beef" as const,grillRate:5,cut:"Steak",side:"Caramelized onion",garnish:[2,3,1],sear:1120,crust:"Light sear",
-    method:"Prep onion, cheese and basil. Sear, baste three times and stir the onion half a turn." },
+  { id:"tasting",label:"Onion steak duo",targetSeconds:coursePace.main,cents:2500,kind:"main",weight:8,...cooking(["grill",420],["baste",60],["onion",90]),
+    protein:"beef" as const,grillRate:5,cut:"Steak",side:"Seasonal vegetables",garnish:[2,3,1],sear:1120,crust:"Light sear",
+    method:"Prep onion, cheese and basil. Sear, baste three times and finish the caramelized onions with a half turn." },
 ];
 // Keep the first three illustration indices stable. The roll uses only the
 // enabled weights. Each measured ingredient occupies one station step.
@@ -72,8 +95,10 @@ export function drawDrink(active:readonly string[]){
 }
 // A new tasting set starts with this small plate. A stand-alone extra
 // or a paid steak request still gets the main only.
+const starterHeat=cooking(["grill",240]);
 const tastingStarter={
-  protein:null,grillRate:4,label:"Grilled tomato",targetSeconds:coursePace.smallPlate,cut:"Grilled tomato",side:"Roasted tomato",...cooking("grill"),
+  protein:null,grillRate:4,label:"Grilled tomato",targetSeconds:coursePace.smallPlate,cut:"Grilled tomato",side:"",...starterHeat,
+  phaseCounts:{...starterHeat.phaseCounts,inspect:1},
   garnish:[0],sear:1450,crust:"Golden crust",
   method:"Slice the tomato, turn it a quarter turn, then flip when golden.",
 };
@@ -89,31 +114,68 @@ export function courseDish(menuId:unknown,course:unknown,tomato?:unknown){
 const ids = mains.map(dish => dish.id);
 const drinkIds = drinks.map(drink => drink.id);
 
+function menuChoices(active:string[],enabledStarters:string[]) {
+  const available=sides.filter(side=>active.includes(side.id));
+  return mains.map(main=>{
+    const paired=main.id==="tasting" && enabledStarters.includes("tomato");
+    const dish={...main,label:main.id==="tasting" && !paired?"Onion steak":main.label,
+      side:(available.find(side=>side.label===main.side)??available[0]!).label};
+    return {...dish,repeatCents:Math.max(800,dish.cents),courses:paired?2:1,
+      ...(paired?{firstCourse:tastingStarter,secondCourse:dish}:{})};
+  });
+}
+
+function menuItems(activeSides:string[],activeStarters:string[],board:Board){
+  const sideChoices=sides.map(s=>customize(s,board));
+  const choices=menuChoices(activeSides,activeStarters).map(main=>{
+    const slot=sides.findIndex(s=>main.side===s.label);
+    const choice=customize(main,board);
+    return {...choice,side:sideChoices[slot]?.label??main.side,
+      ...(choice.firstCourse?{firstCourse:customize({...choice.firstCourse,id:"tomato"},board),
+      secondCourse:customize(choice.secondCourse!,board)}:{})};
+  });
+  return {choices,starterChoices:starters.map(s=>customize(s,board)),dessertChoices:desserts.map(d=>customize(d,board)),
+    drinkChoices:drinks.map(d=>customize(d,board)),sideChoices,variations:board.variations,prices:board.prices};
+}
+
 export function restaurantMenu(db: Database, restaurantId: string) {
-  const row = db.prepare(`SELECT m.mains_json, m.drinks_json, m.bulk, m.pricing
+  const row = db.prepare(`SELECT m.mains_json, m.drinks_json, m.sides_json, m.starters_json, m.desserts_json, m.bulk, m.pricing, m.board_json
     FROM restaurants r LEFT JOIN restaurant_menus m ON m.restaurant_id = r.id
     WHERE r.id = ? AND r.status = 'active'`).get(restaurantId);
   if (!row) throw new ApiError(404, "Restaurant not found.");
+  const activeSides=row.sides_json?JSON.parse(String(row.sides_json)) as string[]:[...sideIds];
+  const activeStarters=row.starters_json?JSON.parse(String(row.starters_json)) as string[]:[...starterIds];
   return {
     mains: row.mains_json ? JSON.parse(String(row.mains_json)) as string[] : [...ids],
     bulk: Boolean(row.bulk),
     pricing:(row.pricing??"standard") as PriceBand,
-    choices: mains.map(dish => ({...dish,repeatCents:Math.max(800,dish.cents),
-      courses:dish.id==="tasting"?2:1,...(dish.id==="tasting"?{firstCourse:tastingStarter,secondCourse:dish}:{})})),
+    ...menuItems(activeSides,activeStarters,readBoard(row.board_json)),
+    starters:activeStarters,
+    starterTargetSeconds:coursePace.smallPlate,
+    desserts:row.desserts_json?JSON.parse(String(row.desserts_json)) as string[]:[...dessertIds],
+    sides:activeSides,
     ingredients,
     drinks: row.drinks_json ? JSON.parse(String(row.drinks_json)) as string[] : [...drinkIds],
-    drinkChoices: drinks,
   };
+}
+
+// Old clients may update drinks and mains without touching these sections.
+// An explicitly empty list disables that course on the next shift/menu.
+function optionalCourse(request:unknown,current:string[],all:string[],course:string){
+  if(request===undefined)return current;
+  if(!Array.isArray(request) || request.length>all.length || new Set(request).size!==request.length ||
+      request.some(id=>!all.includes(id)))throw new ApiError(400,"Choose each available "+course+" at most once.");
+  return all.filter(id=>request.includes(id));
 }
 
 export function menuDraft(db: Database, restaurantId: string, characterId: string, body: Record<string, unknown>) {
   const restaurant = db.prepare("SELECT owner_character_id FROM restaurants WHERE id = ? AND status = 'active'").get(restaurantId);
   if (!restaurant) throw new ApiError(404, "Restaurant not found.");
   if (restaurant.owner_character_id !== characterId) {
-    const chef = db.prepare(`SELECT 1 FROM shift_presences p JOIN service_shifts s ON s.id = p.service_shift_id
+    const lead = db.prepare(`SELECT 1 FROM shift_presences p JOIN service_shifts s ON s.id = p.service_shift_id
       WHERE s.restaurant_id = ? AND s.state IN ('crew-call','open','closing') AND p.character_id = ?
-      AND p.kind = 'employee' AND p.role_id = 'chef' AND p.left_at IS NULL`).get(restaurantId, characterId);
-    if (!chef) throw new ApiError(403, "Only the owner or the chef on duty can change this menu.");
+      AND p.kind = 'employee' AND p.role_id IN ('chef','manager') AND p.left_at IS NULL`).get(restaurantId, characterId);
+    if (!lead) throw new ApiError(403, "Only the owner or a manager or chef on duty can change this menu.");
   }
   const selected = body.mains;
   if (!Array.isArray(selected) || !selected.length || selected.length > ids.length ||
@@ -130,15 +192,28 @@ export function menuDraft(db: Database, restaurantId: string, characterId: strin
       new Set(beverages).size !== beverages.length || beverages.some(id => !drinkIds.includes(id))) {
     throw new ApiError(400, "Pick at least one drink and list each drink only once.");
   }
-  return {...current,mains:active,drinks:drinkIds.filter(id=>beverages.includes(id)),bulk:body.bulk,pricing:pricing as PriceBand};
+  const requested=body.sides===undefined?current.sides:body.sides;
+  if (!Array.isArray(requested) || !requested.length || requested.length>sideIds.length ||
+      new Set(requested).size!==requested.length || requested.some(id=>!sideIds.includes(id))) {
+    throw new ApiError(400,"Choose at least one side and list each side only once.");
+  }
+  const activeSides=sideIds.filter(id=>requested.includes(id));
+  const activeStarters=optionalCourse(body.starters,current.starters,starterIds,"starter");
+  const activeDesserts=optionalCourse(body.desserts,current.desserts,dessertIds,"dessert");
+  return {...current,mains:active,drinks:drinkIds.filter(id=>beverages.includes(id)),sides:activeSides,
+    starters:activeStarters,desserts:activeDesserts,
+    ...menuItems(activeSides,activeStarters,boardDraft(current,body)),bulk:body.bulk,pricing:pricing as PriceBand};
 }
 
 export function setMenu(db: Database, restaurantId: string, characterId: string, body: Record<string, unknown>) {
   const menu=menuDraft(db,restaurantId,characterId,body);
-  db.prepare(`INSERT INTO restaurant_menus (restaurant_id,mains_json,drinks_json,bulk,pricing) VALUES (?,?,?,?,?)
+  db.prepare(`INSERT INTO restaurant_menus (restaurant_id,mains_json,drinks_json,sides_json,starters_json,desserts_json,bulk,pricing,board_json)
+    VALUES (?,?,?,?,?,?,?,?,?)
     ON CONFLICT(restaurant_id) DO UPDATE SET mains_json=excluded.mains_json,drinks_json=excluded.drinks_json,
-      bulk=excluded.bulk,pricing=excluded.pricing`)
-    .run(restaurantId,JSON.stringify(menu.mains),JSON.stringify(menu.drinks),Number(menu.bulk),menu.pricing);
+      sides_json=excluded.sides_json,starters_json=excluded.starters_json,desserts_json=excluded.desserts_json,
+      bulk=excluded.bulk,pricing=excluded.pricing,board_json=excluded.board_json`)
+    .run(restaurantId,JSON.stringify(menu.mains),JSON.stringify(menu.drinks),JSON.stringify(menu.sides),
+      JSON.stringify(menu.starters),JSON.stringify(menu.desserts),Number(menu.bulk),menu.pricing,JSON.stringify({variations:menu.variations,prices:menu.prices}));
   return menu;
 }
 

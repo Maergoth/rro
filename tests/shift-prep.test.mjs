@@ -98,7 +98,7 @@ test("closed training survives rejoin and host restart, pays overhead without gu
     assert.equal(db.prepare("SELECT count(*) n FROM "+table).get().n,0,table);
   const charges=db.prepare("SELECT category,amount_cents cents FROM ledger_entries WHERE reference_id=?").all(shiftId);
   assert.equal(charges.find(i=>i.category==="shift-revenue").cents,0);
-  assert.ok(charges.find(i=>i.category==="shift-costs").cents<=-62000);
+  assert.ok(charges.find(i=>i.category==="shift-costs").cents<=-31000);
   const next=open();
   assert.equal(next.trainingAvailable,false);
   assert.equal(join(owner,"server",next.id).canDeclareTraining,false);

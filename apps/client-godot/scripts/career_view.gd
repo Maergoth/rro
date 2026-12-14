@@ -1,5 +1,6 @@
 extends Control
 const UI=preload("res://scripts/atlas_ui.gd")
+const Town=preload("res://scripts/neighborhood.gd")
 const Backdrop=preload("res://scripts/career_sky.gd")
 const Portrait=preload("res://scripts/career_portrait.gd")
 
@@ -33,7 +34,6 @@ var home: Dictionary
 const ServiceClock=preload("res://scripts/regional_clock.gd")
 var sheet: Control
 var loot_card
-var world_shop
 var training_view
 var team_room
 var must_train:=false
@@ -143,7 +143,6 @@ func setup(owner_game,screen: String) -> void:
 	create_tween().tween_property(self,"modulate:a",1.,.23)
 
 func _process(delta: float) -> void:
-	if is_instance_valid(world_shop):return
 	elapsed+=delta
 	if elapsed<30 or refreshing or not is_inside_tree():return
 	elapsed=0
@@ -156,12 +155,16 @@ func _process(delta: float) -> void:
 			return
 		var clocks:={}
 		for country in result.countries:
-			for r in country.regions:clocks[r.id]=r.get("service",{})
+			for r in country.regions:clocks[r.id]=r
 		var service_changed:=false
 		for country in data.world.countries:
 			for r in country.regions:
-				if clocks.has(r.id) and clocks[r.id]!=r.get("service",{}):
-					r.service=clocks[r.id]
+				if not clocks.has(r.id):continue
+				var updated: Dictionary=clocks[r.id]
+				if updated.get("service",{})!=r.get("service",{}) or updated.sites!=r.sites:
+					r.service=updated.get("service",{})
+					r.sites=updated.sites
+					r.market=updated.market
 					service_changed=true
 		if not service_changed:return
 		if is_instance_valid(details):choose(market)
@@ -239,7 +242,7 @@ func choose(entry: Dictionary) -> void:
 	UI.place(self,details,Rect2(927,265,573,470))
 	UI.flag(details,nation.id,6,14,39)
 	label(details,Rect2(61,1,300,53),nation.name,25,BLUE,790)
-	for col in [["Region",22,220],["Demand",241,100],["Cost",339,81],["For sale",423,110]]:
+	for col in [["Region",22,220],["Traffic",240,89],["Expenses",330,99],["For sale",430,94]]:
 		label(details,Rect2(col[1],70,col[2],27),col[0],16,MID,700,HORIZONTAL_ALIGNMENT_LEFT if col[0]=="Region" else CENTER)
 	region_rows.clear()
 	var y:=106
@@ -250,10 +253,10 @@ func choose(entry: Dictionary) -> void:
 		UI.skin(tile,Color("d7f7ee") if on else PALE,Color("21b597") if on else Color.TRANSPARENT,Color("c3efe9"),23)
 		var service: Dictionary=r.get("service",{})
 		label(tile,Rect2(22,3,221,32),r.name,20,BLUE,800)
-		label(tile,Rect2(22,33,221,24),str(service.get("localTime",""))+("   ·   Rush" if service.get("rush",false) else "   ·   Focus"),15,SEA,700)
+		label(tile,Rect2(22,33,221,24),str(service.get("localTime",""))+"   ·   "+str(service.get("label","")),15,SEA,700)
 		tile.tooltip_text=ServiceClock.details(service)
-		for col in [[r.demand,241,100],[r.costIndex,339,81],[preload("res://scripts/neighborhood.gd").listings(r).size(),423,110]]:
-			label(tile,Rect2(col[1],0,col[2],63),str(int(col[0])),20,SEA if on else BLUE,780,CENTER)
+		for col in [[Town.level(int(r.demand),80,93),240,89],[Town.level(int(r.costIndex),65,82),330,99],[Town.listings(r).size(),430,94]]:
+			label(tile,Rect2(col[1],0,col[2],63),str(col[0]),17,SEA if on else BLUE,780,CENTER)
 		if on:UI.mark(tile,"check",528,19,24,SEA)
 		y+=74
 	var count:int=entry.sites.filter(func(h):return h.npc).size()
@@ -303,10 +306,17 @@ func dashboard() -> void:
 		var figure:=Portrait.new()
 		UI.place(self,figure,Rect2(188,96,481,620))
 		figure.setup(chara.appearance)
-	var tag:=panel(self,Rect2(233,695,392,76),WHITE,38,true)
-	mark(tag,10,10,56,"player",LIME,BLUE)
+	var tag:=panel(self,Rect2(217,676,424,103),WHITE,38,true)
+	mark(tag,13,23,56,"player",LIME,BLUE)
 	label(tag,Rect2(81,5,301,38),chara.name,26,BLUE,840)
-	label(tag,Rect2(82,39,300,28),"%s   ·   Lv %d"%[chara.training.classLabel,chara.level],16,SEA)
+	label(tag,Rect2(82,39,309,28),"%s   ·   Lv %d"%[chara.training.classLabel,chara.level],16,SEA)
+	var upkeep: Dictionary=chara.get("personalUpkeep",{})
+	var monthly:=money(upkeep.get("totalCents",0))
+	controls.upkeep=label(tag,Rect2(82,65,322,27),"Upkeep   "+monthly+" / month",16,BLUE,740)
+	controls.upkeep.mouse_filter=Control.MOUSE_FILTER_PASS
+	controls.upkeep.tooltip_text="Includes owned cars, clothing and items in inventory. Charged at month-end for time owned."
+	if upkeep.has("projectedCents"):
+		controls.upkeep.tooltip_text+="\nEstimated for this month    "+money(upkeep.projectedCents)
 	var right:=panel(self,Rect2(819,134,699,622),WHITE,48,true)
 	controls.local_clock=label(right,Rect2(44,28,355,31),"",16,SEA,830)
 	show_local_clock()
@@ -317,11 +327,7 @@ func dashboard() -> void:
 	mark(work,26,26,66,"chef" if job==null else str(job.roleId),Color("a3ebdd"),BLUE)
 	label(work,Rect2(108,15,493,43),"Work with friends" if not job else job.restaurantName,27,BLUE,850)
 	var job_info: String="Start a crew, join one or find a job" if not job else str(job.roleId).capitalize()+"   ·   %.1f rating"%job.rating
-	if job and job.get("promotion"):
-		var progress: Dictionary=job.promotion
-		var quality: String="—" if progress.quality==null else "%d%%"%progress.quality
-		var position_name: String="Host / Busser" if job.roleId=="host-busser" else str(job.roleId).capitalize()
-		job_info=position_name+"   ·   Promoted  ·  All duties open" if progress.unlocked else "%s   ·   %d/%d job XP   ·   Quality %s / %d%%"%[position_name,progress.xp,progress.requiredXp,quality,progress.requiredQuality]
+	if job and job.roleId=="host-busser":job_info=job_info.replace("Host Busser","Host / Busser")
 	label(work,Rect2(109,55,500,30),job_info,17,MID,590)
 	if job:
 		var can_order: bool = job.roleId=="chef" and (not has_business or job.restaurantId!=business.id)
@@ -357,20 +363,15 @@ func dashboard() -> void:
 		["Skills","player",game.show_skills],
 		["Gear","bag",game.navigate_to.bind(game.show_inventory)],
 		["Shop","cart",game.open_work_shop],
-		["World shop","clock",show_world_shop],
-		["Supply","owner",game.show_supplier],
 		["Garage","car",game.open_studio.bind(game.SUPPLY_PATH,true)],
 		["Settings","info",settings]]
 	for i in entries.size():
 		var item: Array=entries[i]
-		var daily: bool=item[0]=="World shop"
-		controls[item[0]]=button(tray,Rect2(14+i*188,11,178,60),("       " if daily else "    ")+item[0],item[2],AMBER if daily else PALE,BLUE,17 if daily else 18,item[1])
+		var title: String="Inventory" if item[0]=="Gear" else item[0]
+		controls[item[0]]=button(tray,Rect2(16+i*250,11,240,60),"    "+title,item[2],PALE,BLUE,18,item[1])
 	controls.Shop.disabled=not game.can_open_work_shop()
-	controls["World shop"].disabled=controls.Shop.disabled
-	controls["World shop"].tooltip_text="Clock out to visit the world shop" if controls.Shop.disabled else "A limited supply of one Epic or Legendary item each day"
-	controls.Shop.tooltip_text="Clock out to shop for personal work gear" if controls.Shop.disabled else "Shop for personal work gear"
-	controls.Gear.tooltip_text="Equip your gear and pack your bag"
-	controls.Supply.tooltip_text="Restaurant supplies"
+	controls.Shop.tooltip_text="Clock out to shop for personal work gear" if controls.Shop.disabled else "Shop for personal items"
+	controls.Gear.tooltip_text="Equip or remove items from your inventory"
 
 func crew(id: String) -> void:
 	var b:=preload("res://scripts/crew_board.gd").new()
@@ -390,21 +391,8 @@ func modal(title: String) -> Panel:
 	controls.dismiss=button(pad,Rect2(632,30,53,53),"",dismiss,PALE,BLUE,16,"close")
 	return pad
 
-func show_world_shop() -> void:
-	if not game.can_open_work_shop() or is_instance_valid(world_shop):return
-	var parent:=overlay()
-	world_shop=preload("res://scripts/world_shop.gd").new()
-	UI.place(parent,world_shop,Rect2(342,123,916,654))
-	world_shop.setup(self)
-
 func dismiss(open_gear:=false) -> void:
 	if must_train and is_instance_valid(sheet):return
-	if is_instance_valid(world_shop):
-		if world_shop.busy:return
-		if world_shop.changed or open_gear:
-			var to_item: Dictionary=world_shop.focus() if open_gear else {}
-			game.load_bootstrap(false,to_item)
-		world_shop=null
 	if is_instance_valid(loot_card):
 		if loot_card.busy:return
 		if loot_card.results:
@@ -579,54 +567,71 @@ func save_hours() -> void:
 			schedule_error.text=game.status_label.text
 			controls.save_hours.disabled=false)
 
-func show_loot(recap_panel: Panel=null) -> void:
+func show_loot(reveal:=false) -> void:
 	if not data.get("lootOffers"):return
-	var x:=467
-	if recap_panel:
-		controls.dismiss.hide()
-		recap_panel.position.x=85
-		x=849
-	else:overlay()
+	overlay()
 	loot_card=preload("res://scripts/loot_card.gd").new()
-	UI.place(sheet,loot_card,Rect2(x,118,666,664))
-	loot_card.setup(self,recap_panel!=null)
+	UI.place(sheet,loot_card,Rect2(467,118,666,664))
+	loot_card.setup(self,reveal)
+
+func _report_total(box: Panel,x: int,width: int,caption: String,amount: String,tint: Color) -> void:
+	var tile:=panel(box,Rect2(x,202,width,121),tint,24)
+	label(tile,Rect2(8,13,width-16,32),caption,17,MID,700,CENTER)
+	label(tile,Rect2(8,43,width-16,63),amount,32 if amount.length()<13 else 25,DEEP,860,CENTER)
 
 func show_recap(record: Dictionary) -> void:
-	var box:=modal("Shift complete" if record.finished else "Clocked out")
-	var earned: bool=data.get("loot")!=null and data.loot.shiftId==record.get("shiftId")
-	if earned:
-		show_loot(box)
-	var banner:=panel(box,Rect2(43,109,642,119),Color("ddf8f0"),32)
-	mark(banner,22,22,75,"owner",LIME,BLUE)
-	label(banner,Rect2(117,13,487,48),record.restaurant,27,BLUE,860)
-	var duty:=str(record.role).capitalize()
-	if earned and data.lootOffers.back().hours:
-		var hours_worked: int=data.lootOffers.back().hours
-		duty+="    ·    %d full hour%s worked"%[hours_worked,"" if hours_worked==1 else "s"]
-	label(banner,Rect2(117,59,487,42),duty,21,SEA)
-	var totals: Array=[
-		["Tasks completed",str(int(record.tasks))],
-		["Character XP earned",str(int(data.character.get("xp",0))-int(record.xp))],
-		["Wallet change",money(data.character.cashCents-record.cash)]]
-	if earned:
-		var latest: Dictionary=data.lootOffers.back()
-		if latest.basis=="tips":
-			totals.append(["Total tips   ·   %d table%s"%[latest.tables,"" if latest.tables==1 else "s"],money(latest.tipCents)])
-		var odds: String="Rare %d%%   ·   Epic %d%%   ·   Legendary %d%%"%[latest.blueChance,latest.purpleChance,latest.orangeChance]
-		totals.append(["Loot score   ·   %d/100"%latest.score,odds if latest.hours else "No full hours worked"])
-	var stride:=floori(232./totals.size())
-	for i in totals.size():
-		var row:=panel(box,Rect2(43,248+i*stride,642,stride-7),PALE,21)
-		label(row,Rect2(22,0,310,stride-7),totals[i][0],19,MID)
-		label(row,Rect2(239,0,379,stride-7),totals[i][1],17 if i>2 else 21,BLUE,820,HORIZONTAL_ALIGNMENT_RIGHT)
-	var note:="Service has ended." if record.finished else "You can return to work while the restaurant is open."
-	if record.get("closing"):
-		var cost: float=record.cleanup.overtimeCents/100.
-		note="Extra restaurant costs at last update    ·    $%.2f\nFinal charges settle after the crew and cleanup finish."%cost
-		var relief: Dictionary=record.cleanup.get("relief",{})
-		if relief:note="Overtime so far    ·    $%.2f\n%d loads left    ·    +$%.2f if everyone clocks out now."%[cost,relief.batches,relief.extraCents/100.]
-	paragraph(box,486,note,78)
-	controls.done=button(box,Rect2(43,576,642,59),"Back home",dismiss,LIME)
+	# Show personal results first. Offers, rarity odds and buying decisions
+	# stay in the carousel, which is also reachable later from home.
+	var guest: bool=record.role=="guest"
+	var title: String="Visit complete" if guest else ("Shift complete" if record.finished else "Clocked out")
+	if record.get("training"):title="Training report"
+	var box:=modal(title)
+	var offers: Array=data.get("lootOffers",[]).filter(func(item):return item.shiftId==record.shiftId)
+	if guest:offers=[]
+	var duty: String=preload("res://scripts/work_gear.gd").role(record.role)
+	mark(box,44,103,73,record.role,LIME,DEEP)
+	var place:=label(box,Rect2(137,96,547,45),record.restaurant,27,BLUE,850)
+	place.tooltip_text=record.restaurant
+	place.mouse_filter=MOUSE_FILTER_PASS
+	label(box,Rect2(138,140,540,34),duty,19,SEA,710)
+	var cash:=int(data.character.cashCents)-int(record.cash)
+	var xp:=int(data.character.get("xp",0))-int(record.xp)
+	var separate_xp:=not guest or xp!=0
+	_report_total(box,43,313 if separate_xp else 642,"Wallet change",("+" if cash>0 else "")+money(cash),Color("d8f6ef") if cash>=0 else Color("ffeadb"))
+	if separate_xp:_report_total(box,372,313,"Character XP",("%+d"%xp) if xp else "0",PALE)
+	var rows: Array=[]
+	if guest:
+		if record.get("review"):rows.append(["Your table’s review","%.1f / 5"%record.review.rating])
+	else:
+		rows.append(["Tasks completed",str(int(record.tasks))])
+		var progress: Dictionary=record.get("progress",{})
+		if progress.is_empty() and offers:progress=offers.back()
+		if offers and progress.get("basis")=="tips" and int(offers.back().tables)>int(progress.get("tables",0)):progress=offers.back()
+		if progress.get("tables",0)>0:
+			var tables:=int(progress.tables)
+			rows.append(["Tips from %d table%s"%[tables,"" if tables==1 else "s"],money(progress.tipCents)])
+		elif record.get("average")!=null or (progress.has("quality") and (record.tasks or offers)):
+			rows.append(["Average action score","%d%%"%int(progress.get("quality",record.get("average")))])
+		for venue in data.get("ownedRestaurants",[]):
+			if venue.id==record.get("restaurantId"):
+				rows.append(["Restaurant treasury",money(venue.treasuryCents)])
+				break
+		if record.get("closing") and record.cleanup.get("overtimeCents"):
+			rows.append(["Restaurant overtime at clock-out",money(record.cleanup.overtimeCents)])
+	var y:=341
+	for row in rows:
+		label(box,Rect2(50,y,370,48),row[0],19,MID)
+		label(box,Rect2(421,y,258,48),row[1],21,DEEP,820,HORIZONTAL_ALIGNMENT_RIGHT)
+		UI.block(box,Rect2(50,y+48,629,1),Color("d9ecf1"))
+		y+=50
+	y+=21
+	box.size.y=y+96
+	box.position.y=roundf((900.-box.size.y)*.5)
+	controls.done=button(box,Rect2(43,y,258 if offers else 642,59),"Back home",dismiss,PALE if offers else LIME)
+	if offers:
+		var caption:="View %d offer%s"%[offers.size(),"" if offers.size()==1 else "s"]
+		controls.rewards=button(box,Rect2(319,y,366,59),caption,show_loot.bind(true),LIME)
+		controls.rewards.tooltip_text="You can also open these from home until new offers replace them."
 
 func overlay() -> Control:
 	dismiss()

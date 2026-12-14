@@ -394,7 +394,7 @@ test("a rival pays for a timed request, staff win a cash bonus and one ordinary 
     assert.throws(() => live.handleCommand(staff, { id: "no-visual", type: "task.claim", shiftId: shift.id, payload: { taskId: targetTask.id } }), /visual/);
     live.handleCommand(staff, { id: "staff-claim", type: "task.claim", shiftId: shift.id, payload: { taskId: targetTask.id, visual: true } });
     let finalResult = null;
-    for (let phase = 0; phase < 3; phase += 1) {
+    for (let phase = 0; phase < targetTask.phaseCount; phase += 1) {
       const current = live.snapshot(shift.id).tasks.find((task) => task.id === targetTask.id);
       assert.ok(current);
       const { timeLimitMs } = current.challenge;

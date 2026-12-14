@@ -490,7 +490,7 @@ func draw_toolbar() -> void:
 	var count:=0
 	for b in plan.parking:
 		if b.space:count+=1
-	box(Rect2(12,12,258,77 if plan.has("kitchen") else 56),INK,9,Color("527269"))
+	box(Rect2(12,12,258,98 if plan.has("area") else 77 if plan.has("kitchen") else 56),INK,9,Color("527269"))
 	text_at(Vector2(141,29),"%s   ·   %d m²"%[plan.lot.name,plan.lot.width*plan.lot.height/4],14,GOLD,246)
 	text_at(Vector2(141,50),"Building %d m²    ·    %d bays    ·    %s / month"%[plan.width*plan.height/4,count,cash(plan.lot.upkeepCents)],12,PALE,248)
 	if plan.has("kitchen"):
@@ -499,6 +499,8 @@ func draw_toolbar() -> void:
 		if kitchen.disabled:label+="    ·    %d offline"%kitchen.disabled
 		elif not kitchen.capacity:label="Install a range or griddle to sear"
 		text_at(Vector2(141,70),label,13,MINT if kitchen.capacity else GOLD,248)
+	if plan.get("area"):
+		text_at(Vector2(141,90),"%d sq ft   ·   Kitchen %d sq ft (%d%%)"%[plan.area.totalSqFt,plan.area.kitchenSqFt,plan.area.kitchenPercent],12,PALE,248)
 	button_at(Rect2(size.x-276,12,113,36),"Anchors","pins",snap_visible)
 	button_at(Rect2(size.x-158,12,43,36),"↶","left")
 	button_at(Rect2(size.x-110,12,43,36),"↷","right")
@@ -698,6 +700,10 @@ func floor_span(id: String,turn: int) -> Vector2:
 
 func clear_floor(payload: Dictionary,r: Rect2) -> bool:
 	if not Rect2(0,0,plan.width,plan.height).encloses(r):return false
+	if plan.get("restroom"):
+		var wc:Dictionary=plan.restroom
+		if r.intersects(Rect2(wc.x,wc.y,wc.width,wc.height)):return false
+		if r.intersects(Rect2(plan.janitorDock.x-1,plan.janitorDock.y-1,2,2)):return false
 	for o in plan.objects:
 		if o.id==payload.id:continue
 		if r.intersects(Rect2(Vector2(o.x,o.y),floor_span(o.definitionId,int(o.rotation)))):return false

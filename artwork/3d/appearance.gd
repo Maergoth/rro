@@ -15,7 +15,7 @@ const DEFAULT:= {"head":0,"hair":0,"tone":5,"hair_primary":"221f25","hair_second
 	"beard":0,
 	"primary":"315746","secondary":"f4e7d6","top":0,"apron":0,"legs":0,"shoes":0,"earrings":true,"towel":true,"tray":true}
 # The Studio comparison grid has 21 base cuts. Career includes the three extra cuts.
-const LIMITS:={"head":20,"hair":21,"tone":14,"top":3,"apron":3,"legs":2,"shoes":2,"beard":5}
+const LIMITS:={"head":20,"hair":21,"tone":14,"top":3,"apron":3,"legs":3,"shoes":2,"beard":5}
 
 static func valid(data: Variant) -> bool:
 	if not data is Dictionary:return false
@@ -78,9 +78,12 @@ static func apply_accessories(look: Dictionary, ids: Array) -> void:
 	look.nose_ring="nose-ring" in ids
 	look.towel="towel" in ids
 	look.belt_towel=look.towel
+	look.belt=""
+	look.opal_cuff="opal-cuff" in ids
 	look.wearables=[]
 	for item in ids:
-		var module: String={"socks":"socks","compression-socks":"compression_socks","timer":"pocket_timer","charm":"bracelet","pocket-notebook":"memo","puzzle-book":"crosswords"}.get(item,"")
+		if item in ["canvas-belt","leather-belt","star-belt"]:look.belt=item
+		var module: String={"socks":"socks","compression-socks":"compression_socks","timer":"pocket_timer","charm":"bracelet","opal-cuff":"bracelet","pocket-notebook":"memo","puzzle-book":"crosswords"}.get(item,"")
 		if module!="":look.wearables.append(module)
 
 static func palette(look: Dictionary) -> Dictionary:

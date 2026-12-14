@@ -10,6 +10,7 @@ import {regionalMarket} from "../dist/server/market.js";
 import {setMenu} from "../dist/server/menu.js";
 import {starterBasket,orderProteins,consumeProtein,availableMains} from "../dist/server/protein-stock.js";
 import {pendingOrder} from "../dist/server/reorders.js";
+import {seatingNow} from "../dist/server/shift-prep.js";
 
 function setup(t,hours=1){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
@@ -46,9 +47,19 @@ test("A live restaurant can't promise empty shelves. The opening basket follows 
   assert.equal(seat(),null);
   assert.throws(()=>live.createParty(shiftId,"player",null,1),/sold out/);
   const basket=starterBasket(db,reg,house);
-  assert.deepEqual(basket,{items:[{protein:"patty",portions:120}],portions:120,totalCents:15000});
-  assert.equal(buy(120).receipt.totalCents,basket.totalCents);
+  assert.deepEqual(basket,{items:[{protein:"patty",portions:25}],portions:25,totalCents:3125});
+  assert.equal(buy(basket.portions).receipt.totalCents,basket.totalCents);
   assert.ok(seat());
+});
+
+test("the five starter packs include every active main without placing an order",t=>{
+  const {db,reg,house,owner}=setup(t);
+  setMenu(db,house,owner.characterId,{mains:["house","special","tasting"],drinks:["soda"],bulk:false,pricing:"standard"});
+  const basket=starterBasket(db,reg,house);
+  assert.equal(basket.items.reduce((sum,i)=>sum+i.portions,0),25);
+  assert.equal(basket.items.length,3);
+  assert.ok(basket.items.every(i=>i.portions>=5 && i.portions%5===0));
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM protein_orders WHERE restaurant_id=?").get(house).n,0);
 });
 
 test("The host stand shares its cap across the market, NPC arrivals and visits, preserving current service",t=>{
@@ -82,6 +93,7 @@ for(const hours of [1,2,24])test(`Last seating protects existing parties and blo
   const batch=[schedule(2)];
   const replies=live.handleBatch(owner,shiftId,batch);
   assert.equal(replies[0].result.lastSeatingMinutes,2);
+  assert.equal(replies[0].result.seatingLeadMinutes,30);
   assert.deepEqual(live.handleBatch(owner,shiftId,batch),replies);
   const read=who=>live.view(live.snapshot(shiftId),who.characterId);
   const before=read(owner).balance;
@@ -90,16 +102,17 @@ for(const hours of [1,2,24])test(`Last seating protects existing parties and blo
   assert.equal(before.covers,0);
   assert.equal(before.cashAfterCents,before.cashCents-before.costCents-before.loanCents);
   open();
-  buy(120);
-  assert.equal(before.cashCents-read(manager).balance.cashCents,15000);
+  buy(25);
+  assert.equal(before.cashCents-read(manager).balance.cashCents,3125);
   const end=read(owner).shift.closesAt;
-  t.mock.timers.tick(end-Date.now()-120001);
+  t.mock.timers.tick(end-Date.now()-32*60_000-1);
   assert.equal(eligible(),true);
   const existing=seat();
   assert.ok(existing);
   t.mock.timers.tick(1);
   assert.equal(eligible(),false);
   assert.equal(read(owner).shift.lastSeatingReached,true);
+  assert.equal(read(owner).shift.seatingLocked,false);
   assert.equal(seat(),null);
   assert.throws(()=>live.createParty(shiftId,"player",null,1),/finishing/);
   assert.ok(db.prepare("SELECT 1 FROM parties WHERE id=? AND departed_at IS NULL").get(existing));
@@ -107,7 +120,29 @@ for(const hours of [1,2,24])test(`Last seating protects existing parties and blo
   assert.equal(read(owner).shift.seatingLimit,0,"disabling an expired cutoff does not reopen the doors");
   pace(manager,8);
   assert.equal(eligible(),true);
+  t.mock.timers.tick(120_000-1);
+  assert.equal(eligible(),true);
+  assert.equal(read(owner).shift.seatingLocked,false);
+  t.mock.timers.tick(1);
+  assert.equal(eligible(),false);
+  assert.equal(read(server).shift.seatingLocked,true);
+  assert.equal(read(manager).shift.seatingLimit,0);
+  assert.throws(()=>pace(manager,8),/Last seating has passed/);
+  assert.throws(()=>live.handleCommand(owner,schedule(0)),{status:409});
+  assert.equal(seat(),null);
+  assert.throws(()=>live.createParty(shiftId,"player",null,1),/finishing/);
+  assert.ok(read(owner).parties.some(p=>p.id===existing));
+  assert.equal(read(owner).stockAlert,undefined);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM shift_loot WHERE shift_id=?").get(shiftId).n,0);
+});
+
+test("short rehearsals and the condensed crew replay keep their own timing",()=>{
+  for(const duration of [180_000,540_000]){
+    const shift={opened_at:0,closes_at:duration,seating_limit:8,last_seating_minutes:0};
+    assert.equal(seatingNow(shift,duration-1).seatingLimit,8);
+    assert.equal(seatingNow({...shift,last_seating_minutes:2},duration-120_000).seatingLimit,0);
+    assert.equal(seatingNow(shift,duration-1).seatingLocked,false);
+  }
 });
 
 test("A repeat diner cannot take the cut held for another table",t=>{
@@ -117,7 +152,7 @@ test("A repeat diner cannot take the cut held for another table",t=>{
   const first=seat(),second=seat();
   assert.ok(first && second);
   db.prepare("UPDATE parties SET traits_json=? WHERE id IN (?,?)").run('["high-touch"]',first,second);
-  db.prepare("UPDATE party_orders SET quantity=1 WHERE party_id IN (?,?)").run(first,second);
+  db.prepare("UPDATE party_orders SET quantity=1,guest_voice=json_remove(guest_voice,'$.plan') WHERE party_id IN (?,?)").run(first,second);
   for(let i=0;i<2;i++)consumeProtein(db,house,"patty");
   const free=()=>availableMains(db,house,shiftId,true).get("house");
   assert.equal(free(),1);
@@ -146,6 +181,14 @@ test("The lead gets an early stock forecast based on demand. Pausing stops the e
   assert.equal(alert(manager).minutesLeft,info.minutesLeft);
   assert.equal(alert(server),undefined);
   pace(manager,0);
+  assert.equal(alert(owner),undefined);
+  pace(manager,8);
+  // More than half an hour left on the booking, but too little time to
+  // exhaust this stock before the last admission.
+  live.handleCommand(manager,{id:randomUUID(),type:"shift.seating",shiftId,payload:{lastSeatingMinutes:5}});
+  t.mock.timers.tick(15*60_000);
+  for(const id of guests)for(const plate of [2,3])live.createTask(shiftId,"cook-heat-control",id,null,{menuId:"house",plate});
+  assert.equal(live.snapshot(shiftId).shift.seatingLimit,8);
   assert.equal(alert(owner),undefined);
 });
 

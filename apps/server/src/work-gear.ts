@@ -198,6 +198,7 @@ export function compileWorkItems(stock: RoleEquipmentDefinition[], rewards: Shif
     const category=house?"tool":slotLabel==="Shoes"?"footwear":slotLabel.toLowerCase();
     catalog.set(id,{
       ...base,id,artId,name,description,priceCents,rarity,lootOnly:!house,restaurantOnly:house,requiredRoleLevel:1,edition,
+      preferredRoleIds:[roleId],
       kind:"equipment",durability:source.durability??90,stackLimit:1,modifiers:{},category,
       qualityTier:purple?"specialist":"premium",allowedRoleIds,equipSlots:house?[slotId]:allowedRoleIds.map(role=>placements[role]![position]!),
       roleStats:Object.fromEntries(allowedRoleIds.map(role=>[role,{[stat]:purple?22:30}])),

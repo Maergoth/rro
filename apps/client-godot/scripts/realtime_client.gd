@@ -63,7 +63,7 @@ func send_command(command_type: String, shift_id: String, payload: Dictionary) -
 
 # Combine consecutive directions, preserving turns, releases and the order
 # of movement relative to a visit or other action in the same packet.
-func queue_motion(shift_id: String,direction: Vector2,seq: int) -> void:
+func queue_motion(shift_id: String,direction: Vector2,seq: int,fast:=false) -> void:
 	if not connection_started:return
 	var at:=Time.get_ticks_msec()
 	var previous: Dictionary=pending_commands.back() if pending_commands else {}
@@ -73,9 +73,9 @@ func queue_motion(shift_id: String,direction: Vector2,seq: int) -> void:
 		previous=pending_commands.back()
 	if previous.get("type")!="move":return
 	var runs: Array=previous.payload.runs
-	if runs and runs.back()[0]==direction.x and runs.back()[1]==direction.y:
+	if runs and runs.back()[0]==direction.x and runs.back()[1]==direction.y and (runs.back().size()==4)==fast:
 		runs.back()[2]+=1
-	else:runs.append([direction.x,direction.y,1])
+	else:runs.append([direction.x,direction.y,1,true] if fast else [direction.x,direction.y,1])
 	previous.payload.seq=seq
 	previous.at=at
 

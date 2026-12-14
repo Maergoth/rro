@@ -45,11 +45,11 @@ func open_lot() -> void:
 	game.current_site.frame()
 	await process_frame
 	var iso=game.current_site.iso
-	if not iso or not iso.parked.has("driver0") or not iso.parked.has("fleet"):
+	if not iso or not iso.parked.has("fleet"):
 		push_error("Practice lot failed to load")
 		quit(1)
 		return
-	game.show_status("Practice funds    ·    Back for Personal garage or Restaurant supply    ·    Closing resets this restaurant")
+	game.show_status("Practice funds    ·    Closing resets this restaurant")
 	print("Practice restaurant ready")
 	if "--test" in OS.get_cmdline_user_args():
 		if "--design" in OS.get_cmdline_user_args():

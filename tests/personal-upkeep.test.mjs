@@ -88,8 +88,11 @@ test("existing starter quotes and legacy garage rates survive migration, month c
   // Simulate the old schema and the original 13-year-old Boardwalk's terms.
   db.prepare("UPDATE starting_car_terms SET age_years=13,monthly_cents=15300 WHERE character_id=?").run(id);
   db.exec("ALTER TABLE personal_vehicles DROP COLUMN monthly_cents");
-  reopen();
+  const current=reopen();
   const locked=info();
+  const items=garage(current,reg,account,{action:"view"}).items;
+  assert.equal(items.find(v=>v.sku===car.sku).monthlyCents,15300);
+  assert.equal(items.find(v=>v.sku==="puddlejumper-city-car-00").monthlyCents,1650);
   assert.equal(locked.items.find(v=>v.id===car.sku).monthlyCents,15300);
   assert.equal(locked.items.find(v=>v.id==="puddlejumper-city-car-00").monthlyCents,1650);
   assert.equal(locked.totalCents,16950);
@@ -99,6 +102,23 @@ test("existing starter quotes and legacy garage rates survive migration, month c
   assert.equal(info().totalCents,16950);
   assert.equal(info().last.paidCents,16950);
   assert.equal(cash(),before-16950);
+});
+
+test("a legacy personal trip pays the promised split once, freeing the old reservation",t=>{
+  const {db,id,cash,reopen}=fixture(t,true);
+  const venue=db.prepare("SELECT id,treasury_cents FROM restaurants LIMIT 1").get();
+  const before=cash();
+  db.prepare("INSERT INTO personal_trips VALUES (?,?,?,?,?,?,?)").run(id,venue.id,car.sku,"lunch",Date.now()+120000,1890,810);
+  db.prepare("INSERT INTO parking_reservations VALUES (?,?,?)").run(venue.id,0,"driver:"+id);
+  db.prepare("UPDATE personal_vehicles SET parked_at=? WHERE character_id=?").run(venue.id,id);
+  for(let i=0;i<2;i++){
+    const current=reopen();
+    assert.equal(cash(),before+1890);
+    assert.equal(current.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(venue.id).treasury_cents,venue.treasury_cents+810);
+    assert.equal(current.prepare("SELECT 1 FROM personal_trips WHERE character_id=?").get(id),undefined);
+    assert.equal(current.prepare("SELECT 1 FROM parking_reservations WHERE occupant=?").get("driver:"+id),undefined);
+    assert.equal(current.prepare("SELECT parked_at FROM personal_vehicles WHERE character_id=?").get(id).parked_at,null);
+  }
 });
 
 test("a legacy save starts in the migration month and relaunch cannot repeat a charge",t=>{

@@ -1,8 +1,18 @@
 extends RefCounted
 ## Same shapes on the hot station and on the plates leaving the pass.
 ## Coordinates are local to a 150 px square around the center of a burner.
-static func burger(board,p: Vector2,k: float) -> void:
+static func burger(board,p: Vector2,k: float,uncovered:=false) -> void:
 	board.draw_set_transform(p,0.,Vector2.ONE*k)
+	if uncovered:
+		# Keep the top bun to one side while the Chef adds the tomato.
+		board.draw_set_transform(p+Vector2(-33,-31)*k,0.,Vector2.ONE*k)
+		board._oval(Vector2.ZERO,63,33,Color("924016"))
+		board._oval(Vector2(0,-3),62,32,Color("fcac41"))
+		board._oval(Vector2(0,-4),54,27,Color("ffe297"))
+		for i in 18:
+			var crumb:=Vector2.from_angle(i*2.4)*sqrt((i+1)/18.)*Vector2(49,23)
+			board._disk(crumb,2.,Color("edb563"))
+		board.draw_set_transform(p,0.,Vector2.ONE*k)
 	board._oval(Vector2(1,37),63,21,Color("7f351c"))
 	board._oval(Vector2(0,33),62,19,Color("e89735"))
 	board._oval(Vector2(0,27),62,16,Color("ffc469"))
@@ -14,6 +24,9 @@ static func burger(board,p: Vector2,k: float) -> void:
 	for n in 14:
 		board._disk(Vector2(-54+n*8,15+7*sin(PI*n/13)),1.9,Color("d37a3b"))
 	board._shape([-63,0,45,-11,62,5,23,23,-9,9,-35,18],Color("ffd15c"))
+	if uncovered:
+		board.draw_set_transform(Vector2.ZERO)
+		return
 	board._oval(Vector2(0,0),64,14,Color("ab271c"))
 	board._oval(Vector2(0,-5),65,15,Color("ee5438"))
 	board._oval(Vector2(0,-16),66,23,Color("914418"))
@@ -25,7 +38,7 @@ static func burger(board,p: Vector2,k: float) -> void:
 		board._line(sesame,sesame+Vector2.from_angle(n*1.8)*3.5,Color("fff1c3"),2.8)
 	board.draw_set_transform(Vector2.ZERO)
 
-static func patty(board,p: Vector2,k: float,heat: float,angle: float) -> void:
+static func patty(board,p: Vector2,k: float,heat: float,angle: float,flipped:=false) -> void:
 	board.draw_set_transform(p,angle,Vector2.ONE*k)
 	var brown:=clampf(heat/.52,0.,1.)
 	var charred:=clampf((heat-.52)*2.,0.,1.)
@@ -39,6 +52,9 @@ static func patty(board,p: Vector2,k: float,heat: float,angle: float) -> void:
 	for i in 46:
 		var point:=Vector2.from_angle(i*2.4)*sqrt((i+1)/47.)*55.
 		board._disk(point,2.+i%3,meat.lightened(.19) if i%2 else meat.darkened(.29))
+	if not flipped:
+		board.draw_set_transform(Vector2.ZERO)
+		return
 	for i in 5:
 		var offset:=-40.+20*i
 		var length:=sqrt(54.*54.-offset*offset)

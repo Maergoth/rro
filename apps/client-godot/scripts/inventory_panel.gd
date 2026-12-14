@@ -174,7 +174,6 @@ func add_loadout_slot(slot_id: String) -> void:
 	item_name.text = str(item.get("name", "Empty slot"))
 	if item.get("edition"):
 		item_name.mouse_filter=Control.MOUSE_FILTER_PASS
-		item_name.tooltip_text=Gear.members_tip(item,selected_role_id,inventory_state)
 	item_name.add_theme_font_size_override("font_size", 17)
 	item_name.add_theme_color_override("font_color", Gear.tint(item,true) if not item.is_empty() else Color("687b7d"))
 	info.add_child(item_name)
@@ -236,7 +235,6 @@ func add_item_card(item: Dictionary) -> void:
 		var effects:=Gear.effects(card,Rect2(0,0,390,240),item,selected_role_id,inventory_state,true)
 		effects.custom_minimum_size=Vector2(390,240)
 		effects.mouse_filter=Control.MOUSE_FILTER_PASS
-		effects.tooltip_text=Gear.members_tip(item,selected_role_id,inventory_state)
 	var buttons := HBoxContainer.new()
 	card.add_child(buttons)
 	var buy := Button.new()

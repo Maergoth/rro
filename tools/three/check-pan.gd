@@ -22,6 +22,8 @@ class Fixture:
 
 var screen:=Fixture.new()
 var stage:="joining as a cook"
+const Recipe=preload("res://scripts/recipe_target.gd")
+const TimerDial=preload("res://scripts/egg_timer.gd")
 
 func _initialize() -> void:
 	run.call_deferred()
@@ -273,6 +275,13 @@ func shared_burners(args: PackedStringArray) -> void:
 
 func run() -> void:
 	create_timer(40.0).timeout.connect(fail.bind("timeout"))
+	if Recipe.cook_time(480)!="8:00" or Recipe.cook_time(90)!="1:30" or Recipe.cook_time(6.9)!="0:07":
+		return fail("Heat times need minutes and seconds")
+	for tick in 219:
+		var seconds:=TimerDial.wind(tick*2.)
+		if seconds!=(tick if tick<=60 else 60+(tick-60)*5 if tick<=168 else 600+(tick-168)*60):
+			return fail("Timer skipped a detent at "+str(tick))
+	if TimerDial.wind(900.)!=3600 or TimerDial.wind(-80.)!=0:return fail("Dial limits")
 	root.add_child(screen)
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	screen.api.request_failed.connect(fail)
@@ -292,8 +301,23 @@ func run() -> void:
 	if not round_view.last_seen.challenge.timeLimitMs:
 		fail("Missing order deadline")
 		return
+	var first: Dictionary=round_view.last_seen.challenge
+	var base: float=first.recipe.portion.baseSeconds
+	if base<360. or not round_view.help.text.contains(Recipe.cook_time(base)):
+		return fail("Missing reference duration for the requested finish")
+	if absf(first.target*round_view.workspace.pan_scale/1000.-base*.88)>.01:
+		return fail("Actual elapsed heat must reflect the selected 12% thinner cut")
+	if task(timed_id).actionCount!=0:return fail("Heat should never advance a step on its own")
+	await step_away(timed_id,round_view)
+	while screen.current_floor.visits_blocked:await process_frame
+	screen.current_floor.request_visit("kitchen")
+	while not screen.visit_note.grill_buttons.has(timed_id):await process_frame
+	screen.visit_note.grill_buttons[timed_id].pressed.emit()
+	if not await focused_pan(timed_id,90):return
+	round_view=screen.activity_window
 	var view=round_view.workspace
-	while view._elapsed<round_view.last_seen.challenge.target-80:await process_frame
+	if view._elapsed<first.target-1 or view._elapsed>first.target+first.tolerance:
+		return fail("The clock on an unattended pan was lost or counted twice")
 	if not round_view.help.text.contains("standard thickness") or not round_view.pan_tip.text.contains("press F"):
 		fail("A cook without a timer must see the cut and the visual check")
 		return
@@ -309,7 +333,7 @@ func run() -> void:
 		return
 	view.buttons[0].pressed.emit()
 	while round_view.phase!=1 or round_view.waiting:await process_frame
-	if round_view.workspace.technique!="baste":
+	if round_view.workspace.technique!="baste" or not round_view.help.text.contains("1:00"):
 		fail("The steak should advance from searing to butter basting")
 		return
 	await capture("career-pan-baste.png")

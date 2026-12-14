@@ -78,6 +78,22 @@ export function neighborhood(region:RegionTerms,cell:number) {
   return {...point,demand,costIndex,resources};
 }
 
+// Rate the street itself, independent of temporary events, nearby openings
+// and who is shopping. The featured parcel is an existing signed quote.
+export function lotProfile(region:RegionTerms,cell:number){
+  const area=neighborhood(region,cell);
+  const key=region.id+"/"+cell+"/";
+  const access=Object.values(area.resources);
+  const supplies=access.length?access.reduce((sum,v)=>sum+v,0)/access.length:50;
+  const lotScore=Math.max(1,Math.min(100,Math.round(.55*area.demand+.25*supplies+
+    .20*(100-area.costIndex)+26*(hash(key+"frontage")-.5))));
+  // City, suburban and rural plots each have vacant, shell and furnished
+  // quotes. Higher traffic makes urban offers more common, never mandatory.
+  const urban=area.demand+70*(hash(key+"town")-.5);
+  const district=urban>93?0:urban>67?1:2;
+  return {lotScore,featuredPlot:district*3+Math.floor(3*hash(key+"structure"))};
+}
+
 export type Influence=Point & {cell:number,rating:number};
 export function pressure(place:Point&{cell:number},rivals:Influence[]) {
   let overlap=0;

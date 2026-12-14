@@ -23,7 +23,7 @@ console.error = (...values: unknown[]): void => { writeLog("ERROR", values); ori
 const registry = loadContent();
 const databasePath = config.database === ":memory:" ? ":memory:" : resolve(process.cwd(), config.database);
 const db = createDatabase(databasePath, registry);
-const live = new LiveService(db, registry, config.tickRate, config.snapshotRate,false,true);
+const live = new LiveService(db, registry, config.tickRate, config.snapshotRate,false,true,true);
 const pidPath = resolve(process.cwd(), "run/rro-server.pid");
 const controlTokenPath = resolve(process.cwd(), "run/rro-control.token");
 const controlToken = randomBytes(32).toString("base64url");

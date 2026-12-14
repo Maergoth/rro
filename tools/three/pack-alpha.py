@@ -62,6 +62,7 @@ def package_imports(z):
 with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
     for name,pattern in [("apps/client-godot/assets","*.png"),("apps/client-godot/assets","*.svg"),
                          ("apps/client-godot/assets/sound","*.ogg"),
+                         ("apps/client-godot/assets/sound/guests","*.bank"),
                          ("apps/client-godot/assets/atlas","*.ttf"),("apps/client-godot/assets/atlas","*.txt"),
                          ("apps/client-godot/assets/atlas","*.gdshader"),
                          ("apps/client-godot/scripts","*.gd"),("apps/client-godot/runtime3d","*.gd"),
@@ -78,11 +79,11 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
                  "tools/three/check-render-scale.gd","tools/three/check-lighting.gd","tools/three/expand-region.mjs"):
         z.write(item,base+item)
     z.write("output/pdf/RRO-Game-Design.pdf",base+"Game design.pdf")
-    for doc in ["CAREER","ACTIVITIES","ARCHITECTURE","design/RESTAURANT_FLOW","design/SERVICE_RECOVERY","design/SERVICE","design/CAMPAIGN",
+    for doc in ["CAREER","ACTIVITIES","ARCHITECTURE","design/ALPHA-SERVICE","design/RESTAURANT_FLOW","design/SERVICE_RECOVERY","design/SERVICE","design/CAMPAIGN",
                 "playtests/ROLE-AUDIT","playtests/ACTIVITY-COVERAGE","playtests/LEADERSHIP-AUDIT",
                 "playtests/KITCHEN-AUDIT","playtests/FRONT-OF-HOUSE-AUDIT"]:
         z.write("docs/"+doc+".md",base+"docs/"+doc+".md")
-    for shot in ["host-turnover","manager-call","recovery","pass-progress","pass-queue",
+    for shot in ["dining-menu","dining-service","host-turnover","manager-call","recovery","pass-progress","pass-queue",
                  "recipe-target-menu","recipe-target-training","recipe-target-receipt","recipe-target-duo","recipe-target-main",
                  "npc-prep","npc-service","opening-line","opening-admission","district-details","district-jobs"]:
         path="artwork/review/career-"+shot+".png"
@@ -118,19 +119,19 @@ Learning a perk makes the linked stat more valuable on matching jobs.
 Luck can halve the penalty for a mistake in practice or on shift.
 A different path clears both allocations. The same path keeps your choices.
 Owner training lets you cover the duty. Only the titleholder can borrow or build.
-Pick one of six cars or Walk for free. Budget for monthly upkeep.
-Older cars have higher fixed monthly rates. Your car changes route
-access and travel time. The driver gets 70% of the quote in any eligible car.
-Each point of Form or Function adds 1%
-personal XP during the first hour of a shift. Gear and clothes are optional.
-Choose Create character on Starting gear to save and pay for the entire draft.
+Compare six cars by price, Upkeep and first-hour XP. Walking is free.
+Each shift locks in your selected car's XP bonus at first clock-in.
+Shop shows all roles. Filter by slot, stat or role. Buy puts an item in
+Inventory. Choose Equip or Unequip there. Misc uses a 4 by 3 grid.
+Click the cash and Upkeep total to check monthly costs before buying.
+Choose Create character to save the draft, even if you buy nothing.
 All characters spend from one account wallet, initially $10,000. Each has
 their own skills, equipment, cars and job. Leaving setup discards its changes.
 Create or join a crew, or continue solo. Pick a home on the globe.
-Gray countries are unavailable. Drag to rotate,
-scroll to zoom, right-click to recenter. District map shows weekly listings.
-
-Click your name for your look. Click a building to see staff and guest demand.
+Gray countries are unavailable. Drag to rotate, scroll to zoom and
+right-click to recenter. Open District map and compare Traffic,
+Competition and Expenses. Only listed sites are for sale. They rotate
+on Mondays. Click a building to see the menu price, staff and guest draw.
 To try ownership quickly, choose a furnished property, confirm the terms and buy.
 The owner opens My restaurant to build. Use Build first room on a vacant site.
 Drag the mint east or south edge outward. Check the price and release to build.
@@ -139,10 +140,12 @@ Search Build & furnish, then click or drag a card onto the 3D floor. R turns
 the preview. Esc cancels. Click furniture to move, sell or repair it.
 Choose Floors to drag a rectangle or Walls to draw along the grid.
 Focus restaurant zooms in. Middle-drag pans. Q and E rotate. Home resets.
-Find work shows one or two vacancies per NPC house before hires. Earn 200
-job XP and 80% average quality on up to ten recent matching tickets here
-to unlock other duties. Player-owned restaurants allow flexible duties.
-Clocking in at an inactive restaurant starts a full shift with five minutes
+Before the first shift, My restaurant > Opening supplies delivers instantly.
+Later the owner or Manager uses Computer while clocked in. Orders arrive
+in storage after one hour. Select Set active to switch to the new item.
+Find work shows the available jobs. At an NPC restaurant, start with
+the job you accepted. Good work unlocks other duties at this location.
+Clocking in at an idle restaurant starts a full shift with five minutes
 of prep. Watch the line outside. The first two can enter at 5:00, the next
 three at 5:10. Joining a crew already in service keeps its clock.
 NPC coworkers always cover at NPC restaurants. In player restaurants the
@@ -155,17 +158,17 @@ Steady Pour lets you release a little early or late. Deep Scrub makes each
 sponge pass wider. Drag over all the spots on plates or spills in any order.
 There is no timeout. A quick wash can clear more dishes in one load.
 Clock in and open Closet to borrow one shared tool. It returns on clock-out.
-Check the city's local time before you clock in. From 17:00 to 20:00, the
-dinner rush draws guests twice as often. NPCs wait 15% less. Serving them
-earns +10% personal table pay and +5% base sales. Outside dinner, focused
-service adds 2 to correct on-time table steps. Reviews matter 1.5x as much.
-Each party keeps its arrival terms. Monthly bills use the New York calendar.
+Read the local forecast at clock-in. Breakfast runs 07:00-10:00, lunch
+11:00-14:00 and dinner 17:00-20:00. The busiest meal varies by venue.
+Rushes favor sales. In quiet hours reviews count 1.5 times as much.
+Open Service Standards at clock-in or Guide on the floor to check guest
+timings. The shift keeps running. Monthly bills use New York time.
 Click a spill or a pile of dishes to preview the job. Check the host stand for
 guest complaints. Sort racks and waste by dragging each item to its slot.
 Each 100 XP earned in a skill gives one point for that skill alone.
 Spend it to raise a starter passive or learn a linked perk, up to rank 3.
 Player restaurants get five minutes of prep inside the booked shift.
-Stock the kitchen first. Fill cart for opening suggests 120 portions.
+Open Kitchen stock. Fill cart for opening suggests 25 ready portions.
 Adjust it and choose Place order. The first order arrives immediately.
 The doors open after prep. New tables need available mains on the menu.
 Owners and managers can limit seating to three parties or pause arrivals
@@ -187,37 +190,28 @@ Each set has a shirt with a pocket pen, shoes and an emblem. The owner or
 manager buys the matching tool in Closet. Borrow it to complete a pair.
 Right-click another player or open People to examine their outfit, rotate
 an item, send a private message or mute them. Chats end with the shift.
-Hours are whole hours of real time. Click or Tab to preview a ticket.
-An idle station can show a single offer. Previewing leaves it open.
-The Host can suggest a Server. Either Server can take the greeting.
-Owners and Managers can open Shift plan to check sales and costs or stop
-new arrivals two or five minutes before closing. They can reopen manually.
-Bussing sends used tableware to the sink. Try Quick rack for light items.
-Scrub handles pans first. Look for marks around the room. Use Sanitation
-to preview a wipe. Wiping chairs briefly holds the table out of rotation.
-A failed inspection halves appeal for 24 hours. Pass another with guests
-present to recover early. Paid cleaning removes 80% of dirt at close.
-Friends tip 30% and leave no mess. Critics dine anonymously until review.
-Open Room check for reviews and friend chance. Each extraordinarily happy
-diner adds 0.1 percentage points to that chance, from 1% up to 10%.
-Choose Cover to see other roles' open work. My role only hides it again.
-Only Start activity or Start cover takes it. Activate perks before step one.
-Act as soon as the next step appears. A short bar shows pending actions.
-Inputs travel together once per second. The first valid click wins a contest.
-If someone else gets that ticket, your other actions can still succeed.
-Esc or Return ticket hands off unfinished work. Show cleanup filters the queue.
-Dishes, waste, spills and repairs can slow the kitchen. After closing, the
-restaurant pays $2/min plus $1/min for each employee until they clock out.
-Help finish cleanup or clock out. Any remaining work adds relief time.
+Click a ticket or use Tab to preview it. Start takes the job. The Host
+can suggest a Server. Either Server can take the greeting. When your
+queue is empty, look for a cover offer or check another station.
+Use Shift to lock the door before closing the store. Let the current tables
+finish first. The clock shows elapsed time. Labor continues until clock-out.
+Move with WASD. Hold Shift to walk faster at a physical cost. Take care near
+wet floors and corners. A collision can drop a drink or send food back to
+the kitchen. V changes perspective. Use E to interact, C for your character,
+N for notes and Tab for optional tickets. Carry used dishes to the sink.
+To clean a spill take the mop bucket from the dock and return it afterward.
+Wash hands at the sink before switching from dirty work to food handling.
 Perform a scored step for a guaranteed shop discount. Each full hour adds a
 chance to buy purple or orange gear. Every other hourly roll offers a blue
-item at 25% off. Servers get one point per $9 in tips for the first hour.
+item at 25% off. Servers get one point per $1 in tips for the first hour.
 Then the score uses average tips per hour of actual work. Other
 duties use average quality. Each point above 85 adds 1% Epic chance. Each
 point above 95 also adds 1% Legendary chance. Scores cap at 100.
 Buy or pass on each item. Pending offers remain at home until a new shift
-replaces them. Spares add upkeep without stacking benefits. Off the clock,
-use Shop for green and blue gear or World shop for today's limited item.
+replaces them. Spares add upkeep without stacking benefits. Off duty,
+open Shop > Daily auction to bid on one purple item. At New York midnight
+the ten highest eligible bids win. Each winner pays their own bid.
+Keep enough cash available. Orange items come only from shift offers.
 The owner can Edit menu in Group up. Either owner or Chef can change it
 during service. Only new tables use changes. A double needs both Cook
 tickets before plating. Priced extras require 70+, no misses and on-time
@@ -225,15 +219,22 @@ service. The menu forecasts the budget range and average check for a single
 guest. Compare Value ($2 off and more draw), Standard or Premium (+$3).
 Higher ratings attract bigger spenders. Groups that can't afford a main
 and a drink can try another restaurant. Ingredient costs come out automatically.
-Soda takes one pour. The Sunset cocktail needs three precise measures.
-Flip a burger, baste a steak or stir onions for the two-course steak duo.
-Serve the grilled tomato starter within 8 minutes. Its delivery starts the
-15-minute clock for the steak. Guests allow through 9:00 and 16:30 respectively.
-Serve early when ready. On the pass, watch the oldest plate.
-After twelve seconds the food starts losing quality. Each diner can send a plate
-back once. A remake needs fresh ingredients and keeps the original deadline.
-Order more calls a server. A visitor may order again after each
-delivery until the check. Anyone who notices the call can cover it.
+Greet guests within two minutes of seating. Pick a tone from their cues.
+It lasts the meal. Watch the request appear word by word. After it fades,
+select the item and any changes. Click Laugh or press Space on a joke.
+Bring the first drink. Take an appetizer order if requested, then serve
+it before taking the main order and side. Check for refills with dinner,
+dessert and sometimes another drink afterward. Finish with payment.
+Aim for 8 minutes for appetizers, 15 for mains and 6 for desserts.
+Each clock starts with that course's order. Use the reference picture
+to plate the prepared food. Watch the oldest plate on the pass. Quality
+starts slipping after twelve seconds. A remake needs fresh ingredients
+and keeps the original deadline.
+Choose Visit as guest on the district map. Browse the restaurant menu.
+Order a drink, optional starter, main with a side, then dessert or the check.
+Pick any listed changes. You pay for your choices when you order.
+The meal runs on the crew's real clock. Go back to Drinks for a refill.
+Look around by dragging. Press Home to reset and V for the overhead view.
 Click a table or Kitchen to walk over, or use WASD and press F nearby.
 An in-person check can answer a call you missed. It leaves the ticket open.
 Owners and chefs can open Kitchen stock from Career or Edit menu. Mix
@@ -251,13 +252,15 @@ basil lasts 20 minutes, tomato 30, onion 45 and cheese 60, even offline.
 Choose a pile in the protein drawer before Start grilling. Each shows the
 thickness and count. Starting a pan takes one portion. Read the requested
 finish and standard time. Thicker cuts take longer and thinner ones cook faster.
-Practice uses standard medium cuts. Live beef orders range from rare to well done.
+Practice uses full cooking times and medium cuts. A burger takes 8 minutes.
+Live beef orders range from rare to well done.
 Compare the juices and crust with the sample. Press F for a fresh check.
 A working Premium or Iconic range or griddle includes a shared timer. The owner
 or manager can also buy one for $59 in the closet ($1.18 a month). Hold the
 clock for just over two seconds and drag up or down. Release to start a timer
 from one second to an hour. It only rings. You still have to flip the food.
-Drag sideways to 90 degrees for crossed marks.
+Drag around the center of the cut to turn it 90 degrees for grill marks.
+The left and right arrow keys adjust the angle in 10-degree steps.
 Flip now scores the sear. Tap another cut to switch. Esc keeps food cooking.
 Use My scores to check your plates or tables. Service and food influence tips.
 The whole crew shares the installed burners. If a six-burner range is full,
@@ -265,8 +268,7 @@ someone must finish a pan before a seventh can start. Visit Kitchen to inspect
 and turn individual pans. Burnt or abandoned pans cost the step.
 Read the Table helps spot calls. Pan Sense and Doneness Read help a Cook
 judge the crust. Ticket Watch warns a Chef when kitchen tickets are nearly due.
-Visitors can also buy challenges. If doubles are allowed they can use both
-slots for two specials or two tastings. Reviews are automatic.
+Visitors can ask for the check without ordering dessert. Reviews are automatic.
 Managers can choose Guest care and preview an offer before authorizing it.
 See docs/playtests/ROLE-AUDIT.md for tested decisions and suggested challenges.
 Run Play.cmd again on this PC for the next local profile in the same world.
@@ -292,11 +294,11 @@ https://github.com/nodejs/node/blob/{version}/LICENSE
 with zipfile.ZipFile(dest) as archive:
     assert archive.testzip() is None
     assert sum(s.endswith(".ogg") for s in archive.namelist())==25
-    for feature in ["shift-loot","character-checkout","movement","commute-xp","world-shop","server-tips",
+    for feature in ["dining-visit","visit-menu","shift-loot","character-checkout","movement","commute-xp","world-shop","server-tips",
                     "sanitation","support","guest-standards","social","pantry","duty-xp","gear-stats","protein-stock","protein-prep","portions","rested-xp","practice-grill","egg-timer","shift-prep"]:
         assert base+"dist/server/"+feature+".js" in archive.namelist()
     assert sum("/data/icon-" in s and s.endswith(".bin") for s in archive.namelist())==35
-    for screen in ["sanitation","service_plan","wash_station","gear_view","social_panel","table_service","pantry_board","portion_board","portion_surface","protein_orders"]:
+    for screen in ["dining_menu","guest_view","sanitation","service_plan","wash_station","gear_view","social_panel","table_service","pantry_board","portion_board","portion_surface","protein_orders"]:
         assert base+"apps/client-godot/scripts/"+screen+".gd" in archive.namelist()
     assert sum(s.endswith(".bin") for s in archive.namelist())>930
 digest=hashlib.sha256(dest.read_bytes()).hexdigest()

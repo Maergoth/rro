@@ -47,6 +47,7 @@ export function mealWait(elapsedMs:number,targetMs:number,cents=0,previous=0){
 export function carryMeal(c:Context){
   if(typeof c.orderedAt!=="number")return {};
   return {orderedAt:c.orderedAt,targetSeconds:c.targetSeconds,
+    ...(c.dinnerTray?{dinnerTray:c.dinnerTray,dinnerTrays:c.dinnerTrays}:{}),
     ...(c.recook?{recook:true,replacing:c.replacing,priorWaitPenalty:c.priorWaitPenalty}:{})};
 }
 
@@ -71,9 +72,10 @@ export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
     WHERE party_id=? AND activity_id IN ('cook-heat-control','chef-plate-inspection') AND state='completed'
       AND json_extract(context_json,'$.guestChallenge') IS NULL
       AND json_extract(context_json,'$.calledAt') IS ?
+      AND json_extract(context_json,'$.dinnerTray') IS ?
       AND COALESCE(json_extract(context_json,'$.course'),1)=?
       AND COALESCE(json_extract(context_json,'$.recook'),0)=?
-    ORDER BY rowid`).all(party,context.calledAt==null?null:Number(context.calledAt),course,Number(remade));
+    ORDER BY rowid`).all(party,context.calledAt==null?null:Number(context.calledAt),Number(context.dinnerTray)||null,course,Number(remade));
   const diners=db.prepare("SELECT standards FROM guest_standards WHERE party_id=? ORDER BY seat").all(party);
   const returned:number[]=[];
   let loss=0;
@@ -89,7 +91,8 @@ export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
     const seat=Number(plate.plate??1);
     const original=(context.replacing as number[]|undefined)?.[seat-1]??seat;
     // Player visits and legacy tickets without profiles use neutral standards.
-    const standards=Number(diners[(original-1)%Math.max(1,diners.length)]?.standards??50);
+    const diner=context.dinnerTray?(context.seatPlan as {targets:number[]})?.targets[seat-1]??original:original;
+    const standards=Number(diners[(diner-1)%Math.max(1,diners.length)]?.standards??50);
     const age=Math.max(0,at-Number(row.completed_at??at));
     const cook=Number(plate.originalCookMs??recipeTime(context.menuId,course,context.tomato).cookMs);
     const quality=inspection!==undefined && row.action_count

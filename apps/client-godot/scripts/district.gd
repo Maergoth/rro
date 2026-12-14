@@ -100,8 +100,11 @@ func _distance(cell: int) -> float:
 func inspect(i: int) -> void:
 	if occupied.has(i):
 		var r: Dictionary=occupied[i]
-		detail.text="%s    %s    ·    %s    ·    %.2f rating"%[address(i),r.name,"NPC" if r.npc else "Player",r.rating]
-		legend.text="Select a gold address to compare local conditions."
+		town.select(i)
+		detail.text="%s    %s    ·    %s"%[address(i),r.name,"NPC" if r.npc else "Player"]
+		legend.text="\n".join(Town.shop_summary(town.cells[i]))
+		legend.tooltip_text=Town.VALUE_HINT+"\n"+Town.PRICE_HINT
+		legend.mouse_filter=Control.MOUSE_FILTER_STOP
 		owner_choice.disabled=true
 		owner_choice.text="Pick a site"
 		return
@@ -115,8 +118,9 @@ func inspect(i: int) -> void:
 	local.sort_custom(func(a,b):return _distance(a)<_distance(b))
 	opponents=local.slice(0,3)
 	var c: Dictionary=town.cells[i]
-	detail.text="%s   ·   Demand %d   ·   Rival pressure %.1f%%   ·   Costs %d"%[address(i),c.demand,c.competition,c.costIndex]
-	legend.text="Produce %d    Labor %d    Fuel %d    ·    Higher supply lowers costs.\nPressure estimates the loss of customer draw if all rivals open."%[c.resources.produce,c.resources.labor,c.resources.fuel]
+	detail.text="%s   ·   %s   ·   %s"%[address(i),Town.feature(c,town.quotes).get("name","For sale"),Town.lot_summary(c,town.quotes)]
+	legend.text=Town.LOT_HINT
+	legend.tooltip_text=""
 	owner_choice.disabled=false
 	owner_choice.text="Select "+address(i)
 

@@ -40,8 +40,8 @@ export function orderTotals(db:Database,shiftId:string) {
   const row=db.prepare(`SELECT COALESCE(SUM(CASE WHEN p.departed_at IS NOT NULL
     AND json_extract(t.context_json,'$.servedOrder')=1
     THEN json_extract(t.context_json,'$.orderCents') ELSE 0 END),0) sales,
-    COALESCE(SUM(json_extract(t.context_json,'$.orderCents')),0) orders
+    COALESCE(SUM(COALESCE(json_extract(t.context_json,'$.menuSupplyCents'),.8*json_extract(t.context_json,'$.orderCents'))),0) orders
     FROM service_tasks t JOIN parties p ON p.id=t.party_id
     WHERE t.service_shift_id=? AND t.state='completed'`).get(shiftId)!;
-  return {sales:Number(row.sales),supplies:Math.round(Number(row.orders)*.8)};
+  return {sales:Number(row.sales),supplies:Math.round(Number(row.orders))};
 }

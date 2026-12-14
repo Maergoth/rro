@@ -9,6 +9,7 @@ import {buyStartingCar,requireStartingCar,startingCar,previewCars,previewNewCars
 import {checkout, draftRevision, nextLineupSeed} from "./character-checkout.js";
 import {assertCanShop, assertStyleOwnership, changeStyle, styleShop} from "./style-shop.js";
 import { restaurantMenu, setMenu, menuDraft } from "./menu.js";
+import {catalog} from "./menu-board.js";
 import { orderProteins, proteinStock, starterBasket } from "./protein-stock.js";
 import {audience,forecast} from "./menu-demand.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -16,11 +17,11 @@ import { randomUUID } from "node:crypto";
 import type { ContentRegistry } from "./content.js";
 import { authenticateRequest, login, logout, signup, selectCharacter } from "./auth.js";
 import {careerStatus,startOver} from "./career.js";
-import {personalUpkeep} from "./personal-upkeep.js";
+import {personalCosts,personalUpkeep} from "./personal-upkeep.js";
 import {schedule,setSchedule} from "./operations.js";
 import { transaction } from "./database.js";
 import { editLot, editObjectFitting, editParking, expandRestaurant, foundRestaurant, getLayout, moveObject, paintFloor, placeObject, repairObject, sellObject, upsertWall } from "./layout-service.js";
-import { worldShop, buyWorldItem } from "./world-shop.js";
+import { worldShop, bidWorldItem } from "./world-shop.js";
 import { lootOffers, decideLoot } from "./shift-loot.js";
 import { equipInventoryItem, getInventoryCatalog, getInventoryState, purchaseInventoryItem, unequipInventoryItem, useInventoryItem } from "./inventory-service.js";
 import type { LiveService } from "./live-service.js";
@@ -81,6 +82,7 @@ function roster(db:Database,registry:ContentRegistry,account:AuthenticatedAccoun
       const id=String(row.id),roleId=String(row.active_role_id);
       return {id,name:row.name,level:row.level,xp:row.xp,roleId,activeRoleId:roleId,
         appearance:characterLook(row,styleShop(db,id,roleId,false).equipped),
+        upkeepCents:personalCosts(db,registry,id).totalCents,
         homeRegionId:row.home_region_id,starter:training(db,registry,id).starter};
     });
   return {selectedId:account.characterId,cashCents:wallet.cash_cents,characters};
@@ -221,13 +223,15 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         if (method === "GET") return send(res,200,worldShop(db,registry,account));
         if (method === "POST") {
           assertCanShop(db,account.characterId);
-          return send(res,200,buyWorldItem(db,registry,account,await readBody(req)));
+          return send(res,200,bidWorldItem(db,registry,account,await readBody(req)));
         }
       }
       if (method === "POST" && url.pathname === "/v1/character/loot")
         return send(res,200,decideLoot(db,registry,account,await readBody(req)));
       if (method === "GET" && url.pathname === "/v1/bootstrap") {
-        const ownedRestaurants = db.prepare("SELECT id, name, region_id AS regionId, rating, sanitation, treasury_cents AS treasuryCents FROM restaurants WHERE owner_character_id = ? AND status = 'active'").all(account.characterId);
+        const ownedRestaurants = db.prepare(`SELECT id,name,region_id AS regionId,rating,sanitation,treasury_cents AS treasuryCents,
+          NOT EXISTS(SELECT 1 FROM service_shifts s WHERE s.restaurant_id=r.id AND s.state<>'crew-call') AS supplierAvailable
+          FROM restaurants r WHERE owner_character_id=? AND status='active'`).all(account.characterId);
         const employment = employmentDetails(db,account.characterId);
         const offers=lootOffers(db,registry,account.characterId);
         return send(res, 200, { protocol: "rro.v1", account, worldShop:worldShop(db,registry,account), lootOffers:offers, loot:offers[0]??null, career:careerStatus(db,account.characterId),opening:ownedRestaurants.length?schedule(db,String(ownedRestaurants[0]!.id)):null,character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, plots:generatePlots(account.characterId), contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment, realtimePath: "/v1/realtime" });
@@ -276,9 +280,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         transaction(db,()=>{
           db.prepare("UPDATE employments SET status = 'quit', quit_at = ? WHERE id = ?").run(Date.now(), active.id);
           db.prepare("UPDATE crew_members SET ready_until=0 WHERE character_id=?").run(account.characterId);
-          if(db.prepare(`SELECT 1 FROM personal_vehicles v WHERE character_id=? AND parked_at=?
-            AND NOT EXISTS(SELECT 1 FROM personal_trips WHERE character_id=v.character_id)`).get(account.characterId,active.restaurant_id))
-            depart(db,account.characterId);
+          depart(db,account.characterId);
         });
         return send(res, 200, { ok: true });
       }
@@ -371,12 +373,22 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/menu\/preview$/);
       if (method==="POST" && match) {
         const id=decodeURIComponent(match[1]!);
-        const draft=menuDraft(db,id,account.characterId,await readBody(req));
-        return send(res,200,forecast(draft,audience(db,id,registry)));
+        const query=await readBody(req);
+        const draft=menuDraft(db,id,account.characterId,query);
+        const covers=Number(query.covers??24);
+        if(!Number.isInteger(covers) || covers<1 || covers>80)throw new ApiError(400,"Choose 1–80 covers per hour.");
+        return send(res,200,forecast(draft,audience(db,id,registry),covers));
       }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/menu$/);
-      if (method==="GET" && match) return send(res,200,restaurantMenu(db,decodeURIComponent(match[1]!)));
-      if (method==="POST" && match) return send(res,200,setMenu(db,decodeURIComponent(match[1]!),account.characterId,await readBody(req)));
+      if (method==="GET" && match) {
+        const id=decodeURIComponent(match[1]!);
+        return send(res,200,{...restaurantMenu(db,id),catalog,baseCents:audience(db,id,registry).base});
+      }
+      if (method==="POST" && match) {
+        const id=decodeURIComponent(match[1]!);
+        const saved=setMenu(db,id,account.characterId,await readBody(req));
+        return send(res,200,{...saved,catalog,baseCents:audience(db,id,registry).base});
+      }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/schedule$/);
       if(method==="PUT" && match)return send(res,200,setSchedule(db,account,decodeURIComponent(match[1]!),await readBody(req)));
       match = url.pathname.match(/^\/v1\/shifts\/([^/]+)$/);

@@ -56,6 +56,13 @@ func _ready() -> void:
 func turn(side: int) -> void:
 	goal += PI*.25*side
 
+func focus_actor(close: bool) -> void:
+	if not is_instance_valid(actor):return
+	# Keep the same room, angle, lighting and pose between appearance choices.
+	scene.zoom=.39 if close else .97
+	scene.pan=actor.position+Vector3.UP-scene.focus if close else Vector3(0,-.22,0)
+	scene.refresh_camera()
+
 func _process(delta: float) -> void:
 	if not is_instance_valid(actor):return
 	elapsed += delta

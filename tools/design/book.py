@@ -33,6 +33,47 @@ assert len(briefs)==4
 scenarios = [s.strip().splitlines() for s in doc("design/SERVICE").split("\n## ")[1:]]
 drills = [s.strip().split("\n### ") for s in doc("design/DRILLS").split("\n## ")[1:]]
 assert len(scenarios)==34 and len(drills)==len(roles)==7
+
+# These playable rules supersede the earlier prototype scenarios in SERVICE.
+def playable(n,title,intro,decision,consequence,test):
+    scenarios[n-1]=[f"S{n:02d} | {title} | Career",intro,"**Decision** "+decision,"**Effect** "+consequence,"**Check** "+test]
+
+playable(6,"Form a crew and open","Choose a job before clock-in. A working owner keeps business controls while serving on the floor.",
+    "Choose NPC cover. Use the first five minutes to equip, stock and train. After prep keep serving as long as the crew wants. Lock the door to finish tables, then close.",
+    "NPC shops fill gaps. New hires work their hired job until they earn 200 XP there and average 80% on up to ten recent matching tickets.",
+    "Hire a Server. Reconnect after opening and attempt a transfer. Require both promotion thresholds before accepting it.")
+playable(9,"Advance a party","Seat at a free table. Greet within two minutes, take drinks and deliver them first.",
+    "Ask for the optional appetizer. After delivering it, take the main and side order. Start the main target when the server accepts that order.",
+    "Allow first bites, check back, offer refills, serve any dessert, clear and collect payment. Release the table through turnover. Cap each visit at one hour from admission.",
+    "Take an extra order at minute 50. Keep the original departure deadline. Never settle the same party twice.")
+playable(14,"Allocate finite arrivals","Draw every 12 seconds, or every six during local rush periods. A regional pool limits the total seats sold.",
+    "Rush spans 07:00–10:00, 11:00–14:00 and 17:00–20:00 in the region. Budget 24 plus 60% of adjusted demand rounded down per five minutes. Multiply the pool by 1.35 in rush and round.",
+    "Count people on admission. Paid visitor challenges consume no pool. Nearby idle rivals may draw estimated guests. Closing or reopening cannot refund a draw.",
+    "At demand 86 allocate 75 people outside rush and 101 during rush. Reopen a rival in the same wave and count previous draws once.")
+playable(16,"Close each day once","Choose opening days. Settle a staffed service and unattended days separately.",
+    "A staffed hour starts at $310 plus ingredients, cleaning, incidents and overtime. Each guest above 44 per hour adds 55% of a standard check in labor.",
+    "Apply recovery costs once and repay up to $250 principal from positive funds. Use the unattended simulation only on scheduled open days without human service. Closed days still incur passive expenses.",
+    "Settle one staffed service, one unattended open day and one closed day. Reconnect. Verify no duplicate income, debt payment or expenses.")
+playable(27,"Carry the order","Walk to Drinks for glasses or to the pass for plated food. Only one worker can carry a given tray.",
+    "Pick up a drink at the station. Balance food before leaving the pass. Walk to the table, recall the seat and serve the matching order.",
+    "A hard fall spills the tray. Remake drinks, replate cold courses or use remaining stock to recook dropped mains. Charge once. A shortage hurts the review.",
+    "Reserve a glass, then try a second pickup. Release the first tray. Require the next worker to pick it up at Drinks before serving.")
+playable(28,"Clear the kitchen and clock out","Busy sinks can cost Cook and Chef up to 18 points. Choose which work to clear first.",
+    "Close after locking entry and finishing the tables. Keep employees on cleanup only while their work saves more than it costs.",
+    "Pay $2 per minute for the building plus $1 per employee minute after closing. At the last exit, pay $1.50 per remaining batch and settle immediately.",
+    "Keep two workers for 30 seconds. Expect $2 of overtime. Leave one unresolved spill, pay $1.50 for relief and verify the final $3.50 charge.")
+playable(25,"Allocate parking and frontage","Use the finite lot for the room, parking and access. Keep the player’s car separate from construction.",
+    "Choose a regular or accessible space. Reserve the footprint and mark access at the space itself. The player never has to install individual wheel stops.",
+    "Keep the quoted construction cost on the restaurant ledger. The personal vehicle adds no parking or delivery requirement to service.",
+    "Place a regular bay for $48 and an accessible bay for $85. Reject an overlapping placement without a second charge.")
+playable(26,"Choose a personal car","Compare purchase price, monthly upkeep and personal XP during the first shift hour. Walking costs nothing.",
+    "A $2,800 city car costs $437.50 monthly. A $4,250 wagon costs $281.50. After ten full months the wagon saves $110 overall.",
+    "Apply the listed bonus to personal XP during the first hour from clock-in. Leave ticket pay and job XP unchanged. Rejoining never extends the deadline.",
+    "Clock in with no marked car space. Earn personal XP in minute 59. Reconnect and finish another ticket in minute 61. Only the earlier ticket receives the bonus.")
+playable(32,"Select nearby NPC opponents","Compare nearby sites by local geography. Pick a weaker rival or compete directly in an expensive district.",
+    "Show reputation grade, average menu price, competition and property value including contents. For vacant listings show lot score and purchase price.",
+    "While a venue serves, estimate demand at up to three nearby idle NPC rivals. Share the regional pool. Count a rival’s earlier draws if it opens for real.",
+    "Record one estimated group. Start the same rival in the current wave and verify no duplicate allocation. Restart and check the regional total.")
 lookup={a["id"]:a for a in acts}
 seen=[]
 W,H=612,792
@@ -78,7 +119,7 @@ def page(section,title,code,level=1):
     rect(44,50,524,1,sand)
     txt(44,93,title,"Title",23,ink,524)
     rect(44,745,524,1,sand)
-    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  10","Bold",9,muted)
+    txt(44,765,"RUSH & REVENUE    /    GAME SYSTEMS     /     EDITION  11","Bold",9,muted)
     txt(417,765,"CONTENTS","Bold",9,green)
     c.linkRect("", "p2", (410,18,480,42),relative=0,thickness=0)
     txt(528,766,"%03d"%c.getPageNumber(),"Bold",12,ink)
@@ -141,7 +182,7 @@ def case(y,source,role):
 chapters=["World and service boundaries","Addresses and ownership","Booking and ready checks","Disconnects and dispatch",
           "Party sequence and scoring","Paid challenges and defense","Rating and demand","Failure and settlement",
           "Characters and job rewards","Property and acquisition","Expand and furnish in 3D","Stat choices and floors",
-          "Parking and dispatch","Delivery and interruptions","Replication and controls","Release gates and opponents",
+          "Parking and commuting","Delivery and interruptions","Replication and controls","Release gates and opponents",
           "PvP access and world scale"]
 # Links follow actual page groups. Single closing exercises share the loadout page.
 plan=[]
@@ -154,7 +195,7 @@ c.bookmarkPage("p1")
 c.addOutlineEntry("Rush & Revenue Online","p1",0)
 rect(0,0,W,H,ink)
 rect(43,46,62,5,gold)
-txt(43,79,"DESIGN     /     10                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
+txt(43,79,"DESIGN     /     11                                    GAMEPLAY IMPLEMENTATION GUIDE","Bold",11,gold)
 txt(40,156,"Rush & Revenue","Title",50,cream)
 txt(44,199,"ONLINE","Bold",21,gold)
 para(44,235,"A team war game disguised as a restaurant simulator. Hold a base, compete for a finite crowd and send players to rival restaurants. Every shift changes what the crew can do next.",516,17,"Text",paper,1.22)
@@ -162,7 +203,7 @@ photo("career-start",0,333,612,345)
 txt(44,711,"34 SYSTEM CONTRACTS     /     89 ACTIVITIES     /     47 TEST CASES","Bold",12,gold)
 txt(44,747,"Career identifies playable rules. Build identifies proposed mechanics.","Text",12,cream)
 c.showPage()
-page("Design 10","Implementation index","Start here",0)
+page("Design 11","Implementation index","Start here",0)
 y=para(44,117,"Start with the regional campaign. Career describes current play. Build identifies proposed mechanics. Each contract names a decision, the state it changes and a test.",524,12.7)+20
 txt(44,y,"SYSTEMS     /     TWO PER PAGE","Bold",10,green)
 txt(314,y,"MARKET AND DUTY TABLES","Bold",10,green)
@@ -179,11 +220,11 @@ appendix=["Career walkthrough","Active ability examples","Owner calendar","A day
     "Shared burners","Graphics and display","Who clicked first?","One wallet, separate workers",
     "Build from the lot","Learn the house menu","Shift and hourly offers","Limited editions",
     "Compete for tips","Shop off the clock","Choose the local service window","Prep and training shifts","Read a cut and wind the timer","Order and select protein","Portion a whole cut","Prep for the rush","Clock in and cover","Recognize a matching set","Examine a teammate","Stock the first service","From the host to the check",
-    "Set the last seating","Share the floor","Choose a dish load","Handle a surprise inspection","Seats and guest expectations","Friends and food critics","Pass time and remakes","Working owners and managers","First day at an NPC shop","A crew that can cover","Starter first, then main","When waiting hurts"]
+    "Lock the door and close","Share the floor","Choose a dish load","Handle a surprise inspection","Seats and guest expectations","Friends and food critics","Pass time and remakes","Working owners and managers","First day at an NPC shop","A crew that can cover","Starter first, then main","When waiting hurts","Price a menu","Work from the floor","Read your character"]
 # Pages 55 and 56 continue the walkthrough.
 rect(44,462,524,1,sand)
 for i,title in enumerate(appendix):
-    link(44+(i%2)*270,479+(i//2)*11.6,54 if i==0 else i+56,title)
+    link(44+(i%2)*270,476+(i//2)*11.2,54 if i==0 else i+56,title)
 end(735)
 panels=[
     [("Base","Claim an address"),("Crew","Assign work"),("Rival","Spend or defend"),("Map","Reinvest or lose")],
@@ -251,13 +292,13 @@ for start,role,items in plan:
     y=178
     for item in specific+shared:
         rect(44,y,524,1,sand)
-        txt(44,y+14,item["name"],"Bold",11.6,ink,266)
+        txt(44,y+12,item["name"],"Bold",11.6,ink,266)
         source="CLOSET" if item.get("restaurantOnly") else "PERSONAL L%d"%item["requiredRoleLevel"]
-        txt(323,y+14,"%s   /   $%.2f   /   %s"%(source,item["priceCents"]/100,item["kind"].upper()),"Bold",9.7,coral,242)
+        txt(323,y+12,"%s   /   $%.2f   /   %s"%(source,item["priceCents"]/100,item["kind"].upper()),"Bold",9.7,coral,242)
         mods=item["roleStats"][role["id"]]
         values="      ".join(re.sub(r"([A-Z])",r" \1",key).capitalize()+" rating "+("%+g"%value) for key,value in mods.items())
-        txt(44,y+27,values+"     /     $%.2f per month"%(item["monthlyCents"]/100),"Text",10.6,muted,524)
-        y+=32 if len(items)%2 else 38
+        txt(44,y+24,values+"     /     $%.2f per month"%(item["monthlyCents"]/100),"Text",10.6,muted,524)
+        y+=26.5 if len(items)%2 else 32
     if len(items)%2:y=case(y+12,items[-1],role)
     else:
         y=para(44,y+18,"Traceability    /    Each exercise on the following pages pairs activity IDs with proposed player input and a pass condition. See S10 and S18 for live controls and payouts.",524,11.7,"Bold",green)
@@ -326,10 +367,10 @@ y=para(44,111,"A backed-up sink costs the kitchen score during service. After th
 y=photo("career-closing",44,y,524,295)+19
 for title,detail in [
     ("Wash or cover","Up to three workers can split a large dish backlog. Drag the sponge across every spot on a plate or spill in any order. There is no deadline. A faster wash can clear more dishes and ease the pressure on Cook and Chef sooner."),
-    ("After the last order","The facility costs $2 per minute plus $1 per employee per minute. At the last exit, relief costs $1.50 per unfinished batch. The facility stays open 36 seconds per batch for up to three minutes. The ledger settles once.")]:
+    ("After the last order","The facility costs $2 per minute plus $1 per employee per minute. At the last exit, pay $1.50 per unfinished batch. Settle immediately. Nobody has to wait in an empty building.")]:
     txt(44,y,title,"Bold",12.3,green)
     y=para(44,y+8,detail,524,11.5)+16
-end(check(y,"One spill left. Leaving costs $1.50 for relief and $1.20 for the facility. One worker who finishes and clocks out in 20 seconds costs $1.00. The costs match at 54 seconds. Count regular pay separately."))
+end(check(y,"One spill remains. Leaving costs $1.50 for relief. One worker who finishes and clocks out in 20 seconds costs $1.00. The costs match at 30 seconds."))
 page("Restaurant flow    /    3 of 3","Which handoffs deserve a game?","Build",0)
 y=para(44,113,"Keep a decision when another player can act on the result. Reuse the current ticket, skills and scoring. Routine checks can resolve in the background.",524,13.2,"Bold",green)+20
 for title,owner,detail,test in [
@@ -348,22 +389,22 @@ for title,owner,detail,test in [
 y=para(44,y,"Research and test cases    /    docs/design/RESTAURANT_FLOW.md links the receiving, table service, sanitation and closing sources to each proposal.",524,11.4,"Bold",green)
 end(y)
 for title,shot,intro,parts,fixture in [
-    ("Set the menu","career-menu-full","The owner can set the menu before opening. The owner or the Chef on duty can change it during service. Seated parties keep their original orders.",[
+    ("Set the menu","menu-prices","The owner sets the menu before opening. The owner, Chef or Manager can edit it on shift. Seated parties keep their original orders.",[
     ("Reach","Drop the burger to see which budgets still fit. Value cuts $2 per guest for 15% more weight in the regional draw. Premium adds $3. Higher ratings attract bigger orders."),
-    ("Risk","Compare the average check with ingredient costs. Butter-basted steak adds $8, the onion steak duo $25. Supplies cost 80% of the extras. Earn the upgrade sale with 70+ and no misses. Watch the separate table clock.")],
+    ("Risk","Compare check size and ingredient estimates. Butter steak adds $8 and onion steak adds $25 by default. A higher price does not improve the food. Watch demand and ticket times.")],
     "Two onion steak duos cost $40 in supplies. Two clean plates earn $50. Losing one sale changes the net from +$10 to −$15. Changing tomorrow’s menu cannot change today’s seated orders."),
     ("When a table goes wrong","career-recovery","A table gives up to two points of praise per ticket. Meal waits follow the curve on page 100. A manager can protect the review before the guests leave.",[
     ("One consequence per mistake","Use the largest loss from poor quality, misses or delay. Multiply it by 1.5 for orders from $8 or 2 from $18. Round up and cap at 18. Praise caps at four per dimension. Use the examples in docs/design/SERVICE_RECOVERY.md."),
     ("One offer per party","Preview an apology, a house credit or a partial comp. Restore up to half of one net loss, rounded down. Confirm before debiting the treasury. The offer never restores a lost sale.")],
     "Outside rush hours 3.0 drops 4.00 to 3.85 and 5.0 raises it to 4.05. One $30 comp can erase the $26.31 operating surplus in the worked 36-cover example."),
-    ("Compete as a guest","career-pair","Pick a request, intensity and target. If doubles are enabled, spend both slots on two new specials or tastings. Staff earn each sale separately.",[
-    ("Test of execution","Base windows are 9, 7 and 5 seconds for Light, Focused and Expert. Subtract 0.75 seconds at $8 or 1.5 at $18. Price uses the base order, excluding the visitor’s markup. The minimum is 3.5 seconds."),
-    ("Review at checkout","Wait for all additional requests. Start all five dimensions at the mean of completed ticket scores divided by 20, bounded to 1–4.8. Add the party’s evidence. A successful defense pays the worker separately.")],
-    "Two Expert tastings cost $120. The Chef gets 3.5 seconds per step. The house can earn $50 on $40 of supplies. The $70 markup adds no review penalty."),
-    ("Repeat orders and table calls","career-reorder","The guest can order another round after the greeting. Each delivery reopens ordering until the check. High-touch NPCs ask for a second helping after their first meal.",[
-    ("Who notices first?","Each worker rolls 1–100 once per call. Reveal the call when seconds waiting plus 20 per Read the Table rank reaches the roll. A glance becomes a search for service at 40 seconds, a wave at 80 and an overdue call at 120."),
-    ("Who answers?","Any worker can cover. A visit to the table or an explicit claim stops the wait. The kitchen gets one job per plate. Inspect once, then deliver. Payment waits for delivery. The guest pays $8 per extra House plate or special, $25 per tasting.")],
-    "Answer at 122.9 seconds and finish intake cleanly. Record a four-point service loss. A handoff cannot reset the wait. A clean plate can still sell.")]:
+    ("At your table","career-dining-menu","Choose Visit as guest on the district map. Pick the party size. Browse the restaurant’s menu while the host shows you to a seat.",[
+    ("Order one course at a time","Order a drink. When it arrives, choose a starter or skip to the mains. Pick a finish, side and extras where offered. The server hears the changes. The kitchen gets the real order."),
+    ("Pay your share","The menu shows your own check. Companions order their own mains. The price includes sides and toppings. The wallet is charged once at confirmation. Undelivered items are refunded when you leave.")],
+    "Pick a medium rare steak with garlic butter and potatoes with chives. Confirm both details reach the crew. A standard steak needs 422.4 seconds on the grill before basting."),
+    ("Receiving service","career-dining-service","Drag to look around, press Home to face the table and V to switch views. Wait for a real delivery. A drink being mixed is still at the bar.",[
+    ("One clock for everyone","A skilled coworker takes about 20 seconds to pour soda and 130 to mix a cocktail. Carrying the drink takes additional time. A full grill, a dropped plate or an understaffed room can slow a meal."),
+    ("After dinner","Ask for another drink during dinner. After six minutes of eating you can signal that you’re finished. Your server still clears the table. Order dessert or ask for the check. The crew earns the review through service.")],
+    "Skip the starter and order a refill. On delivery you should still be choosing your main. Rejoin the same table after a disconnect and verify one charge per item.")]:
     page("Service economics",title,"Career",0)
     y=para(44,111,intro,524,12.4,"Bold",green)+12
     y=photo(shot,44,y,524,295)+20
@@ -374,7 +415,7 @@ for title,shot,intro,parts,fixture in [
 page("Service timing","Read the kitchen","Career",0)
 y=para(44,111,"A new Cook judges the dish against a sample. Training helps the worker notice a change as it happens. Everyone faces the same target for a given plate.",524,12.4,"Bold",green)+14
 for label,shot,info in [
-    ("Learning the station","career-pan-start","Choose Start grilling. Drag the cut sideways to 90° for crossed marks. Tap it or press F to check. Flip now when it matches the example."),
+    ("Learning the station","career-pan-start","Choose Start grilling. Drag in an arc around the cut to 90° for crossed marks. Tap it or press F to check. Flip now when it matches the example."),
     ("Recognizing doneness","career-pan-cue","Pan Sense and Doneness Read combine up to rank three. Notice chances are 0%, 45%, 75% and 100%. Each rank gives a one-second lead on a House steak. A cue identifies the pan and table.")]:
     txt(44,y+12,label,"Bold",12.3,green)
     photo(shot,44,y+24,302,146)
@@ -399,7 +440,7 @@ y=para(44,111,"Two cooks share one six-burner range. If Maya has four pans on, t
 y=photo("career-pan-shared",44,y,524,295)+16
 for name,detail in [
     ("Read the board","Choose a cut to switch. Each pan keeps its angle, heat and burner. Only its cook gets cues. Pick an open ticket to start another dish. See page 80 for cut thickness."),
-    ("Score by the server clock","For a target of 1,500 and tolerance of 250, normal heat enters the good window at 10 seconds and leaves it at 14. The pan burns at 16.4 seconds. Paid and rival challenges keep the deadline that began with the step."),
+    ("Score by the server clock","A standard medium burger takes 480 seconds. Butter-basted steak takes 480 plus 60 seconds. Onion steak takes 420, then 60, then 90. Training uses these same stage times."),
     ("Carry the mistake forward","A burn, expiry or abandonment costs the step, scoring 5 out of 100. A miss can lose the sale and lower the review. Reopen unfinished work for the crew. A failed final step earns no XP or pay.")]:
     txt(44,y,name,"Bold",12.1,green)
     y=para(44,y+7,detail,524,11.3)+16
@@ -422,7 +463,7 @@ for title,shot,intro,parts,fixture in [
     "A clicks at 120 ms, B at 165 ms. B’s packet arrives first. A wins. B wins a second ticket at 260 ms ahead of A at 290 ms. A late replay grants no second payout."),
     ("One wallet, separate workers","career-characters","Give a fresh account $10,000. On return, choose a worker or start a new one with the remaining account balance.",[
     ("Confirm once","Choose a name, look, role, five stat points, one skill point, commute and gear locally. Save the whole draft from Starting gear. A failed validation or cancelled checkout leaves the previous roster and wallet intact."),
-    ("Choose a commute","Show two budget, two midrange and two premium cars. Walk for free. The $2,800 city car costs $437.50 monthly. Lock in 1% personal XP per Form and Function point for the first hour from clock-in. Rejoining cannot restart it."),
+    ("Choose a commute","Compare two budget, two midrange and two premium cars. Walk for free. Each car lists its price, monthly upkeep and first-hour personal XP bonus. Rejoining cannot restart the hour."),
     ("Switch workers","Keep skills, car, jobs and equipment per character. Credit pay to the account. At month-end prorate each item by time owned. Prevent switches during service. A restart on a multi-character account preserves the wallet.")],
     "Spend $2,800 on the first character’s car. Start a second character with $7,200, then choose Walk. The first character still owns the car and both see $7,200."),
     ("Build from the lot","career-studio-overview","Keep the restaurant and parking visible in the same 3D view. Show the footprint, cost and any conflict before charging the owner.",[
@@ -431,12 +472,12 @@ for title,shot,intro,parts,fixture in [
     ("Mark parking","Select a space for a $48 standard or $85 accessible bay. Preserve existing equipment until removal. Require the vehicle to leave before unmarking its bay. Keep wheel stops out of the placement flow.")],
     "Block one cell of an extension. Reject the entire quote and leave the treasury untouched. Clear the obstruction, retry and walk through the generated door."),
     ("Learn the house menu","career-menu-school","Pair a main and drink, then choose a station. The first drill reserves one real table until Back to shift. Service continues at the other tables.",[
-    ("Take the order","Take the drink order. Confirm the main and side. Slice tomato for a burger. Turn and flip the patty. Baste steak three times and stir the onions for the duo."),
+    ("Take the order","Remember the guest’s drink, main and side. Trace each cut through 33 sample points. Turn and flip the patty. Baste steak and stir onions for the duo."),
     ("Prepare the plate","Match the grill sample. Drag each main, side and garnish to its plate. My scores combines that plate’s cooking mean and the Chef’s plating mean for its course, equally."),
-    ("Pour and deliver","Plain soda takes one pour. The Sunset cocktail needs three precise measures. Load only the cooked plates for this course. Add deferred drinks when needed.")],
+    ("Pour and deliver","Soda takes one pour. Sunset needs three measures. Balance the prepared plates on the tray and remember which guest receives each one.")],
     "Retry a drill with the same request ID. Verify one table, no debit and no live ticket. Only a full passing sequence earns the rested refill."),
     ("Shift and hourly offers","career-recap","One scored step earns a shop discount. Each full hour worked adds a separate opportunity. A two-hour shift can yield three purchases.",[
-    ("Guarantee a discount","Draw a random eligible item for the first duty worked. Take 35% off green or 25% off blue. Count actual time across visits. Exclude breaks. At scheduled close allow up to one minute to connect."),
+    ("Guarantee a discount","Draw a random eligible item for the first duty worked. Take 35% off green or 25% off blue. Count actual time across visits. Exclude breaks. At close allow up to one minute to connect."),
     ("Roll once per hour","Average scored actions and round down. Servers use tips instead. Each point above 85 adds 1% Epic. Each point above 95 also adds 1% Legendary. The remaining chance always gives a blue item at 25% off."),
     ("Decide separately","Buy or pass on each card. Close the panel to return later from home. Rejoining the same service preserves its offers. The next qualifying shift replaces pending offers. A spare costs upkeep without stacking bonuses.")],
     "At quality 94, give each hour a 9% purple and 91% blue chance. Buy one blue item and pass on the discount. Verify exactly one debit.")]:
@@ -458,7 +499,7 @@ groups={}
 for item in exclusive:
     groups.setdefault(item["edition"].get("setId") or item["id"],[]).append(item)
 assert len(exclusive)==35 and len(groups)==14
-names={"rush":"Dinner rush","miss":"Recover a miss","final":"Finishing steps","house":"Non-table work",
+names={"rush":"Rush hours","miss":"Recover a miss","final":"Finishing steps","house":"Non-table work",
        "guest":"Table orders","drinks":"Drinks","cleaning":"Cleaning","opening":"Controlled starts",
        "success":"Minigame success","heat":"Hot food timing","first":"Opening steps","late":"Recover lateness",
        "guests":"Guest service","tables":"Seating and resets","plates":"Handling plates",
@@ -481,13 +522,13 @@ for title,shot,intro,parts,fixture in [
     ("Compete for tips","career-loot-spare","Servers compete for the highest tip total. Claiming a ticket alone earns nothing. The worker who performed the most service steps wins the table.",[
     ("Settle the table","Count human steps on completed Server tickets. Break ties by total step score, then earliest service. Pay one tip on departure. Walkouts, NPCs and the visitor’s own account receive nothing."),
     ("Price the tip","Each diner adds the regional base price adjusted for house pricing. Include sold extras and exclude challenge fees. Weight stars 75% service and 25% food. Each star above one pays 5%. Round to whole percent and cap at 20."),
-    ("Read the example","When at least half your steps are on Server duty, each $9 in tips earns a point up to 100. Use total tips for the first hour, then average tips per hour worked. Here $882 in one hour earns 98 points and a 3% Legendary chance.")],
+    ("Read the example","When at least half your steps are on Server duty, each $1 in tips earns a point up to 100. Use total tips for the first hour, then average per hour worked. At $98 for one hour the Legendary chance is 3%.")],
     "For two guests at demand 86, $8 in extras and four stars each for food and service, charge a $60.92 check. Credit the winning server $9.14 once."),
-    ("Shop off the clock","career-world-shop","Open Shop to buy ordinary work gear. Open World shop to compete for a limited daily item. Both use shared account cash.",[
-    ("One world, one supply","At New York midnight rotate to a new item. Offer 10 Epic or 3 Legendary copies worldwide. Cycle through 28 personal pieces over 28 dates. Every fourth offer is Legendary. Show time and remaining units."),
-    ("One per account","Verify offer ID, stock, shift status, wallet and account limit in the purchase transaction. Credit the selected character. A character switch cannot bypass the limit. Leave a worker’s hourly offers intact."),
-    ("Confirm the purchase","Refresh the quote when availability changes. A successful receipt opens Work gear. A duplicate adds one spare. The regular shop cannot grant the daily item. The next date uses a fresh supply.")],
-    "Five accounts try to buy the last three Legendary copies. Exactly three succeed. Retry a winning receipt after sellout. Verify one debit and one item for that account.")]:
+    ("Shop off the clock","career-gear-auction","Use the Gear shop for personal purchases and the daily auction. Compare the price with the upkeep on each piece.",[
+    ("One daily item","Auction ten copies of one Epic piece worldwide. Bidding starts at ten times the base price. Legendary items come from shift offers."),
+    ("Choose a bid","Submit one sealed whole-dollar bid per account. Raise it before New York midnight. The bid does not lock the money, so keep enough cash to pay."),
+    ("Settle once","At midnight rank funded bids from highest to lowest. Break ties by earliest bid. Skip unfunded accounts and charge winners their own bids. Leave hourly offers untouched.")],
+    "Bid from eleven accounts. Spend the highest bidder’s balance elsewhere. Settle twice. Check ten funded awards, one payment each and no debit for the skipped bid.")]:
     page("Career systems",title,"Playable",0)
     y=para(44,111,intro,524,12.4,"Bold",green)+10
     y=photo(shot,44,y,524,295)+15
@@ -496,31 +537,31 @@ for title,shot,intro,parts,fixture in [
         y=para(44,y+6,detail,524,11.2)+15
     end(check(y,fixture))
 page("S13    /    S14    /    Career","Choose the local service window","Balance",0)
-y=para(44,115,"Pick the region and hour before the crew clocks in. A quiet service gives more weight to each review. Dinner favors cash, quick decisions and turnover.",524,13,"Bold",green)+19
+y=para(44,115,"Pick the region and hour before the crew clocks in. A quiet service gives more weight to each review. Rush periods favor cash, quick decisions and turnover.",524,13,"Bold",green)+19
 col=[54,194,392]
 widths=[124,181,165]
 for i,fields in enumerate([
-    ["Local clock","Focused service","Dinner rush"],
-    ["Party arrives","Before 17:00 or from 20:00","17:00 through 19:59"],
+    ["Local clock","Focused service","Rush periods"],
+    ["Local arrival","All other hours","07–10, 11–14, 17–20"],
     ["Regional draw","Every 12 seconds","Every 6 seconds"],
     ["Pool per 5 minutes","24 + floor(0.6 × demand)","Normal × 1.35, rounded"],
     ["NPC patience","Normal for that guest","85% of normal"],
     ["Correct, on time","+2 per visual table step","Normal score"],
-    ["Base sales","Normal check","+5% for dinner guests"],
+    ["Base sales","Normal check","+5% for rush guests"],
     ["Table ticket pay","Normal rate","+10% for the worker"],
     ["Reputation","5% gain or 15% loss","3.33% gain or 10% loss"]]):
     y=row(y,fields,col,widths,1 if i==0 else 2 if i%2==0 else 0)
 y=para(44,y+14,"Move reputation by the listed fraction of the gap between the current rating and the review. A poor review carries triple weight in either window. A table keeps its arrival terms through dessert. The accounting calendar stays on New York time.",524,11.6)+15
 y=heading(44,y,"Can the crew pay the bills?","One hour")
-y=para(44,y,"Mid-Atlantic starter, demand 86, costs 79, supply pressure 29.67 and $45.93 for cleaning. Exclude upgrades, extras, overtime and incidents. Track monthly upkeep separately.",524,11.6)+10
-for i,fields in enumerate([["Guests needed","Focused service","Dinner rush"],["Quality 80","38 to cover operating costs","35 to cover operating costs"],["With $250 principal","151 at quality 80","67 at quality 80"]]):
+y=para(44,y,"One staffed hour costs $310 before ingredients and cleaning. Use Mid-Atlantic demand 86, costs 79, supply pressure 29.67 and $45.93 cleaning. Exclude upgrades, extras, incidents, overtime and monthly upkeep.",524,11.6)+10
+for i,fields in enumerate([["Guests needed","Focused service","Rush periods"],["Quality 80","20 to cover operating costs","19 to cover operating costs"],["With $250 principal","34 at quality 80","32 at quality 80"]]):
     y=row(y,fields,col,widths,1 if i==0 else 2 if i==2 else 0)
-end(check(y+14,"At quality 90 both can cover principal by 60 guests. For a mixed service with two of eight guests arriving during dinner, add $1.25 to $100 in base sales."))
+end(check(y+14,"At quality 90 both can cover principal by 31 guests. With two of eight guests arriving during rush, add $1.25 to $100 in base sales."))
 page("Career systems","Prep and training shifts","Playable",0)
 y=para(44,111,"The first five minutes of a new work shift belong to the crew. Borrow tools, check the roster and try a station before guests arrive.",524,12.4,"Bold",green)+10
 y=photo("career-training-service",44,y,524,295)+15
 for name,detail in [
-    ("Before the doors open","The server admits guests at minute five. During prep the owner or an on-duty manager can confirm Training only on a one-hour booking. NPC employers give the first worker the same prep period."),
+    ("Before the doors open","Guests can enter at minute five. Before then, the owner or an on-duty manager can choose a one-hour training session. NPC employers give the first worker the same prep period."),
     ("Give up an hour of sales","Once per restaurant per New York calendar month, keep the doors shut for that hour. Use the start date. Charge normal overhead. No guests, tips, tickets, sales or loot."),
     ("Double one level of character XP","Each worker’s first passing drill per shift refills rested XP to 1,000. Match base ticket XP until empty. Carry the balance forward. Skill XP, role XP, commute and defense bonuses stay unchanged.")]:
     txt(44,y,name,"Bold",12,green)
@@ -535,7 +576,7 @@ for name,detail in [
     ("Share one alarm","A working Premium or Iconic range or griddle includes one. Otherwise buy one in the closet for $59 plus $1.18 monthly upkeep. Hold and drag up or down for just over two seconds. Release to start. The crew hears it across the floor.")]:
     txt(44,y,name,"Bold",12,green)
     y=para(44,y+6,detail,524,11.2)+15
-end(check(y,"At an eight-second standard, a 12% thinner steak peaks at 7.04 seconds. Confirm the timer stays idle. Wind it to 60:00 and back to 00:04. Switch pans and check that it rings once."))
+end(check(y,"At a 480-second standard, a 12% thinner steak peaks at 422.4 seconds. Confirm the timer stays idle. Wind it to 60:00 and back to 00:04. Switch pans and check that it rings once."))
 page("Career systems","Order and select protein","Playable",0)
 y=para(44,111,"Owners and chefs buy ready portions or whole cuts with restaurant funds. Choose Kitchen stock on the Career screen or open it from Edit menu during a shift.",524,12.4,"Bold",green)+10
 for label,shot,info in [
@@ -568,23 +609,23 @@ for title,shot,intro,parts,fixture in [
     ("Equip a pair","Save two different On the Line pieces together. A successful prep minigame grants +3 quality for success and +2 for kitchen work. Wearing all four pieces triggers the pair once. A spare in the bag adds nothing."),
     ("Cover another station","Tasting Flight helps at the pass, on tray delivery and in the dish pit. Each orange item has its own two effects. Check both independently on every action. Use the outfit worn for this shift.")],
     "Give a Cook and a Host equally accurate prep work worth 10 base XP. Expect 11 character XP for the Cook and 10 for the Host. Both receive 10 Mise en Place XP and qualify for the same kitchen gear effects."),
-    ["Recognize a matching set","career-rare-lineup","Each of the seven sets has a distinct uniform, emblem and tool. Look for a cuff to recognize a working pair.",[["Keep the uniform personal","Find shirts, shoes and emblems through shift offers or the World shop. The pen clipped to a shirt is decorative. Standalone pens still use their own equipment slot."],
+    ["Recognize a matching set","career-rare-lineup","Each of the seven sets has a distinct uniform, emblem and tool. Look for a cuff to recognize a working pair.",[["Keep the uniform personal","Find shirts, shoes and emblems through shift offers or the daily auction. The pen clipped to a shirt is decorative. Standalone pens still use their own equipment slot."],
       ["Buy the shared tool","Spend restaurant funds in Closet as owner or on-duty Manager. One copy fits one borrower. Returning it, switching loans or leaving duty releases that copy."],
       ["Check the cuffs","Any two matching pieces activate the pair and one cuff. Four give two cuffs and one bonus. Two different pairs show both colors. Each orange pair of shoes works alone."]],"Equip the High Tide Clogs and borrow the High Tide Sprayer. Verify a cuff appears. Return the tool and check the cuff, active bonus and house availability."],
     ["Examine a teammate","career-social-examine","See how someone built their outfit or ask for help without leaving the shift. Right-click the player on the floor or choose People.",[["Follow the item","Choose Examine and select a piece. Rotate the model. Show the wearer’s current outfit, loan and active set. Keep their account balance and stored items private."],
       ["Ask for cover","Message another player in this shift. Keep the latest 30 messages per viewer until the shift closes. The message limit is 240 characters. Work can continue during a conversation."],
       ["Control contact","Mute blocks private messages between both characters. It persists across shifts. Unmute from the same menu. Work, equipment inspection and access to the floor stay available."]],"Use three accounts. Send a private message between two of them. Verify the third receives no message. Mute, retry, then unmute and reply. Check the next shift opens with an empty inbox."],
-    ["Stock the first service","career-stock-basket","A new restaurant starts with empty drawers. The first purchase arrives immediately. The next delivery takes at least one hour.",[["Save the menu first","Choose Fill cart for opening to split 120 sealed portions among the mains. The mix follows local demand at the saved price. Edit it and select Place order to spend restaurant funds."],
+    ["Stock the first service",None,"A new restaurant starts with empty drawers. The first purchase arrives immediately. The next delivery takes at least one hour.",[["Save the menu first","Choose Fill cart for opening to split 25 sealed portions among the mains. The mix follows local demand at the saved price. Edit it and select Place order to spend restaurant funds."],
       ["Protect open orders","Count portions held for guests before seating anyone else. A double holds two portions. A repeat order needs another free portion. The cook chooses the actual cut at the grill."],
-      ["Plan for a rush","If the grill is using stock too quickly, the shift bar estimates minutes left. Slice whole cuts or limit seating. With no free mains, finish current tables and stop new arrivals."]],"Save a burger-only menu. Fill the cart and verify 120 patties at $150. Clear it and confirm nothing was charged. Buy the portions and seat the first party."],
-    ["From the host to the check","career-table-service","The table stays with the party. Run the drinks first, hand off the main, then return after the guests have had time to eat.",[["Seat and serve","Sweep menus to the seats at the assigned table. Serve the actual drink and carry prepared plates from the pass. Extra courses delay the first check-back."],
-      ["Use the gap","Allow eight seconds for first bites and twelve more after check-back before clearing. During dinner rush use five and eight. Guests can still call for another order."],
-      ["Finish the meal","Bring the requested item to its seat. Clear the plate or box leftovers. Leave a drink the diner wants. Split the check using the same bill that determines the eventual tip."]],"Deliver a final course at lunch. Verify the check-back is unavailable for eight seconds. Take another order while the table eats. The original table must stay open through delivery."],
-    ["Set the last seating","career-stock-shift-plan","Owner decisions affect what the crew can finish. Use Shift plan to compare sales with costs, loan payments and projected closing cash.",[
-      ["Read the estimate","The estimate includes the full booking and ingredients already bought. Check ready portions before taking another wave of orders. A packed room can exhaust stock before the next delivery."],
-      ["Stop or keep selling","Choose two minutes, five minutes or no automatic stop. The cutoff pauses new arrivals once. Seated guests keep their orders. Reopen manually if the team catches up."],
-      ["Earn Owner progress","The proprietor must work at least half the booking on Owner duty and finish a profitable service with paying guests. Changing settings earns no loot. A completed step on a real job can qualify."]],
-      "Schedule a two-minute cutoff on a one-hour dinner. At 58 minutes, refuse a new arrival. Finish a seated guest. Reopen and verify the next tick leaves admissions open."],
+      ["Plan for a rush","If the grill is using stock too quickly, the shift bar estimates minutes left. Slice whole cuts or limit seating. With no free mains, finish current tables and stop new arrivals."]],"Save a burger-only menu. Fill the cart and verify 25 patties at $31.25. Clear it and confirm nothing was charged. Buy the portions and seat the first party."],
+    ["From the host to the check","career-tray-carry","Walk to Drinks to collect a glass or the pass to balance food. Each worker can carry one tray. Remember which guest requested each item.",[["Pick up and serve","Approach the correct table. Deliver drinks first, then any appetizer. Take the main and side order. The 15-minute main target starts on acceptance."],
+      ["Use the gap","Give guests 90 seconds for first bites in rush and 120 otherwise. Check back while they eat. The 15 or 18 minutes before clearing include this visit."],
+      ["Finish the meal","Deliver refills and dessert. Clear empty plates, box leftovers and settle the bill. Dropped food needs a remake and adds to dish work."]],"Pick up a drink. Release it before reaching the guest. Ask a teammate to collect it at Drinks and serve the correct guest. Count one sale."],
+    ["Lock the door and close","career-floor","The clock shows elapsed time. After five minutes of prep the crew can serve for as long as it wants. A guest’s one-hour visit limit still applies.",[
+      ["Choose who decides","The owner or an on-duty Manager controls entry. Any employee can act if neither is working, or in an NPC restaurant."],
+      ["Stop or resume seating","Lock the door to send the queue home. Finish tables already inside. Unlock if another wave makes sense. To close, keep the door locked and settle every table."],
+      ["Stay or pay for relief","Closing starts cleanup. Clock out when finished. If the last worker leaves during service, unpaid parties walk out and the house pays for unfinished cleanup."]],
+      "Keep the door locked for a 90-minute shift. Check $465 in base costs. Keep one employee for one more minute after closing. Expect $3 in overtime."],
     ["Share the floor","career-service-leads","A Host suggestion helps two Servers divide new arrivals. Either can take a greeting or help finish a table.",[
       ["Take the first step","The first valid click wins the ticket. The Host suggestion reserves nothing. A coworker who loses the race gets feedback without a failed step."],
       ["Track the lead","A tip lead follows completed service work. Taking a ticket and returning it earns no credit. Someone else can bring a drink or run hot food while the lead helps another table."],
@@ -611,10 +652,10 @@ for title,shot,intro,parts,fixture in [
       ["Catch a break","A friend orders a real meal, tips 30%, leaves at least 4.5 stars and creates no mess. Friends cannot raise their own odds."]],
       "Reconnect during payment. Verify the critic has ordinary clothes and tickets. Finish the visit and check the review names the original table. Reconnect again and check the rating only moved once."],
     ["Pass time and remakes","career-pass-progress","The table cares how long it waited. Each plate also loses quality while it waits for the rest of the order. The pass shows both risks.",[
-      ["Read the recipe card","Aim for 8 minutes for the starter and 15 minutes for the main. An extra order gets its own target. Temperature depends on how long the plate has been waiting since it came off the heat."],
-      ["Coordinate the pans","The first twelve seconds off heat are free. A plate then loses up to 30 quality points over twice its cooking time. Hover to see each plate. Use the oldest time to decide what to carry first."],
+      ["Read the ticket","Aim for 8 minutes from accepting a starter and 15 minutes from accepting a main. Extra orders have their own targets. A cooked plate starts cooling when removed from heat."],
+      ["Coordinate the pans","The first twelve seconds off heat are free. A hot plate then loses up to 30 quality points over a quarter of its cooking time, capped at 150 seconds. Send the oldest first."],
       ["Handle a return","Guest standards, cooking time and execution set the threshold. Only exceptionally demanding guests return good food quickly. Replace only the returned plate once, using unreserved stock. Keep the original order time."]],
-      "Hold two burgers for 17 seconds. Give one diner high standards. Verify that only one patty is replaced, the extra wait counts once and the party gets one check and one review."],
+      "Hold two burgers until one is rejected. Give one diner high standards. Verify that only one patty is replaced, the extra wait counts once and the party gets one check and one review."],
     ["Working owners and managers","career-manager-call","An owner can take a floor job while running the business. A Manager can call for help with a live ticket without moving anybody off their station.",[
       ["Pick a duty","Choose an open job or stay at the desk. Working the floor keeps control of the menu, purchases and seating. Matching tasks earn 10% extra character XP. The owner milestone counts time across jobs."],
       ["Ask for cover","Highlight a waiting ticket and choose Call for help. A teammate can preview and accept for 20 seconds. Cancel or redirect the call when another table needs help. The first valid claim wins."],
@@ -625,22 +666,55 @@ for title,shot,intro,parts,fixture in [
       ["Earn a promotion","Earn 200 job XP here and average 80% quality over the latest ten matching tickets. Use all available tickets if fewer than ten. Cover still helps the team. Only work on your hired duty counts toward promotion."],
       ["Change stations","Once promoted, clock in to any available employee duty here, including Chef and Manager. A new employer keeps its own record. Quitting and rejoining the same shop preserves your progress."]],
       "Apply for a filled job. Verify no hire. Take an open job. Reach 200 job XP at 79% quality. Stay locked until the average reaches 80%. Change duties and verify the promotion sticks."],
-    ["A crew that can cover","career-npc-prep","Starting work in an idle restaurant gives the crew a full booking. The first five minutes belong to prep. Guests wait outside until the doors open.",[
+    ["A crew that can cover","career-npc-prep","The first worker opens an idle restaurant. The first five minutes belong to prep. Guests wait outside until the doors open.",[
       ["Watch the door","Two diners line up first. Three more arrive at minute three. The groups can enter at 5:00 and 5:10 if there is room, food and demand. A new worker joining an active shift shares its clock."],
       ["Choose staffing","NPC employers always cover empty positions. Player owners can switch helpers off before service. Experienced coworkers anticipate deadlines and can manage two burners. Their quality tops out at 92%."],
       ["Compete for guests","Idle rivals near an active restaurant take a share of the district’s demand without running full shifts. An idle NPC venue can switch to live service when a visitor arrives."]],
-      "Advance 13 minutes in an empty world. Check for zero active shifts. Start work and check the full hour. At 4:59 all five guests are outside. At 5:00 the first pair reaches the host."],
+      "Advance 13 minutes in an empty world. Check for zero active shifts. Clock in. At 4:59 all five guests are outside. At 5:00 the first pair reaches the host."],
     ["Starter first, then main","career-recipe-target-duo","A double order for the onion steak duo ties up two burners. Serve both tomatoes together before starting the steaks.",[
       ["At the grill","Reserve the requested steaks when the party arrives. Use tomatoes for the starter. Turn them a quarter turn and flip at golden brown. Serve within 8 minutes of accepting the order."],
-      ["At the table","Delivery starts a fresh 15-minute target for the main. Pull the prepared onion, cheese and basil. Sear both steaks, baste and stir. Each finished plate can cool while the other is cooking."],
+      ["At the table","Take the main order after serving the starter. Acceptance starts its 15-minute target. Pull the prepared onion, cheese and basil. Sear both steaks, baste and stir. Each finished plate can cool while the other is cooking."],
       ["At checkout","Charge the $25 upgrade with each steak. The starter is included. An extra steak ordered later gets a separate target and arrives without another starter."]],
-      "Serve both starters at 8:08. Confirm zero wait loss. Verify that both steaks are still reserved. Serve them 14:42 later and check for one bill and one review."],
+      "Serve both starters at 8:08. Confirm zero wait loss. Accept the main order. Serve them 14:42 later and check for one bill and one review."],
     ["When waiting hurts","career-recipe-target-receipt","The crew has time to serve several tables. A cold plate can still disappoint a guest during the grace period.",[
       ["Allow for the walk","Give the team an extra minute or 10% of the target, whichever is longer. The starter can arrive at 9:00 and the main at 16:30 with no loss for waiting."],
       ["Watch the delay","For a standard burger, lose 1 point at 17 minutes, 3 at 22:30 and 12 at 30 minutes. Beyond twice the target, loss rises sharply to 26 at 31:30 and 40 at 33 minutes."],
       ["Record one complaint","Compare the delivery mistake with the wait loss. Apply the larger once. A remake keeps the clock. Only the increase in wait loss counts when it arrives."]],
       "Delay a burger by holding off on cooking. Deliver it fresh at 30 minutes. Expect 12 wait points lost and zero lamp loss. Repeat with a returned plate and deliver at 31:30 for 14 more points."]]:
     page("Crew and kitchen",title,"Playable",0)
+    y=para(44,111,intro,524,12.4,"Bold",green)+10
+    if shot is None:
+        y=heading(44,y+5,"Opening cart","25 ready portions")
+        for i,fields in enumerate([["Example order","Portions","Each","Line total"],
+                                   ["Burger patties","15","$1.25","$18.75"],
+                                   ["Steaks","7","$3.50","$24.50"],
+                                   ["Medallions","3","$5.50","$16.50"],
+                                   ["Total","25","Free delivery","$59.75"]]):
+            y=row(y,fields,[54,235,333,470],[168,86,126,94],1 if i==0 else 2 if i%2==0 else 0)
+        y=para(44,y+16,"Trade prep time for cash. Replace five $3.50 steaks with a $14 strip loin and save $3.50. Those five servings cannot be sold until someone portions the loin.",524,11.8,"Bold",green)+23
+    else:
+        y=photo(shot,44,y,524,295)+15
+    for name,detail in parts:
+        txt(44,y,name,"Bold",12,green)
+        y=para(44,y+6,detail,524,11.2)+15
+    end(check(y,fixture))
+for title,shot,intro,parts,fixture in [
+    ("Price a menu","menu-profit","Forecast a service before saving a change. The example below compares three price bands for the same 52 guests.",[
+        ("Pick the dishes","Replace the house burger with Double smash burger. Set its supplement to $3.25 above the $30.12 Premium base for a $33.37 plate. Price coffee directly at $2.39. Sides stay included."),
+        ("Test the head count","Change expected guests from 24 to 52. Demand varies with price and reputation. A full dining room can also put the crew over its ordinary labor budget."),
+        ("Reconcile the estimate","From $2,065.96 sales subtract $955.76 estimated ingredients, $369.73 labor and $77.50 overhead. That leaves $662.97 before cleanup, incidents and loan payments.")],
+        "Switch bands, halve expected guests and verify the forecast changes before saving. Keep existing orders at their accepted prices."),
+    ("Work from the floor","career-first-person","Start with the room in view. The ticket list stays hidden until the player asks for it. The shift clock continues while reading.",[
+        ("Walk the room","Press V to switch between the overhead and first-person views. Move with WASD. Approach a guest or station and use E or F to interact. Walking past a station never starts a game."),
+        ("Listen, then reply","Remember the drink and food requests. Use N for private handwritten notes. The pad belongs to this character and never fills in the answers."),
+        ("Wash before serving","A reminder appears after dirty work or 20 minutes. Visit Dish or the restroom sink and wash for five seconds. Serving with dirty hands risks an illness complaint and a worse review.")],
+        "Change view during service. Reopen the notes and verify the same marks remain. Release a heard order and reclaim it. The guest does not repeat the answer."),
+    ("Read your character","duty-profession","Press C to open the character sheet without leaving work. Separate what you brought, what you learned and how this service is going.",[
+        ("Character","Review identity, level, cash and duty. Check physical and mental health, primary stats, equipped gear and bag contents before volunteering for another station."),
+        ("Profession","Pick a role to inspect its skill trees. At 240 Drinks XP the worker has earned two points. Spend one on Drink Forgiveness and keep one. The next point is 60 XP away."),
+        ("Performance","Review receipts, work quality and reward progress. Check promotion requirements at an NPC shop and closing work when it applies. Press C or Escape to return to the room.")],
+        "Switch professions without spending a point or changing jobs. Reopen the sheet and verify 40 of 100 XP toward the next Drinks point.")]:
+    page("Player guide",title,"Playable",0)
     y=para(44,111,intro,524,12.4,"Bold",green)+10
     y=photo(shot,44,y,524,295)+15
     for name,detail in parts:

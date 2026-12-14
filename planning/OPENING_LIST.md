@@ -2,9 +2,9 @@
 
 The additional supplier catalog covers 264 families and 1584 models. See [operations.json](../packages/game-data/operations.json) for exact prices in cents, stat values, motion IDs and capacities. The first price is the cheapest variant. Dimensions are nominal in metres. The earlier furniture, surfaces, staff equipment and station catalogs remain in [the production inventory](SPRITE_LIST.md).
 
-Upkeep is billed at month-end, prorated for time owned. Personal cars have fixed monthly rates based on age. Form plus Function gives the percentage bonus to personal XP for the first hour of a shift. Function determines eligible deliveries and return time. Neighbourhood jobs require 1, offices 4, weddings 7 and chilled orders 10. Personal drivers keep 70% of the route fee and the restaurant keeps 30%. Fleet deliveries pay the full fee to the restaurant. Only signs and dedicated display pieces boost route fees. Display cars have Function 0.
+Upkeep is billed at month-end, prorated for time owned. Personal cars have fixed monthly rates based on age. The car selected at clock-in boosts your character's XP for your first hour of each shift. For restaurant fleets, Function determines eligible deliveries and return time. Neighbourhood jobs require 1, offices 4, weddings 7 and chilled orders 10. Fleet deliveries pay the full fee to the restaurant. Only signs and dedicated display pieces boost route fees. Display cars have Function 0.
 
-The table lists base ratings. On most vehicles Arc favors Form and Line favors Function. The supplier shows all six choices side by side. Tabletop pieces use Form for ambience and Function for service. On tools, the second rating describes a burden. These values are game balance proposals except where the gameplay handoff specifies an active effect.
+The table lists base ratings. On fleet vehicles Arc favors Form and Line favors Function. The supplier shows all six choices side by side. Tabletop pieces use Form for ambience and Function for service. On tools, the second rating describes a burden. These values are game balance proposals except where the gameplay handoff specifies an active effect.
 
 Code | Department | Item | Size | From | First rating | Second rating | Upkeep | Action | Active slot
 ---|---|---|---:|---:|---|---|---|---|---
@@ -260,18 +260,18 @@ O249 | Team and office | Dining speaker | 0.42 | $52 | morale | overhead | — |
 O250 | Team and office | Break room sofa | 1.94 | $159 | morale | overhead | — | sit | Preview
 O251 | Team and office | Water cooler | 1.15 | $95 | morale | overhead | — | pour | Preview
 O252 | Team and office | Lunch box | 0.33 | $9 | morale | overhead | — | open | Preview
-O253 | Personal garage | Vesper wedge supercar | 4.45 | $65000 | Form 8 | Function 2 | $41.50/month | drive | personal
-O254 | Personal garage | Meridian grand tourer | 4.62 | $34500 | Form 7 | Function 3 | $49.00/month | drive | personal
-O255 | Personal garage | Riviera open speedster | 3.91 | $26500 | Form 7 | Function 2 | $57.50/month | drive | personal
-O256 | Personal garage | Redline muscle coupe | 4.84 | $15500 | Form 6 | Function 3 | $89.00/month | drive | personal
-O257 | Personal garage | Zenith track special | 4.69 | $108000 | Form 9 | Function 1 | $29.50/month | drive | personal
-O258 | Personal garage | Switchback rally hatch | 4.08 | $22500 | Form 4 | Function 4 | $67.00/month | drive | personal
-O259 | Personal garage | Nightshift street coupe | 4.37 | $19000 | Form 6 | Function 3 | $77.50/month | drive | personal
-O260 | Personal garage | Comet electric fastback | 4.72 | $11500 | Form 5 | Function 4 | $101.50/month | drive | personal
-O261 | Personal garage | Puddlejumper city car | 3.26 | $3250 | Form 1 | Function 2 | $437.50/month | drive | personal
-O262 | Personal garage | Boardwalk surf wagon | 4.83 | $4950 | Form 2 | Function 4 | $281.50/month | drive | personal
-O263 | Personal garage | Highpass trail SUV | 4.52 | $7500 | Form 3 | Function 5 | $179.00/month | drive | personal
-O264 | Personal garage | Stardust finned cruiser | 5.19 | $9300 | Form 6 | Function 2 | $129.50/month | drive | personal
+O253 | Personal garage | Vesper wedge supercar | 4.45 | $65000 | +10% XP | First hour | $41.50/month | drive | personal
+O254 | Personal garage | Meridian grand tourer | 4.62 | $34500 | +10% XP | First hour | $49.00/month | drive | personal
+O255 | Personal garage | Riviera open speedster | 3.91 | $26500 | +9% XP | First hour | $57.50/month | drive | personal
+O256 | Personal garage | Redline muscle coupe | 4.84 | $15500 | +9% XP | First hour | $89.00/month | drive | personal
+O257 | Personal garage | Zenith track special | 4.69 | $108000 | +10% XP | First hour | $29.50/month | drive | personal
+O258 | Personal garage | Switchback rally hatch | 4.08 | $22500 | +8% XP | First hour | $67.00/month | drive | personal
+O259 | Personal garage | Nightshift street coupe | 4.37 | $19000 | +9% XP | First hour | $77.50/month | drive | personal
+O260 | Personal garage | Comet electric fastback | 4.72 | $11500 | +9% XP | First hour | $101.50/month | drive | personal
+O261 | Personal garage | Puddlejumper city car | 3.26 | $3250 | +3% XP | First hour | $437.50/month | drive | personal
+O262 | Personal garage | Boardwalk surf wagon | 4.83 | $4950 | +6% XP | First hour | $281.50/month | drive | personal
+O263 | Personal garage | Highpass trail SUV | 4.52 | $7500 | +8% XP | First hour | $179.00/month | drive | personal
+O264 | Personal garage | Stardust finned cruiser | 5.19 | $9300 | +8% XP | First hour | $129.50/month | drive | personal
 
 ## Motion targets
 

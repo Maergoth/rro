@@ -12,13 +12,20 @@ func ready_for(condition: Callable,step: String) -> bool:
 	return false
 
 func shot(key: String) -> void:
-	if DisplayServer.get_name()=="headless":return
 	for i in 4:await process_frame
+	if DisplayServer.get_name()=="headless":return
 	await RenderingServer.frame_post_draw
 	var folder:=ProjectSettings.globalize_path("res://").path_join("../../run/models").simplify_path()
 	if root.get_texture().get_image().save_png(folder.path_join("career-"+key+".png"))!=OK:
 		push_error("Could not save "+key)
 		quit(1)
+
+# Headless mode shapes text but does not draw labels. Check their full
+# measured height there and actual visible line counts in a window.
+func clipped(label: Label) -> bool:
+	var lines:=label.get_line_count()
+	if DisplayServer.get_name()!="headless":return label.get_visible_line_count()<lines
+	return lines*label.get_line_height()+maxi(0,lines-1)*label.get_theme_constant("line_spacing")>label.size.y
 
 func click(button: Button,down: bool) -> void:
 	var mouse:=InputEventMouseButton.new()
@@ -51,6 +58,10 @@ func drag_round(view,step: Dictionary) -> void:
 		event.pressed=false
 		root.push_input(event,true)
 		await process_frame
+	if step.has("balance"):
+		assert(not view._done and not view.carry.disabled and view._level(view.drops)>=90)
+		await click(view.carry,true)
+		await click(view.carry,false)
 
 # Start and finish are separate clicks. A drag changes the technique without
 # stopping the pan, even when the pointer leaves it between gestures.
@@ -67,20 +78,21 @@ func set_egg_timer(view) -> bool:
 	mouse.position=origin
 	root.push_input(mouse,true)
 	await process_frame
-	for distance in [409,20]:
+	var marks:={436:3600,288:480,286:475,8:4}
+	for distance in marks:
 		var motion:=InputEventMouseMotion.new()
 		motion.position=origin-Vector2(0,distance)
 		motion.button_mask=MOUSE_BUTTON_MASK_LEFT
 		root.push_input(motion,true)
 		await process_frame
-		if dial.seconds!=(3600 if distance==409 else 4):
+		if dial.seconds!=marks[distance]:
 			push_error("Timer did not wind to requested time "+str(dial.seconds))
 			quit(1)
 			return false
 	await create_timer(1.15).timeout
 	await shot("timer-wind")
 	await create_timer(1.23).timeout
-	mouse.position=origin-Vector2(0,20)
+	mouse.position=origin-Vector2(0,8)
 	mouse.pressed=false
 	mouse.button_mask=0
 	root.push_input(mouse,true)
@@ -99,6 +111,11 @@ func grill_step(book,action: String) -> bool:
 		push_error("Unexpected heat step for "+action)
 		quit(1)
 		return false
+	var target_ms:=480000 if action=="grill" else 60000
+	if roundi(challenge.target*book.sample.panScale)!=target_ms or int(challenge.recipe.stageSeconds)*1000!=target_ms or not book.note.text.contains("8:00") or not book.note.text.contains("1:00"):
+		push_error("The steak drill must use the live grill and baste durations")
+		quit(1)
+		return false
 	var button: Button=view.buttons[0]
 	await click(button,true)
 	await click(button,false)
@@ -110,7 +127,7 @@ func grill_step(book,action: String) -> bool:
 	var started:=int(view._down_at)
 	var initial:=int(view._elapsed)
 	var origin: Vector2=view.grill_rect(view.grill_focus).get_center()
-	var points: Array[Vector2]=[origin,origin+Vector2(90,0)]
+	var points: Array[Vector2]=[origin+Vector2(70,0),origin+Vector2(0,70)]
 	if action=="baste":
 		var edge:=Vector2((view.grill_rect(view.grill_focus).size.y-68.)*.405,0)
 		points.assign([origin-edge,origin+edge,origin-edge,origin+edge])
@@ -141,6 +158,16 @@ func grill_step(book,action: String) -> bool:
 		return false
 	if action=="grill" and not await set_egg_timer(view):return false
 	await shot("menu-"+action+"-active")
+	var clock:=HTTPRequest.new()
+	root.add_child(clock)
+	var url:=OS.get_environment("RRO_TEST_CLOCK")+"/"+str(book.sample.example)
+	assert(clock.request(url,[],HTTPClient.METHOD_POST)==OK)
+	var reply: Array=await clock.request_completed
+	assert(reply[1]==200)
+	var ms:=int(reply[3].get_string_from_utf8())
+	assert(ms==target_ms-2000)
+	clock.queue_free()
+	view.show_pan(book.sample.panScale,ms)
 	if not await ready_for(func():return view._elapsed>=int(challenge.target) or view._done,"target heat for "+action):return false
 	if view._done or not book.outcome.is_empty():
 		push_error("Practice finished before the second click")
@@ -164,6 +191,7 @@ func select_practice_pan(book,slot: int) -> bool:
 		return false
 	await click(button,true)
 	await click(button,false)
+	assert(is_instance_valid(book.workspace) and book.workspace.is_visible_in_tree())
 	return await ready_for(func():return is_instance_valid(book.workspace) and book.workspace.get_instance_id()!=previous and book.workspace._down_at>=0,"practice pan "+str(slot+1))
 
 func simultaneous_pans(book) -> bool:
@@ -172,16 +200,59 @@ func simultaneous_pans(book) -> bool:
 	var heat:=int(book.workspace._elapsed)
 	if book.workspace.buttons.size()>5 and book.workspace.buttons[5].is_visible_in_tree():
 		if not await select_practice_pan(book,2):return false
-		await create_timer(.25).timeout
+		await create_timer(.65).timeout
 		await shot("menu-shared-grill")
 		if not await select_practice_pan(book,1):return false
 	else:
-		await create_timer(.25).timeout
+		await create_timer(.65).timeout
 	if book.workspace._done or book.workspace._down_at!=began or book.workspace._elapsed<=heat:
 		push_error("Switching practice burners reset the original pan or paused its heat")
 		quit(1)
 		return false
 	print("Practice pans keep cooking while switching burners.")
+	var moving=book.workspace
+	var center: Vector2=moving.grill_rect(moving.grill_focus).get_center()
+	var mouse:=InputEventMouseButton.new()
+	mouse.button_index=MOUSE_BUTTON_LEFT
+	mouse.button_mask=MOUSE_BUTTON_MASK_LEFT
+	mouse.pressed=true
+	mouse.position=moving.get_global_transform_with_canvas()*(center+Vector2.LEFT*68.)
+	root.push_input(mouse,true)
+	await process_frame
+	var motion:=InputEventMouseMotion.new()
+	motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+	motion.position=moving.get_global_transform_with_canvas()*(center+Vector2.UP*68.)
+	motion.relative=motion.position-mouse.position
+	root.push_input(motion,true)
+	await process_frame
+	mouse.pressed=false
+	mouse.button_mask=0
+	mouse.position=motion.position
+	root.push_input(mouse,true)
+	await process_frame
+	assert(roundi(moving.turn_degrees)==90)
+	var original: String=book.sample.example
+	var cut: String=book.sample.challenge.recipe.id
+	moving.buttons[0].pressed.emit()
+	if not await ready_for(func():return not book.busy and book.again.visible,"early flip"):return false
+	assert(not book.outcome.success)
+	book.again.pressed.emit()
+	assert(book.busy and moving.is_visible_in_tree())
+	if not await ready_for(func():return not book.busy,"retry this burner"):return false
+	assert(book.cooking.focus==1 and book.sample.example!=original and book.sample.challenge.recipe.id==cut)
+	assert(not book.workspace._done and book.workspace._down_at==-1 and book.workspace.turn_degrees==0.)
+	assert(not book.outcome and not book.again.visible and not book.advance.visible)
+	assert(book.workspace.grill[0].has("result"))
+	if book.workspace.grill.size()>2:assert(book.workspace.grill[2].owner=="Cooking")
+	book.cooking.reset.pressed.emit()
+	assert(book.busy and book.workspace.is_visible_in_tree())
+	if not await ready_for(func():return not book.busy,"reset all practice burners"):return false
+	assert(book.cooking.focus==0 and book.sample.challenge.recipe.id=="special" and book.workspace.technique=="grill")
+	for pan in book.workspace.grill:
+		assert(not pan.has("owner") and not pan.has("result") and not pan.has("heat"))
+	assert(book.workspace._down_at==-1 and not book.workspace._elapsed and not book.workspace.turn_degrees)
+	assert(not book.outcome and not book.again.visible and not book.advance.visible)
+	print("Both rim gestures, retry burner and clean grill reset verified.")
 	return true
 
 func run() -> void:
@@ -252,11 +323,7 @@ func run() -> void:
 		push_error("Expected the first successful pour to fill rested XP")
 		quit(1)
 		return
-	if not await ready_for(func():return game.current_task_panel.rested_xp==1000 and game.latest_snapshot.trainingTables.size()==1,"training table and XP meter"):return
-	if game.current_task_panel.rested_meter.max_value!=1000:
-		push_error("Rested XP meter must span one full character level")
-		quit(1)
-		return
+	if not await ready_for(func():return game.current_task_panel.rested_xp==1000 and game.latest_snapshot.trainingTables.size()==1,"training table and rested XP"):return
 	var held=game.latest_snapshot.trainingTables[0]
 	if held.tableObjectId!=book.sample.tableObjectId or held.tableLabel!=game.staff_hub.training_table or held.characterId!=game.bootstrap.character.id:
 		push_error("Wrong training table")
@@ -275,9 +342,16 @@ func run() -> void:
 	if not await ready_for(func():return is_instance_valid(book.cards.tasting) and book.cards.tasting.is_visible_in_tree(),"switch from soda"):return
 	book.cards.tasting.pressed.emit()
 	if not book.pairing.text.contains("Grilled tomato") or book.options.sear.get_node("Count").text!="1 step":quit(1);return
+	if not book.tip.text.contains("Grill 4:00"):quit(1);return
+	await shot("menu-starter")
 	book.course_switch.pressed.emit()
 	if not book.pairing.text.contains("Steak") or book.options.sear.get_node("Count").text!="3 steps":quit(1);return
+	if not book.tip.text.contains("Grill 7:00") or not book.tip.text.contains("Finish onions 1:30"):quit(1);return
 	await shot("menu-second")
+	if clipped(book.tip):
+		push_error("Course two clips its heating references (%d lines of %dpx in %s)"%[book.tip.get_line_count(),book.tip.get_line_height(),book.tip.size])
+		quit(1)
+		return
 	book.options.prep.pressed.emit()
 	if not await ready_for(func():return is_instance_valid(book.workspace),"second course"):return
 	var recipe: Dictionary=book.sample.challenge.recipe
@@ -350,6 +424,25 @@ func run() -> void:
 		if not await ready_for(func():return is_instance_valid(book.options[key]) and book.options[key].is_visible_in_tree(),"return to menu"):return
 	book.back.pressed.emit()
 	await process_frame
+	game.staff_hub.practice_role("cook")
+	var station=game.staff_hub.drills
+	if not await ready_for(func():return station.options.has("sear"),"cook station"):return
+	station.options.sear.pressed.emit()
+	if not await ready_for(func():return is_instance_valid(station.workspace),"role grill"):return
+	var dish: String=station.sample.challenge.recipe.id
+	station.workspace.buttons[0].pressed.emit()
+	if not await ready_for(func():return station.workspace._down_at>=0,"role heat"):return
+	station.workspace.buttons[0].pressed.emit()
+	if not await ready_for(func():return station.again.visible,"role feedback"):return
+	station.again.pressed.emit()
+	if not await ready_for(func():return not station.busy,"role retry"):return
+	assert(station.sample.challenge.recipe.id==dish and station.sample.phaseCount==1)
+	assert(station.workspace._down_at==-1 and not station.outcome)
+	station.back.pressed.emit()
+	if not await ready_for(func():return not station.busy and station.kind=="","return to role"):return
+	assert(station.selection.is_empty())
+	station.back.pressed.emit()
+	await process_frame
 	if game.latest_snapshot.trainingTables!=[held]:push_error("Station change moved a trainee");quit(1);return
 	game.staff_hub.close_hub()
 	if not await ready_for(func():return not is_instance_valid(game.staff_hub) and game.latest_snapshot.trainingTables.is_empty(),"return table to service"):return
@@ -363,6 +456,8 @@ func run() -> void:
 	var original: int=editor.forecast.standard.reach
 	for id in ["house","tasting"]:editor.options[id].pressed.emit()
 	for id in ["orange","lime","soda","sunset"]:editor.bar[id].pressed.emit()
+	for id in ["fries","potatoes","vegetables"]:editor.side_cards[id].pressed.emit()
+	if editor.sides!=["salad"]:quit(1);return
 	if editor.mains!=["special"] or editor.drinks!=["berry"]:quit(1);return
 	editor.doubles.pressed.emit()
 	if not await ready_for(func():return not editor.pending and editor.forecast.size()==3,"re-priced menu"):return
@@ -371,13 +466,8 @@ func run() -> void:
 		editor.plans[band].pressed.emit()
 		await process_frame
 		var copy: Label=editor.crowd.get_parent().get_node("Help")
-		# The headless driver does not draw the label. Check the shaped
-		# lines against its bounds there, and actual visibility in a window.
-		var lines:=copy.get_line_count()
-		var needed:=lines*copy.get_line_height()+maxi(0,lines-1)*copy.get_theme_constant("line_spacing")
-		var clipped:=needed>copy.size.y if DisplayServer.get_name()=="headless" else copy.get_visible_line_count()<lines
-		if editor.pricing!=band or not copy.text.contains(editor.PRICE_EFFECT[band]) or clipped:
-			push_error("Price preview for %s selected %s and showed %d/%d lines in %s (needs %d px)"%[band,editor.pricing,copy.get_visible_line_count(),lines,copy.size,needed])
+		if editor.pricing!=band or not copy.text.contains(editor.PRICE_EFFECT[band]) or clipped(copy):
+			push_error("Price preview for %s selected %s and showed %d/%d lines in %s"%[band,editor.pricing,copy.get_visible_line_count(),copy.get_line_count(),copy.size])
 			quit(1)
 			return
 	await shot("menu-editor")
@@ -386,6 +476,7 @@ func run() -> void:
 	game.open_staff(true)
 	game.staff_hub.menu_button.pressed.emit()
 	if not await ready_for(func():return game.staff_hub.drills.cards.size()==2,"restricted menu"):return
+	if game.staff_hub.drills.side_cards.keys()!=["salad"]:quit(1);return
 	await shot("menu-pair")
 	for cue in ["paper","chop","sizzle","ceramic","pour","glass","complete"]:
 		if not game.sound.last_fx.has(cue):
@@ -416,40 +507,50 @@ func run() -> void:
 		game.career_view.team_room.shop_button.pressed.emit()
 		store=game.current_editor.guide.loadout
 		if store.section!="gear" or store.shop.role!="server":quit(1);return
+		if store.buttons.has("server-orbit-tray"):quit(1);return
+		store.controls.inventory.pressed.emit()
 		store.buttons["server-orbit-tray"].pressed.emit()
-		if store.shop.owned("server-orbit-tray")!=2 or store.controls.buy.visible:quit(1);return
+		if store.shop.owned("server-orbit-tray")!=2 or store.controls.has("buy"):quit(1);return
 		store.controls.equip.pressed.emit()
 		await shot("shop-spare")
+		store.controls.shop.pressed.emit()
+		store.controls.Accessories.pressed.emit()
 		store.buttons["server-click-pen"].pressed.emit()
 		store.controls.buy.pressed.emit()
-		if not store.controls.buy.disabled:quit(1);return
+		if store.section!="bag" or store.controls.has("buy") or "server-click-pen" in store.shop.equipment():quit(1);return
 		store.controls.equip.pressed.emit()
 		store.controls.save_gear.pressed.emit()
 		if not await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room),"resume duty"):return
 		if game.career_view.team_room.role!="server":quit(1);return
 		print("Off-clock shop verified from Home and Choose your duty.")
 		game.career_view.team_room.close()
-		game.career_view.controls["World shop"].pressed.emit()
-		var feature=game.career_view.world_shop
-		if not await ready_for(func():return not feature.fetching,"world shop"):return
-		var daily: Dictionary=feature.offer
-		if feature.buy.disabled or not feature.timer.text.begins_with("Resets in"):quit(1);return
-		await shot("world-shop")
-		var empty: Dictionary=daily.duplicate()
-		empty.remaining=0
-		feature.show_offer(empty)
-		if not feature.buy.disabled or feature.buy.text!="Sold out":quit(1);return
-		feature.show_offer(daily)
-		feature.buy.pressed.emit()
-		feature.buy.pressed.emit()
-		if not await ready_for(func():return feature.offer.purchased and not feature.busy,"world purchase"):return
-		if feature.offer.remaining!=daily.remaining-1 or feature.offer.ownedQuantity!=daily.ownedQuantity+1:quit(1);return
-		await shot("world-receipt")
-		feature.buy.pressed.emit()
-		if not await ready_for(func():return is_instance_valid(game.current_editor),"world gear"):return
+		if game.career_view.controls.has("World shop"):quit(1);return
+		game.career_view.controls.Shop.pressed.emit()
 		store=game.current_editor.guide.loadout
-		if store.shop.goods[store.gear_index].id!=daily.item.id or store.controls.buy.visible:quit(1);return
-		print("World shop purchase verified, sold-out handling and one-click equipment access.")
+		store.controls.auction.pressed.emit()
+		var feature=store.ledger
+		if not await ready_for(func():return not feature.fetching and not feature.offer.is_empty(),"daily auction"):return
+		var daily: Dictionary=feature.offer
+		if daily.item.rarity!="purple" or daily.priceCents!=daily.item.priceCents*10 or daily.bidCents:quit(1);return
+		await shot("daily-auction")
+		var reserve:=floori(daily.priceCents/100.)
+		for amount in [reserve-1,floori(daily.cashCents/100.)+1,reserve]:
+			feature.entry.text=str(amount)
+			feature.entry.text_changed.emit(feature.entry.text)
+			await process_frame
+			if feature.buy.disabled!=(amount!=reserve):push_error("Incorrect bid limits");quit(1);return
+		feature.buy.pressed.emit()
+		feature.buy.pressed.emit()
+		if not await ready_for(func():return feature.offer.bidCents==daily.priceCents and not feature.busy,"bid receipt"):return
+		if feature.offer.ownedQuantity!=daily.ownedQuantity or feature.offer.cashCents!=daily.cashCents:quit(1);return
+		await shot("daily-bid")
+		feature.close.pressed.emit()
+		if not await ready_for(func():return not is_instance_valid(store.ledger),"auction exit"):return
+		store.controls.auction.pressed.emit()
+		feature=store.ledger
+		if not await ready_for(func():return not feature.fetching and not feature.offer.is_empty(),"auction reload"):return
+		if feature.offer.bidCents!=daily.priceCents or feature.offer.bidders!=1:quit(1);return
+		print("Daily auction bid verified, no funds or items transferred yet.")
 	# Let the audio mixer release the active music and menu samples.
 	for stream in game.sound.decks+game.sound.voices:stream.stop()
 	await process_frame

@@ -1,6 +1,8 @@
 // All money is in cents. Furniture maintenance, exceptional costs, perks and
 // debt payments stay separate so each ledger entry is posted exactly once.
 export const STAFF_QUALITY=80;
+export const LIVE_HOUR_CENTS=31_000;
+export const STAFF_SHARE=.75;
 
 export function supplyPressureFor(resources:Record<string,number>) {
   return Math.max(0,100-((resources.produce??50)+(resources.labor??50)+(resources.fuel??50))/3);
@@ -11,7 +13,7 @@ export function ingredientCost(menu:number,costIndex:number,supplyPressure:numbe
 }
 
 export function operatingResult(input:{
-  covers:number; hours:number; demand:number; costIndex:number;
+  covers:number; hours:number; liveService?:boolean; demand:number; costIndex:number;
   supplyPressure:number; quality:number; revenueBonus:number;
 }) {
   const {covers,hours,demand,costIndex,supplyPressure,quality,revenueBonus}=input;
@@ -27,6 +29,9 @@ export function operatingResult(input:{
   const overflow=Math.max(0,covers-44*hours);
   const supplies=ingredientCost(menu,costIndex,supplyPressure);
   const waste=5*(STAFF_QUALITY-quality);
-  const operatingCost=Math.round(62_000*hours+covers*(supplies+waste)+overflow*.55*regularCheck);
+  // A staffed hour now turns about 8 parties, or 20–25 covers. An
+  // unattended calendar day still estimates a complete day of trading.
+  const baseCost=input.liveService?LIVE_HOUR_CENTS:62_000;
+  const operatingCost=Math.round(baseCost*hours+covers*(supplies+waste)+overflow*.55*regularCheck);
   return {revenue,operatingCost};
 }

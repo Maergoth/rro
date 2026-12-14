@@ -104,7 +104,7 @@ try {
     calledAt: Date.now() - 82000, respondBy: Date.now() + 38000,
   }, 107);
   const read = id => db.prepare("SELECT * FROM service_tasks WHERE id=?").get(id);
-  let warmed = false, scorched = false;
+  let warmed = false, scorched = false, resumed = false;
   function setHeat(id, difference, rank) {
     const pan = read(id), context = JSON.parse(pan.context_json);
     const challenge = visualChallenge(pan, context);
@@ -123,7 +123,12 @@ try {
       WHERE service_shift_id=? AND json_extract(context_json,'$.panAt') IS NOT NULL`).run(Date.now(),shift.id);
     // The in-person sample needs all three fixed readings. Hold them while
     // the client takes screenshots and traverses the furnished dining room.
-    // The paid ticket above still tests a full unmodified live heat clock.
+    // Skip minutes of unattended cooking, once. The real focus response
+    // must restore all heat even though it predates this client process.
+    if (!shared && !resumed && JSON.parse(read(timedId).context_json).panAttended === false) {
+      setHeat(timedId, 0, 0);
+      resumed = true;
+    }
     if (!warmed && read(prepId).state === "claimed") warmed=true;
     if (warmed && !scorched && read(otherId).action_count === 0) {
       setHeat(panId, -2.5, 0);
@@ -131,7 +136,8 @@ try {
       setHeat(thirdId, -3, 0);
     }
     if (warmed && !scorched && read(otherId).action_count === 1) {
-      setHeat(panId, 4, 0);
+      // Live grill tolerances are narrower than the fixed burn buffer.
+      setHeat(panId, 7, 0);
       scorched = true;
     }
     live.expirePans(shift.id);
@@ -179,7 +185,7 @@ try {
     console.log("Verified two players shared six slots before a second installed range added six more.");
   } else {
     assert.match(output, /Verified concurrent pans/);
-    assert.ok(warmed && scorched);
+    assert.ok(warmed && scorched && resumed);
     const pan = read(panId);
     assert.equal(pan.phase_index, 1);
     assert.equal(pan.action_count, 1);
@@ -198,7 +204,7 @@ try {
     assert.equal(read(thirdId).action_count, 1);
     assert.equal(JSON.parse(read(thirdId).history_json)[0].visual.outcome, "Abandoned");
     const log = db.prepare("SELECT command_type FROM command_log WHERE character_id=? AND command_type LIKE 'kitchen.%' ORDER BY rowid").all(worker);
-    assert.deepEqual(log.map(row => row.command_type), ["kitchen.start", "kitchen.turn",
+    assert.deepEqual(log.map(row => row.command_type), ["kitchen.start", "kitchen.leave", "kitchen.focus", "kitchen.turn",
       "kitchen.start", "kitchen.leave", "kitchen.start", "kitchen.leave", "kitchen.start", "kitchen.leave", "kitchen.turn"]);
     console.log("Verified both turn scores, automatic burn, and independent pan histories.");
   }

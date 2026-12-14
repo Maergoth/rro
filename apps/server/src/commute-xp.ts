@@ -13,7 +13,7 @@ export function startCommute(db: Database, reg: ContentRegistry, shift: string, 
       if(item.bay!=="personal")continue;
       const variant=item.variants.find(v=>v.key===car.sku);
       if(!variant)continue;
-      percent=Number(variant.stats.form??0)+Number(variant.stats.function??0);
+      percent=Number(variant.stats.xpPercent??0);
       break;
     }
   }

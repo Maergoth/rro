@@ -48,7 +48,7 @@ func _amount(key: String,value: String,tip: String,color:=Color.WHITE) -> void:
 	figures[key].get_parent().tooltip_text=tip
 	figures[key].add_theme_color_override("font_color",color)
 
-func refresh(balance: Dictionary,minutes: int,paused: bool,busy: bool) -> void:
+func refresh(balance: Dictionary,minutes: int,paused: bool,busy: bool,lead:=0,locked:=false) -> void:
 	var result:=int(balance.serviceCents)
 	_amount("Paid guests",str(int(balance.covers)),"Only finished tables count. Tables still waiting at closing time leave without paying.")
 	_amount("Sales",_money(balance.salesCents),"Estimated receipts for finished tables at the crew’s current quality.")
@@ -70,10 +70,15 @@ func refresh(balance: Dictionary,minutes: int,paused: bool,busy: bool) -> void:
 		MINT if balance.cashAfterCents>=0 else GOLD)
 	for choice in options:
 		var b: Button=options[choice]
-		b.disabled=busy or choice==minutes
+		var total:=lead+int(choice)
+		b.text="%d min"%total if total else "Off"
+		b.disabled=locked or busy or choice==minutes
 		b.add_theme_stylebox_override("disabled",UI.box(MINT if choice==minutes else Color("28546d"),Color.TRANSPARENT,13))
 		b.add_theme_color_override("font_disabled_color",Color("123652") if choice==minutes else GOLD)
-		if choice:
-			b.tooltip_text="Give the crew %d minutes to finish seated guests. New parties can go to rivals."%choice
+		if locked:
+			b.tooltip_text="Last seating has passed. Current guests can finish their meals."
+		elif total:
+			b.tooltip_text="Give the crew %d minutes to finish seated guests. New parties can go to rivals."%total
+			if paused:b.tooltip_text+=" Choose Open to resume seating."
 		else:
 			b.tooltip_text="Turn off the automatic stop." + (" Choose Open to resume seating." if paused else " You can still pause seating anytime.")

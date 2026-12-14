@@ -16,7 +16,7 @@ export type Protein = typeof cuts[number]["protein"];
 const yieldCount=5;
 const catalog = cuts.map(cut=>{
   const main=mains.find(dish=>dish.id===cut.menuId)!;
-  return {...cut,yieldCount,label:main.label,standardSeconds:Math.round(main.sear*main.grillRate/100)/10};
+  return {...cut,yieldCount,label:main.label,standardSeconds:main.heatSeconds[0]!};
 });
 const shipping = [
   {id:"standard",hours:24,feeCents:0},
@@ -197,15 +197,26 @@ function promises(db:Database,shift:string){
   const counts=new Map<string,number>();
   const reserve=(id:string,n:number)=>counts.set(id,(counts.get(id)??0)+n);
   // The main is promised at seating, before the kitchen has a ticket.
-  for(const order of db.prepare(`SELECT o.menu_id,o.quantity,(
-    SELECT COUNT(*) FROM service_tasks t WHERE t.party_id=p.id
+  // Group dinners can span several menu items. Sum the frozen plates of
+  // each type before subtracting pans already started for that same main.
+  for(const order of db.prepare(`WITH promised AS (
+    SELECT o.party_id,o.menu_id,o.quantity FROM party_orders o JOIN parties p ON p.id=o.party_id
+      WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'
+        AND json_type(o.guest_voice,'$.trays') IS NULL
+    UNION ALL
+    SELECT o.party_id,json_extract(tray.value,'$.menuId'),SUM(json_array_length(tray.value,'$.places'))
+      FROM party_orders o JOIN parties p ON p.id=o.party_id JOIN json_each(o.guest_voice,'$.trays') tray
+      WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'
+      GROUP BY o.party_id,json_extract(tray.value,'$.menuId')
+  ) SELECT o.menu_id,o.quantity,(
+    SELECT COUNT(*) FROM service_tasks t WHERE t.party_id=o.party_id
       AND t.activity_id='cook-heat-control'
+      AND COALESCE(json_extract(t.context_json,'$.menuId'),o.menu_id)=o.menu_id
       AND json_extract(t.context_json,'$.proteinUsed') IS NOT NULL
       AND json_extract(t.context_json,'$.guestChallenge') IS NULL
       AND json_extract(t.context_json,'$.recook') IS NULL
       AND json_extract(t.context_json,'$.reorderStage') IS NULL) AS started
-    FROM parties p JOIN party_orders o ON o.party_id=p.id
-    WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'`).all(shift))
+    FROM promised o`).all(shift,shift))
     reserve(String(order.menu_id),Math.max(0,Number(order.quantity)-Number(order.started)));
   // Reorders have a single call or prep ticket followed by a ticket per plate.
   for(const task of db.prepare(`SELECT context_json,activity_id FROM service_tasks WHERE service_shift_id=?
@@ -264,10 +275,12 @@ export function stockAlert(db:Database,house:string,shift:string,character:strin
   let minutesLeft:number|undefined;
   if(free>5){
     if(!lead)return undefined;
-    const session=db.prepare(`SELECT opened_at,closes_at,seating_limit,last_seating_minutes FROM service_shifts WHERE id=? AND service_mode='open'
+    const session=db.prepare(`SELECT opened_at,closes_at,seating_limit,last_seating_minutes,manual_close,door_locked FROM service_shifts WHERE id=? AND service_mode='open'
       AND seating_limit>0`).get(shift);
-    if(!session || !seatingNow(session).seatingLimit)return undefined;
+    if(!session)return undefined;
     const now=Date.now();
+    const {seatingLimit,seatingLeadMinutes,lastSeatingMinutes}=seatingNow(session,now);
+    if(!seatingLimit)return undefined;
     const lookback=Math.min(600000,now-Number(session.opened_at)-PREP_MS);
     if(lookback<180000)return undefined;
     // Count tickets issued to the grill, including extra plates. Whole cuts,
@@ -276,7 +289,7 @@ export function stockAlert(db:Database,house:string,shift:string,character:strin
       AND activity_id='cook-heat-control' AND party_id IS NOT NULL AND created_at>=?`).get(shift,now-lookback)!.n);
     if(demand<3)return undefined;
     minutesLeft=Math.ceil(free*lookback/demand/60000);
-    if(now+(minutesLeft+3+Number(session.last_seating_minutes))*60000>=Number(session.closes_at))return undefined;
+    if(!session.manual_close && now+(minutesLeft+3+seatingLeadMinutes+lastSeatingMinutes)*60000>=Number(session.closes_at))return undefined;
   }
   // Suggest one disabled main a new table could actually order. Outstanding
   // deliveries and whole cuts have no portions in the drawer yet.
@@ -296,7 +309,7 @@ export function starterBasket(db:Database,reg:ContentRegistry,house:string){
   const menu=restaurantMenu(db,house);
   const plan=forecast(menu,audience(db,house,reg)).plans.find(p=>p.id===menu.pricing)!;
   const enabled=catalog.filter(p=>menu.mains.includes(p.menuId));
-  const packs=24;
+  const packs=5;
   const shares=enabled.map(c=>plan.shares[c.menuId]??0);
   const total=shares.reduce((a,b)=>a+b,0);
   const order=enabled.map((cut,i)=>{

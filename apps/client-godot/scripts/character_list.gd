@@ -76,8 +76,10 @@ func setup(parent,data: Dictionary) -> void:
 		emblem.mouse_filter=MOUSE_FILTER_IGNORE
 		emblem.clip_children=CLIP_CHILDREN_AND_DRAW
 		emblems.append(emblem)
-		UI.text(b,Rect2(115,11,413,45),person.name,24,BLUE,820)
-		UI.text(b,Rect2(115,54,456,40),role_text(person),18,Color("406982"),620)
+		UI.text(b,Rect2(115,11,413,36),person.name,23,BLUE,820)
+		UI.text(b,Rect2(115,44,452,28),role_text(person),17,Color("406982"),620)
+		var upkeep:=preload("res://scripts/starting_car.gd").money(int(person.get("upkeepCents",0)))
+		UI.text(b,Rect2(115,70,452,28),"Upkeep   "+upkeep+" / month",16,SEA,730)
 		UI.mark(b,"right",568,39,29,SEA)
 	notice=UI.text(box,Rect2(44,625,657,65),"New characters use the balance above. You only pay when you save.",17,Color("406982"),570,CENTER)
 	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART

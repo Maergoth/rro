@@ -1,76 +1,121 @@
 import {dateLabel,midnight,worldDate} from "./calendar.js";
 import type {ContentRegistry} from "./content.js";
 import {transaction} from "./database.js";
-import {getInventoryState,grantShiftLoot} from "./inventory-service.js";
+import {grantShiftLoot,MAX_LOOT_QUANTITY} from "./inventory-service.js";
 import {assertOffClock} from "./style-shop.js";
 import {editionPreview} from "./gear-stats.js";
-import {ApiError,type AuthenticatedAccount,type Database,type RoleEquipmentDefinition} from "./types.js";
+import {ApiError,type AuthenticatedAccount,type Database} from "./types.js";
 
-// Seven themes, each with three personal set pieces and one standalone
-// orange. House equipment stays in the supply closet throughout the 28 days.
+const COPIES=10;
+const RESERVE_MULTIPLIER=10;
+
+// One daily purple item across all regions. Cycle through all seven sets
+// before the next slot. Orange rewards stay exclusive to shifts.
 function featuredItem(reg:ContentRegistry,day:number) {
-  const themes=new Map<string,RoleEquipmentDefinition[]>();
-  for(const item of reg.content.roleEquipment.items){
-    if(item.restaurantOnly || !item.edition)continue;
-    const role=item.edition.roleId;
-    if(!themes.has(role))themes.set(role,[]);
-    themes.get(role)!.push(item);
-  }
-  const role=[...themes.keys()].sort()[day%themes.size];
-  if(!role)return;
-  const items=themes.get(role)!.sort((a,b)=>Number(a.rarity==="orange")-Number(b.rarity==="orange") || a.id.localeCompare(b.id));
-  return items[day%items.length];
+  const eligible=reg.content.roleEquipment.items.filter(i=>i.edition && i.rarity==="purple" && i.lootOnly && !i.restaurantOnly);
+  eligible.sort((a,b)=>a.edition!.slotLabel.localeCompare(b.edition!.slotLabel)||a.id.localeCompare(b.id));
+  return eligible[day%eligible.length];
 }
 
-// Pin one quote per civil day across restarts and catalog reorderings.
-// The purchase receipts are the stock counter and the account limit.
-function offer(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,day:number,serverTime:number) {
-  const lookup=db.prepare(`SELECT d.*,
-      (SELECT COUNT(*) FROM world_shop_purchases WHERE day=d.day) AS sold,
-      EXISTS(SELECT 1 FROM world_shop_purchases WHERE day=d.day AND account_id=?) AS purchased,
-      COALESCE((SELECT quantity FROM character_inventory WHERE character_id=? AND item_id=d.item_id),0) AS owned
-    FROM world_shop_days d WHERE d.day=?`);
-  let row=lookup.get(account.id,account.characterId,day);
-  if(!row) {
+// Sealed pay-as-bid auction. No holds or speculative wallet credits. Visit
+// each eligible account once, skip unfunded bids, never re-award after a
+// restart. A career reset disqualifies a bid from its earlier generation.
+export function settleAuctions(db:Database,reg:ContentRegistry,now=Date.now()) {
+  const today=worldDate(now).ordinal;
+  if(!db.prepare("SELECT 1 FROM world_bids WHERE day<? AND result='pending' LIMIT 1").get(today))return;
+  transaction(db,()=>{
+    const auctions=db.prepare(`SELECT * FROM world_shop_days WHERE day IN
+      (SELECT day FROM world_bids WHERE day<? AND result='pending') ORDER BY day`).all(today);
+    const finish=db.prepare("UPDATE world_bids SET result=? WHERE day=? AND account_id=? AND result='pending'");
+    for(const sale of auctions){
+      const day=Number(sale.day);
+      const item=reg.roleEquipmentById.get(String(sale.item_id));
+      let slots=Number(sale.stock_limit)-Number(db.prepare("SELECT COUNT(*) n FROM world_shop_purchases WHERE day=?").get(day)!.n);
+      const bids=db.prepare(`SELECT b.*,c.name,c.cash_cents,a.username,k.generation current_generation,
+          COALESCE(i.quantity,0) quantity FROM world_bids b
+        JOIN accounts a ON a.id=b.account_id JOIN characters c ON c.id=b.character_id AND c.account_id=b.account_id
+        JOIN careers k ON k.character_id=c.id LEFT JOIN character_inventory i ON i.character_id=c.id AND i.item_id=?
+        WHERE b.day=? AND b.result='pending' ORDER BY b.bid DESC,b.placed_at,b.rowid`).all(sale.item_id!,day);
+      for(const b of bids){
+        let result="outbid";
+        if(slots>0){
+          if(!item?.edition || item.rarity!=="purple" || item.restaurantOnly || b.current_generation!==b.generation ||
+             Number(b.quantity)>=MAX_LOOT_QUANTITY || Number(b.bid)<item.priceCents)result="unavailable";
+          else if(Number(b.cash_cents)<Number(b.bid))result="unfunded";
+          else{
+            const account={id:String(b.account_id),characterId:String(b.character_id),username:String(b.username),displayName:String(b.name)};
+            grantShiftLoot(db,reg,account,item.id,item.edition.roleId,Number(b.bid),"world");
+            db.prepare("INSERT INTO world_shop_purchases(day,account_id,character_id,purchased_at) VALUES(?,?,?,?)")
+              .run(day,account.id,account.characterId,now);
+            result="won";
+            slots--;
+          }
+        }
+        finish.run(result,day,b.account_id!);
+      }
+    }
+  });
+}
+
+function offer(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,now:number) {
+  const day=worldDate(now).ordinal;
+  const read=db.prepare("SELECT * FROM world_shop_days WHERE day=?");
+  let row=read.get(day);
+  if(!row){
     const item=featuredItem(reg,day);
     if(!item)return null;
-    db.prepare(`INSERT INTO world_shop_days(day,item_id,price_cents,stock_limit)
-      VALUES(?,?,?,?) ON CONFLICT(day) DO NOTHING`).run(day,item.id,item.priceCents,item.rarity==="orange"?3:10);
-    row=lookup.get(account.id,account.characterId,day)!;
+    db.prepare("INSERT OR IGNORE INTO world_shop_days(day,item_id,price_cents,stock_limit) VALUES(?,?,?,?)")
+      .run(day,item.id,item.priceCents*RESERVE_MULTIPLIER,COPIES);
+    row=read.get(day)!;
   }
   const item=reg.roleEquipmentById.get(String(row.item_id));
-  if(!item?.lootOnly || item.restaurantOnly)return null;
-  const limit=Number(row.stock_limit);
-  return {id:"world-"+dateLabel(day)+"-"+item.id,item:editionPreview(db,reg,account.characterId)(item),roleId:item.edition!.roleId,
-    priceCents:Number(row.price_cents),monthlyCents:item.monthlyCents??0,
-    remaining:limit-Number(row.sold),limit,endsAt:midnight(day+1),serverTime,
-    purchased:Boolean(row.purchased),ownedQuantity:Number(row.owned)};
+  // Preserve historical receipts. A pre-upgrade orange direct sale rolls
+  // off at midnight instead of replacing the item on a prior buyer's bill.
+  if(!item?.edition || item.rarity!=="purple" || !item.lootOnly || item.restaurantOnly)return null;
+  const stats=db.prepare(`SELECT
+    (SELECT COUNT(*) FROM world_bids WHERE day=?) bidders,
+    (SELECT COUNT(*) FROM world_shop_purchases WHERE day=?) sold,
+    EXISTS(SELECT 1 FROM world_shop_purchases WHERE day=? AND account_id=?) purchased,
+    COALESCE((SELECT quantity FROM character_inventory WHERE character_id=? AND item_id=?),0) owned,
+    (SELECT cash_cents FROM characters WHERE id=?) cash`).get(day,day,day,account.id,account.characterId,item.id,account.characterId)!;
+  const own=db.prepare("SELECT bid,character_id FROM world_bids WHERE day=? AND account_id=?").get(day,account.id);
+  const last=db.prepare(`SELECT d.item_id,b.result,b.bid,c.name FROM world_bids b JOIN world_shop_days d ON d.day=b.day
+    JOIN characters c ON c.id=b.character_id WHERE b.account_id=? AND b.day<? AND b.result!='pending'
+    ORDER BY b.day DESC LIMIT 1`).get(account.id,day);
+  return {id:"auction-"+dateLabel(day)+"-"+item.id,item:editionPreview(db,reg,account.characterId)(item),roleId:item.edition.roleId,
+    priceCents:Math.max(Number(row.price_cents),item.priceCents*RESERVE_MULTIPLIER),monthlyCents:item.monthlyCents??0,
+    limit:Math.max(0,Number(row.stock_limit)-Number(stats.sold)),endsAt:midnight(day+1),serverTime:now,
+    bidders:Number(stats.bidders),bidCents:Number(own?.bid??0),otherCharacter:!!own && own.character_id!==account.characterId,
+    purchased:Boolean(stats.purchased),cashCents:Number(stats.cash),ownedQuantity:Number(stats.owned),
+    last:last?{item:reg.roleEquipmentById.get(String(last.item_id))?.name,character:last.name,result:last.result,paidCents:last.result==="won"?last.bid:0}:null};
 }
 
 export function worldShop(db:Database,reg:ContentRegistry,account:AuthenticatedAccount) {
   const now=Date.now();
-  return offer(db,reg,account,worldDate(now).ordinal,now);
+  settleAuctions(db,reg,now);
+  return offer(db,reg,account,now);
 }
 
-export function buyWorldItem(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,body:Record<string,unknown>) {
-  if(typeof body.id!=="string" || !body.id)throw new ApiError(400,"Choose today's world shop offer.");
-  // BEGIN IMMEDIATE serializes the stock check, wallet debit and receipt.
-  // Retrying the last purchase still succeeds once stock reaches zero.
+export function bidWorldItem(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,body:Record<string,unknown>) {
+  const now=Date.now();
+  settleAuctions(db,reg,now);
   return transaction(db,()=>{
     assertOffClock(db,account.characterId);
-    const now=Date.now(),day=worldDate(now).ordinal;
-    const current=offer(db,reg,account,day,now);
-    if(!current || current.id!==body.id)throw new ApiError(409,"That world shop offer has ended. Refresh the shop.");
-    if(current.purchased) {
-      const prior=db.prepare("SELECT character_id FROM world_shop_purchases WHERE day=? AND account_id=?").get(day,account.id);
-      if(prior?.character_id!==account.characterId)throw new ApiError(409,"Another character on your account bought today's item.");
-    } else {
-      if(current.remaining<=0)throw new ApiError(409,"Today's world shop item sold out.");
-      grantShiftLoot(db,reg,account,current.item.id,current.roleId,current.priceCents,"world");
-      db.prepare("INSERT INTO world_shop_purchases(day,account_id,character_id,purchased_at) VALUES(?,?,?,?)")
-        .run(day,account.id,account.characterId,now);
-    }
-    const inventory=getInventoryState(db,account);
-    return {inventory,cashCents:inventory.cashCents,worldShop:offer(db,reg,account,day,now)};
+    const current=offer(db,reg,account,now);
+    if(!current || body.id!==current.id)throw new ApiError(409,"This auction has closed. Refresh the shop.");
+    if(current.purchased || current.otherCharacter)throw new ApiError(409,"Another character on your account already entered.");
+    if(!current.limit || current.ownedQuantity>=MAX_LOOT_QUANTITY)throw new ApiError(409,"No available copy or inventory space.");
+    const bid=body.bidCents;
+    if(typeof bid!=="number" || !Number.isSafeInteger(bid) || bid<current.priceCents || bid%100!==0)
+      throw new ApiError(400,"Enter a whole-dollar bid at or above the minimum.");
+    if(bid===current.bidCents)return current;
+    if(bid<current.bidCents)throw new ApiError(409,"You can only raise your bid.");
+    if(bid>current.cashCents)throw new ApiError(409,"Your wallet cannot cover that bid.");
+    // The rowid breaks ties within a millisecond. Replace only on a raise
+    // so a network retry cannot lose the original place in line.
+    db.prepare(`INSERT OR REPLACE INTO world_bids(day,account_id,character_id,generation,bid,placed_at)
+      SELECT ?,?,?,generation,?,? FROM careers WHERE character_id=?`)
+      .run(worldDate(now).ordinal,account.id,account.characterId,bid,now,account.characterId);
+    return offer(db,reg,account,now);
   });
 }

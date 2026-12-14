@@ -18,10 +18,11 @@ function burnLevel(challenge:Challenge) {
 }
 
 export function panScale(challenge:Challenge) {
-  // Burgers allow a long flip window. Butter and onion need quick work.
-  // Premium tickets also cap the rate by their step deadline.
+  // The server and clients use the same real elapsed time for every live
+  // stage and in training. Old tickets without durations keep their rate.
   const recipe=challenge.recipe;
   if(recipe?.portion)return portionScale(recipe.portion);
+  if(recipe?.stageSeconds)return recipe.stageSeconds*1000/challenge.target;
   const rate=recipe?.action==="baste" || recipe?.action==="onion"?2:
     recipe?.tomato?4:recipe?.id==="tasting"?5:recipe?.id==="special"?6:NORMAL_SCALE;
   return challenge.timeLimitMs

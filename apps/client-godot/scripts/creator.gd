@@ -501,7 +501,7 @@ func summary() -> void:
 			var text := label_for(KEYS[i], int(data[KEYS[i]]))
 			UI.text(row, Rect2(182, 0, 323, 45), text, 17, FADED, 590, HORIZONTAL_ALIGNMENT_RIGHT)
 	if not edit.first_setup:
-		controls.shop = button(body, Rect2(0, 404, 568, 62), "Shop & equipment    ·    " + edit.shop.money(edit.shop.wallet.cashCents), open_store.bind("bag"), Color("ffecbe"), 19)
+		controls.shop = button(body, Rect2(0, 404, 568, 62), "Inventory    ·    Upkeep  " + edit.shop.money(edit.session.character.personalUpkeep.totalCents)+" / month", open_store.bind("bag"), Color("ffecbe"), 19)
 	else:
 		hint.text="Your character saves after you finish choosing gear."
 		UI.text(body,Rect2(1,391,132,59),"Name",19,BLUE,720)
@@ -625,7 +625,7 @@ func _process(delta: float) -> void:
 	zoom_in = lerpf(zoom_in, target, 1.0 - exp(-delta * 10.8)) if framed else target
 	framed = true
 	var screen := get_viewport().get_visible_rect().size
-	var close_shoes: bool=is_instance_valid(loadout) and loadout.section=="gear" and loadout.category(loadout.active_item)=="Footwear"
+	var close_shoes: bool=is_instance_valid(loadout) and loadout.section=="gear" and loadout.category(loadout.active_item)=="Shoes"
 	shoe_focus=lerpf(shoe_focus,1.0 if close_shoes else 0.,1.-exp(-delta*11.))
 	var ppm := lerpf(lerpf(336.,870.,zoom_in),1030.,shoe_focus)*scale.y
 	var center := position.x + (333.0 if is_instance_valid(loadout) else 441.0) * scale.x

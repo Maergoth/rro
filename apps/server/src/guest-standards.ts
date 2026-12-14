@@ -78,11 +78,19 @@ export function seatGuests(db:Database,party:string) {
     JOIN parties p ON p.id=pt.party_id JOIN service_shifts s ON s.id=p.service_shift_id
     WHERE pt.party_id=? AND p.party_kind='npc' AND p.special_guest<>'friend'`).get(party);
   if(!seat)return;
-  const loss=chairLoss(db,String(seat.restaurant_id),String(seat.object_id));
-  // With average standards the three severities give 12%, 24% and 36%.
-  const checks=db.prepare(`UPDATE guest_standards SET chair_noticed=(attention_roll < ROUND(?*(3+.06*standards)))
-    WHERE party_id=? AND chair_noticed IS NULL RETURNING chair_noticed`).all(loss,party);
-  if(!checks.some(r=>r.chair_noticed))return;
+  const tables=db.prepare("SELECT object_id,seats FROM party_group_tables WHERE party_id=? ORDER BY ordinal").all(party);
+  if(!tables.length)tables.push({object_id:seat.object_id!,seats:16});
+  // Check the actual row each diner used. Charge the worst notice only once.
+  const check=db.prepare(`UPDATE guest_standards SET chair_noticed=(attention_roll < ROUND(?*(3+.06*standards)))
+    WHERE party_id=? AND seat>? AND seat<=? AND chair_noticed IS NULL RETURNING chair_noticed`);
+  let offset=0,loss=0;
+  for(const table of tables){
+    const penalty=chairLoss(db,String(seat.restaurant_id),String(table.object_id));
+    const end=offset+Number(table.seats);
+    if(check.all(penalty,party,offset,end).some(r=>r.chair_noticed))loss=Math.max(loss,penalty);
+    offset=end;
+  }
+  if(!loss)return;
   db.prepare(`INSERT INTO review_evidence(id,service_shift_id,party_id,dimension,delta,fact,created_at)
     VALUES(?,?,?,'cleanliness',?,?,?)`)
     .run(newId("evidence"),seat.shift!,party,-loss,chairComplaint,Date.now());

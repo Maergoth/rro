@@ -9,6 +9,8 @@ import {visualChallenge} from "../dist/server/visual-tasks.js";
 import {panScale} from "../dist/server/pans.js";
 import {mealDeadline,mealWait} from "../dist/server/meal-delivery.js";
 import {orderTotals} from "../dist/server/guest-experience.js";
+import {planVisit} from "../dist/server/meal-sequence.js";
+import {judgeStep} from "../dist/server/visual-tasks.js";
 import {setMenu} from "../dist/server/menu.js";
 import {availableMains} from "../dist/server/protein-stock.js";
 import {ServiceAfterPrep} from "./serving.mjs";
@@ -37,6 +39,8 @@ function kitchen(t,hour=16){
   live.join(cook,shiftId,{kind:"employee",roleId:"cook"});
   const snapshot=()=>live.snapshot(shiftId);
   const party=snapshot().parties[0].id;
+  // Hold the menu to one main, without optional rounds, for the lamp tests.
+  db.prepare("UPDATE party_orders SET guest_voice=json_remove(guest_voice,'$.plan') WHERE party_id=?").run(party);
   assert.equal(snapshot().parties[0].order.quantity,2);
   db.prepare("UPDATE parties SET special_guest='regular',traits_json='[]' WHERE id=?").run(party);
   for(const seat of [1,2])db.prepare("INSERT OR REPLACE INTO guest_standards(party_id,seat,standards,attention_roll) VALUES(?,?,?,99)")
@@ -49,6 +53,12 @@ function kitchen(t,hour=16){
   const claim=(who,task)=>send(who,"task.claim",{taskId:task.id,visual:true});
   const context=id=>JSON.parse(db.prepare("SELECT context_json FROM service_tasks WHERE id=?").get(id).context_json);
   function play(activity){
+    const pause=db.prepare("SELECT created_at FROM service_tasks WHERE party_id=? AND state='dining' AND activity_id=?").get(party,activity);
+    if(pause){
+      t.mock.timers.tick(Math.max(0,pause.created_at-Date.now()));
+      for(const actor of [server,cook])live.heartbeat(actor,shiftId);
+      live.tick();
+    }
     const task=tasks().find(row=>row.activityId===activity);
     assert.ok(task,"Missing "+activity+" among "+tasks().map(x=>x.activityId));
     const who=task.ownerRoleId==="cook"?cook:server;
@@ -72,7 +82,9 @@ function kitchen(t,hour=16){
     if(readyAt){
       const pan=db.prepare("SELECT * FROM service_tasks WHERE id=?").get(orders[0].id);
       const testCut=visualChallenge(pan,{...context(pan.id),thicknessPct:0});
-      t.mock.timers.tick(readyAt-Date.now()-Math.ceil(testCut.target*panScale(testCut)));
+      const wait=readyAt-Date.now()-Math.ceil(testCut.target*panScale(testCut));
+      assert.ok(wait>=0,"the order must leave enough time to cook");
+      t.mock.timers.tick(wait);
     }
     // Independent cooks start at the same instant so only the diner differs.
     const pans=orders.map((job,i)=>{
@@ -81,6 +93,7 @@ function kitchen(t,hour=16){
       const payload={taskId:job.id,phase:0};
       const id=randomUUID(),pan=send(who,"kitchen.start",payload,id);
       assert.deepEqual(send(who,"kitchen.start",payload,id),pan);
+      assert.throws(()=>send(who,"kitchen.turn",{...payload,rotation:90}),/Still cooking/);
       return {who,payload,ms:Math.ceil(challenge.target*pan.panScale)};
     });
     if(pans.length===2)assert.equal(pans[0].ms,pans[1].ms);
@@ -90,20 +103,108 @@ function kitchen(t,hour=16){
     return orders.map(o=>context(o.id));
   }
   const free=()=>availableMains(db,id,shiftId,true).get("house");
-  return {db,live,id,shiftId,party,stock,free,reviews,pass,tasks,play,fire,context};
+  return {db,live,id,shiftId,party,stock,free,reviews,pass,tasks,play,fire,context,server,cook,send,claim};
 }
+
+test("drink, appetizer, main, dinner refill, dessert and final drink use separate orders and one bill",t=>{
+  const {db,party,pass,tasks,play,fire,reviews}=kitchen(t);
+  const plan={starter:"garden",refill:"soda",dessert:"cake",after:"soda",pair:false,starters:["tomato","garden"],desserts:["cake","sundae"]};
+  db.prepare("UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.plan',json(?)) WHERE party_id=?").run(JSON.stringify(plan),party);
+  play("host-busser-arrival-dialogue");
+  assert.equal(tasks()[0].dueAt-tasks()[0].createdAt,120000);
+  play("server-contextual-greeting");
+  play("server-beverage-discovery");
+  play(serve);
+  play("server-seat-order");
+  assert.equal(pass()[0].name,"Garden salad");
+  assert.equal(tasks()[0].context.targetSeconds,480);
+  play(inspect);
+  play(serve);
+  assert.equal(tasks()[0].context.part,"main");
+  play("server-seat-order");
+  assert.equal(tasks()[0].context.targetSeconds,900);
+  assert.equal(tasks()[0].context.orderedAt,Date.now());
+  play("cook-knife-prep");
+  fire();
+  play(inspect);
+  play(serve);
+  assert.equal(tasks()[0].context.part,"refill");
+  play("server-seat-order");
+  play("server-beverage-discovery");
+  play(serve);
+  play("server-two-bite-check");
+  play("server-dessert-check-read");
+  assert.equal(tasks()[0].context.part,"dessert");
+  play("server-seat-order");
+  assert.equal(pass()[0].name,"Chocolate cake");
+  play(inspect);
+  play(serve);
+  assert.equal(tasks()[0].context.part,"refill");
+  play("server-seat-order");
+  play("server-beverage-discovery");
+  play(serve);
+  play("server-split-payment");
+  play("host-busser-reset-sequence");
+  assert.equal(reviews(),1);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM service_tasks WHERE party_id=? AND activity_id='server-beverage-discovery' AND state='completed'").get(party).n,3);
+  assert.deepEqual(pass(),[]);
+});
+
+test("a tone sticks on handoff, speech expires, the customer corrects mistakes and only a timely laugh helps",t=>{
+  const {db,live,party,tasks,play,server,cook,send,claim,shiftId}=kitchen(t);
+  play("host-busser-arrival-dialogue");
+  const task=tasks()[0];
+  const current=who=>live.view(live.snapshot(shiftId),who.characterId).tasks.find(s=>s.id===task.id);
+  assert.equal(current(server).steps,undefined);
+  const prompt=claim(server,task).challenge;
+  assert.equal(prompt.conversation.part,"tone");
+  assert.equal(prompt.target,-1);
+  assert.deepEqual(prompt.sequence,[]);
+  const favorite=tasks()[0].challenge.target;
+  const greet=send(server,"task.action",{taskId:task.id,phase:0,inputs:[favorite,-1,-1]});
+  assert.equal(greet.outcome,"They light up.");
+  const speech=current(server).challenge.conversation;
+  assert.ok(speech.line.length>0);
+  assert.equal(current(cook).challenge,undefined);
+  assert.ok(!JSON.stringify(current(server)).includes("guestVoice"));
+  const raw=tasks()[0].challenge;
+  const cue={...raw,conversation:{...speech,laughAtMs:2000,laughWindowMs:900}};
+  const right=cue.sequence;
+  const baseline=judgeStep(cue,right,3500,0);
+  assert.equal(judgeStep(cue,[right[0],-1,2400],3500,0).modifier,baseline.modifier+5);
+  assert.equal(judgeStep(cue,[right[0],-1,3100],3500,0).modifier,baseline.modifier);
+  t.mock.timers.tick(speech.readMs+2010);
+  assert.equal(current(server).challenge.conversation.line,"");
+  send(server,"task.release",{taskId:task.id});
+  const second=claim(cook,task);
+  assert.equal(second.phaseIndex,1);
+  assert.equal(second.challenge.conversation.seen,true);
+  assert.equal(second.challenge.conversation.line,"");
+  assert.equal(second.challenge.conversation.tone,speech.tone);
+  assert.equal(JSON.parse(db.prepare("SELECT guest_voice FROM party_orders WHERE party_id=?").get(party).guest_voice).tone,favorite);
+  assert.equal(send(cook,"task.action",{taskId:task.id,phase:1,inputs:right}).completed,true);
+});
+
+test("optional dishes honor the menu and spending room, with more dinner refills than dessert refills",()=>{
+  const menu={starters:["garden"],desserts:["cake"],drinks:["soda"]};
+  const samples=Array.from({length:1000},(_,i)=>planVisit(""+i,menu,"house","soda",1800));
+  assert.ok(samples.every(p=>!p.starter || p.starter==="garden"));
+  assert.ok(samples.filter(p=>p.refill).length>600);
+  assert.ok(samples.filter(p=>p.after).length>20 && samples.every(p=>!p.after || p.dessert));
+  assert.ok(samples.some(p=>!p.starter && !p.dessert && !p.refill));
+  for(let i=0;i<40;i++){
+    const lean=planVisit(""+i,menu,"house","soda",0);
+    assert.ok(!lean.starter && !lean.dessert);
+  }
+});
 
 function openTable(play){
   for(const activity of ["host-busser-arrival-dialogue","server-contextual-greeting","server-beverage-discovery",
     "server-seat-order","cook-knife-prep"])play(activity);
 }
 
-function settle(t,play,live){
-  t.mock.timers.tick(8000);
-  live.tick();
+function settle(play){
   play("server-two-bite-check");
-  t.mock.timers.tick(12000);
-  live.tick();
   play("server-dessert-check-read");
   play("server-split-payment");
   play("host-busser-reset-sequence");
@@ -125,7 +226,7 @@ test("ordinary and demanding guests keep good burgers after 17s, with a lamp ded
   assert.equal(stock(),before-2);
   assert.deepEqual(pass(),[]);
   assert.ok(!tasks().some(t=>t.context.recook));
-  settle(t,play,live);
+  settle(play);
   assert.equal(reviews(),1);
 });
 
@@ -187,7 +288,7 @@ for(const coolAgain of [false,true])test("a maximum-standards seat sends back on
   assert.equal(last.mealLateSeconds,Math.max(0,Math.floor((Date.now()-repeat.orderedAt-repeat.targetSeconds*1000)/1000)));
   assert.deepEqual(pass(),[]);
   assert.equal(reviews(),0);
-  settle(t,play,live);
+  settle(play);
   assert.equal(reviews(),1);
   assert.equal(stock(),start-3);
   assert.deepEqual(tasks(),[]);
@@ -218,7 +319,7 @@ for(const npc of [false,true])test("even a time-sensitive rush table allows the 
   const accepted=context(prep.id).orderedAt;
   assert.equal(context(prep.id).rush,true);
   assert.equal(prep.dueAt,accepted+990000);
-  t.mock.timers.tick(965000);
+  t.mock.timers.tick(350000);
   if(npc){
     const row=db.prepare("SELECT * FROM service_tasks WHERE id=?").get(prep.id);
     live.finishNpcWork(row,id,getFurnitureEffects(db,registry,id),5);
@@ -271,14 +372,14 @@ test("a late replacement pays only the increase in the table's wait, even across
   assert.equal(c.orderedAt,accepted);
   assert.equal(retry.context.priorWaitPenalty,undefined);
   if(retry.activityId==="cook-knife-prep")play(retry.activityId);
-  fire(accepted+1_890_000);
+  fire(accepted+2_420_000);
   play(inspect);
   const last=play(serve);
-  assert.equal(last.mealWaitPenalty,14);
+  assert.equal(last.mealWaitPenalty,28);
   assert.equal(last.lampLoss,0);
   const facts=db.prepare(`SELECT e.delta FROM review_evidence e JOIN service_tasks t ON t.id=e.source_task_id
     WHERE e.party_id=? AND t.activity_id=? ORDER BY e.rowid`).all(party,serve);
-  assert.deepEqual(facts.map(row=>row.delta),[-12,-14]);
+  assert.deepEqual(facts.map(row=>row.delta),[-12,-28]);
 });
 
 test("a return never diverts a patty promised to the next table",t=>{
@@ -295,7 +396,7 @@ test("a return never diverts a patty promised to the next table",t=>{
   assert.equal(result.returnedPlates,0);
   assert.equal(result.unavailablePlates,1);
   assert.equal(stock(),promised);
-  settle(t,play,live);
+  settle(play);
   assert.equal(reviews(),1);
 });
 
@@ -333,7 +434,7 @@ test("an extra burger has its own clock, keeps it through a return and closes on
   assert.equal(play(serve).returnedPlates,0);
   assert.equal(stock(),start-4);
   assert.deepEqual(pass(),[]);
-  settle(t,play,live);
+  settle(play);
   assert.equal(reviews(),1);
   assert.equal(orderTotals(db,shiftId).sales,1600);
 });

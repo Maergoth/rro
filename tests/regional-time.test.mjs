@@ -6,6 +6,8 @@ import {createDatabase} from "../dist/server/database.js";
 import {signup} from "../dist/server/auth.js";
 import {foundRestaurant,getFurnitureEffects} from "../dist/server/layout-service.js";
 import {ServiceAfterPrep} from "./serving.mjs";
+import {mealTraffic,menuProfile} from "../dist/server/meal-periods.js";
+import {setMenu} from "../dist/server/menu.js";
 import {regionalMarket} from "../dist/server/market.js";
 import {nextReputation,serviceWindow} from "../dist/server/guest-experience.js";
 import {checkPremium,regionalTime,SERVICE_ZONES} from "../dist/server/regional-time.js";
@@ -30,13 +32,40 @@ test("the 13 service hubs observe local 17:00 inclusive to 20:00 exclusive, incl
   assert.equal(clock("2026-07-15T21:00:00").rush,true);
   assert.equal(clock("2026-07-15T16:00:00","gb-london").localTime,"17:00");
   assert.equal(clock("2026-07-15T16:00:00","fr-idf").localTime,"18:00");
-  assert.equal(clock("2026-03-08T03:30:00").nextChangeAt,time("2026-03-08T21:00:00"));
-  assert.equal(clock("2026-11-01T03:30:00").nextChangeAt,time("2026-11-01T22:00:00"));
+  assert.equal(clock("2026-03-08T03:30:00").nextChangeAt,time("2026-03-08T11:00:00"));
+  assert.equal(clock("2026-11-01T03:30:00").nextChangeAt,time("2026-11-01T12:00:00"));
 });
 
-function fixture(t){
+test("each local meal window raises demand and off hours lead to the next local meal",()=>{
+  for(const [utc,period,next] of [[11,"off","07:00"],[12,"breakfast","10:00"],[14,"breakfast","10:00"],[15,"off","11:00"],[16,"lunch","14:00"],[19,"off","17:00"],[22,"dinner","20:00"]]){
+    const service=clock("2026-12-12T"+utc+":00:00");
+    assert.equal(service.period,period);
+    assert.equal(service.rush,period!=="off");
+    assert.equal(service.arrivalSeconds,period==="off"?12:6);
+    assert.equal(service.changeTime,next);
+  }
+  assert.equal(clock("2026-12-12T22:00:00","jp-kanto").label,"Breakfast rush");
+});
+
+test("concept, prices, dishes, drinks and neighborhood influence the busiest service",()=>{
+  const area={demand:92,costIndex:77,x:.5,y:.45};
+  const menu={concept:"Modern Diner",pricing:"value",mains_json:'["house"]',drinks_json:'["soda"]'};
+  const predict=(row,street=area)=>mealTraffic(menuProfile(row,86),street);
+  const diner=predict(menu);
+  assert.equal(diner.breakfast.label,"Busiest");
+  assert.equal(predict({...menu,concept:"Lunch Bar"}).lunch.label,"Busiest");
+  const steak={...menu,mains_json:'["tasting"]',drinks_json:'["sunset"]',pricing:"premium"};
+  assert.equal(predict(steak).dinner.label,"Busiest");
+  const midpoint={...menu,mains_json:'["special"]'};
+  assert.ok(predict({...midpoint,pricing:"premium"}).dinner.draw>predict(midpoint).dinner.draw);
+  assert.ok(predict(menu,{...area,demand:60}).lunch.draw<diner.lunch.draw);
+  assert.ok(predict({...menu,drinks_json:'["sunset"]'}).dinner.draw>diner.dinner.draw);
+  for(const period of Object.values(diner))assert.ok(period.draw>1 && period.intervalSeconds<90);
+});
+
+function fixture(t,timed=false){
   t.mock.timers.enable({apis:["Date"],now:time("2026-12-12T21:59:50")});
-  const db=createDatabase(":memory:",reg),live=new ServiceAfterPrep(db,reg,10,5);
+  const db=createDatabase(":memory:",reg),live=new ServiceAfterPrep(db,reg,10,5,false,timed);
   t.after(()=>{live.stop();db.close()});
   const account=signup(db,reg,{username:"regional",displayName:"Focus",email:"focus@example.invalid",password:"Region2026!"}).account;
   const id=foundRestaurant(db,reg,account,{name:"Near Five",regionId:region,finance:true}).id;
@@ -46,8 +75,37 @@ function fixture(t){
   const row=()=>live.snapshot(shift);
   const send=(type,payload)=>live.handleCommand(account,{id:randomUUID(),shiftId:shift,type,payload});
   const wallet=()=>db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(account.characterId).cash_cents;
-  return {db,live,id,shift,market,row,send,wallet};
+  return {db,live,id,shift,market,row,send,wallet,account};
 }
+
+test("the clock-in forecast and regional walk-ins both follow what the venue serves",t=>{
+  const {db,live,id,market,account,shift}=fixture(t,true);
+  db.prepare("UPDATE restaurants SET concept='Modern Diner' WHERE id=?").run(id);
+  // ServiceAfterPrep fast-forwards the door only. Align its two admitted
+  // groups with the frozen clock so the queue hold is already over.
+  db.prepare("UPDATE opening_line SET admit_at=? WHERE shift_id=? AND admitted_at IS NOT NULL").run(Date.now()-10_000,shift);
+  const site=()=>live.listWorld().countries.flatMap(c=>c.regions).find(r=>r.id===region).sites.find(s=>s.id===id);
+  const quick={mains:["house"],drinks:["soda"],bulk:false,pricing:"value"};
+  setMenu(db,id,account.characterId,quick);
+  assert.equal(site().location.pace.breakfast,"Busiest");
+  const quiet=market();
+  assert.equal(quiet.places[0].nextWalkInAt-Date.now(),90000);
+  t.mock.timers.tick(10_000);
+  const rush=market();
+  assert.ok(quiet.budget<rush.budget && quiet.places[0].weight<rush.places[0].weight);
+  setMenu(db,id,account.characterId,{mains:["tasting"],drinks:["sunset"],bulk:false,pricing:"premium"});
+  assert.equal(site().location.pace.dinner,"Busiest");
+  const peak=market();
+  assert.ok(peak.places[0].weight>rush.places[0].weight);
+  assert.ok(peak.places[0].nextWalkInAt<rush.places[0].nextWalkInAt);
+  assert.equal(live.allocateCustomers(region,1,true),null);
+  // Isolate the interval from a guest declining the premium check.
+  setMenu(db,id,account.characterId,quick);
+  t.mock.timers.tick(rush.places[0].nextWalkInAt-Date.now());
+  assert.equal(live.allocateCustomers(region,1,true)?.restaurant,id);
+  assert.equal(live.allocateCustomers(region,1,true),null);
+  assert.equal(live.snapshot(shift).shift.service.label,"Dinner rush");
+});
 
 test("the wave changes once per region, while each party keeps the clock from arrival through payment",t=>{
   const {db,live,shift,market,row,send,wallet}=fixture(t);
@@ -132,17 +190,17 @@ test("the shift ledger pays dinner premium only on the served fraction of the re
 test("a starter hour can fund service in both periods, but a slow shift may need reserves for debt",()=>{
   // Fixed Mid-Atlantic sample so Monday listings and seasonal events cannot
   // change the comparison. No upgrades, extra sales, incidents or overtime.
-  const sample={hours:1,demand:86,costIndex:79,supplyPressure:29+2/3,revenueBonus:0};
+  const sample={liveService:true,hours:1,demand:86,costIndex:79,supplyPressure:29+2/3,revenueBonus:0};
   const cleaning=4593,principal=25000;
   const net=(rush,quality,covers)=>{
     const base=operatingResult({...sample,quality,covers});
     return base.revenue+checkPremium(base.revenue,covers,rush?covers:0)-base.operatingCost-cleaning;
   };
-  for(const [rush,service,financed] of [[false,38,151],[true,35,67]]){
+  for(const [rush,service,financed] of [[false,20,34],[true,19,32]]){
     assert.ok(net(rush,80,service-1)<0 && net(rush,80,service)>=0);
     assert.ok(net(rush,80,financed-1)<principal && net(rush,80,financed)>=principal);
-    assert.ok(net(rush,80,50)>0 && net(rush,80,50)<principal);
-    assert.ok(net(rush,90,60)>=principal);
+    assert.ok(net(rush,80,25)>0 && net(rush,80,25)<principal);
+    assert.ok(net(rush,90,31)>=principal);
   }
   // Additional labor starts at cover 45. A larger crowd cannot compensate
   // for poor execution indefinitely, even with the dinner check premium.

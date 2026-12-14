@@ -191,6 +191,7 @@ func highlight(btn: Button,active: bool,tab := false) -> void:
 
 func switch(tab: String) -> void:
 	section = tab
+	if is_instance_valid(scene):scene.focus_actor(section=="Appearance")
 	for key in tabs:highlight(tabs[key],section==key,true)
 	reset.text = "Reset " + section.to_lower()
 	refresh()

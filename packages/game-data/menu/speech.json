@@ -1,0 +1,1555 @@
+{
+  "version": 1,
+  "voices": [
+    {
+      "id": "m1",
+      "gender": "male",
+      "direction": "Conversational",
+      "lead": "lead.have",
+      "bridge": "bridge.uh-and",
+      "close": "close.please"
+    },
+    {
+      "id": "m2",
+      "gender": "male",
+      "direction": "Brisk",
+      "lead": "lead.just",
+      "bridge": "bridge.and",
+      "close": "close.thanks"
+    },
+    {
+      "id": "m3",
+      "gender": "male",
+      "direction": "Deliberate",
+      "lead": "lead.could",
+      "bridge": "bridge.let-me-see",
+      "close": "close.please"
+    },
+    {
+      "id": "f1",
+      "gender": "female",
+      "direction": "Friendly",
+      "lead": "lead.like",
+      "bridge": "bridge.and",
+      "close": "close.thanks"
+    },
+    {
+      "id": "f2",
+      "gender": "female",
+      "direction": "Thoughtful",
+      "lead": "lead.can",
+      "bridge": "bridge.um-and",
+      "close": "close.please"
+    },
+    {
+      "id": "f3",
+      "gender": "female",
+      "direction": "Decisive",
+      "lead": "lead.mine",
+      "bridge": "bridge.also",
+      "close": "close.thats-all"
+    }
+  ],
+  "fragments": [
+    {
+      "id": "lead.have",
+      "kind": "lead",
+      "text": "I’ll have the",
+      "pauseMs": 60
+    },
+    {
+      "id": "lead.just",
+      "kind": "lead",
+      "text": "Just",
+      "pauseMs": 60
+    },
+    {
+      "id": "lead.could",
+      "kind": "lead",
+      "text": "Could I get the",
+      "pauseMs": 60
+    },
+    {
+      "id": "lead.like",
+      "kind": "lead",
+      "text": "I’d like the",
+      "pauseMs": 60
+    },
+    {
+      "id": "lead.can",
+      "kind": "lead",
+      "text": "Can I have the",
+      "pauseMs": 60
+    },
+    {
+      "id": "lead.mine",
+      "kind": "lead",
+      "text": "Make mine the",
+      "pauseMs": 60
+    },
+    {
+      "id": "lead.another",
+      "kind": "lead",
+      "text": "Another",
+      "pauseMs": 60
+    },
+    {
+      "id": "lead.start",
+      "kind": "lead",
+      "text": "To start, I’ll have the",
+      "pauseMs": 60
+    },
+    {
+      "id": "lead.dessert",
+      "kind": "lead",
+      "text": "For dessert, I’d like the",
+      "pauseMs": 60
+    },
+    {
+      "id": "lead.drink",
+      "kind": "lead",
+      "text": "To drink, I’ll have the",
+      "pauseMs": 60
+    },
+    {
+      "id": "lead.side",
+      "kind": "lead",
+      "text": "On the side, I’d like the",
+      "pauseMs": 60
+    },
+    {
+      "id": "bridge.uh-and",
+      "kind": "bridge",
+      "text": "Uh, and…",
+      "pauseMs": 240
+    },
+    {
+      "id": "bridge.um",
+      "kind": "bridge",
+      "text": "Um…",
+      "pauseMs": 240
+    },
+    {
+      "id": "bridge.uh",
+      "kind": "bridge",
+      "text": "Uh…",
+      "pauseMs": 240
+    },
+    {
+      "id": "bridge.and",
+      "kind": "bridge",
+      "text": "And…",
+      "pauseMs": 240
+    },
+    {
+      "id": "bridge.um-and",
+      "kind": "bridge",
+      "text": "Um, and…",
+      "pauseMs": 240
+    },
+    {
+      "id": "bridge.also",
+      "kind": "bridge",
+      "text": "Also…",
+      "pauseMs": 240
+    },
+    {
+      "id": "bridge.let-me-see",
+      "kind": "bridge",
+      "text": "Let me see…",
+      "pauseMs": 240
+    },
+    {
+      "id": "bridge.with",
+      "kind": "bridge",
+      "text": "With",
+      "pauseMs": 90
+    },
+    {
+      "id": "bridge.side",
+      "kind": "bridge",
+      "text": "On the side",
+      "pauseMs": 90
+    },
+    {
+      "id": "bridge.plus",
+      "kind": "bridge",
+      "text": "Plus",
+      "pauseMs": 90
+    },
+    {
+      "id": "bridge.correction",
+      "kind": "bridge",
+      "text": "Wait, make that",
+      "pauseMs": 90
+    },
+    {
+      "id": "bridge.for-me",
+      "kind": "bridge",
+      "text": "For me",
+      "pauseMs": 90
+    },
+    {
+      "id": "bridge.no-extras",
+      "kind": "bridge",
+      "text": "No extras",
+      "pauseMs": 90
+    },
+    {
+      "id": "bridge.thought",
+      "kind": "bridge",
+      "text": "Actually…",
+      "pauseMs": 240
+    },
+    {
+      "id": "quantity.one",
+      "kind": "quantity",
+      "text": "One plate",
+      "pauseMs": 125
+    },
+    {
+      "id": "quantity.two",
+      "kind": "quantity",
+      "text": "Two plates",
+      "pauseMs": 125
+    },
+    {
+      "id": "close.please",
+      "kind": "close",
+      "text": "Please.",
+      "pauseMs": 320
+    },
+    {
+      "id": "close.thanks",
+      "kind": "close",
+      "text": "Thanks.",
+      "pauseMs": 320
+    },
+    {
+      "id": "close.thats-all",
+      "kind": "close",
+      "text": "That’s all.",
+      "pauseMs": 320
+    },
+    {
+      "id": "joke.sharing",
+      "kind": "joke",
+      "text": "I’m sharing. With myself.",
+      "pauseMs": 125
+    },
+    {
+      "id": "joke.share",
+      "kind": "joke",
+      "text": "No, I won’t share.",
+      "pauseMs": 125
+    },
+    {
+      "id": "joke.doctor",
+      "kind": "joke",
+      "text": "Doctor’s orders. Probably.",
+      "pauseMs": 125
+    },
+    {
+      "id": "tone.warm",
+      "kind": "tone",
+      "text": "Welcome in! How’s your day?",
+      "pauseMs": 125
+    },
+    {
+      "id": "tone.playful",
+      "kind": "tone",
+      "text": "Hungry enough to take on our chef?",
+      "pauseMs": 125
+    },
+    {
+      "id": "tone.direct",
+      "kind": "tone",
+      "text": "What can I get you?",
+      "pauseMs": 125
+    },
+    {
+      "id": "tone.formal",
+      "kind": "tone",
+      "text": "Welcome. May I offer you a drink?",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.tasting-duo",
+      "kind": "item",
+      "text": "Onion steak duo",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.house",
+      "kind": "item",
+      "text": "House burger",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.special",
+      "kind": "item",
+      "text": "Butter-basted steak",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.tasting",
+      "kind": "item",
+      "text": "Onion steak",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.smash",
+      "kind": "item",
+      "text": "Double smash burger",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.smokehouse",
+      "kind": "item",
+      "text": "Smokehouse burger",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.mushroom-swiss",
+      "kind": "item",
+      "text": "Mushroom Swiss burger",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.green-chile",
+      "kind": "item",
+      "text": "Green chile burger",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.patty-melt",
+      "kind": "item",
+      "text": "Rye patty melt",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.pepper-steak",
+      "kind": "item",
+      "text": "Peppercorn steak",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.strip",
+      "kind": "item",
+      "text": "New York strip",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.ribeye",
+      "kind": "item",
+      "text": "Garlic ribeye",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.filet",
+      "kind": "item",
+      "text": "Filet with pearl onions",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.flat-iron",
+      "kind": "item",
+      "text": "Flat iron steak",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.skirt",
+      "kind": "item",
+      "text": "Chimichurri skirt steak",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.short-rib",
+      "kind": "item",
+      "text": "Glazed short rib",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.beef-skewers",
+      "kind": "item",
+      "text": "Beef and onion skewers",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.steak-sandwich",
+      "kind": "item",
+      "text": "Steak sandwich",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.chicken-club",
+      "kind": "item",
+      "text": "Chicken club",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.chicken-skillet",
+      "kind": "item",
+      "text": "Lemon chicken skillet",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.chicken-quarters",
+      "kind": "item",
+      "text": "Barbecue chicken quarters",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.chicken-fajitas",
+      "kind": "item",
+      "text": "Chicken fajitas",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.jerk-chicken",
+      "kind": "item",
+      "text": "Jerk chicken",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.chicken-kebab",
+      "kind": "item",
+      "text": "Chicken kebab",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.chicken-burger",
+      "kind": "item",
+      "text": "Grilled chicken burger",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.chicken-and-onions",
+      "kind": "item",
+      "text": "Honey chicken and onions",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.pork-chop",
+      "kind": "item",
+      "text": "Bone-in pork chop",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.pork-apple",
+      "kind": "item",
+      "text": "Apple-glazed pork chop",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.pork-medallions",
+      "kind": "item",
+      "text": "Pork medallions and shallots",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.ham-steak",
+      "kind": "item",
+      "text": "Maple ham steak",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.pork-skewers",
+      "kind": "item",
+      "text": "Pineapple pork skewers",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.lamb-chops",
+      "kind": "item",
+      "text": "Rosemary lamb chops",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.lamb-burger",
+      "kind": "item",
+      "text": "Minted lamb burger",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.lamb-kebab",
+      "kind": "item",
+      "text": "Lamb kebab with onions",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.salmon",
+      "kind": "item",
+      "text": "Cedar salmon",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.salmon-honey",
+      "kind": "item",
+      "text": "Honey mustard salmon",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.tuna",
+      "kind": "item",
+      "text": "Sesame tuna steak",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.swordfish",
+      "kind": "item",
+      "text": "Lemon swordfish",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.trout",
+      "kind": "item",
+      "text": "Trout with browned butter",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.fish-sandwich",
+      "kind": "item",
+      "text": "Blackened fish sandwich",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.shrimp",
+      "kind": "item",
+      "text": "Garlic shrimp skewers",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.scallops",
+      "kind": "item",
+      "text": "Seared scallops with leeks",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.lobster-tail",
+      "kind": "item",
+      "text": "Butter-poached lobster tail",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.portobello",
+      "kind": "item",
+      "text": "Portobello burger",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.cauliflower",
+      "kind": "item",
+      "text": "Cauliflower steak",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.tofu",
+      "kind": "item",
+      "text": "Ginger glazed tofu",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.bean-burger",
+      "kind": "item",
+      "text": "Black bean burger",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.veg-fajitas",
+      "kind": "item",
+      "text": "Garden fajitas",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.eggplant",
+      "kind": "item",
+      "text": "Miso eggplant",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.halloumi",
+      "kind": "item",
+      "text": "Halloumi and onion skewers",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.fries",
+      "kind": "item",
+      "text": "Fries",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.salad",
+      "kind": "item",
+      "text": "Side salad",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.potatoes",
+      "kind": "item",
+      "text": "Roasted potatoes",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.vegetables",
+      "kind": "item",
+      "text": "Seasonal vegetables",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.baked-potato",
+      "kind": "item",
+      "text": "Baked potato",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.sweet-potato",
+      "kind": "item",
+      "text": "Baked sweet potato",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.wedges",
+      "kind": "item",
+      "text": "Potato wedges",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.shoestring",
+      "kind": "item",
+      "text": "Shoestring fries",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.sweet-fries",
+      "kind": "item",
+      "text": "Sweet potato fries",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.mash",
+      "kind": "item",
+      "text": "Mashed potatoes",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.gratin",
+      "kind": "item",
+      "text": "Potato gratin",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.onion-rings",
+      "kind": "item",
+      "text": "Onion rings",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.fried-pickles",
+      "kind": "item",
+      "text": "Fried pickles",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.corn",
+      "kind": "item",
+      "text": "Corn on the cob",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.asparagus",
+      "kind": "item",
+      "text": "Charred asparagus",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.green-beans",
+      "kind": "item",
+      "text": "Green beans",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.brussels",
+      "kind": "item",
+      "text": "Roasted Brussels sprouts",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.peas",
+      "kind": "item",
+      "text": "Minted peas",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.cabbage",
+      "kind": "item",
+      "text": "Braised cabbage",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.slaw",
+      "kind": "item",
+      "text": "Creamy coleslaw",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.cucumber",
+      "kind": "item",
+      "text": "Cucumber salad",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.caesar-side",
+      "kind": "item",
+      "text": "Side Caesar",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.fruit",
+      "kind": "item",
+      "text": "Fresh fruit cup",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.rice",
+      "kind": "item",
+      "text": "Steamed rice",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.wild-rice",
+      "kind": "item",
+      "text": "Wild rice",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.coconut-rice",
+      "kind": "item",
+      "text": "Coconut rice",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.pilaf",
+      "kind": "item",
+      "text": "Rice pilaf",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.risotto",
+      "kind": "item",
+      "text": "Parmesan risotto",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.black-beans",
+      "kind": "item",
+      "text": "Black beans",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.mac",
+      "kind": "item",
+      "text": "Mac and cheese",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.biscuits",
+      "kind": "item",
+      "text": "Buttermilk biscuits",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.cornbread",
+      "kind": "item",
+      "text": "Skillet cornbread",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.garlic-toast",
+      "kind": "item",
+      "text": "Garlic toast",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.tomato",
+      "kind": "item",
+      "text": "Grilled tomato",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.garden",
+      "kind": "item",
+      "text": "Garden salad",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.wedge",
+      "kind": "item",
+      "text": "Blue cheese wedge",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.caprese",
+      "kind": "item",
+      "text": "Tomato and mozzarella",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.beet",
+      "kind": "item",
+      "text": "Beet and goat cheese salad",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.shrimp-cocktail",
+      "kind": "item",
+      "text": "Shrimp cocktail",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.smoked-fish",
+      "kind": "item",
+      "text": "Smoked trout toast",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.hummus",
+      "kind": "item",
+      "text": "Hummus and flatbread",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.melon",
+      "kind": "item",
+      "text": "Melon and ham",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.bruschetta",
+      "kind": "item",
+      "text": "Tomato bruschetta",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.leek-soup",
+      "kind": "item",
+      "text": "Chilled leek soup",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.gazpacho",
+      "kind": "item",
+      "text": "Gazpacho",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.zucchini",
+      "kind": "item",
+      "text": "Grilled zucchini",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.peppers",
+      "kind": "item",
+      "text": "Blistered peppers",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.cheese-toast",
+      "kind": "item",
+      "text": "Grilled cheese toast",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.pineapple",
+      "kind": "item",
+      "text": "Charred pineapple",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.stuffed-mushrooms",
+      "kind": "item",
+      "text": "Stuffed mushrooms",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.cake",
+      "kind": "item",
+      "text": "Chocolate cake",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.sundae",
+      "kind": "item",
+      "text": "Berry sundae",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.apple-pie",
+      "kind": "item",
+      "text": "Apple pie",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.pecan-pie",
+      "kind": "item",
+      "text": "Pecan pie",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.lime-pie",
+      "kind": "item",
+      "text": "Key lime pie",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.lemon-tart",
+      "kind": "item",
+      "text": "Lemon tart",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.cheesecake",
+      "kind": "item",
+      "text": "Vanilla cheesecake",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.carrot-cake",
+      "kind": "item",
+      "text": "Carrot cake",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.brownie",
+      "kind": "item",
+      "text": "Fudge brownie",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.bread-pudding",
+      "kind": "item",
+      "text": "Bread pudding",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.rice-pudding",
+      "kind": "item",
+      "text": "Cinnamon rice pudding",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.mousse",
+      "kind": "item",
+      "text": "Dark chocolate mousse",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.banana-split",
+      "kind": "item",
+      "text": "Banana split",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.vanilla-scoop",
+      "kind": "item",
+      "text": "Vanilla ice cream",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.lemon-sorbet",
+      "kind": "item",
+      "text": "Lemon sorbet",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.peaches",
+      "kind": "item",
+      "text": "Peaches and cream",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.waffle",
+      "kind": "item",
+      "text": "Caramel waffle",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.churros",
+      "kind": "item",
+      "text": "Cinnamon churros",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.orange",
+      "kind": "item",
+      "text": "Orange fizz",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.berry",
+      "kind": "item",
+      "text": "Berry cooler",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.lime",
+      "kind": "item",
+      "text": "Lime soda",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.soda",
+      "kind": "item",
+      "text": "Plain soda",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.sunset",
+      "kind": "item",
+      "text": "Sunset cocktail",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.water",
+      "kind": "item",
+      "text": "Still water",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.sparkling",
+      "kind": "item",
+      "text": "Sparkling water",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.cola",
+      "kind": "item",
+      "text": "Cola",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.diet-cola",
+      "kind": "item",
+      "text": "Diet cola",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.root-beer",
+      "kind": "item",
+      "text": "Root beer",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.ginger-ale",
+      "kind": "item",
+      "text": "Ginger ale",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.cherry-cola",
+      "kind": "item",
+      "text": "Cherry cola",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.vanilla-cola",
+      "kind": "item",
+      "text": "Vanilla cola",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.lemonade",
+      "kind": "item",
+      "text": "Lemonade",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.pink-lemonade",
+      "kind": "item",
+      "text": "Raspberry lemonade",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.orange-juice",
+      "kind": "item",
+      "text": "Orange juice",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.apple-juice",
+      "kind": "item",
+      "text": "Apple juice",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.peach-tea",
+      "kind": "item",
+      "text": "Peach tea",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.iced-tea",
+      "kind": "item",
+      "text": "Iced tea",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.half-and-half",
+      "kind": "item",
+      "text": "Tea and lemonade",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.black-tea",
+      "kind": "item",
+      "text": "Black tea",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.mint-tea",
+      "kind": "item",
+      "text": "Mint tea",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.coffee",
+      "kind": "item",
+      "text": "House coffee",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.espresso",
+      "kind": "item",
+      "text": "Espresso",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.latte",
+      "kind": "item",
+      "text": "Vanilla latte",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.mocha",
+      "kind": "item",
+      "text": "Mocha",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.cold-brew",
+      "kind": "item",
+      "text": "Cold brew",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.hot-cocoa",
+      "kind": "item",
+      "text": "Cocoa",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.vanilla-shake",
+      "kind": "item",
+      "text": "Vanilla shake",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.chocolate-shake",
+      "kind": "item",
+      "text": "Chocolate shake",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.berry-shake",
+      "kind": "item",
+      "text": "Strawberry shake",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.banana-shake",
+      "kind": "item",
+      "text": "Banana caramel shake",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.ginger-spark",
+      "kind": "item",
+      "text": "Ginger pear sparkler",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.melon-cooler",
+      "kind": "item",
+      "text": "Watermelon cooler",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.sunrise",
+      "kind": "item",
+      "text": "Pineapple sunrise",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.hibiscus",
+      "kind": "item",
+      "text": "Hibiscus spritz",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.lager",
+      "kind": "item",
+      "text": "Draft lager",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.amber-ale",
+      "kind": "item",
+      "text": "Amber ale",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.red-wine",
+      "kind": "item",
+      "text": "House red",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.white-wine",
+      "kind": "item",
+      "text": "House white",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.rum-cola",
+      "kind": "item",
+      "text": "Rum and cola",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.peach-bellini",
+      "kind": "item",
+      "text": "Peach bellini",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.citrus-sour",
+      "kind": "item",
+      "text": "Citrus sour",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.ginger-mule",
+      "kind": "item",
+      "text": "Ginger mule",
+      "pauseMs": 125
+    },
+    {
+      "id": "item.island",
+      "kind": "item",
+      "text": "Island punch",
+      "pauseMs": 125
+    },
+    {
+      "id": "temperature.rare",
+      "kind": "temperature",
+      "text": "Rare",
+      "pauseMs": 125
+    },
+    {
+      "id": "temperature.medium-rare",
+      "kind": "temperature",
+      "text": "Medium rare",
+      "pauseMs": 125
+    },
+    {
+      "id": "temperature.medium",
+      "kind": "temperature",
+      "text": "Medium",
+      "pauseMs": 125
+    },
+    {
+      "id": "temperature.medium-well",
+      "kind": "temperature",
+      "text": "Medium well",
+      "pauseMs": 125
+    },
+    {
+      "id": "temperature.well-done",
+      "kind": "temperature",
+      "text": "Well done",
+      "pauseMs": 125
+    },
+    {
+      "id": "temperature.iced",
+      "kind": "temperature",
+      "text": "Iced",
+      "pauseMs": 125
+    },
+    {
+      "id": "temperature.chilled",
+      "kind": "temperature",
+      "text": "Chilled",
+      "pauseMs": 125
+    },
+    {
+      "id": "temperature.ambient",
+      "kind": "temperature",
+      "text": "Room temperature",
+      "pauseMs": 125
+    },
+    {
+      "id": "temperature.warm",
+      "kind": "temperature",
+      "text": "Warm",
+      "pauseMs": 125
+    },
+    {
+      "id": "temperature.hot",
+      "kind": "temperature",
+      "text": "Hot",
+      "pauseMs": 125
+    },
+    {
+      "id": "temperature.extra-hot",
+      "kind": "temperature",
+      "text": "Extra hot",
+      "pauseMs": 125
+    },
+    {
+      "id": "temperature.frozen",
+      "kind": "temperature",
+      "text": "Frozen",
+      "pauseMs": 125
+    },
+    {
+      "id": "temperature.soft",
+      "kind": "temperature",
+      "text": "Softened",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.butter",
+      "kind": "topping",
+      "text": "Butter",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.sour-cream",
+      "kind": "topping",
+      "text": "Sour cream",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.cheddar",
+      "kind": "topping",
+      "text": "Cheddar",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.bacon",
+      "kind": "topping",
+      "text": "Bacon",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.chives",
+      "kind": "topping",
+      "text": "Chives",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.broccoli",
+      "kind": "topping",
+      "text": "Broccoli",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.chili",
+      "kind": "topping",
+      "text": "Chili",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.parmesan",
+      "kind": "topping",
+      "text": "Parmesan",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.cinnamon",
+      "kind": "topping",
+      "text": "Cinnamon",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.honey",
+      "kind": "topping",
+      "text": "Honey",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.gravy",
+      "kind": "topping",
+      "text": "Gravy",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.garlic",
+      "kind": "topping",
+      "text": "Garlic",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.lime-zest",
+      "kind": "topping",
+      "text": "Lime zest",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.chili-flakes",
+      "kind": "topping",
+      "text": "Chili flakes",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.croutons",
+      "kind": "topping",
+      "text": "Croutons",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.cucumber-dice",
+      "kind": "topping",
+      "text": "Diced cucumber",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.olive-oil",
+      "kind": "topping",
+      "text": "Olive oil",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.mint",
+      "kind": "topping",
+      "text": "Mint",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.scallions",
+      "kind": "topping",
+      "text": "Scallions",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.breadcrumbs",
+      "kind": "topping",
+      "text": "Toasted crumbs",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.cream",
+      "kind": "topping",
+      "text": "Cream",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.pickle",
+      "kind": "topping",
+      "text": "Pickles",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.onion",
+      "kind": "topping",
+      "text": "Red onion",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.mushroom",
+      "kind": "topping",
+      "text": "Sautéed mushrooms",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.garlic-butter",
+      "kind": "topping",
+      "text": "Garlic butter",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.peppercorn",
+      "kind": "topping",
+      "text": "Peppercorn sauce",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.salsa",
+      "kind": "topping",
+      "text": "Salsa",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.lemon-wedge",
+      "kind": "topping",
+      "text": "A lemon wedge",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.lime-wedge",
+      "kind": "topping",
+      "text": "A lime wedge",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.sprinkles",
+      "kind": "topping",
+      "text": "Sprinkles",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.cherry",
+      "kind": "topping",
+      "text": "A cherry",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.fudge",
+      "kind": "topping",
+      "text": "Hot fudge",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.caramel",
+      "kind": "topping",
+      "text": "Caramel",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.whipped-cream",
+      "kind": "topping",
+      "text": "Whipped cream",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.berries",
+      "kind": "topping",
+      "text": "Fresh berries",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.scoop",
+      "kind": "topping",
+      "text": "A scoop of vanilla",
+      "pauseMs": 125
+    },
+    {
+      "id": "topping.sugar",
+      "kind": "topping",
+      "text": "Sugar",
+      "pauseMs": 125
+    }
+  ]
+}

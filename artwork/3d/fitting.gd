@@ -9,7 +9,7 @@ const FIELDS:=["top","apron","legs","shoes"]
 const GARMENTS:=[
 	["Oxford shirt","Chef jacket","Denim shirt"],
 	["Full bib","Waist apron","No apron"],
-	["Pressed slacks","Chinos"],["Leather derbies","Court shoes"]]
+	["Pressed slacks","Chinos","Stretch cargo pants"],["Leather derbies","Court shoes"]]
 const EXTRAS:=["earrings","towel","tray"]
 var look: Dictionary=Look.DEFAULT.duplicate()
 var bodies: Array[Wardrobe]=[]
@@ -438,7 +438,7 @@ func save_look() -> void:
 		saving=true
 		status.text="Saving…"
 		var data:=look.duplicate()
-		for key in ["tray","nose_ring","single_earring","belt_towel","casual"]:data.erase(key)
+		for key in ["tray","nose_ring","single_earring","belt_towel","belt","opal_cuff","casual","wearables","work_shoes","work_shirt"]:data.erase(key)
 		data.earrings=false
 		data.towel=false
 		api.patch_json("/v1/character/appearance",{"creator":data},saved)
@@ -492,7 +492,7 @@ func sync_fields() -> void:
 func count_views() -> int:
 	return 20 if mode==4 else 21 if mode==7 else 1 if mode in [2,3] else 2
 
-func dress() -> void:
+func dress(preview_art: Variant=null) -> void:
 	var count:=count_views()
 	while bodies.size()<count:make_actor()
 	for i in bodies.size():
@@ -503,6 +503,7 @@ func dress() -> void:
 		if mode==4:data.head=i
 		if mode==7:data.hair=i
 		var kit: Array=shop.equipped_art() if mode not in [4,7] else []
+		if preview_art is Array:kit=preview_art
 		gear.prepare(data,kit)
 		var ids:=Wardrobe.outfit(data)
 		if not body.equip(ids):return

@@ -56,6 +56,7 @@ uniform bool crop;
 uniform vec2 window_x = vec2(0.0,1.0);
 uniform vec2 window_y = vec2(0.0,1.0);
 uniform bool portrait;
+uniform float displeasure = 0.0;
 uniform sampler2D ink_map : filter_nearest, repeat_disable;
 uniform sampler2D ink_palette : source_color, filter_nearest, repeat_disable;
 vec4 ink(vec2 uv){
@@ -71,7 +72,19 @@ void fragment(){
 	if(portrait){
 		vec2 a=dFdx(UV)*.26;
 		vec2 b=dFdy(UV)*.26;
-		vec4 paint=(ink(UV+a+b)+ink(UV-a+b)+ink(UV+a-b)+ink(UV-a-b))*.25;
+		vec2 face=UV;
+		if(displeasure>0.){
+			// All twenty portrait maps share the same millimetre coordinates.
+			// Pull down the corners of the mouth, lower the inner brows.
+			float x=abs(UV.x-.5)*160.;
+			float z=(.375-UV.y)*160.;
+			float mouth=(1.-smoothstep(9.,26.,abs(z+53.)))*(1.-smoothstep(27.,44.,x));
+			float brow=smoothstep(2.,13.,z)*(1.-smoothstep(31.,43.,z));
+			float curl=mouth*(13.*smoothstep(2.,28.,x)-2.);
+			float scowl=brow*(5.5-7.*smoothstep(14.,45.,x));
+			face.y-=displeasure*(curl+scowl)/160.;
+		}
+		vec4 paint=(ink(face+a+b)+ink(face-a+b)+ink(face+a-b)+ink(face-a-b))*.25;
 		rgb=paint.rgb;
 		flat_color=paint.a;
 	}
@@ -97,9 +110,16 @@ void fragment(){
 		float tone=smoothstep(-.22,-.16,a)*.165+smoothstep(.29,.35,a)*.20+smoothstep(.64,.68,a)*.10;
 		base=rgb*(vec3(.648,.655,.706)+vec3(tone,tone*.98,tone*.88));
 	}
-	float facing=abs(dot(normalize(NORMAL),normalize(VIEW)));
-	float rim=(1.-smoothstep(.17,.27,facing))*smoothstep(.08,.35,v);
-	base+=vec3(1.,.90,.72)*(.085*rro_cel.y)*rim;
+	// A rear light opposite the key picks up the shadow side of a curl
+	// or sleeve. Protect painted features and preserve the cloth color.
+	vec3 normal=normalize(NORMAL);
+	float facing=abs(dot(normal,normalize(VIEW)));
+	float backlight=smoothstep(.04,.70,dot(normal,vec3(.8,.6,0.)));
+	float strength=rro_cel.y>1.5?.54:.25;
+	float rim=(1.-smoothstep(.24,.6,facing))*backlight;
+	if(rro_cel.y>.5 && !portrait && !supply){
+		base+=max(vec3(1.,.87,.62)-base,vec3(0.))*strength*rim;
+	}
 	ALBEDO=mix(base,rgb,flat_color);
 }
 """
@@ -107,6 +127,7 @@ void fragment(){
 	strokes.shader.code="""
 shader_type spatial;
 render_mode unshaded,cull_disabled,depth_test_disabled,depth_draw_never;
+global uniform vec2 rro_cel;
 uniform sampler2D screen_depth : hint_depth_texture, repeat_disable, filter_nearest;
 uniform int choice;
 uniform bool enabled;
@@ -203,8 +224,21 @@ void fragment(){
 		}
 	}
 	float line=smoothstep(.026,.114,farther*span);
-	ALBEDO=vec3(.096,.067,.107);
-	ALPHA=max(shade,line*(look==0?.60:look==1?.97:.87));
+	// Hard-edged equipment rarely has grazing normals. Catch the lit
+	// INSIDE edge of a depth break, leaving space for the outside ink.
+	float glint=0.;
+	if(here>0. && rro_cel.y>.5){
+		vec2 ray=vec2(.82,-.70)*texel*max(1.,VIEWPORT_SIZE.y/630.);
+		float first=textureLod(screen_depth,SCREEN_UV+ray,0.).r;
+		float next=textureLod(screen_depth,SCREEN_UV+ray*2.,0.).r;
+		float inner=smoothstep(.075,.28,(here-first)*span);
+		float falloff=smoothstep(.12,.4,(here-next)*span);
+		glint=rro_cel.y>1.5?.40*inner+.18*falloff:.22*inner+.06*falloff;
+	}
+	float outline=max(shade,line*(look==0?.60:look==1?.97:.87));
+	glint*=1.-line;
+	ALPHA=outline+glint*(1.-outline);
+	ALBEDO=mix(vec3(.096,.067,.107),vec3(1.,.89,.67),glint/max(ALPHA,.0001));
 }
 """
 	refresh_ink()

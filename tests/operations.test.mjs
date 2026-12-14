@@ -79,7 +79,7 @@ test("supplier, parking, cleaning and delivery are owner scoped, timed and atomi
   t.after(()=>db.close());
   const {account}=create(db,"owner_test"), other=create(db,"courier_test");
   const restaurantId=db.prepare("SELECT id FROM restaurants LIMIT 1").get().id;
-  db.prepare("UPDATE restaurants SET owner_character_id=?,treasury_cents=1000000,sanitation=80 WHERE id=?").run(account.characterId,restaurantId);
+  db.prepare("UPDATE restaurants SET owner_character_id=?,is_npc=0,treasury_cents=1000000,sanitation=80 WHERE id=?").run(account.characterId,restaurantId);
   let now=100000;
   const call=(action,sku,route,who=account)=>supplier(db,registry,who,{action,sku,route,restaurantId,priceCents:1},now);
   const reject=(fn,code)=>assert.throws(fn,e=>e.status===code);
@@ -143,17 +143,22 @@ test("opening list and Blender exports agree on each style, price, action, dimen
       if(j>1)assert(v.priceCents>variants[j-2].priceCents);
       if(["fleet","display","personal"].includes(bay(item))){
         const personal=bay(item)==="personal";
-        assert.deepEqual(Object.keys(v.stats).sort(),[...(personal?["age"]:[]),"form","function","monthlyCents"]);
-        for (const key of ["form","function"])assert(v.stats[key]>=0 && v.stats[key]<=10);
-        assert.equal(v.stats.function===0,bay(item)==="display");
-        assert.equal(v.stats.function===10,item.recipe==="reefer");
         assert(v.stats.monthlyCents>0);
         if(personal){
+          assert.deepEqual(Object.keys(v.stats).sort(),["age","monthlyCents","xpPercent"]);
+          assert(Number.isInteger(v.stats.xpPercent)&&v.stats.xpPercent>0&&v.stats.xpPercent<=20);
+          if(j>1)assert(v.stats.xpPercent>=stock[j-2].stats.xpPercent);
           assert.equal(v.stats.monthlyCents,2500+400*v.stats.age+50*v.stats.age**2);
           if(v.priceCents<=450000)assert(item.recipe==="mini"&&v.stats.age>=20);
           if(["tuner","rally","wedge","hyper"].includes(item.recipe))assert(v.priceCents>=1_650_000);
-        }else assert.equal(v.stats.monthlyCents,Math.round(v.priceCents/100));
-        if(j>1)assert(v.stats.form>=stock[j-2].stats.form && v.stats.function>=stock[j-2].stats.function);
+        }else{
+          assert.deepEqual(Object.keys(v.stats).sort(),["form","function","monthlyCents"]);
+          for (const key of ["form","function"])assert(v.stats[key]>=0 && v.stats[key]<=10);
+          assert.equal(v.stats.function===0,bay(item)==="display");
+          assert.equal(v.stats.function===10,item.recipe==="reefer");
+          assert.equal(v.stats.monthlyCents,Math.round(v.priceCents/100));
+          if(j>1)assert(v.stats.form>=stock[j-2].stats.form && v.stats.function>=stock[j-2].stats.function);
+        }
       }
     }
   }
@@ -161,17 +166,15 @@ test("opening list and Blender exports agree on each style, price, action, dimen
 });
 
 
-test("a personal sports car reserves a marked bay and cannot change its own or the fleet's delivery fee",t=>{
+test("personal car XP is independent of parking and restaurant fleet operations",t=>{
   const db=createDatabase(":memory:",registry);
   const live=new LiveService(db,registry,10,5);
   t.after(()=>{live.stop();db.close();});
-  live.ensureNpcShifts();
-  const shift=live.listShifts()[0];
-  const r=db.prepare("SELECT id,region_id FROM restaurants WHERE id=(SELECT restaurant_id FROM service_shifts WHERE id=?)").get(shift.id);
+  const r=db.prepare("SELECT id,region_id FROM restaurants LIMIT 1").get();
   const owner=create(db,"venue_owner").account, driver=create(db,"worker_driver").account;
-  db.prepare("UPDATE restaurants SET owner_character_id=?,treasury_cents=1000000 WHERE id=?").run(owner.characterId,r.id);
+  db.prepare("UPDATE restaurants SET owner_character_id=?,is_npc=0,treasury_cents=1000000 WHERE id=?").run(owner.characterId,r.id);
   const sku="vesper-wedge-supercar-00";
-  let now=100000;
+  let now=Date.now();
   const go=(action,route="lunch",who=driver,car=sku)=>garage(db,registry,who,{action,sku:car,route,restaurantId:r.id,priceCents:1},now);
   const buy=(x,action="buy")=>supplier(db,registry,owner,{action,sku:x,restaurantId:r.id,route:"lunch"},now);
   const build=(bay,slot,sku,remove=false,who=owner)=>editParking(db,registry,who,r.id,{bay,slot,sku,remove});
@@ -195,54 +198,39 @@ test("a personal sports car reserves a marked bay and cannot change its own or t
   db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(7_000_000,driver.characterId);
   assert.equal(go("buy").cash,500000);
   reject(()=>go("buy"));
-  reject(()=>go("park"),403);
-  db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)").run("job",driver.characterId,r.id,r.region_id,"server",Date.now());
-  const {snapshot}=live.join(driver,shift.id,{kind:"employee",roleId:"server"});
-  assert.equal(snapshot.restaurant.frontage.driver0,sku);
-  assert.equal(snapshot.layout.parking[0].vehicle,"driver0");
-  for(const route of ["office","event","cold"])reject(()=>go("send",route));
-  const before=layout().treasuryCents;
-  const trip=go("send");
-  assert.equal(trip.cash,500000);
-  assert.equal(trip.order.returnsAt,now+114000);
-  assert.equal(trip.order.payoutCents,1890);
-  assert.equal(trip.order.merchantCents,810);
+  for(const action of ["park","home","send","collect"])reject(()=>go(action),400);
   assert.equal(frontage(db,r.id).driver0,undefined);
-  assert.equal(layout().parking[0].vehicle,"driver0");
-  for(const action of ["select","collect","send","home"])reject(()=>go(action));
-  now=trip.order.returnsAt;
-  reject(()=>go("collect","",owner));
-  assert.equal(go("collect").cash,trip.cash+1890);
-  assert.equal(layout().treasuryCents,before+810);
-  reject(()=>go("collect"));
-  assert.equal(frontage(db,r.id).driver0,sku);
-  buy("cargo-bicycle-00");
-  reject(()=>buy("display-roadster-00"));
-  build(2,"space","accessible-parking-bay-00");
-  buy("display-roadster-00");
+  for(const supply of ["cargo-bicycle-00","display-roadster-00"]){
+    buy(supply);
+    buy(supply,"store");
+  }
+  const shift=live.openShift(r.id,owner,2,2);
+  live.join(owner,shift.id,{kind:"employee",roleId:"cook"});
+  now=Date.now();
+  db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)").run("job",driver.characterId,r.id,r.region_id,"server",Date.now());
+  const joined=live.join(driver,shift.id,{kind:"employee",roleId:"server"});
+  assert.equal(joined.carXp.percent,10);
+  assert.equal(joined.snapshot.restaurant.frontage.driver0,sku);
+  assert.equal(joined.snapshot.layout.parking[0].vehicle,"");
+  assert.equal(build(0,"front","",true).layout.parking[0].front,"");
+  assert.equal(layout().parking[0].side,"ev-charger-00");
+  buy("cargo-bicycle-00","select");
+  buy("display-roadster-00","select");
+  assert(!Object.keys(frontage(db,r.id)).some(k=>k.startsWith("driver")));
+  assert.equal(live.join(driver,shift.id,{kind:"employee",roleId:"server"}).carXp.percent,10);
   const a=buy("cargo-bicycle-00","send");
   assert.equal(a.order.payoutCents,2862);
   reject(()=>buy("cargo-bicycle-00","store"));
-  go("home");
-  assert.equal(layout().parking[0].vehicle,"");
-  assert.equal(build(0,"front","",true).layout.parking[0].front,"");
-  assert.equal(layout().parking[0].side,"ev-charger-00");
-  go("park");
-  const second=go("send");
-  now=Math.max(a.order.returnsAt,second.order.returnsAt);
+  build(2,"space","accessible-parking-bay-00");
+  assert.equal(frontage(db,r.id).driver2,sku);
+  now=a.order.returnsAt;
   buy("","collect");
   assert.equal(buy("cargo-bicycle-00","send").order.payoutCents,a.order.payoutCents);
-  go("collect");
   const wagon="boardwalk-surf-wagon-00";
-  go("buy","",driver,wagon);
-  go("park","",driver,wagon);
-  const comparison=go("send","lunch",driver,wagon);
-  assert.equal(comparison.order.payoutCents,second.order.payoutCents);
-  assert.equal(comparison.order.merchantCents,second.order.merchantCents);
-  assert.equal(comparison.order.payoutCents+comparison.order.merchantCents,a.order.payoutCents);
-  assert.equal(comparison.order.returnsAt-now,102000);
-  now=comparison.order.returnsAt;
-  go("collect");
+  const next=go("buy","",driver,wagon);
+  assert.equal(next.items.find(item=>item.bay==="personal").xpPercent,6);
+  assert.equal(live.join(driver,shift.id,{kind:"employee",roleId:"server"}).carXp.percent,10);
+  assert.equal(go("select").items.find(item=>item.bay==="personal").sku,sku);
   db.prepare("UPDATE characters SET cash_cents=0 WHERE id=?").run(driver.characterId);
   reject(()=>go("buy","",driver,"puddlejumper-city-car-00"));
   assert.equal(go("view").items.length,2);
@@ -264,7 +252,7 @@ test("personal kit has a monthly rate and equipping it never deducts upkeep from
   const key=account.characterId;
   db.prepare("INSERT INTO character_inventory(character_id,item_id,quantity,acquired_at,updated_at) VALUES(?,?,1,0,0)").run(key,pen.id);
   const money=()=>db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(key).cash_cents;
-  const reward=(role)=>live.finishTask({id:"sample",owner_role_id:role,context_json:"{}"},{},key,80,false);
+  const reward=(role)=>live.finishTask({id:"sample",service_shift_id:"sample-shift",owner_role_id:role,context_json:"{}"},{},key,80,false);
   const start=money();
   reward("server");
   assert.equal(money()-start,390);

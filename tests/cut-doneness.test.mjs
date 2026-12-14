@@ -84,14 +84,21 @@ test("practice teaches a standard medium and pricing never speeds up the same cu
 });
 
 test("butter, onions and the grilled tomato course use their own timing",()=>{
-  for(const [phase,course,action,target,rate] of [
-    [1,1,"baste",3500,2],[2,1,"onion",3900,2],[0,2,"grill",1450,4],
+  for(const [phase,course,action,target,seconds] of [
+    [1,1,"baste",3500,60],[2,1,"onion",3900,90],[0,2,"grill",1450,240],
   ]){
     const challenge=sear("duo","tasting",phase,{course,thicknessPct:12});
     assert.equal(challenge.recipe.action,action);
     assert.ok(!challenge.recipe.portion);
     assert.equal(challenge.target,target);
-    assert.equal(panScale(challenge),rate);
+    assert.equal(challenge.recipe.stageSeconds,seconds);
+    assert.equal(Math.round(panScale(challenge)*target),seconds*1000);
+    const paid=sear("duo","tasting",phase,{course,orderCents:2500});
+    assert.ok(paid.timeLimitMs>seconds*1000);
+    assert.equal(panScale(paid),panScale(challenge));
+    const drill=sear("duo","tasting",phase,{course,practice:true});
+    assert.equal(drill.recipe.stageSeconds,seconds);
+    assert.equal(panScale(drill),panScale(challenge));
   }
 });
 

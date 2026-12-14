@@ -8,7 +8,15 @@ export const SERVICE_ZONES:Record<string,string>={
   "fr-idf":"Europe/Paris","fr-provence":"Europe/Paris","jp-kanto":"Asia/Tokyo","jp-kansai":"Asia/Tokyo",
 };
 const zones=new Map<string,Intl.DateTimeFormat>();
-const DURATION=60_000, START=17*60, END=20*60;
+const DURATION=60_000;
+const periods=[
+  {key:"breakfast",label:"Breakfast rush",start:7*60,end:10*60},
+  {key:"lunch",label:"Lunch rush",start:11*60,end:14*60},
+  {key:"dinner",label:"Dinner rush",start:17*60,end:20*60},
+] as const;
+function hhmm(minute:number){
+  return String(Math.floor(minute/60)).padStart(2,"0")+":"+String(minute%60).padStart(2,"0");
+}
 
 function minutes(zone:string,utcMinute:number){
   let clock=zones.get(zone);
@@ -22,16 +30,19 @@ function minutes(zone:string,utcMinute:number){
 
 function readClock(timeZone:string,minute:number){
   const local=minutes(timeZone,minute);
-  const rush=local>=START && local<END;
-  const change=rush?END:START;
+  const current=periods.find(p=>local>=p.start && local<p.end);
+  const next=periods.find(p=>local<p.start)??periods[0];
+  const rush=!!current;
+  const change=current?.end??next.start;
   const until=(change-local+1440)%1440;
   // A transition overnight may skip an hour or repeat it. Recheck the
   // predicted instant in the target zone before advertising it to the crew.
   const drift=minutes(timeZone,minute+until)-change;
   return {
-    timeZone,localTime:String(Math.floor(local/60)).padStart(2,"0")+":"+String(local%60).padStart(2,"0"),
-    rush,nextChangeAt:(minute+until-drift)*DURATION,
-    label:rush?"Dinner rush":"Focused service",arrivalSeconds:rush?6:12,
+    timeZone,localTime:hhmm(local),period:current?.key??"off" as const,
+    rush,nextChangeAt:(minute+until-drift)*DURATION,changeTime:hhmm(change),
+    nextLabel:rush?"Off hours":next.label,
+    label:current?.label??"Off hours",arrivalSeconds:rush?6:12,
   };
 }
 

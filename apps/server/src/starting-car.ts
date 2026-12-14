@@ -58,7 +58,7 @@ export function previewNewCars(reg:ContentRegistry,cash:number,seed:string) {
     for(const item of reg.supplies){
       if(item.bay!=="personal")continue;
       const v=item.variants.find(variant=>variant.key===sku);
-      if(v)return {sku,age:v.stats.age!,priceCents,label:item.name,form:v.stats.form!,function:v.stats.function!,
+      if(v)return {sku,age:v.stats.age!,priceCents,label:item.name,xpPercent:v.stats.xpPercent!,
         listCents:v.priceCents,monthlyCents:v.stats.monthlyCents!};
     }
     throw new Error("Missing personal vehicle "+sku);

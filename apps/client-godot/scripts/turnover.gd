@@ -6,6 +6,11 @@ const CLOTH:=Color("299995")
 const GOLD:=Color("ffcd75")
 var spots:Array[Vector2]=[]
 var cleared:Dictionary={}
+var plates:Array[Vector2]=[]
+var banked:Dictionary={}
+var held:Dictionary={}
+var prebus:=false
+var glow:Dictionary={}
 var stack:=false
 var linen:=false
 var moving:=false
@@ -22,11 +27,17 @@ func setup(challenge:Dictionary,phase:int) -> void:
 	mouse_default_cursor_shape=CURSOR_POINTING_HAND
 	linen=challenge.turnover.spotless
 	stack=int(challenge.turnover.covers)>0
-	for i in range(1 if stack else 0,challenge.sequence.size()):
+	prebus=challenge.turnover.get("prebus",false)
+	for i in challenge.turnover.get("piles",[]).size():
+		var key:=int(challenge.sequence[i])
+		plates.append(Vector2(key%1024,floori(key/1024.)))
+	for i in range(plates.size()+int(stack),challenge.sequence.size()):
 		var key:=int(challenge.sequence[i])
 		spots.append(Vector2(key%1024,floori(key/1024.)))
 	instruction="Hold and sweep the cloth across the crumbs at each place."
 	if stack:instruction="Drag the plates to the bus tub, then wipe the crumbs."
+	if plates:instruction="Sweep up empty plates and drop them in the tub. Then wipe the table."
+	if prebus:instruction="Sweep empty plates into the tub. Leave guests with food to finish."
 	if linen:instruction="The guests left it spotless. Drag along the center to lay a fresh runner."
 	queue_redraw()
 
@@ -36,22 +47,33 @@ func _gui_input(event:InputEvent) -> void:
 		var prior:=cursor
 		cursor=event.position
 		if wiping:_sweep(prior,cursor)
+		if moving:_collect(prior,cursor)
 		if moving or wiping:queue_redraw()
 		return
 	if not event is InputEventMouseButton or event.button_index!=MOUSE_BUTTON_LEFT:return
 	var prior:=cursor
 	cursor=event.position
 	if event.pressed:
-		if stack:moving=cursor.distance_to(STACK)<=88
+		if stack:
+			_collect(cursor,cursor)
+			moving=not held.is_empty() if plates else cursor.distance_to(STACK)<=88
 		else:
 			wiping=true
 			_sweep(cursor,cursor)
 	elif moving:
 		moving=false
 		if TUB.has_point(cursor):
-			_picks.append(_packed(cursor))
-			stack=false
+			for i in held:
+				banked[i]=true
+				_picks.append(held[i])
+			if banked.size()==plates.size():
+				_picks.append(_packed(cursor))
+				stack=false
+				if prebus:
+					_done=true
+					played.emit(_picks.duplicate())
 			get_tree().call_group("rro_audio","play_effect","ceramic")
+		held.clear()
 	elif wiping:
 		_sweep(prior,cursor)
 		wiping=false
@@ -61,6 +83,18 @@ func _gui_input(event:InputEvent) -> void:
 			played.emit(_picks.duplicate())
 	queue_redraw()
 	accept_event()
+
+func _radius() -> int:
+	return 36 if int(_game.turnover.guests)>6 else 64
+
+func _collect(a:Vector2,b:Vector2) -> void:
+	for i in plates.size():
+		if held.has(i) or banked.has(i):continue
+		var p:=plates[i]
+		var hit:=Geometry2D.get_closest_point_to_segment(p,a,b).round() if a!=b else b.round()
+		if hit.distance_to(p)>_radius():continue
+		held[i]=_packed(hit)
+		get_tree().call_group("rro_audio","play_effect","ceramic")
 
 func _packed(point:Vector2) -> int:
 	return 1024*roundi(point.y)+roundi(point.x)
@@ -74,7 +108,17 @@ func _sweep(a:Vector2,b:Vector2) -> void:
 		var hit:Vector2=Geometry2D.get_closest_point_to_segment(dot,a,b).round() if a!=b else b.round()
 		if hit.distance_to(dot)>_game.tolerance:continue
 		cleared[i]=true
+		if not linen:
+			glow[i]=.45
+			set_process(true)
 		_picks.append(_packed(hit))
+
+func _process(delta:float) -> void:
+	for i in glow.keys():
+		glow[i]-=delta
+		if glow[i]<=0:glow.erase(i)
+	if not glow:set_process(false)
+	queue_redraw()
 
 func _draw() -> void:
 	if _game.is_empty():return
@@ -94,8 +138,16 @@ func _draw() -> void:
 	else:
 		for i in spots.size():
 			if not cleared.has(i):_crumbs(spots[i],i)
+		for i in glow:
+			var t:=float(glow[i])/.45
+			_oval(spots[i],32,22,Color(1,.97,.79,.31*t))
+			var pos:=spots[i]+Vector2(8,-24*(1-t))
+			_line(pos-Vector2(7,0)*t,pos+Vector2(7,0)*t,Color.WHITE,2)
+			_line(pos-Vector2(0,8)*t,pos+Vector2(0,8)*t,Color.WHITE,2)
 	_side()
-	if stack:
+	if stack and plates:
+		_places()
+	elif stack:
 		if not moving:
 			_line(STACK+Vector2(94,0),Vector2(660,228),Color("653d2280"),5)
 			_line(Vector2(638,210),Vector2(660,228),Color("653d2280"),5)
@@ -104,19 +156,45 @@ func _draw() -> void:
 	elif wiping and not linen:
 		_cloth(cursor)
 
+func _places() -> void:
+	var r:=_radius()
+	if prebus:
+		var n:=int(_game.turnover.guests)
+		var top:=ceili(n*.5)
+		for i in n:
+			if i in _game.turnover.piles:continue
+			var row:=top if i<top else n-top
+			var place:=Vector2(358+((i%top)-(row-1)*.5)*minf(282,floorf(624./row)),135 if i<top else 321)
+			_plate(place,r)
+			_oval(place,r*.6,r*.38,Color("88412a"))
+			for j in 4:
+				_oval(place+Vector2(-r*.48+j*r*.18,-r*.36),r*.16,r*.13,Color("61aa66"))
+			for j in 3:
+				_oval(place+Vector2(-r*.28+j*r*.29,r*.37),r*.18,r*.15,GOLD)
+	for i in plates.size():
+		if banked.has(i) or held.has(i):continue
+		_plate(plates[i],r)
+		_crumbs(plates[i],i)
+	if moving:
+		for i in mini(held.size(),5):_plate(cursor-Vector2(0,i*7),r)
+		_text(Rect2(cursor-Vector2(31,20),Vector2(62,40)),str(held.size()),24,INK)
+
 func _side() -> void:
 	_box(Rect2(716,12,232,430),INK,28)
 	_text(Rect2(722,30,220,33),"TABLE  "+str(_game.turnover.table),17,GOLD)
 	_text(Rect2(722,60,220,45),"Bus tub" if stack else "Fresh linen" if linen else "Wiping cloth",24,PAPER)
 	if stack:
-		var glow:=moving and TUB.has_point(cursor)
-		_box(TUB,Color("81dcd8") if glow else Color("76a6bc"),20,PAPER,2)
-		_box(TUB.grow(-12),Color("177875") if glow else Color("396984"),14,Color("255270"),3)
+		var highlight:=moving and TUB.has_point(cursor)
+		_box(TUB,Color("81dcd8") if highlight else Color("76a6bc"),20,PAPER,2)
+		_box(TUB.grow(-12),Color("177875") if highlight else Color("396984"),14,Color("255270"),3)
 		_box(Rect2(798,125,68,6),INK,3)
 		_box(Rect2(798,229,68,6),INK,3)
 		_text(TUB,"Drop here",19,PAPER)
-		_text(Rect2(722,270,220,32),"%d left to clear"%int(_game.turnover.covers),19,PAPER)
-		_text(Rect2(722,348,220,38),"Then wipe the table",16,GOLD)
+		var left:=plates.size()-banked.size() if plates else int(_game.turnover.covers)
+		_text(Rect2(722,270,220,32),"%d left to clear"%left,19,PAPER)
+		_text(Rect2(722,348,220,38),"Empty plates only" if prebus else "Then wipe the table",16,GOLD)
+	elif prebus:
+		_text(Rect2(722,165,220,50),"Dishes collected",19,GOLD)
 	else:
 		if linen:
 			_box(Rect2(766,153,132,69),Color("9f4337"),10)

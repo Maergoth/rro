@@ -58,7 +58,7 @@ footer{font-size:12px;color:#576b68;padding-top:18px}#play{display:none}.mobile{
 <div class="between"><h2 id="variant"></h2><div class="pill" id="pill"></div></div>
 <div id="facts"></div>
 <p id="effect"></p><p id="motion"></p></section>
-<footer>Choose a design for details. Higher Form and Function help. Lower Upkeep saves money. Use the arrow keys to browse items.</footer>
+<footer>Choose a design for details. Use the arrow keys to browse items.</footer>
 </div><h2 id="empty" hidden>No matches. Try another department or a shorter search.</h2></article>
 </main>
 <script>
@@ -92,6 +92,7 @@ function pick(index){
   const v=i.variants[j],b=document.createElement("button");b.className="tile";b.dataset.index=j;
   b.innerHTML='<i></i><div class="between"><span>'+v.style+'</span><b>'+money(v.priceCents)+'</b></div>';
   if(v.stats.form!=null)b.innerHTML+="<div class='ratings'>Form "+v.stats.form+" &nbsp; Function "+v.stats.function+" &nbsp; "+money(v.stats.monthlyCents??v.stats.upkeepCents)+"/mo</div>";
+  if(i.bay==="personal")b.innerHTML+="<div class='ratings'>+"+v.stats.xpPercent+"% XP &nbsp; "+money(v.stats.monthlyCents)+"/mo</div>";
   b.firstChild.style.backgroundImage="url("+i.src+")";b.firstChild.style.backgroundPosition=(Math.floor(j/2)*50)+"% "+((j%2)*100)+"%";
   b.setAttribute("aria-label",v.tier+" "+v.style+" "+money(v.priceCents));b.onclick=()=>choose(j);$("choices").append(b);
  }
@@ -103,13 +104,13 @@ function choose(j){
  for(const tile of $("choices").children)tile.setAttribute("aria-pressed",String(+tile.dataset.index===j));
  $("variant").textContent=v.tier+"  ·  "+v.style+"     "+money(v.priceCents);
  $("pill").textContent=i.bay?"In game   /   "+i.bay:i.ground?"Studio   /   Grounds":i.socket==="tabletop"?"Studio   /   Tables":i.socket?"Studio   /   Lot":"Art preview";$("pill").classList.toggle("future",!i.bay&&!i.socket&&!i.ground);
- const f=a.form!=null?[["Form",a.form+" / 10"],["Function",a.function+" / 10"]]:i.socket?[["Fits",i.socket==="bay"?"Marking":words(i.socket)],["Limit","1 per space"]]:[[words(i.benefit),"+"+a[i.benefit]],[words(i.cost),"+"+a[i.cost]],["Durability",a.durability+" / 100"]];
+ const f=i.bay==="personal"?[["XP bonus","+"+a.xpPercent+"%"]]:a.form!=null?[["Form",a.form+" / 10"],["Function",a.function+" / 10"]]:i.socket?[["Fits",i.socket==="bay"?"Marking":words(i.socket)],["Limit","1 per space"]]:[[words(i.benefit),"+"+a[i.benefit]],[words(i.cost),"+"+a[i.cost]],["Durability",a.durability+" / 100"]];
  const rate=a.monthlyCents??a.upkeepCents;
  if(rate!=null)f.push(["Upkeep",money(rate)+" / month"]);
  $("facts").innerHTML=f.map(([name,value])=>"<div class='fact'><small>"+name+"</small><b>"+value+"</b></div>").join("");
  const boost=a[i.benefit],jobs=a.function===10?"All jobs including chilled desserts":a.function>=7?"Lunch, office and wedding jobs":a.function>=4?"Lunch and office jobs":"Lunch jobs only";
  const vehicle=jobs+". Higher Function shortens trips. ";
- const effects={fleet:vehicle+"The restaurant keeps the full fee.",personal:(a.age?a.age+" years old":"New")+" · +"+(a.form+a.function)+"% personal XP for your first hour on shift. "+vehicle+"You keep 70% of delivery fees and the restaurant keeps 30%.",display:"Display only. Adds "+a.form+"% to deliveries while parked.",clean:"A cleaning pass restores "+boost+" sanitation. The crew needs "+(15*(1+a[i.cost]))+" seconds to recover.",sign:"Display at the entrance for a "+boost+"% delivery bonus."};
+ const effects={fleet:vehicle+"The restaurant keeps the full fee.",personal:"Your selected car boosts character XP for your first hour each shift.",display:"Display only. Adds "+a.form+"% to deliveries while parked.",clean:"A cleaning pass restores "+boost+" sanitation. The crew needs "+(15*(1+a[i.cost]))+" seconds to recover.",sign:"Display at the entrance for a "+boost+"% delivery bonus."};
  const fitting={tabletop:"One per Oak or Walnut Four-Top. Form adds ambience. Function helps service.",bay:"Mark one bay to unlock its vehicle, wheel stop and side socket.",front:"Locks across the front of a marked bay. Click a fitted stop to swap it.",side:"A post, meter or charger shares this socket. Choose one per marked bay."};
  $("effect").textContent=i.ground?"Drag onto open land in Restaurant studio. Adds ambience and service. Leave room for doors and parking.":effects[i.bay]||fitting[i.socket]||"The model is ready for inspection. Its stats are proposed and it is unavailable for purchase.";
  $("motion").textContent=(i.contact?"Character preview":"Motion target")+"   ·   "+db.actions[i.motion];

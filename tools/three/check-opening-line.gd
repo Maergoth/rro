@@ -69,7 +69,11 @@ func run() -> void:
 		"shift":{"id":"shift","prepUntil":301000,"state":"open","openedAt":1000,"closesAt":3601000}}
 	apply(1000,[first])
 	assert(strip.visible and strip.clock.text.contains("5:00"))
-	assert(not strip.seating.visible and not strip.declare.visible and not strip.can_edit_menu)
+	assert(not strip.seating.visible and not strip.declare.visible and strip.can_edit_menu)
+	current_role_id="server"
+	strip.refresh(data)
+	assert(not strip.can_edit_menu)
+	current_role_id="manager"
 	var diners=room.diners
 	var lead=diners.guests["a/0"].actor
 	var start: Vector3=lead.position
@@ -108,7 +112,22 @@ func run() -> void:
 	apply(340000,[])
 	advance(20.)
 	assert(diners.guests.is_empty())
+	data.shift.merge({"seatingLeadMinutes":30,"lastSeatingMinutes":0,"lastSeatingReached":true,"seatingLocked":true,"seatingLimit":0},true)
+	strip.refresh(data)
+	assert(strip.visible and strip.clock.text=="Last seating" and not strip.seating.visible)
 	data.restaurant.isNpc=false
+	data.balance={"covers":0,"salesCents":0,"costCents":0,"serviceCents":0,"prepaidCents":0,"cashAfterCents":0,"cashCents":0,"loanCents":0}
+	strip.expanded=true
+	strip.refresh(data)
+	assert(strip.plan.visible and not strip.seating.visible)
+	for minutes in [0,2,5]:
+		assert(strip.plan.options[minutes].text=="%d min"%(30+minutes) and strip.plan.options[minutes].disabled)
+	data.shift.merge({"lastSeatingMinutes":2,"seatingLocked":false},true)
+	strip.refresh(data)
+	assert(strip.seating.visible and not strip.limits[8].disabled and strip.notice.text.contains("30 min"))
+	assert(strip.plan.options[2].disabled and not strip.plan.options[0].disabled)
+	data.shift.merge({"lastSeatingMinutes":0,"lastSeatingReached":false,"seatingLimit":8},true)
+	strip.expanded=false
 	data.canDeclareTraining=true
 	data.shift.prepUntil=301000
 	apply(183000,[first,second])
@@ -126,5 +145,5 @@ func run() -> void:
 	assert(late.position.z<0)
 	advance(9.)
 	assert(diners.guests.is_empty() and not strip.seating.visible)
-	print("Verified opening line, NPC and owner clocks, two admissions, persistent actors, late join and closed training")
+	print("Verified opening line, NPC and owner clocks, two admissions, persistent actors, late join, final seating and closed training")
 	quit()

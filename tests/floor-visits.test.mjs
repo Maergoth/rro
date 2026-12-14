@@ -151,14 +151,27 @@ test("the live movement validator accepts every approach on the furnished starte
   const divider=state.layout.walls.filter(w=>w.x===13 && w.edge==="east");
   assert.equal(divider.length,16);
   assert.deepEqual(divider.filter(w=>w.openingType==="service-door").map(w=>w.y),[7,8]);
+  assert.deepEqual(divider.filter(w=>w.openingType==="door").map(w=>w.y),[1,2]);
+  assert.deepEqual(state.layout.janitorDock,{x:15,y:5});
+  assert.deepEqual(state.layout.area,{totalSqFt:1033,diningSqFt:603,kitchenSqFt:377,kitchenPercent:36,restroomSqFt:43});
   for(const {y,openingType} of divider){
     assert.equal(!!(state.layout.collision.cells[y*24+13]&2),openingType==="solid");
-    assert.equal(live.canTraverse(shift.restaurantId,13.5,y+.5,14.5,y+.5),openingType==="service-door");
+    assert.equal(live.canTraverse(shift.restaurantId,13.5,y+.5,14.5,y+.5),openingType!=="solid");
   }
   assert.ok(state.layout.objects.some(obj => obj.definitionId === "range"));
   state.parties = floor(1, 1, 8).parties;
   const start = live.findSafeSpawn(shift.restaurantId, "employee");
   const canTraverse = live.canTraverse.bind(live, shift.restaurantId);
+  for(const target of [{x:15.5,y:1.5},{x:15.5,y:2.5},{x:16.5,y:5.5}]){
+    const route=walkPath(start,target,state.layout.width,state.layout.height,canTraverse);
+    checkRoute(start,target,route,canTraverse);
+  }
+  for(const [x,y] of [[16,1],[17,3],[14,5],[15,4]]){
+    assert.equal(canTraverse(x+.5,y+.5,x+.5,y+.5),false);
+    assert.ok(state.layout.collision.cells[24*y+x]&16);
+  }
+  assert.equal(canTraverse(15.5,3.5,15.5,4.5),false);
+  assert.equal(canTraverse(17.5,2.5,18.5,2.5),false);
   const spots = checkSpots(state, fixtures);
   assert.equal(spots.length, 9);
   for (const spot of spots) {
@@ -218,6 +231,9 @@ test("a legacy starter floor keeps saved object IDs and wear, leaving edited flo
   for(const [i,{restaurantId:id}] of live.listShifts().slice(0,2).entries()){
     const stamp=db.prepare("SELECT updated_at FROM floor_cells WHERE restaurant_id=? LIMIT 1").get(id).updated_at;
     db.prepare("DELETE FROM application_meta WHERE key=?").run("dining-room-v2/"+id);
+    db.prepare("DELETE FROM application_meta WHERE key=?").run("facilities-1/"+id);
+    db.prepare("DELETE FROM wall_edges WHERE restaurant_id=? AND ((grid_x=17 AND edge='east' AND grid_y<4) OR (grid_x BETWEEN 14 AND 17 AND edge='south' AND grid_y=3))").run(id);
+    db.prepare("UPDATE floor_cells SET room_tag='kitchen',surface_id='rubber-kitchen',walkable=1 WHERE restaurant_id=? AND room_tag IN ('restroom','janitor')").run(id);
     db.prepare("DELETE FROM wall_edges WHERE restaurant_id=? AND grid_x=13 AND edge='east'").run(id);
     db.prepare("DELETE FROM object_instances WHERE restaurant_id=?").run(id);
     const insert=db.prepare("INSERT INTO object_instances(id,restaurant_id,definition_id,grid_x,grid_y,rotation,wear,placed_at,updated_at) VALUES(?,?,?,?,?,?,20,?,?)");
@@ -225,6 +241,8 @@ test("a legacy starter floor keeps saved object IDs and wear, leaving edited flo
     if(i===1)db.prepare("UPDATE object_instances SET grid_x=3 WHERE id=?").run(id+"0");
     const layout=getLayout(db,registry,id);
     assert.equal(diningTables(layout,fixtures).length,i===0?8:3);
+    assert.equal(!!layout.restroom,i===0);
+    assert.ok(layout.janitorDock);
     assert.equal(layout.objects.find(o=>o.id===id+"0").x,i===0?0:3);
     assert.equal(layout.objects.find(o=>o.id===id+"5").wear,20);
     assert.equal(getLayout(db,registry,id).objects.length,layout.objects.length);

@@ -341,6 +341,14 @@ CREATE TABLE IF NOT EXISTS restaurant_supplies (
   UNIQUE (restaurant_id, bay)
 );
 
+CREATE TABLE IF NOT EXISTS supply_shipments (
+  restaurant_id TEXT NOT NULL,
+  sku TEXT NOT NULL,
+  arrives_at INTEGER NOT NULL,
+  PRIMARY KEY (restaurant_id,sku),
+  FOREIGN KEY (restaurant_id,sku) REFERENCES restaurant_supplies(restaurant_id,sku) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS restaurant_plots (
   restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
   site_json TEXT NOT NULL,
@@ -456,6 +464,8 @@ CREATE TABLE IF NOT EXISTS service_shifts (
   service_mode TEXT NOT NULL DEFAULT 'open',
   seating_limit INTEGER NOT NULL DEFAULT 8 CHECK (seating_limit IN (0,3,8)),
   last_seating_minutes INTEGER NOT NULL DEFAULT 0 CHECK(last_seating_minutes IN (0,2,5)),
+  manual_close INTEGER NOT NULL DEFAULT 0 CHECK(manual_close IN (0,1)),
+  door_locked INTEGER NOT NULL DEFAULT 0 CHECK(door_locked IN (0,1)),
   opened_at INTEGER NOT NULL,
   closes_at INTEGER NOT NULL,
   closed_at INTEGER,
@@ -515,6 +525,19 @@ CREATE TABLE IF NOT EXISTS world_shop_purchases (
   purchased_at INTEGER NOT NULL,
   PRIMARY KEY(day,account_id)
 );
+
+CREATE TABLE IF NOT EXISTS world_bids (
+  day INTEGER NOT NULL REFERENCES world_shop_days(day),
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL,
+  bid INTEGER NOT NULL CHECK(bid>0),
+  placed_at INTEGER NOT NULL,
+  result TEXT NOT NULL DEFAULT 'pending' CHECK(result IN ('pending','won','outbid','unfunded','unavailable')),
+  PRIMARY KEY(day,account_id)
+);
+CREATE INDEX IF NOT EXISTS world_bids_pending ON world_bids(day,bid DESC,placed_at) WHERE result='pending';
+CREATE INDEX IF NOT EXISTS world_bids_history ON world_bids(account_id,day DESC);
 
 CREATE TABLE IF NOT EXISTS station_soil (
   restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
@@ -621,6 +644,32 @@ CREATE TABLE IF NOT EXISTS duty_slots (
   UNIQUE(service_shift_id, role_id, slot_index)
 );
 
+CREATE TABLE IF NOT EXISTS floor_tools (
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  worker TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  tool TEXT NOT NULL CHECK(tool IN ('mop','vacuum','broom')),
+  PRIMARY KEY(shift_id,tool), UNIQUE(shift_id,worker)
+);
+CREATE TABLE IF NOT EXISTS shift_vitals (
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  worker TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  body REAL NOT NULL, focus REAL NOT NULL, changed INTEGER NOT NULL,
+  physical_cost REAL NOT NULL, mental_cost REAL NOT NULL,
+  PRIMARY KEY(shift_id,worker)
+);
+CREATE TABLE IF NOT EXISTS shift_hygiene (
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  worker TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  clean_at INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '',
+  washing_until INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(shift_id,worker)
+);
+CREATE TABLE IF NOT EXISTS exposed_orders (
+  party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  course TEXT NOT NULL,
+  PRIMARY KEY(party_id,course)
+);
+
 CREATE TABLE IF NOT EXISTS shift_presences (
   service_shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
@@ -686,6 +735,8 @@ CREATE TABLE IF NOT EXISTS parties (
 );
 
 CREATE INDEX IF NOT EXISTS market_visits ON parties(party_kind,created_at,service_shift_id);
+CREATE INDEX IF NOT EXISTS active_visit_deadlines ON parties(service_shift_id,created_at)
+  WHERE departed_at IS NULL AND state<>'walked-out';
 
 CREATE TABLE IF NOT EXISTS market_estimates (
   restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
@@ -700,6 +751,37 @@ CREATE TABLE IF NOT EXISTS party_tables (
   object_id TEXT NOT NULL REFERENCES object_instances(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS party_table_object ON party_tables(object_id);
+CREATE TABLE IF NOT EXISTS shift_bus_tubs (
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  covers INTEGER NOT NULL CHECK (covers>0),
+  PRIMARY KEY(shift_id,character_id,party_id)
+);
+-- Joined tables keep the original primary reservation for navigation and
+-- include it at ordinal zero so one ordering drives every seat number.
+CREATE TABLE IF NOT EXISTS party_group_tables (
+  party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  ordinal INTEGER NOT NULL,
+  object_id TEXT NOT NULL REFERENCES object_instances(id) ON DELETE CASCADE,
+  table_label TEXT NOT NULL,
+  seats INTEGER NOT NULL,
+  PRIMARY KEY(party_id,ordinal),
+  UNIQUE(party_id,object_id)
+);
+CREATE INDEX IF NOT EXISTS party_group_object ON party_group_tables(object_id);
+-- Original construction coordinates never change. A departure restores
+-- them immediately, even on walkout, closing or a restart.
+CREATE TABLE IF NOT EXISTS party_table_slides (
+  party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  object_id TEXT NOT NULL REFERENCES object_instances(id) ON DELETE CASCADE,
+  x INTEGER NOT NULL, y INTEGER NOT NULL,
+  PRIMARY KEY(party_id,object_id)
+);
+CREATE VIEW IF NOT EXISTS active_table_slides AS
+  SELECT a.object_id,a.x,a.y,s.restaurant_id FROM party_table_slides a
+  JOIN parties p ON p.id=a.party_id JOIN service_shifts s ON s.id=p.service_shift_id
+  WHERE p.departed_at IS NULL AND p.state<>'walked-out' AND s.state='open';
 CREATE TABLE IF NOT EXISTS guest_standards (
   party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
   seat INTEGER NOT NULL,
@@ -866,6 +948,14 @@ CREATE TABLE IF NOT EXISTS party_orders (
   quantity INTEGER NOT NULL,
   offered_json TEXT NOT NULL,
   bulk INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS dining_visits (
+  party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+  stage TEXT NOT NULL,
+  menu_json TEXT NOT NULL,
+  lines_json TEXT NOT NULL DEFAULT '[]',
+  revision INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS service_recoveries (
@@ -1153,12 +1243,28 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
     db.exec("ALTER TABLE service_shifts ADD COLUMN seating_limit INTEGER NOT NULL DEFAULT 8 CHECK (seating_limit IN (0,3,8))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='last_seating_minutes'").get())
     db.exec("ALTER TABLE service_shifts ADD COLUMN last_seating_minutes INTEGER NOT NULL DEFAULT 0 CHECK(last_seating_minutes IN (0,2,5))");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='manual_close'").get())
+    db.exec("ALTER TABLE service_shifts ADD COLUMN manual_close INTEGER NOT NULL DEFAULT 0 CHECK(manual_close IN (0,1))");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='door_locked'").get())
+    db.exec("ALTER TABLE service_shifts ADD COLUMN door_locked INTEGER NOT NULL DEFAULT 0 CHECK(door_locked IN (0,1))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_work') WHERE name='owner_ms'").get())
     db.exec("ALTER TABLE shift_work ADD COLUMN owner_ms INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('protein_lots') WHERE name='expires_at'").get())
     db.exec("ALTER TABLE protein_lots ADD COLUMN expires_at INTEGER");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='pricing'").get())
     db.exec("ALTER TABLE restaurant_menus ADD COLUMN pricing TEXT NOT NULL DEFAULT 'standard'");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='sides_json'").get())
+    db.exec("ALTER TABLE restaurant_menus ADD COLUMN sides_json TEXT");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('duty_slots') WHERE name='cover_role'").get())
+    db.exec("ALTER TABLE duty_slots ADD COLUMN cover_role TEXT");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='board_json'").get())
+    db.exec("ALTER TABLE restaurant_menus ADD COLUMN board_json TEXT");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='starters_json'").get())
+    db.exec("ALTER TABLE restaurant_menus ADD COLUMN starters_json TEXT");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='desserts_json'").get())
+    db.exec("ALTER TABLE restaurant_menus ADD COLUMN desserts_json TEXT");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='guest_voice'").get())
+    db.exec("ALTER TABLE party_orders ADD COLUMN guest_voice TEXT");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='price_delta'").get())
     db.exec("ALTER TABLE party_orders ADD COLUMN price_delta INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='budget_cents'").get())

@@ -11,7 +11,7 @@ import {regionalMarket} from "../dist/server/market.js";
 
 const reg=loadContent(),regionId="us-mid-atlantic";
 function setup(t) {
-  t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-12-12T18:00:00Z")});
+  t.mock.timers.enable({apis:["Date"],now:Date.parse("2026-12-12T20:00:00Z")});
   const db=createDatabase(":memory:",reg),live=new ServiceAfterPrep(db,reg,10,5);
   t.after(()=>{live.stop();db.close()});
   const owner=signup(db,reg,{username:"menuowner",displayName:"Oak",email:"chef@example.invalid",password:"Demo2026!"}).account;

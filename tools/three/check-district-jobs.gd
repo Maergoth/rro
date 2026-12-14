@@ -27,7 +27,9 @@ func _initialize() -> void:
 
 func clock_in_to_job(_job) -> void:pass
 
-func join_shift(id:String,kind:String,role:String) -> void:
+var joined_size:=0
+func join_shift(id:String,kind:String,role:String,count:=2) -> void:
+	joined_size=count
 	assert(kind=="guest" and role.is_empty())
 	joined=id
 
@@ -95,9 +97,11 @@ func run() -> void:
 	assert(not board.controls.has("work") and board.role_sheet==null and board.roles.is_empty())
 	assert(board.sidebar.get_node("Hiring").get_child(-1).text=="No openings")
 	board.controls.visit.pressed.emit()
+	board.controls.confirm.pressed.emit()
 	assert(visits==1 and joined=="walk-in")
 	unavailable=true
 	board.controls.visit.pressed.emit()
+	board.controls.confirm.pressed.emit()
 	assert(visits==2 and refreshes==3 and not board.controls.has("visit"))
 	assert(board.notice.text=="The crew is getting ready.")
 	board.visit_npc()
@@ -106,6 +110,10 @@ func run() -> void:
 	venue.serving=true
 	board.refresh()
 	board.controls.visit.pressed.emit()
+	board.controls.sizes[15].pressed.emit()
+	assert(board.party_size==16)
+	board.controls.confirm.pressed.emit()
+	assert(joined_size==16)
 	assert(visits==2 and joined=="live" and board.region.sites[0].serving)
 	bootstrap.employment={"restaurantId":"npc1"}
 	board.select_site(0)
@@ -126,6 +134,7 @@ func run() -> void:
 	board.controls.cancel.pressed.emit()
 	board.refresh()
 	board.controls.visit.pressed.emit()
+	board.controls.confirm.pressed.emit()
 	assert(visits==2 and joined=="player-live")
 	print("Verified vacancies, 409s, existing hire, idle and live NPC visits, prep gate and player venues")
 	quit(0)

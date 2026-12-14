@@ -9,7 +9,7 @@ const LABELS={
 	"kitchen.prep":"Stocking the prep counter",
 	"kitchen.start":"Starting grill","kitchen.leave":"Stepping away","kitchen.turn":"Turning food","kitchen.focus":"Switching cuts",
 	"task.perk":"Using skill","floor.check":"Checking station","manager.recover":"Sending offer","manager.call":"Updating cover",
-	"guest.challenge":"Placing order","guest.reorder":"Adding to order"
+	"guest.challenge":"Placing order","guest.reorder":"Adding to order","guest.course":"At your table"
 }
 const MINT=Color("8ff1d3")
 const CORAL=Color("ffae88")
@@ -73,7 +73,7 @@ func receipt(id: String,result: Dictionary) -> void:
 	var text:="Confirmed"
 	if result.get("sent"):text="Message sent"
 	elif result.get("scheduled"):
-		var minutes:=int(result.get("lastSeatingMinutes",0))
+		var minutes:=int(result.get("seatingLeadMinutes",0))+int(result.get("lastSeatingMinutes",0))
 		text="Stop seating %d min before close"%minutes if minutes else "Automatic stop off"
 	elif result.has("seatingLimit"):text={0:"New arrivals paused",3:"Up to three parties",8:"Seating open"}[int(result.seatingLimit)]
 	elif result.has("muted"):text="Player muted" if result.muted else "Player unmuted"

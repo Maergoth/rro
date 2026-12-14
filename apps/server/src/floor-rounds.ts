@@ -22,7 +22,7 @@ export class FloorRounds {
     const id = String(state.shift.id);
     const prior = this.spots.get(id);
     const signature = JSON.stringify([state.parties.map(p=>[p.id,p.tableLabel,p.tableObjectId,p.size]),state.layout.width,
-      state.layout.height,state.layout.objects,state.layout.walls,
+      state.layout.height,state.layout.objects,state.layout.tableSlides,state.layout.walls,
       (state.layout.cells as any[]).filter(cell=>!cell.walkable).map(cell=>[cell.x,cell.y])]);
     if (prior?.signature===signature) return prior.list;
     const list = checkSpots(state,this.registry.furnitureById,prior?.list);

@@ -10,7 +10,13 @@ var message: String
 var sources: Array[Rect2]=[]
 var targets: Array[Rect2]=[]
 var split:=0
+var check_breaks:Array[int]=[]
 var stage: String
+var picked:=0
+var page:=0
+var table_options:Array=[]
+const Diner=preload("res://scripts/serving_diner.gd")
+const ACCENTS=["3d85ce","c95a42","298770","9858b6","ca8b21","44606f"]
 
 func setup(challenge: Dictionary,phase: int) -> void:
 	_game=challenge
@@ -22,13 +28,11 @@ func setup(challenge: Dictionary,phase: int) -> void:
 	mouse_default_cursor_shape=CURSOR_POINTING_HAND
 	if challenge.has("seating"):
 		stage="arrival"
-		service=challenge.seating
+		service=challenge.seating.duplicate(true)
+		table_options=service.get("choices",[])
 		instruction="Tap or sweep across the seats to give each guest a menu."
-		for i in int(service.capacity):
-			var angle:=PI+TAU*i/int(service.capacity)
-			var seat_at:=Vector2(625,227)+Vector2.from_angle(angle)*Vector2(239,158)
-			targets.append(Rect2(seat_at-Vector2(48,48),Vector2(96,96)))
-		queue_redraw()
+		if table_options.size()>1:instruction="Choose a table, then sweep across one seat per guest to set menus."
+		_select_table(0)
 		return
 	ticket=challenge.recipe
 	service=challenge.service
@@ -39,9 +43,17 @@ func setup(challenge: Dictionary,phase: int) -> void:
 		heading="PAYMENT    /    PARTY OF %d"%int(service.guests)
 		var share: String="One check" if order[0]==1 else "Split it %d ways"%int(order[0])
 		message="“"+share+", please. "+("A digital receipt is fine." if order[1] else "Could we get a paper receipt?")+"”"
-		var width:=minf(151.,480./int(service.guests))
-		for i in int(service.guests):
-			sources.append(Rect2(436+i*width,174,width-8,63))
+		var count:=int(service.guests)
+		if service.has("checks"):
+			count-=1
+			var groups:=PackedStringArray()
+			for receipt in service.checks:
+				groups.append("%d–%d"%[receipt.from,receipt.to])
+			message="“Seat groups %s. %s receipt, please.”"%[",  ".join(groups),"Digital" if order.back() else "Paper"]
+			instruction="Tap the last seat of each group except the final group. Send the requested receipt."
+		var width:=minf(151.,480./mini(8,count))
+		for i in count:
+			sources.append(Rect2(436+(i%8)*width,174+50*floori(i/8.),width-8,44 if count>8 else 63))
 		for i in 2:targets.append(Rect2(436+240*i,344,231,71))
 	elif stage=="checkback":
 		instruction="Drag the supplies to the guests who asked for them."
@@ -60,6 +72,15 @@ func setup(challenge: Dictionary,phase: int) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if _done:return
 	if stage=="arrival":
+		if event is InputEventMouseButton and event.pressed and event.position.x<305 and table_options:
+			if event.button_index==MOUSE_BUTTON_LEFT:
+				for i in mini(4,table_options.size()-page):
+					if _row(i).has_point(event.position):_select_table(i+page)
+				if event.position.y>382:_step_page(-1 if event.position.x<157 else 1)
+			if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+				_step_page(1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1)
+			accept_event()
+			return
 		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
 			_place_menu(event.position,event.position)
 			accept_event()
@@ -78,12 +99,21 @@ func _gui_input(event: InputEvent) -> void:
 		if event.pressed:
 			for i in sources.size():
 				if sources[i].has_point(cursor):
-					split=i+1
+					if service.has("checks"):
+						if i+1 in check_breaks:check_breaks.erase(i+1)
+						elif check_breaks.size()+1<service.checks.size():check_breaks.append(i+1)
+						check_breaks.sort()
+						split=check_breaks.size()+1 if check_breaks.size()+1==service.checks.size() else 0
+					else:split=i+1
 					get_tree().call_group("rro_audio","play_effect","paper")
 			if split:
 				for i in targets.size():
 					if targets[i].has_point(cursor):
-						_finish([split,i],"credit")
+						var answer:Array=[]
+						if service.has("checks"):answer.append_array(check_breaks)
+						else:answer.append(split)
+						answer.append(i)
+						_finish(answer,"credit")
 						return
 	elif event.pressed:
 		for i in sources.size():
@@ -154,46 +184,103 @@ func _draw() -> void:
 		_disk(cursor,66,PAPER)
 		_prop(source,cursor)
 
+func _row(i:int) -> Rect2:
+	return Rect2(26,140+60*i,262,54)
+
+func _select_table(i:int) -> void:
+	picked=i
+	if table_options:
+		service.table=table_options[i].table
+		service.capacity=table_options[i].capacity
+	_picks.clear()
+	targets.clear()
+	var count:=int(service.capacity)
+	for seat in count:
+		var angle:=PI+TAU*seat/count
+		var seat_at:=Vector2(625,227)+Vector2.from_angle(angle)*Vector2(239,158)
+		var radius:=48.
+		if count>6 or "+" in str(service.table):
+			var top:=ceili(count*.5)
+			var n:=top if seat<top else count-top
+			var index:=seat if seat<top else count-1-seat
+			seat_at=Vector2(624.+(index-(n-1)*.5)*minf(147.,600./n),88 if seat<top else 368)
+			radius=minf(48.,296./n)
+		targets.append(Rect2(seat_at-Vector2.ONE*radius,Vector2.ONE*radius*2))
+	queue_redraw()
+
+func _step_page(direction:int) -> void:
+	page=clampi(page+4*direction,0,4*floori((table_options.size()-1)/4.))
+	queue_redraw()
+
 func _place_menu(a: Vector2,b: Vector2) -> void:
 	for i in targets.size():
 		var p:=targets[i].get_center()
 		var hit:=Geometry2D.get_closest_point_to_segment(p,a,b) if a!=b else b
-		if p.distance_to(hit)>48 or i in _picks:continue
+		if p.distance_to(hit)>targets[i].size.x*.5 or i in _picks:continue
 		_picks.append(i)
 		if _picks.size()>=int(service.guests):
-			_finish(_picks.duplicate(),"paper")
+			var answer:=_picks.duplicate()
+			if table_options:answer.push_front(int(table_options[picked].get("code",str(service.table).trim_prefix("T"))))
+			_finish(answer,"paper")
 			return
 		get_tree().call_group("rro_audio","play_effect","paper")
 		queue_redraw()
 
 func _arrival() -> void:
 	_box(Rect2(14,14,286,430),INK,23)
-	_text(Rect2(24,36,266,42),"HOST STAND",17,GOLD)
-	_text(Rect2(24,86,266,62),"Party of %d"%service.guests,32,PAPER)
+	_text(Rect2(24,20,266,50),"Party of %d"%service.guests,27,PAPER)
 	var guests:=int(service.guests)
 	for i in guests:
-		var row_size:=mini(3,guests-3*floori(i/3.))
-		var p:=Vector2(157+86*(i%3-.5*(row_size-1)),224 if guests<=3 else 181+94*floori(i/3.))
+		var n:=ceili(guests*.5) if guests>6 else guests
+		var scale_factor:=minf(.4 if guests>6 else .69,2.85/n)
+		var p:=Vector2(157+91*scale_factor*((i%n)-.5*(n-1)),98 if guests<=6 else 76 if i<n else 114)
+		Diner.draw(self,p,{"seat":i+1,"color":ACCENTS[i%6]},scale_factor)
 		if i<_picks.size():
-			_disk(p,30,SEA)
-			_line(p+Vector2(-14,-1),p+Vector2(-3,10),PAPER,6)
-			_line(p+Vector2(-3,10),p+Vector2(15,-11),PAPER,6)
-		else:_avatar(p,i+1)
-	_text(Rect2(24,347,266,48),"%d / %d seated"%[_picks.size(),guests],21,PAPER)
-	_oval(Vector2(625,236),219,142,Color("965c37"))
-	_oval(Vector2(625,223),219,142,Color("e6ad6d"))
-	_oval(Vector2(625,223),210,133,Color("f6c387"))
-	_text(Rect2(479,171,292,65),str(service.table),40)
-	_text(Rect2(479,231,292,45),"%d seats"%service.capacity,20)
+			_disk(p,16,SEA)
+			_line(p+Vector2(-9,0),p+Vector2(-2,6),PAPER,3)
+			_line(p+Vector2(-2,6),p+Vector2(8,-6),PAPER,3)
+	for i in mini(4,table_options.size()-page):
+		var option:Dictionary=table_options[page+i]
+		var r:=_row(i)
+		var active:=picked==page+i
+		_box(r,GREEN if active else Color("285270"),14)
+		var ink:Color=INK if active else PAPER
+		if "+" in str(option.table):
+			_text(Rect2(30,r.position.y+1,255,26),option.table,15,ink)
+			_text(Rect2(34,r.position.y+24,126,28),"%d seats"%option.capacity,15,ink)
+		else:
+			_text(Rect2(32,r.position.y,53,54),option.table,21,ink)
+			_text(Rect2(85,r.position.y,78,54),"%d seats"%option.capacity,16,ink)
+		var status:String="Dirty chairs" if option.dirty else "Best fit" if option.capacity==guests else "Clean"
+		var shade:Color=(RED if active else GOLD) if option.dirty else (SEA if active else Color("a6edd6"))
+		_text(Rect2(154,r.position.y+24,128,28) if "+" in str(option.table) else Rect2(162,r.position.y,122,54),status,15,shade)
+	if table_options.size()>4:
+		_text(Rect2(25,387,129,42),"‹   Previous",17,GOLD if page>0 else Color("829da9"))
+		_text(Rect2(154,387,129,42),"Next   ›",17,GOLD if page+4<table_options.size() else Color("829da9"))
+	else:_text(Rect2(24,384,266,45),"%d / %d menus"%[_picks.size(),guests],19,GOLD)
+	if int(service.capacity)>6 or "+" in str(service.table):
+		var pieces:=str(service.table).split("+").size()
+		for j in pieces:
+			var span:=600./pieces
+			_box(Rect2(324+j*span,102,span,256),Color("965c37"),14)
+			_box(Rect2(324+j*span,94,span,256),Color("f6c387"),14,Color("d99153"),3)
+		_box(Rect2(392,160,464,121),Color("ffdfae"),22)
+	else:
+		_oval(Vector2(625,236),219,142,Color("965c37"))
+		_oval(Vector2(625,223),219,142,Color("e6ad6d"))
+		_oval(Vector2(625,223),210,133,Color("f6c387"))
+	_text(Rect2(399,171,452,65),str(service.table),40 if str(service.table).length()<11 else 23)
+	_text(Rect2(479,231,292,45),"%d seats   ·   %d menus left"%[service.capacity,guests-_picks.size()],18)
 	for i in targets.size():
 		var p:=targets[i].get_center()
-		_disk(p+Vector2(0,4),45,INK)
-		_disk(p,44,PAPER)
+		var radius:=targets[i].size.x*.5-4
+		_disk(p+Vector2(0,4),radius+1,INK)
+		_disk(p,radius,PAPER)
 		if i in _picks:
 			_box(Rect2(p-Vector2(23,30),Vector2(46,60)),SEA,5)
 			for y in [-8,0,8]:_line(p+Vector2(-12,y),p+Vector2(12,y),GOLD,3)
 		else:
-			draw_arc(p,35,0,TAU,40,Color("bad9df"),3,true)
+			draw_arc(p,radius-7,0,TAU,40,Color("bad9df"),3,true)
 			_text(Rect2(p-Vector2(26,26),Vector2(52,52)),"+",30,SEA)
 
 func _avatar(p: Vector2,seat: int) -> void:
@@ -252,17 +339,29 @@ func _terminal() -> void:
 	_text(Rect2(24,336,353,38),ticket.drink,19,MUTED)
 	_text(Rect2(24,389,353,29),"Party of %d"%service.guests,16,SEA)
 	_box(Rect2(401,122,542,321),INK,29)
-	_text(Rect2(426,129,488,40),"How many checks?",20,PAPER)
+	var grouped:=service.has("checks")
+	_text(Rect2(426,129,488,40),"Split after seat…" if grouped else "How many checks?",20,PAPER)
 	for i in sources.size():
-		_box(sources[i],GOLD if split==i+1 else PAPER,15)
-		_text(sources[i],str(i+1),25)
+		var chosen:=i+1 in check_breaks if grouped else split==i+1
+		_box(sources[i],GOLD if chosen else PAPER,15)
+		_text(sources[i],str(i+1),23)
 	var preview:="Select the number of checks."
-	if split:
+	if grouped:
+		var amounts:=PackedStringArray()
+		var guests:=int(service.guests)
+		var each:=floori(total/float(guests))
+		var first:=0
+		for last in check_breaks+[guests]:
+			var amount:=each*(int(last)-first)+maxi(0,mini(last,total%guests)-first)
+			amounts.append(_money(amount))
+			first=last
+		preview="    +    ".join(amounts)
+	elif split:
 		var due:=floori(total/float(split))
 		var extra:=total%split
 		preview="%d × %s"%[split-extra,_money(due)]
 		if extra:preview+="    +    %d × %s"%[extra,_money(due+1)]
-	_text(Rect2(423,254,491,63),preview,24,GOLD)
+	_text(Rect2(423,268,491,68),preview,17 if grouped else 22,GOLD)
 	for i in 2:
 		_box(targets[i],SEA if split else MUTED,20)
 		_text(targets[i],"Send digital" if i else "Print receipt",20,PAPER)

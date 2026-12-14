@@ -307,11 +307,12 @@ func _pedestrians(host) -> void:
 			"head":_rng.randi_range(0,19),"primary":dyes[0],"secondary":dyes[1]},true)
 		walker.equip(host.wardrobe.outfit(outfit))
 		walker.style(outfit)
+		walker.scale=Vector3.ONE*host.ACTOR_SCALE
 		var direction:=1 if i%2==1 else -1
 		walker.rotation.y=direction*PI*.5
 		# Reserve the inner pavement for arrivals waiting along the storefront.
 		walker.position=Vector3(_width*.5+(i-2)*10.,-.027,_depth+1.82+direction*.36 if i<3 else -1.82+direction*.36)
-		_walkers.append([walker,direction*(.94 if direction<0 else 1.14),_rng.randf(),host.wardrobe.STRIDE])
+		_walkers.append([walker,direction*(.94 if direction<0 else 1.14),_rng.randf(),host.wardrobe.STRIDE*host.ACTOR_SCALE])
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():return

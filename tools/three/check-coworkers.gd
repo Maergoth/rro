@@ -26,6 +26,8 @@ func run() -> void:
 			assert(not crew.has(slot.id))
 			continue
 		var g: Dictionary=crew[slot.id]
+		var point: Dictionary=data.prep.layout.crewPositions.filter(func(p):return p.id==slot.id)[0]
+		assert(g.goal.is_equal_approx(Vector3(point.x,0,point.y)*.5))
 		assert(g.style.head==absi((str(data.prep.restaurant.id)+str(slot.npc.name)).hash())%20)
 		assert(g.goal not in used and g.station and g.actor.position==g.goal)
 		used.append(g.goal)
@@ -37,6 +39,8 @@ func run() -> void:
 	var actor=runner.actor
 	room.update_snapshot(data.active)
 	assert(runner.actor==actor and runner.style.tray and runner.station==data.active.parties[0].tableObjectId)
+	var target: Dictionary=data.active.layout.crewPositions.filter(func(p):return p.id==data.runner)[0]
+	assert(runner.goal.is_equal_approx(Vector3(target.x,0,target.y)*.5))
 	assert(runner.path.size()>1 and runner.actor.position==initial)
 	for frame in 135:room._process(.1)
 	assert(runner.actor.position.is_equal_approx(runner.goal) and not runner.actor.position.is_equal_approx(initial))
@@ -50,6 +54,9 @@ func run() -> void:
 	for slot in data.active.dutySlots:slot.erase("npc")
 	room.update_snapshot(data.active)
 	assert(crew.is_empty() and room.actors.size()==1)
+	data.prep.layout.erase("crewPositions")
+	room.update_snapshot(data.prep)
+	assert(crew.size()==used.size())
 	print("Verified coworkers. ",used.size()," hires, one delivery, human takeover, NPC staff off.")
 	room.queue_free()
 	await process_frame

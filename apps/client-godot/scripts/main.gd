@@ -53,6 +53,8 @@ var shift_start_cash := 0
 var shift_start_xp := 0
 var car_xp: Dictionary={}
 var shift_label: Label
+var door_control:Button
+var close_control:Button
 var recap: Dictionary={}
 var debug_console: Control
 var debug_log: RichTextLabel
@@ -76,7 +78,9 @@ func _ready() -> void:
 	realtime.command_acknowledged.connect(on_command_ack)
 	realtime.command_rejected.connect(func(id: String,msg: String):
 		if is_instance_valid(care_window) and care_window.command==id:care_window.reject_offer(msg)
-		if is_instance_valid(guest_orders) and guest_orders.pending==id:guest_orders.failed()
+		if is_instance_valid(guest_orders) and guest_orders.pending==id:
+			if latest_snapshot.has("visit"):guest_orders.failed(msg)
+			else:guest_orders.failed()
 		if is_instance_valid(activity_window):activity_window.reject_input(id)
 		if not RroRealtimeClient.claim_race(id,msg):show_status(msg)
 		log_debug("[WS] "+msg))
@@ -326,6 +330,7 @@ var car_picker
 var open_team_after_home:=false
 var shop_return: Dictionary={}
 const SUPPLY_PATH="res://runtime3d/supplier.gd"
+const OfficeTerminal=preload("res://scripts/office_terminal.gd")
 const CREATOR_PATH="res://runtime3d/fitting.gd"
 
 func show_roster() -> void:
@@ -439,7 +444,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and timed_shift and is_instance_valid(current_task_panel) and event.keycode==KEY_TAB:
-		current_task_panel.play_key(event.keycode)
+		if is_instance_valid(current_floor) and is_instance_valid(current_floor.floor_hud):current_floor.floor_hud.toggle_tickets()
+		else:current_task_panel.play_key(event.keycode)
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
@@ -545,13 +551,13 @@ func show_find_work() -> void:
 
 
 
-func join_shift(shift_id: String, kind: String, role_id: String) -> void:
+func join_shift(shift_id: String, kind: String, role_id: String, party_size:=2) -> void:
 	show_status("Joining...")
 	var character: Dictionary = bootstrap.get("character", {})
 	shift_start_cash = int(character.get("cashCents", 0))
 	shift_start_xp = int(character.get("xp", 0))
 	shift_tasks_completed = 0
-	api.post_json("/v1/shifts/%s/join" % shift_id, {"kind": kind, "roleId": role_id, "partySize": 2}, func(ok: bool, data: Dictionary, _code: int) -> void:
+	api.post_json("/v1/shifts/%s/join" % shift_id, {"kind": kind, "roleId": role_id, "partySize": party_size}, func(ok: bool, data: Dictionary, _code: int) -> void:
 		if not ok: return
 		guest_restriction = data.get("guestRestriction","")
 		timed_shift = data.get("timedService",false)
@@ -582,6 +588,13 @@ func open_menu(house: String) -> void:
 		add_child(menu_window)
 		menu_window.setup(self,house,data))
 
+func show_service_standards() -> void:
+	if is_instance_valid(menu_window) or is_instance_valid(activity_window) or is_instance_valid(care_window):return
+	if is_instance_valid(current_floor) and current_floor.visits_blocked:return
+	menu_window=preload("res://scripts/service_standards.gd").new()
+	add_child(menu_window)
+	menu_window.setup(self)
+
 func show_guest_care() -> void:
 	if current_role_id!="manager" or is_instance_valid(care_window) or is_instance_valid(activity_window):return
 	care_window=preload("res://scripts/guest_care.gd").new()
@@ -589,6 +602,11 @@ func show_guest_care() -> void:
 	care_window.setup(self)
 
 func begin_activity(ticket: Dictionary) -> void:
+	if is_instance_valid(current_floor) and is_instance_valid(current_floor.floor_hud):
+		if not current_floor.floor_hud.can_start(ticket):return
+	if latest_snapshot.get("layout",{}).get("walkToWork") and ticket.context.get("drinkOnly") and not ticket.context.get("drinkCarried"):
+		realtime.send_command("floor.pickup",current_shift_id,{"taskId":ticket.id})
+		return
 	if ticket.context.get("panActive"):
 		if ticket.claimedByCharacterId!=bootstrap.character.id:return
 		if ticket.context.get("panAttended"):
@@ -659,8 +677,8 @@ func refresh_service_clock() -> void:
 	var service: Dictionary=shift.get("service",{})
 	local_service.visible=not service.is_empty() and shift.get("state")!="closing" and not shift.get("closedTraining",false)
 	if not local_service.visible:return
-	local_service.text=ServiceClock.headline(service)+"   ·   "+("Focus at 20:00" if service.rush else "Rush at 17:00")+"       "
-	local_service.tooltip_text=ServiceClock.details(service)
+	local_service.text=ServiceClock.headline(service)+"       "
+	local_service.tooltip_text=""
 	local_service.add_theme_color_override("font_color",Color("ffcc79") if service.rush else Color("a4e7d7"))
 
 func show_shift() -> void:
@@ -678,26 +696,81 @@ func show_shift() -> void:
 	var action_bar:=preload("res://scripts/action_bar.gd").new()
 	add_child(action_bar)
 	action_bar.setup(realtime)
-	var strip := HBoxContainer.new(); strip.name="ServiceStrip"; root.add_child(strip)
+	var dining:=presence_kind=="guest" and latest_snapshot.has("visit")
+	var compact:=timed_shift and presence_kind=="employee"
+	var strip:Container
+	if compact:strip=HFlowContainer.new()
+	else:strip=HBoxContainer.new()
+	strip.name="ServiceStrip"
+	root.add_child(strip)
+	if compact:
+		wallet_label.hide()
+		status_label.hide()
+		top.get_child(1).hide()
+		root.get_child(2).hide()
+		top.move_child(local_service,0)
+		strip.hide()
+		var actions:=Button.new()
+		actions.text="Shift  ▾"
+		actions.name="ShiftMenu"
+		top.add_child(actions)
+		actions.pressed.connect(func():
+			strip.visible=not strip.visible
+			actions.text="Shift  ▴" if strip.visible else "Shift  ▾")
+		strip.add_theme_constant_override("h_separation",6)
+		door_control=Button.new()
+		door_control.name="ShiftDoor"
+		door_control.pressed.connect(func():
+			realtime.send_command("shift.door",current_shift_id,{"locked":not latest_snapshot.shift.get("doorLocked",false)}))
+		strip.add_child(door_control)
+		close_control=Button.new()
+		close_control.name="CloseStore"
+		close_control.text="Close store"
+		close_control.pressed.connect(func():
+			realtime.send_command("shift.close",current_shift_id,{}))
+		strip.add_child(close_control)
+		refresh_door()
 	var state := Label.new(); state.name="Clock"; state.text = duty_clock(); state.size_flags_horizontal = Control.SIZE_EXPAND_FILL; state.add_theme_color_override("font_color", Color("80cdb1")); strip.add_child(state)
 	shift_label=state
+	if compact:
+		state.reparent(top)
+		top.move_child(state,0)
 	state.clip_text=true
 	state.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	if presence_kind=="employee" and (current_role_id=="chef" or latest_snapshot.restaurant.ownerCharacterId==bootstrap.character.id):
+	if presence_kind=="employee" and (current_role_id in ["chef","manager"] or latest_snapshot.restaurant.ownerCharacterId==bootstrap.character.id):
 		var menu:=Button.new()
 		menu.text="Edit menu"
 		menu.pressed.connect(open_menu.bind(current_restaurant_id))
 		strip.add_child(menu)
+	if presence_kind=="employee" and not latest_snapshot.restaurant.get("isNpc",true) and (current_role_id=="manager" or latest_snapshot.restaurant.ownerCharacterId==bootstrap.character.id):
+		var terminal:=Button.new()
+		terminal.name="OfficeComputer"
+		terminal.text="Computer"
+		terminal.tooltip_text="Order restaurant supplies"
+		terminal.pressed.connect(open_supplier.bind(false))
+		strip.add_child(terminal)
 	if presence_kind=="employee":
 		sanitation_button=preload("res://scripts/sanitation.gd").new()
 		strip.add_child(sanitation_button)
 		sanitation_button.setup(self,latest_snapshot)
+		if compact:
+			sanitation_button.hide()
+			var inspect:=Button.new()
+			inspect.text="Look around"
+			inspect.pressed.connect(sanitation_button.toggle)
+			strip.add_child(inspect)
 		portion_button=Button.new()
 		portion_button.name="PortionMeat"
 		portion_button.tooltip_text="Slice meat and ingredients before the rush. Check remaining packs and freshness."
 		portion_button.pressed.connect(open_portions)
 		strip.add_child(portion_button)
 		refresh_portions(latest_snapshot)
+		var guide:=Button.new()
+		guide.name="ServiceStandards"
+		guide.text="Guide"
+		guide.tooltip_text="Service standards and table timings"
+		guide.pressed.connect(show_service_standards)
+		strip.add_child(guide)
 		for label in ["Closet","Training"]:
 			var staff_button:=Button.new()
 			staff_button.text=label
@@ -708,7 +781,23 @@ func show_shift() -> void:
 			staff_button.pressed.connect(open_staff.bind(label=="Training"))
 			strip.add_child(staff_button)
 		strip.add_child(crew_button(current_restaurant_id))
-	var leave := Button.new(); leave.text = "Clock out" if presence_kind=="employee" else "Leave"; leave.pressed.connect(request_leave_shift); strip.add_child(leave)
+		if compact:
+			for control in strip.get_children():
+				if control is Button:
+					control.pressed.connect(func():
+						strip.hide()
+						top.get_node("ShiftMenu").text="Shift  ▾")
+	var leave := Button.new(); leave.text = "Clock out" if presence_kind=="employee" else "Leave"; leave.pressed.connect(request_leave_shift)
+	if compact or dining:top.add_child(leave)
+	else:strip.add_child(leave)
+	if dining:
+		strip.hide()
+		wallet_label.hide()
+		status_label.hide()
+		root.get_child(2).hide()
+		top.get_child(1).text=title
+		top.get_child(1).add_theme_font_override("font",preload("res://scripts/atlas_ui.gd").font(690,true))
+		leave.text="Leave table"
 	if presence_kind=="employee":
 		prep_strip=preload("res://scripts/prep_strip.gd").new()
 		root.add_child(prep_strip)
@@ -737,6 +826,7 @@ func show_shift() -> void:
 		current_task_panel.activity_started.connect(begin_activity)
 		current_task_panel.open_staff_tools.connect(open_staff)
 		current_floor.event_selected.connect(func(ticket: String):
+			if is_instance_valid(current_floor.floor_hud) and current_floor.floor_hud.open_ticket(ticket):return
 			for task in current_task_panel.all_tasks:
 				if task.id==ticket and (not task.claimedByCharacterId or task.claimedByCharacterId==bootstrap.character.id):
 					current_task_panel.preview_from_floor(task)
@@ -753,6 +843,11 @@ func show_shift() -> void:
 		current_task_panel.rehearsal=true
 		panel.add_child(current_task_panel)
 		current_task_panel.set_state(latest_snapshot, str(bootstrap.character.id), current_role_id)
+		if timed_shift and is_instance_valid(current_floor.iso):
+			var hud=preload("res://scripts/floor_hud.gd").new()
+			current_floor.floor_hud=hud
+			current_floor.add_child(hud)
+			hud.setup(self,current_floor,panel)
 		var clock_layer:=CanvasLayer.new()
 		clock_layer.layer=3
 		add_child(clock_layer)
@@ -760,7 +855,12 @@ func show_shift() -> void:
 		clock_layer.add_child(egg_timer)
 		egg_timer.setup(self)
 	else:
-		guest_orders=preload("res://scripts/guest_orders.gd").new()
+		if dining:
+			panel.custom_minimum_size.x=524
+			current_floor.enable_guest_view()
+			guest_orders=preload("res://scripts/dining_menu.gd").new()
+		else:
+			guest_orders=preload("res://scripts/guest_orders.gd").new()
 		panel.add_child(guest_orders)
 		guest_orders.setup(self)
 	social=preload("res://scripts/social_panel.gd").new()
@@ -771,40 +871,36 @@ func show_shift() -> void:
 
 
 func duty_clock() -> String:
-	var duty:="Guest"
-	if presence_kind=="employee":
-		var business: Dictionary=latest_snapshot.get("restaurant",{})
-		var proprietor: bool=business.get("ownerCharacterId")==bootstrap.character.id
-		var job: String="Business desk" if current_role_id=="owner" else current_role_id.capitalize()
-		duty=("Owner" if proprietor else "Employee")+"   ·   "+job
-	var clock:=duty+"    ·    "+shift_clock()
-	if car_xp and presence_kind=="employee":
-		var left:=int(car_xp.until)-int(latest_snapshot.get("serverTime",0))
-		if left>0:clock+="    ·    Car +%d%% character XP   %dm"%[car_xp.percent,ceili(left/60000.)]
-	var progress=latest_snapshot.get("rewardProgress")
-	if presence_kind=="employee" and progress:
-		if progress.basis=="tips":clock+="    ·    Tips $%.2f"%(progress.tipCents/100.)
-		if latest_snapshot.shift.state!="closing":clock+="    ·    Loot score %d/100    ·    %dh earned"%[progress.score,progress.hours]
-	return clock
+	var duty:="Guest" if presence_kind!="employee" else current_role_id.capitalize()
+	return duty+"    ·    "+shift_clock()
+
+func refresh_door() -> void:
+	if not is_instance_valid(door_control):return
+	var shift:Dictionary=latest_snapshot.get("shift",{})
+	var locked:bool=shift.get("doorLocked",false)
+	door_control.visible=shift.get("manualClose",false) and shift.get("canClose",false) and shift.get("state")=="open"
+	door_control.text="Unlock door" if locked else "Lock door"
+	close_control.visible=door_control.visible and locked
 
 func shift_clock() -> String:
-	if latest_snapshot.get("shift",{}).get("state")=="closing":
-		var work: Dictionary=latest_snapshot.cleanup
-		return "Closing    ·    %d on duty    ·    $%.2f/min    ·    $%.2f extra"%[work.workers,work.perMinuteCents/100.,work.overtimeCents/100.]
-	var closes:=int(latest_snapshot.get("shift",{}).get("closesAt",0))
-	var now: int=Time.get_ticks_msec()+realtime.clock_offset if realtime.authenticated else int(latest_snapshot.get("serverTime",0))
-	var left:=maxi(0,ceili((closes-now)/1000.0))
-	return "%02d:%02d:%02d remaining"%[floori(left/3600.),floori(left/60.)%60,left%60]
+	var shift:Dictionary=latest_snapshot.get("shift",{})
+	var now:int=Time.get_ticks_msec()+realtime.clock_offset if realtime.authenticated else int(latest_snapshot.get("serverTime",0))
+	var elapsed:=maxi(0,floori((now-int(shift.get("openedAt",now)))/1000.0))
+	var clock:="%02d:%02d:%02d"%[floori(elapsed/3600.),floori(elapsed/60.)%60,elapsed%60]
+	if shift.get("state")=="closing":return clock+"    ·    Closing"
+	if shift.get("doorLocked"):return clock+"    ·    Door locked"
+	return clock
 
 func send_movement(direction: Vector2) -> void:
+	if latest_snapshot.has("visit"):return
 	if current_shift_id.is_empty() or not is_instance_valid(current_floor) or not realtime.connection_started:return
 	var motion=current_floor.motion
 	if motion.pending.size()>=180:return
 	if direction==Vector2.ZERO and current_floor.last_sent_direction==Vector2.ZERO:return
 	var before: Vector2=motion.position
-	motion.sample(direction)
+	motion.sample(direction,presence_kind=="employee" and Input.is_key_pressed(KEY_SHIFT))
 	sound.footsteps(before.distance_to(motion.position))
-	realtime.queue_motion(current_shift_id,direction,motion.sequence)
+	realtime.queue_motion(current_shift_id,direction,motion.sequence,motion.fast)
 	if direction==Vector2.ZERO:current_floor.last_sent_direction=Vector2.ZERO
 
 func on_realtime_snapshot(snapshot: Dictionary) -> void:
@@ -816,16 +912,15 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	if is_instance_valid(sanitation_button):sanitation_button.refresh(snapshot)
 	if is_instance_valid(egg_timer):egg_timer.refresh(snapshot)
 	if is_instance_valid(training_button):training_button.disabled=snapshot.shift.state!="open"
+	if snapshot.shift.state!="open" and is_instance_valid(menu_window) and menu_window is OfficeTerminal:
+		menu_window.close()
 	if snapshot.shift.state!="open" and is_instance_valid(staff_hub) and staff_hub.training_shift:
 		staff_hub.finish_close()
-	sound.warnings(snapshot,bootstrap.character.id)
+	if presence_kind=="employee":sound.warnings(snapshot,bootstrap.character.id)
 	if is_instance_valid(shift_label):
 		shift_label.text=duty_clock()
+		refresh_door()
 		refresh_service_clock()
-		var progress=snapshot.get("rewardProgress")
-		if presence_kind=="employee" and progress:
-			var source: String="%d tables   ·   Earn 1 point per $9 in tips. After an hour, use tips per hour."%progress.tables if progress.basis=="tips" else "Your loot score comes from the quality of your work."
-			shift_label.tooltip_text=source+"\nEach full hour adds an offer. Epic %d%%   ·   Legendary %d%%"%[progress.purpleChance,progress.orangeChance]
 		if snapshot.shift.state=="closing":
 			var people: Array=[]
 			for p in snapshot.presences:
@@ -838,6 +933,7 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	if is_instance_valid(current_floor):
 		current_floor.visits_blocked=is_instance_valid(staff_hub) or is_instance_valid(activity_window) or is_instance_valid(menu_window) or is_instance_valid(care_window) or is_instance_valid(portion_board) or (is_instance_valid(social) and social.mode!="")
 		current_floor.set_snapshot(snapshot)
+		if is_instance_valid(current_floor.floor_hud):current_floor.floor_hud.refresh(snapshot)
 		if is_instance_valid(visit_note):visit_note.update_state(snapshot)
 	if is_instance_valid(current_task_panel): current_task_panel.set_state(snapshot, str(bootstrap.get("character", {}).get("id", "")), current_role_id)
 	if is_instance_valid(activity_window):activity_window.snapshot(snapshot.get("tasks",[]))
@@ -846,33 +942,48 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 
 func on_command_ack(command_id: String, result: Dictionary) -> void:
 	if result.get("released") or result.has("walkingTo"):show_status("")
+	if result.has("equipment"):sound.play_effect("complete")
+	if result.has("impact"):
+		sound.play_effect("splash" if str(result.get("message","")).contains("spill") else "miss")
+		if is_instance_valid(current_floor):
+			current_floor.down_until=maxi(current_floor.down_until,int(result.impact.until)-int(realtime.clock_offset))
+	if result.get("drinkCarried") and is_instance_valid(current_task_panel):
+		for t in latest_snapshot.tasks:
+			if t.id==result.taskId:
+				show_status("Take drinks to "+str(current_task_panel.table_names.get(t.partyId,"the table"))+".")
+				break
 	if result.has("calling"):show_status("Cover requested for 20 seconds." if result.calling else "Cover request cleared.")
-	if is_instance_valid(care_window) and care_window.command==command_id:care_window.close()
+	if is_instance_valid(care_window) and care_window.command==command_id:care_window.acknowledge(result)
 	if is_instance_valid(guest_orders):
 		if command_id==guest_orders.pending and result.has("costCents"):
 			var person: Dictionary=bootstrap.character
 			person.cashCents-=result.costCents
 			wallet_label.text="%s  ·  LV %d  ·  $%.2f"%[person.name,person.level,person.cashCents/100.]
 		guest_orders.acknowledge(command_id,result)
+	if result.has("guestMistake") and is_instance_valid(current_floor):
+		var cut:=preload("res://scripts/guest_reaction.gd").new()
+		add_child(cut)
+		cut.present(self,result.guestMistake)
+		if is_instance_valid(activity_window) and activity_window.task_id==result.taskId:activity_window.reaction=cut
 	if is_instance_valid(activity_window):activity_window.acknowledge(command_id,result)
 	if result.has("runId") and result.has("growth") and is_instance_valid(current_task_panel):
 		var growth: Dictionary=result.growth
 		var skill: Dictionary=current_task_panel.primaries.get(growth.node,{})
 		if skill:
 			for key in ["xp","points","rank"]:skill[key]=growth[key]
-		show_status("%d portions added   ·   %d%% accuracy   ·   "%[result.get("portions",5),result.accuracy]+preload("res://scripts/work_scores.gd").reward(result))
+		show_status("%d portions added"%result.get("portions",5))
 	if result.has("uses") and is_instance_valid(current_task_panel):
 		current_task_panel.uses=result.uses
 		current_task_panel.last_detail=""
 		if not current_task_panel.selected_task.is_empty():current_task_panel.select_task(current_task_panel.selected_task)
 	if result.has("score"):
 		var score := int(result.get("score", 0))
-		if result.get("growth",{}).get("rankUp"):sound.play_effect("rank")
+		if result.has("guestMistake"):sound.play_effect("miss")
+		elif result.get("growth",{}).get("rankUp"):sound.play_effect("rank")
 		elif score<55:sound.play_effect("miss")
 		elif result.get("completed"):sound.play_effect("complete")
 		var grade := "S" if score >= 95 else ("A" if score >= 85 else ("B" if score >= 70 else ("C" if score >= 55 else "F")))
 		if bool(result.get("completed", false)): shift_tasks_completed += 1
-		var progress:=""
 		if result.has("growth") and is_instance_valid(current_task_panel):
 			var g: Dictionary=result.growth
 			var node: Dictionary=current_task_panel.primaries.get(g.node,{})
@@ -880,11 +991,6 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 				node.xp=g.xp
 				node.points=g.points
 				node.rank=g.rank
-				progress="    ·    +%d %s XP    ·    %d / 100 XP"%[g.amount,node.label,int(g.xp)%100]
-				if g.rankUp:progress+="    ·    +1 skill point"
-		if result.get("carBonus"):progress+="    ·    Car +%d character XP"%result.carBonus
-		if result.get("dutyBonus"):progress+="    ·    Duty +%d character XP"%result.dutyBonus
-		show_status(preload("res://scripts/work_scores.gd").receipt(result)+progress)
 		log_debug("[TASK] Score %d (%s) — %s" % [score, grade, result.get("outcome", "")])
 	elif result.has("message"): show_status(str(result.message))
 	elif result.has("error"): show_status(str(result.get("error", {}).get("message", "Error")))
@@ -913,9 +1019,16 @@ func request_leave_shift() -> void:
 func show_shift_summary(finished:=false) -> void:
 	if current_shift_id.is_empty():return
 	sound.play_effect("credit")
+	var shift: Dictionary=latest_snapshot.get("shift",{})
+	var review: Dictionary={}
+	if presence_kind=="guest" and is_instance_valid(guest_orders):
+		for item in latest_snapshot.get("visitorReviews",[]):
+			if item.partyId==guest_orders.party_id:review=item
 	recap={"shiftId":current_shift_id,"finished":finished,"role":current_role_id if current_role_id!="" else presence_kind,
-		"restaurant":latest_snapshot.get("restaurant",{}).get("name","Restaurant"),
-		"closing":latest_snapshot.get("shift",{}).get("state")=="closing","cleanup":latest_snapshot.get("cleanup",{}),
+		"restaurantId":current_restaurant_id,"restaurant":latest_snapshot.get("restaurant",{}).get("name","Restaurant"),
+		"closing":shift.get("state")=="closing","cleanup":latest_snapshot.get("cleanup",{}),
+		"training":shift.get("closedTraining",false),"review":review,"progress":latest_snapshot.get("rewardProgress",{}),
+		"average":latest_snapshot.get("scorecard",{}).get("average"),
 		"tasks":shift_tasks_completed,"cash":shift_start_cash,"xp":shift_start_xp}
 	leave_shift_ui()
 
@@ -934,13 +1047,6 @@ func show_my_restaurant() -> void:
 	var finances := Label.new(); finances.text = "%s  ·  ★ %.2f  ·  sanitation %d  ·  treasury $%.2f" % [restaurant.get("name", "My restaurant"), float(restaurant.get("rating", 0)), int(restaurant.get("sanitation", 0)), float(restaurant.get("treasuryCents", 0))/100.0]; finances.add_theme_color_override("font_color", Color("80cdb1")); root.add_child(finances)
 	treasury_label=finances
 	var service_actions := HBoxContainer.new(); root.add_child(service_actions)
-	var hours:=SpinBox.new()
-	hours.min_value=1
-	hours.max_value=24
-	hours.step=1
-	hours.suffix="h"
-	hours.tooltip_text="Length of the next shift in whole hours. An open shift keeps its original closing time."
-	service_actions.add_child(hours)
 	owner_shift = Button.new(); owner_shift.text = "Choose duty"; owner_shift.custom_minimum_size.y = 48
 	owner_shift.pressed.connect(func() -> void:
 		if not is_instance_valid(career_view):
@@ -950,10 +1056,17 @@ func show_my_restaurant() -> void:
 			add_child(career_view)
 			career_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			career_view.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		career_view.open_team(current_restaurant_id,"",true,int(hours.value))
+		career_view.open_team(current_restaurant_id,"",true,1)
 	)
 	service_actions.add_child(owner_shift)
 	service_actions.add_child(crew_button(current_restaurant_id))
+	if restaurant.get("supplierAvailable",false):
+		var setup_stock:=Button.new()
+		setup_stock.name="OpeningSupply"
+		setup_stock.text="Opening supplies"
+		setup_stock.tooltip_text="Purchases arrive immediately before your first shift."
+		setup_stock.pressed.connect(open_supplier.bind(true))
+		service_actions.add_child(setup_stock)
 	var studio:=HBoxContainer.new()
 	studio.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	studio.add_theme_constant_override("separation",10)
@@ -1042,8 +1155,15 @@ func repair_selected_builder_object(id: String) -> void:
 func show_creator() -> void:
 	open_studio(CREATOR_PATH)
 
-func show_supplier() -> void:
-	open_studio(SUPPLY_PATH)
+func open_supplier(initial: bool) -> void:
+	if is_instance_valid(menu_window) or is_instance_valid(staff_hub) or is_instance_valid(activity_window):return
+	if not initial:
+		if not is_instance_valid(current_floor) or current_floor.visits_blocked or latest_snapshot.shift.state!="open":return
+		send_movement(Vector2.ZERO)
+		current_floor.visits_blocked=true
+	menu_window=OfficeTerminal.new()
+	add_child(menu_window)
+	menu_window.setup(self,current_restaurant_id,initial)
 
 func open_studio(path: String, garage:=false, loadout:=false) -> void:
 	sound.music("blueprint")
@@ -1150,6 +1270,14 @@ func log_out() -> void:
 	)
 
 func show_status(message: String) -> void:
-	if is_instance_valid(status_label): status_label.text = message
+	if is_instance_valid(status_label):
+		status_label.text=message
+		if is_instance_valid(shift_label) and timed_shift and presence_kind=="employee":
+			var notice:=status_label
+			notice.visible=not message.is_empty()
+			var stamp:=Time.get_ticks_usec()
+			notice.set_meta("stamp",stamp)
+			get_tree().create_timer(3.0).timeout.connect(func():
+				if is_instance_valid(notice) and notice.get_meta("stamp")==stamp:notice.hide())
 	if is_instance_valid(career_view) and is_instance_valid(career_view.team_room) and is_instance_valid(career_view.team_room.feedback):
 		career_view.team_room.feedback.text=message

@@ -4,6 +4,7 @@ extends Control
 
 const UI = preload("res://scripts/atlas_ui.gd")
 const District = preload("res://scripts/district.gd")
+const Town = preload("res://scripts/neighborhood.gd")
 var district: District
 var toggle: Button
 var local_entry: Dictionary = {}
@@ -192,7 +193,7 @@ func _career_select(entry: Dictionary) -> void:
 	UI.text(panel,Rect2(0,0,610,75),"Choose a home" if choose_home else "Find work",45,UI.PAPER,700,HORIZONTAL_ALIGNMENT_LEFT,true)
 	UI.flag(panel,country.id,0,98,33)
 	UI.text(panel,Rect2(51,83,550,48),country.name,24,UI.PAPER,700)
-	for col in [["REGION",21,225],["DEMAND",246,100],["COST",363,90],["LICENSES",458,144]]:
+	for col in [["REGION",21,225],["TRAFFIC",246,100],["EXPENSES",363,90],["LICENSES",458,144]]:
 		UI.text(panel,Rect2(col[1],158,col[2],28),col[0],13,UI.DIM,710,HORIZONTAL_ALIGNMENT_LEFT if col[0]=="REGION" else HORIZONTAL_ALIGNMENT_CENTER,false,2)
 	var y := 196
 	for district in country.regions:
@@ -200,7 +201,7 @@ func _career_select(entry: Dictionary) -> void:
 		var tint: Color = UI.GOLD if district.id==entry.id else UI.PAPER
 		if district.id==entry.id:UI.skin(row,Color("41372c"),UI.GOLD,Color("514334"))
 		UI.text(row,Rect2(20,0,227,53),district.name,18,tint,670)
-		for col in [[str(int(district.demand)),246,100],[str(int(district.costIndex)),363,90],["%d / %d"%[district.restaurantCount,district.capacity],458,144]]:
+		for col in [[Town.level(int(district.demand),80,93),246,100],[Town.level(int(district.costIndex),65,82),363,90],["%d / %d"%[district.restaurantCount,district.capacity],458,144]]:
 			UI.text(row,Rect2(col[1],0,col[2],53),col[0],18,tint,610,HORIZONTAL_ALIGNMENT_CENTER)
 		y += 61
 	UI.block(panel,Rect2(0,400,610,1),UI.RULE)
@@ -213,6 +214,6 @@ func _career_select(entry: Dictionary) -> void:
 		UI.block(panel,Rect2(x,553,99,5),UI.RULE)
 		UI.block(panel,Rect2(x,553,clampi(score,0,100)*0.99,5),UI.MINT if score>=70 else UI.GOLD)
 		x += 126
-	var caption := "Choose where to live and work. Demand draws diners. Cost affects expenses. Licenses count active restaurants out of the total allowed." if choose_home else "Choose a region to browse its restaurants. Visiting as a rival guest requires employment in the same region."
+	var caption := "Choose where to live and work. Busy regions draw more diners. Licenses show how many restaurants have opened against the region’s limit." if choose_home else "Choose a region to browse its restaurants. Visiting as a rival guest requires employment in the same region."
 	var hint := UI.text(panel,Rect2(0,582,610,91),caption,18,UI.DIM)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

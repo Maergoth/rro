@@ -109,6 +109,27 @@ function grill(t){
   return {...env,offer,start,finish,duration};
 }
 
+test("a role grill retry keeps its cut, earns one-step credit and cannot change another request",t=>{
+  const {run,offer,start,finish,duration}=grill(t);
+  const body={kind:"sear",roleId:"cook",practiceMainId:"special",requestId:randomUUID()};
+  const first=run(body);
+  assert.equal(first.challenge.recipe.id,"special");
+  assert.equal(first.phaseCount,1);
+  assert.equal(offer("special").phaseCount,2);
+  assert.deepEqual(run(body),first);
+  assert.throws(()=>run({...body,practiceMainId:"house"}),{status:409});
+  assert.throws(()=>run({...body,practiceMainId:"not-in-stock"}),{status:400});
+  assert.throws(()=>run({...body,menuId:"house",drinkId:"soda"}),{status:400});
+  start(first);
+  assert.equal(finish(first).success,false);
+  const again=run({...body,requestId:randomUUID()});
+  assert.notEqual(again.example,first.example);
+  assert.equal(again.challenge.recipe.id,"special");
+  assert.equal(start(again).heatedMs,0);
+  t.mock.timers.tick(duration(again));
+  assert.equal(finish(again).restedGranted,1000);
+});
+
 test("training heat starts explicitly, never restarts and runs independently on three practice burners",t=>{
   const {offer,start,finish,run,live,shiftId,duration}=grill(t);
   const kitchen=()=>live.snapshot(shiftId).kitchen;
@@ -119,8 +140,8 @@ test("training heat starts explicitly, never restarts and runs independently on 
   t.mock.timers.tick(24000); // Time spent reading the recipe is free.
   for(const pan of [burger,steak,duo]){
     assert.deepEqual(start(pan),{example:pan.example,panScale:pan.panScale,heatedMs:0});
-    const window=pan.panScale*pan.challenge.tolerance*2;
-    assert.ok(window>=1500 && window<=3000);
+    assert.equal(duration(pan),pan===duo?420_000:480_000);
+    assert.equal(pan.challenge.timeLimitMs,0);
   }
   assert.throws(()=>start(waiting),{status:409,message:/practice burners/});
   assert.deepEqual(kitchen(),before);

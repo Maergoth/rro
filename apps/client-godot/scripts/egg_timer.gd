@@ -3,7 +3,7 @@ extends Control
 const UI=preload("res://scripts/atlas_ui.gd")
 const GOLD:=Color("ffd483")
 const MINT:=Color("92f1cb")
-const WIND_MS:=2250
+const WIND_MS:=2000
 const FACE:=Color("10293a")
 var game
 var venue: String
@@ -45,7 +45,7 @@ func refresh(snapshot: Dictionary) -> void:
 	if snapshot.shift.id!=venue:return
 	source=str(snapshot.kitchen.timerSource) if snapshot.get("kitchen",{}).get("timerSource") else ""
 	manager=game.current_role_id=="manager" or snapshot.restaurant.get("ownerCharacterId")==worker
-	offset=int(snapshot.serverTime)-Time.get_ticks_msec()
+	offset=game.realtime.clock_offset if game.realtime.authenticated else int(snapshot.serverTime)-Time.get_ticks_msec()
 	blocked=snapshot.shift.state!="open" or source.is_empty()
 	if blocked:began=-1
 	if command=="":alarm=snapshot.get("eggTimer") if snapshot.get("eggTimer") else {}
@@ -67,15 +67,13 @@ func send(operation: String,body: Dictionary) -> void:
 func clear_timer() -> void:
 	if command=="" and alarm:send("timer.clear",{"grip":alarm.grip})
 
-# Low values move in seconds. Pull farther for minutes. Retrace exactly
-# the same path to dial back down without accumulating rounding errors.
+# Two logical pixels per detent. Keep five-second adjustments across the
+# whole normal grill range. The full hour fits above the idle floor timer.
 static func wind(distance: float) -> int:
-	var d:=clampf(distance,0,400)
-	if d<=150:return roundi(d/5.)
-	if d<=210:return 30+roundi((d-150)/2.)
-	if d<=300:return 60+roundi((d-210)/2.5)*15
-	if d<=350:return 600+roundi((d-300)/2.5)*60
-	return 1800+roundi((d-350)*.6)*60
+	var tick:=clampi(roundi(distance/2.),0,218)
+	if tick<=60:return tick
+	if tick<=168:return 60+(tick-60)*5
+	return 600+(tick-168)*60
 
 func _gui_input(event: InputEvent) -> void:
 	if blocked:return

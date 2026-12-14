@@ -8,6 +8,17 @@ const SAUCE:=[Color("bf552b"),Color("dc8c20"),Color("8c5033")]
 const SPILL:=[Color("a65831"),Color("c13765"),Color("278eb9")]
 var remaining: Array[Vector2]=[]
 var radius:=32
+var stain_data:Dictionary={}
+var hp:Dictionary={}
+var contact:Dictionary={}
+var scour:=false
+var new_stroke:=true
+var hp_left:=0
+var hp_start:=0
+var _phase:=0
+var base_radius:=32
+var load_items:Array=[]
+var wash_together:=false
 var brush:=Vector2(-100,-100)
 var dragging:=false
 var next_sound:=0
@@ -22,8 +33,24 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	surface=str(challenge.get("surface","")).get_slice(":",0)
 	surface_name=challenge.get("surfaceName","Work surface")
 	radius=int(challenge.scrubRadius)
+	_phase=phase
+	base_radius=radius
+	load_items=challenge.get("washLoad",[])
+	wash_together=challenge.get("washTogether",false)
 	remaining.clear()
-	for code in _sequence:remaining.append(unpack_dot(code))
+	stain_data=challenge.get("stains",{})
+	hp={}
+	contact={}
+	scour=false
+	new_stroke=true
+	hp_start=0
+	for code in _sequence:
+		var dot:=unpack_dot(code)
+		if stain_data:
+			hp[dot]=int(stain_data.hp[remaining.size()])
+			hp_start+=int(hp[dot])
+		remaining.append(dot)
+	hp_left=hp_start
 	marks.clear()
 	if surface:
 		# Decorate existing contact points. A mark vanishes on the exact
@@ -32,12 +59,15 @@ func setup(challenge: Dictionary, phase: int) -> void:
 			if not marks.any(func(p):return point.distance_to(p)<64):marks.append(point)
 	instruction="Drag the sponge over the food until the plate is clean." if _kind=="scrub" else "Drag the mop through every puddle to dry the floor."
 	if pan_wash:instruction="Scrub the seared bits out of the pan. The rack can’t remove them."
+	if stain_data:instruction="Sweep across the food. Scrub faded stains again or switch to the scouring pad."
 	if surface:
 		instruction="Drag the sponge over every stain on the %s."%surface_name.to_lower()
 		if surface=="floor":instruction="Sweep the mop across the footprints and tracked-in dirt."
+	if load_items:
+		instruction="Wash all three pieces before sorting." if wash_together else "Drag across the food. Scrub faded marks again or use the scouring pad."
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	focus_mode=Control.FOCUS_ALL
-	mouse_exited.connect(_leave_surface)
+	if not mouse_exited.is_connected(_leave_surface):mouse_exited.connect(_leave_surface)
 
 static func unpack_dot(code: int) -> Vector2:
 	return Vector2(code%512,code>>9)
@@ -49,6 +79,14 @@ func _leave_surface() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if _done:return
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+		if event.pressed and stain_data and Rect2(600,323,336,96).has_point(event.position):
+			scour=event.position.x>=768
+			radius=base_radius-(11 if scour else 0)
+			dragging=false
+			queue_redraw()
+			accept_event()
+			return
+		new_stroke=true
 		dragging=event.pressed
 		brush=event.position-ORIGIN
 		if dragging:_wipe(brush)
@@ -60,6 +98,7 @@ func _gui_input(event: InputEvent) -> void:
 		if event.keycode not in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_SPACE]:return
 		accept_event()
 		if not FIELD.has_point(brush):brush=FIELD.size*.5
+		if event.keycode==KEY_SPACE and not event.echo:new_stroke=true
 		var direction: Vector2={KEY_LEFT:Vector2.LEFT,KEY_RIGHT:Vector2.RIGHT,KEY_UP:Vector2.UP,KEY_DOWN:Vector2.DOWN}.get(event.keycode,Vector2.ZERO)
 		_move_brush((brush+direction*18).clamp(Vector2.ZERO,FIELD.size-Vector2.ONE),true)
 
@@ -77,6 +116,31 @@ func _wipe(point: Vector2) -> void:
 	var p:=point.round()
 	if _done or not FIELD.has_point(p):return
 	var before:=remaining.size()
+	if not stain_data.is_empty():
+		if new_stroke:contact.clear()
+		var changed:=false
+		var exited:=false
+		for i in range(before-1,-1,-1):
+			var spot:=remaining[i]
+			if p.distance_squared_to(spot)>radius*radius:
+				if contact.erase(spot):exited=true
+				continue
+			if contact.has(spot):continue
+			var impact:=int(stain_data.scour if scour else stain_data.power)
+			hp_left-=mini(hp[spot],impact)
+			hp[spot]-=impact
+			if not changed:_effects.append({"p":ORIGIN+spot,"time":_time})
+			changed=true
+			if hp[spot]>0:contact[spot]=true
+			else:remaining.remove_at(i)
+		if not changed and not exited:return
+		_inputs.append(int(p.y)*512+int(p.x)+(1<<18 if new_stroke else 0)+(1<<19 if scour else 0))
+		new_stroke=false
+		if changed and Time.get_ticks_msec()>=next_sound:
+			get_tree().call_group("rro_audio","play_effect","sponge")
+			next_sound=Time.get_ticks_msec()+130
+		if remaining.is_empty():_finish()
+		return
 	for i in range(before-1,-1,-1):
 		var dot_pos:=remaining[i]
 		if p.distance_squared_to(dot_pos)>radius*radius:continue
@@ -94,7 +158,35 @@ func _wipe(point: Vector2) -> void:
 func _draw() -> void:
 	var dish:=_kind=="scrub" and surface!="floor"
 	_tiles()
-	if surface:_work_area()
+	if load_items:
+		_round(Rect2(50,18,450,417),Color("385869"),25)
+		for line in 20:
+			draw_line(Vector2(61,32+line*20),Vector2(490,32+line*20),Color("57798c"),6,true)
+		for i in load_items.size():
+			var pos:Vector2=ORIGIN+[Vector2(125,117),Vector2(326,140),Vector2(220,328)][i]
+			var type:=int(load_items[i])
+			if type==0:
+				draw_circle(pos,87,INK)
+				draw_circle(pos,83,PAPER)
+				draw_arc(pos,70,0,TAU,48,Color("f5a84c"),3.,true)
+			elif type==1:
+				draw_circle(pos+Vector2(65,0),36,Color("a8e6df"))
+				draw_circle(pos+Vector2(65,0),22,INK)
+				_round(Rect2(pos-Vector2(68,64),Vector2(136,128)),Color("77c8bd"),24,INK)
+				_oval(pos-Vector2(0,50),59,14,PAPER)
+			else:
+				draw_line(pos-Vector2(0,36),pos+Vector2(0,69),Color("acd0ea"),18,true)
+				_oval(pos-Vector2(0,40),35,49,PAPER)
+				_oval(pos-Vector2(0,40),28,42,Color("93b2c2"))
+			if not wash_together:
+				if i>_phase:draw_circle(pos,94,Color("385869aa"),true,-1,true)
+				elif i<_phase or _done:
+					var tick:=pos+Vector2(57,47)
+					draw_circle(tick,20,SEA,true,-1,true)
+					draw_line(tick+Vector2(-9,0),tick+Vector2(-2,7),PAPER,4,true)
+					draw_line(tick+Vector2(-2,7),tick+Vector2(10,-7),PAPER,4,true)
+				else:draw_arc(pos,94,0,TAU,56,MINT,4,true)
+	elif surface:_work_area()
 	elif dish:_plate()
 	else:_floor_tiles()
 	var paint: Color=SAUCE[_variant] if dish else SPILL[_variant]
@@ -102,9 +194,13 @@ func _draw() -> void:
 	if surface=="drinks":paint=Color("d95c88")
 	if surface=="chairs":paint=Color("ffd051")
 	if surface=="host":paint=Color("71452c")
-	if surface=="sink":paint=Color("35847f")
+	if surface in ["sink","restroom"]:paint=Color("35847f")
 	for mark in remaining:
-		_stain(ORIGIN+mark,paint,dish)
+		var tint:Color=paint
+		if stain_data:
+			if int(hp[mark])<80:tint.a=.23
+			elif hp[mark]>100:tint=tint.darkened(.34)
+		_stain(ORIGIN+mark,tint,dish)
 	for mark in marks:
 		if remaining.has(mark):_detail_mark(ORIGIN+mark)
 	for fx in _effects:
@@ -179,7 +275,7 @@ func _work_area() -> void:
 func _steel_counter() -> void:
 	_round(Rect2(3,3,554,454),Color("7899a6"),30,INK,3)
 	_round(Rect2(12,10,536,427),Color("dce8ee"),23,PAPER,4)
-	if surface=="sink":
+	if surface in ["sink","restroom"]:
 		_round(Rect2(25,25,510,397),Color("aacbd4"),42,Color("7b9faa"),6)
 		var drain:=Vector2(481,229)
 		draw_circle(drain,35,INK,true,-1,true)
@@ -260,7 +356,7 @@ func _detail_mark(p: Vector2) -> void:
 		"drinks":
 			draw_arc(p,21,0,TAU,40,Color("922f60"),5,true)
 			draw_arc(p,19,.5,3.9,24,Color("ffd5e1"),2,true)
-		"sink":
+		"sink","restroom":
 			for j in 3:
 				var q:=p+Vector2.from_angle(j*2.1)*10
 				draw_arc(q,5+j,0,TAU,18,Color("8edcc6"),2,true)
@@ -279,16 +375,22 @@ func _stain(p: Vector2, paint: Color, dish: bool) -> void:
 	var base:=paint.lightened(.025*fposmod(p.x,3))
 	draw_circle(p,r,base,true,-1,true)
 	# Highlights and crumbs are anchored, so they never move during a stroke.
-	if int(p.x+p.y)%4:return
+	if paint.a<.8 or int(p.x+p.y)%4:return
 	draw_arc(p,r*.68,3.45,4.5,8,Color("fff2cdac"),2,true)
 	draw_circle(p+Vector2.from_angle(rot)*r*1.45,2,base,true,-1,true)
-	if dish and surface not in ["host","drinks","sink"]:
+	if dish and surface not in ["host","drinks","sink","restroom"]:
 		_oval(p+Vector2(3,4),3,2,Color("f2bc62"))
 		_oval(p-Vector2(2,0),2,3,Color("768541"))
 
 func _tool(p: Vector2, factor: float, dish: bool) -> void:
 	draw_set_transform(p,-.27,Vector2.ONE*factor)
-	if dish:
+	if dish and scour:
+		_oval(Vector2.ZERO,31,24,INK)
+		_oval(Vector2(0,-3),28,21,Color("869da9"))
+		for i in 17:
+			var loop:=Vector2(sin(i*4.7)*17,cos(i*2.94)*11-4)
+			draw_arc(loop,8+i%5,0.,TAU,14,PAPER if i%2 else Color("465e76"),2,true)
+	elif dish:
 		_round(Rect2(-37,-16,74,43),SEA,12,INK,2)
 		_round(Rect2(-37,-24,74,40),Color("ffd456"),12,INK,2)
 		for j in 9:
@@ -306,14 +408,24 @@ func _tool(p: Vector2, factor: float, dish: bool) -> void:
 
 func _progress(dish: bool) -> void:
 	var portion:=1.-float(remaining.size())/_sequence.size()
+	if hp_start:portion=1.-float(hp_left)/hp_start
 	_round(Rect2(588,18,360,424),Color("ecf7f8"),32)
 	_oval(Vector2(768,151),85,10,SHADOW)
 	_tool(Vector2(768,99+sin(_time*2)*3),1.65,dish)
 	var subject:=surface_name if surface else "Pan" if pan_wash else "Plate" if dish else "Floor"
+	if load_items:subject="Wash the rack" if wash_together else ["Plate","Cup","Spoon"][int(load_items[_phase])]
 	_label(subject,588,212,360,26 if subject.length()<20 else 20,INK,true)
 	_label("%d%% clean"%(100 if _done else floori(100*portion)),588,267,360,37,SEA,true)
 	_round(Rect2(628,291,280,16),Color("bfdde0"),8)
 	if portion>0:_round(Rect2(628,291,280*portion,16),SEA,8)
+	if stain_data:
+		for i in 2:
+			var chosen:bool=(i==1)==scour
+			var x:=603+168*i
+			_round(Rect2(x,327,160,86),SEA if chosen else Color("d4e8ee"),18)
+			_label("Scour" if i else "Sponge",x,361,160,20,PAPER if chosen else INK,true)
+			_label("Stuck food" if i else "Wide strokes",x,391,160,16,PAPER if chosen else SEA)
+		return
 	var state: String="Ready!" if _done else "Drag to scrub" if dish else "Drag to mop"
 	_label(state,588,363,360,21,INK)
-	_label("Deep Scrub   ·   Rank %d"%roundi((radius-32)/8.) if radius>32 else "Any order",588,401,360,17,SEA)
+	_label("",588,401,360,17,SEA)

@@ -133,7 +133,7 @@ export function purchaseInventoryItem(
   const roleId = requiredString(body, "roleId");
   const quantity = positiveInteger(body, "quantity", 1, MAX_PURCHASE_QUANTITY);
   const item = itemDefinition(registry, itemId);
-  if (item.lootOnly) throw new ApiError(403, "Only shift offers and the World shop can sell this item.");
+  if (item.lootOnly) throw new ApiError(403, "Find this item in shift rewards or the Daily auction.");
   assertRoleEligibility(db, registry, account, item, roleId);
   return acquireItem(db,account,item,roleId,quantity,item.priceCents,"shop");
 }
@@ -147,7 +147,8 @@ export function grantShiftLoot(
 ) {
   const item=itemDefinition(registry,itemId);
   if (!item.allowedRoleIds.includes(roleId)) throw new ApiError(403, "That role cannot receive this item.");
-  if (!Number.isSafeInteger(priceCents) || priceCents<0 || priceCents>item.priceCents)
+  if (!Number.isSafeInteger(priceCents) || priceCents<0 || (source==="shift" && priceCents>item.priceCents) ||
+      (source==="world" && (item.rarity!=="purple" || priceCents<item.priceCents)))
     throw new ApiError(400, "Invalid item offer price.");
   return acquireItem(db,account,item,roleId,1,priceCents,source);
 }

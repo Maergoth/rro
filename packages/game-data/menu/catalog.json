@@ -1,0 +1,6338 @@
+{
+  "version": 1,
+  "currency": "USD",
+  "items": [
+    {
+      "id": "house",
+      "label": "House burger",
+      "kind": "main",
+      "family": "Burger",
+      "base": "house",
+      "original": true,
+      "priceCents": 0,
+      "ingredientCents": 480,
+      "weight": 70,
+      "protein": "beef",
+      "steps": 1,
+      "stageSeconds": [
+        480
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "pickle",
+        "onion",
+        "mushroom"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "fries",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.house"
+    },
+    {
+      "id": "special",
+      "label": "Butter-basted steak",
+      "kind": "main",
+      "family": "Steak",
+      "base": "special",
+      "original": true,
+      "priceCents": 800,
+      "ingredientCents": 895,
+      "weight": 22,
+      "protein": "beef",
+      "steps": 2,
+      "stageSeconds": [
+        480,
+        60
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "potatoes",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.special"
+    },
+    {
+      "id": "tasting",
+      "label": "Onion steak duo",
+      "kind": "main",
+      "family": "Steak",
+      "base": "tasting",
+      "original": true,
+      "priceCents": 2500,
+      "ingredientCents": 1350,
+      "weight": 8,
+      "protein": "beef",
+      "steps": 3,
+      "stageSeconds": [
+        420,
+        60,
+        90
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "vegetables",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.tasting"
+    },
+    {
+      "id": "smash",
+      "label": "Double smash burger",
+      "kind": "main",
+      "family": "Burger",
+      "base": "house",
+      "original": false,
+      "priceCents": 400,
+      "ingredientCents": 570,
+      "weight": 36,
+      "protein": "beef",
+      "steps": 1,
+      "stageSeconds": [
+        305
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "pickle",
+        "onion",
+        "mushroom"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "shoestring",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.smash"
+    },
+    {
+      "id": "smokehouse",
+      "label": "Smokehouse burger",
+      "kind": "main",
+      "family": "Burger",
+      "base": "special",
+      "original": false,
+      "priceCents": 650,
+      "ingredientCents": 750,
+      "weight": 24,
+      "protein": "beef",
+      "steps": 2,
+      "stageSeconds": [
+        415,
+        65
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "pickle",
+        "onion",
+        "mushroom"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "sweet-fries",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.smokehouse"
+    },
+    {
+      "id": "mushroom-swiss",
+      "label": "Mushroom Swiss burger",
+      "kind": "main",
+      "family": "Burger",
+      "base": "special",
+      "original": false,
+      "priceCents": 550,
+      "ingredientCents": 650,
+      "weight": 28,
+      "protein": "beef",
+      "steps": 2,
+      "stageSeconds": [
+        370,
+        70
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "pickle",
+        "onion",
+        "mushroom"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "fries",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.mushroom-swiss"
+    },
+    {
+      "id": "green-chile",
+      "label": "Green chile burger",
+      "kind": "main",
+      "family": "Burger",
+      "base": "house",
+      "original": false,
+      "priceCents": 350,
+      "ingredientCents": 595,
+      "weight": 32,
+      "protein": "beef",
+      "steps": 1,
+      "stageSeconds": [
+        400
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "pickle",
+        "onion",
+        "mushroom"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "corn",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.green-chile"
+    },
+    {
+      "id": "patty-melt",
+      "label": "Rye patty melt",
+      "kind": "main",
+      "family": "Sandwich",
+      "base": "tasting",
+      "original": false,
+      "priceCents": 600,
+      "ingredientCents": 610,
+      "weight": 19,
+      "protein": "beef",
+      "steps": 3,
+      "stageSeconds": [
+        310,
+        60,
+        75
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "onion"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "slaw",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.patty-melt"
+    },
+    {
+      "id": "pepper-steak",
+      "label": "Peppercorn steak",
+      "kind": "main",
+      "family": "Steak",
+      "base": "special",
+      "original": false,
+      "priceCents": 1300,
+      "ingredientCents": 990,
+      "weight": 18,
+      "protein": "beef",
+      "steps": 2,
+      "stageSeconds": [
+        470,
+        60
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "baked-potato",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.pepper-steak"
+    },
+    {
+      "id": "strip",
+      "label": "New York strip",
+      "kind": "main",
+      "family": "Steak",
+      "base": "house",
+      "original": false,
+      "priceCents": 1600,
+      "ingredientCents": 1180,
+      "weight": 16,
+      "protein": "beef",
+      "steps": 1,
+      "stageSeconds": [
+        480
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "wedges",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.strip"
+    },
+    {
+      "id": "ribeye",
+      "label": "Garlic ribeye",
+      "kind": "main",
+      "family": "Steak",
+      "base": "special",
+      "original": false,
+      "priceCents": 2100,
+      "ingredientCents": 1290,
+      "weight": 12,
+      "protein": "beef",
+      "steps": 2,
+      "stageSeconds": [
+        490,
+        60
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "baked-potato",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.ribeye"
+    },
+    {
+      "id": "filet",
+      "label": "Filet with pearl onions",
+      "kind": "main",
+      "family": "Steak",
+      "base": "tasting",
+      "original": false,
+      "priceCents": 2700,
+      "ingredientCents": 1490,
+      "weight": 7,
+      "protein": "beef",
+      "steps": 3,
+      "stageSeconds": [
+        430,
+        75,
+        80
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "asparagus",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.filet"
+    },
+    {
+      "id": "flat-iron",
+      "label": "Flat iron steak",
+      "kind": "main",
+      "family": "Steak",
+      "base": "house",
+      "original": false,
+      "priceCents": 900,
+      "ingredientCents": 920,
+      "weight": 23,
+      "protein": "beef",
+      "steps": 1,
+      "stageSeconds": [
+        370
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "rice",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.flat-iron"
+    },
+    {
+      "id": "skirt",
+      "label": "Chimichurri skirt steak",
+      "kind": "main",
+      "family": "Steak",
+      "base": "special",
+      "original": false,
+      "priceCents": 1100,
+      "ingredientCents": 960,
+      "weight": 19,
+      "protein": "beef",
+      "steps": 2,
+      "stageSeconds": [
+        295,
+        45
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "black-beans",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.skirt"
+    },
+    {
+      "id": "short-rib",
+      "label": "Glazed short rib",
+      "kind": "main",
+      "family": "Steak",
+      "base": "special",
+      "original": false,
+      "priceCents": 1450,
+      "ingredientCents": 1090,
+      "weight": 17,
+      "protein": "beef",
+      "steps": 2,
+      "stageSeconds": [
+        395,
+        85
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "mash",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.short-rib"
+    },
+    {
+      "id": "beef-skewers",
+      "label": "Beef and onion skewers",
+      "kind": "main",
+      "family": "Skewer",
+      "base": "tasting",
+      "original": false,
+      "priceCents": 750,
+      "ingredientCents": 815,
+      "weight": 22,
+      "protein": "beef",
+      "steps": 3,
+      "stageSeconds": [
+        300,
+        45,
+        65
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "salsa",
+        "scallions"
+      ],
+      "maxToppings": 1,
+      "sideCount": 1,
+      "defaultSideId": "pilaf",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.beef-skewers"
+    },
+    {
+      "id": "steak-sandwich",
+      "label": "Steak sandwich",
+      "kind": "main",
+      "family": "Sandwich",
+      "base": "tasting",
+      "original": false,
+      "priceCents": 650,
+      "ingredientCents": 725,
+      "weight": 25,
+      "protein": "beef",
+      "steps": 3,
+      "stageSeconds": [
+        295,
+        40,
+        65
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "onion"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "salad",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.steak-sandwich"
+    },
+    {
+      "id": "chicken-club",
+      "label": "Chicken club",
+      "kind": "main",
+      "family": "Sandwich",
+      "base": "house",
+      "original": false,
+      "priceCents": 150,
+      "ingredientCents": 530,
+      "weight": 41,
+      "protein": "chicken",
+      "steps": 1,
+      "stageSeconds": [
+        440
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "onion"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "fries",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.chicken-club"
+    },
+    {
+      "id": "chicken-skillet",
+      "label": "Lemon chicken skillet",
+      "kind": "main",
+      "family": "Chicken",
+      "base": "special",
+      "original": false,
+      "priceCents": 475,
+      "ingredientCents": 605,
+      "weight": 32,
+      "protein": "chicken",
+      "steps": 2,
+      "stageSeconds": [
+        500,
+        65
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "garlic-butter",
+        "peppercorn",
+        "mushroom"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "rice",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.chicken-skillet"
+    },
+    {
+      "id": "chicken-quarters",
+      "label": "Barbecue chicken quarters",
+      "kind": "main",
+      "family": "Chicken",
+      "base": "special",
+      "original": false,
+      "priceCents": 500,
+      "ingredientCents": 570,
+      "weight": 26,
+      "protein": "chicken",
+      "steps": 2,
+      "stageSeconds": [
+        565,
+        70
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "garlic-butter",
+        "peppercorn",
+        "mushroom"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "corn",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.chicken-quarters"
+    },
+    {
+      "id": "chicken-fajitas",
+      "label": "Chicken fajitas",
+      "kind": "main",
+      "family": "Chicken",
+      "base": "tasting",
+      "original": false,
+      "priceCents": 650,
+      "ingredientCents": 650,
+      "weight": 26,
+      "protein": "chicken",
+      "steps": 3,
+      "stageSeconds": [
+        345,
+        55,
+        95
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "salsa",
+        "sour-cream",
+        "cheddar"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "black-beans",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.chicken-fajitas"
+    },
+    {
+      "id": "jerk-chicken",
+      "label": "Jerk chicken",
+      "kind": "main",
+      "family": "Chicken",
+      "base": "house",
+      "original": false,
+      "priceCents": 575,
+      "ingredientCents": 605,
+      "weight": 26,
+      "protein": "chicken",
+      "steps": 1,
+      "stageSeconds": [
+        480
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "garlic-butter",
+        "peppercorn",
+        "mushroom"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "coconut-rice",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.jerk-chicken"
+    },
+    {
+      "id": "chicken-kebab",
+      "label": "Chicken kebab",
+      "kind": "main",
+      "family": "Skewer",
+      "base": "special",
+      "original": false,
+      "priceCents": 400,
+      "ingredientCents": 560,
+      "weight": 31,
+      "protein": "chicken",
+      "steps": 2,
+      "stageSeconds": [
+        390,
+        50
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "salsa",
+        "scallions"
+      ],
+      "maxToppings": 1,
+      "sideCount": 1,
+      "defaultSideId": "pilaf",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.chicken-kebab"
+    },
+    {
+      "id": "chicken-burger",
+      "label": "Grilled chicken burger",
+      "kind": "main",
+      "family": "Burger",
+      "base": "house",
+      "original": false,
+      "priceCents": 200,
+      "ingredientCents": 510,
+      "weight": 42,
+      "protein": "chicken",
+      "steps": 1,
+      "stageSeconds": [
+        465
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "pickle",
+        "onion",
+        "mushroom"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "slaw",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.chicken-burger"
+    },
+    {
+      "id": "chicken-and-onions",
+      "label": "Honey chicken and onions",
+      "kind": "main",
+      "family": "Chicken",
+      "base": "tasting",
+      "original": false,
+      "priceCents": 700,
+      "ingredientCents": 640,
+      "weight": 20,
+      "protein": "chicken",
+      "steps": 3,
+      "stageSeconds": [
+        440,
+        65,
+        75
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "garlic-butter",
+        "peppercorn",
+        "mushroom"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "peas",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.chicken-and-onions"
+    },
+    {
+      "id": "pork-chop",
+      "label": "Bone-in pork chop",
+      "kind": "main",
+      "family": "Pork",
+      "base": "house",
+      "original": false,
+      "priceCents": 650,
+      "ingredientCents": 675,
+      "weight": 23,
+      "protein": "pork",
+      "steps": 1,
+      "stageSeconds": [
+        465
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "mash",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.pork-chop"
+    },
+    {
+      "id": "pork-apple",
+      "label": "Apple-glazed pork chop",
+      "kind": "main",
+      "family": "Pork",
+      "base": "special",
+      "original": false,
+      "priceCents": 875,
+      "ingredientCents": 790,
+      "weight": 17,
+      "protein": "pork",
+      "steps": 2,
+      "stageSeconds": [
+        460,
+        80
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "cabbage",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.pork-apple"
+    },
+    {
+      "id": "pork-medallions",
+      "label": "Pork medallions and shallots",
+      "kind": "main",
+      "family": "Pork",
+      "base": "tasting",
+      "original": false,
+      "priceCents": 950,
+      "ingredientCents": 850,
+      "weight": 15,
+      "protein": "pork",
+      "steps": 3,
+      "stageSeconds": [
+        365,
+        55,
+        80
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "potatoes",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.pork-medallions"
+    },
+    {
+      "id": "ham-steak",
+      "label": "Maple ham steak",
+      "kind": "main",
+      "family": "Pork",
+      "base": "special",
+      "original": false,
+      "priceCents": 350,
+      "ingredientCents": 575,
+      "weight": 28,
+      "protein": "pork",
+      "steps": 2,
+      "stageSeconds": [
+        295,
+        55
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "biscuits",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.ham-steak"
+    },
+    {
+      "id": "pork-skewers",
+      "label": "Pineapple pork skewers",
+      "kind": "main",
+      "family": "Skewer",
+      "base": "special",
+      "original": false,
+      "priceCents": 625,
+      "ingredientCents": 660,
+      "weight": 24,
+      "protein": "pork",
+      "steps": 2,
+      "stageSeconds": [
+        345,
+        60
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "salsa",
+        "scallions"
+      ],
+      "maxToppings": 1,
+      "sideCount": 1,
+      "defaultSideId": "coconut-rice",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.pork-skewers"
+    },
+    {
+      "id": "lamb-chops",
+      "label": "Rosemary lamb chops",
+      "kind": "main",
+      "family": "Lamb",
+      "base": "special",
+      "original": false,
+      "priceCents": 1750,
+      "ingredientCents": 1120,
+      "weight": 15,
+      "protein": "lamb",
+      "steps": 2,
+      "stageSeconds": [
+        390,
+        65
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic-butter",
+        "mushroom",
+        "peppercorn"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "potatoes",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.lamb-chops"
+    },
+    {
+      "id": "lamb-burger",
+      "label": "Minted lamb burger",
+      "kind": "main",
+      "family": "Burger",
+      "base": "house",
+      "original": false,
+      "priceCents": 750,
+      "ingredientCents": 790,
+      "weight": 20,
+      "protein": "lamb",
+      "steps": 1,
+      "stageSeconds": [
+        390
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "pickle",
+        "onion",
+        "mushroom"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "cucumber",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.lamb-burger"
+    },
+    {
+      "id": "lamb-kebab",
+      "label": "Lamb kebab with onions",
+      "kind": "main",
+      "family": "Skewer",
+      "base": "tasting",
+      "original": false,
+      "priceCents": 1200,
+      "ingredientCents": 930,
+      "weight": 19,
+      "protein": "lamb",
+      "steps": 3,
+      "stageSeconds": [
+        345,
+        55,
+        55
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "salsa",
+        "scallions"
+      ],
+      "maxToppings": 1,
+      "sideCount": 1,
+      "defaultSideId": "pilaf",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.lamb-kebab"
+    },
+    {
+      "id": "salmon",
+      "label": "Cedar salmon",
+      "kind": "main",
+      "family": "Fish",
+      "base": "house",
+      "original": false,
+      "priceCents": 950,
+      "ingredientCents": 910,
+      "weight": 24,
+      "protein": "fish",
+      "steps": 1,
+      "stageSeconds": [
+        355
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "lemon-wedge",
+        "garlic-butter"
+      ],
+      "maxToppings": 1,
+      "sideCount": 1,
+      "defaultSideId": "vegetables",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.salmon"
+    },
+    {
+      "id": "salmon-honey",
+      "label": "Honey mustard salmon",
+      "kind": "main",
+      "family": "Fish",
+      "base": "special",
+      "original": false,
+      "priceCents": 1200,
+      "ingredientCents": 985,
+      "weight": 20,
+      "protein": "fish",
+      "steps": 2,
+      "stageSeconds": [
+        330,
+        60
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "lemon-wedge",
+        "garlic-butter"
+      ],
+      "maxToppings": 1,
+      "sideCount": 1,
+      "defaultSideId": "asparagus",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.salmon-honey"
+    },
+    {
+      "id": "tuna",
+      "label": "Sesame tuna steak",
+      "kind": "main",
+      "family": "Fish",
+      "base": "house",
+      "original": false,
+      "priceCents": 1650,
+      "ingredientCents": 1120,
+      "weight": 15,
+      "protein": "fish",
+      "steps": 1,
+      "stageSeconds": [
+        245
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "lemon-wedge",
+        "garlic-butter"
+      ],
+      "maxToppings": 1,
+      "sideCount": 1,
+      "defaultSideId": "cucumber",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.tuna"
+    },
+    {
+      "id": "swordfish",
+      "label": "Lemon swordfish",
+      "kind": "main",
+      "family": "Fish",
+      "base": "special",
+      "original": false,
+      "priceCents": 1450,
+      "ingredientCents": 1010,
+      "weight": 16,
+      "protein": "fish",
+      "steps": 2,
+      "stageSeconds": [
+        365,
+        50
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "lemon-wedge",
+        "garlic-butter"
+      ],
+      "maxToppings": 1,
+      "sideCount": 1,
+      "defaultSideId": "pilaf",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.swordfish"
+    },
+    {
+      "id": "trout",
+      "label": "Trout with browned butter",
+      "kind": "main",
+      "family": "Fish",
+      "base": "special",
+      "original": false,
+      "priceCents": 1150,
+      "ingredientCents": 960,
+      "weight": 17,
+      "protein": "fish",
+      "steps": 2,
+      "stageSeconds": [
+        300,
+        70
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "lemon-wedge",
+        "garlic-butter"
+      ],
+      "maxToppings": 1,
+      "sideCount": 1,
+      "defaultSideId": "green-beans",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.trout"
+    },
+    {
+      "id": "fish-sandwich",
+      "label": "Blackened fish sandwich",
+      "kind": "main",
+      "family": "Sandwich",
+      "base": "house",
+      "original": false,
+      "priceCents": 375,
+      "ingredientCents": 620,
+      "weight": 32,
+      "protein": "fish",
+      "steps": 1,
+      "stageSeconds": [
+        280
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "rare",
+        "medium-rare",
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "onion"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "slaw",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.fish-sandwich"
+    },
+    {
+      "id": "shrimp",
+      "label": "Garlic shrimp skewers",
+      "kind": "main",
+      "family": "Skewer",
+      "base": "special",
+      "original": false,
+      "priceCents": 950,
+      "ingredientCents": 845,
+      "weight": 22,
+      "protein": "seafood",
+      "steps": 2,
+      "stageSeconds": [
+        210,
+        50
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "lemon-wedge",
+        "garlic-butter"
+      ],
+      "maxToppings": 1,
+      "sideCount": 1,
+      "defaultSideId": "rice",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.shrimp"
+    },
+    {
+      "id": "scallops",
+      "label": "Seared scallops with leeks",
+      "kind": "main",
+      "family": "Seafood",
+      "base": "tasting",
+      "original": false,
+      "priceCents": 2050,
+      "ingredientCents": 1190,
+      "weight": 10,
+      "protein": "seafood",
+      "steps": 3,
+      "stageSeconds": [
+        195,
+        45,
+        80
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "lemon-wedge",
+        "garlic-butter"
+      ],
+      "maxToppings": 1,
+      "sideCount": 1,
+      "defaultSideId": "risotto",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.scallops"
+    },
+    {
+      "id": "lobster-tail",
+      "label": "Butter-poached lobster tail",
+      "kind": "main",
+      "family": "Seafood",
+      "base": "special",
+      "original": false,
+      "priceCents": 3200,
+      "ingredientCents": 1760,
+      "weight": 5,
+      "protein": "seafood",
+      "steps": 2,
+      "stageSeconds": [
+        375,
+        110
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "lemon-wedge",
+        "garlic-butter"
+      ],
+      "maxToppings": 1,
+      "sideCount": 1,
+      "defaultSideId": "baked-potato",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.lobster-tail"
+    },
+    {
+      "id": "portobello",
+      "label": "Portobello burger",
+      "kind": "main",
+      "family": "Burger",
+      "base": "house",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 420,
+      "weight": 38,
+      "protein": "plant",
+      "steps": 1,
+      "stageSeconds": [
+        295
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "pickle",
+        "onion",
+        "mushroom"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "salad",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.portobello"
+    },
+    {
+      "id": "cauliflower",
+      "label": "Cauliflower steak",
+      "kind": "main",
+      "family": "Vegetable",
+      "base": "special",
+      "original": false,
+      "priceCents": 275,
+      "ingredientCents": 475,
+      "weight": 24,
+      "protein": "plant",
+      "steps": 2,
+      "stageSeconds": [
+        325,
+        50
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "wild-rice",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.cauliflower"
+    },
+    {
+      "id": "tofu",
+      "label": "Ginger glazed tofu",
+      "kind": "main",
+      "family": "Vegetable",
+      "base": "special",
+      "original": false,
+      "priceCents": 125,
+      "ingredientCents": 425,
+      "weight": 31,
+      "protein": "plant",
+      "steps": 2,
+      "stageSeconds": [
+        270,
+        55
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "rice",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.tofu"
+    },
+    {
+      "id": "bean-burger",
+      "label": "Black bean burger",
+      "kind": "main",
+      "family": "Burger",
+      "base": "house",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 395,
+      "weight": 36,
+      "protein": "plant",
+      "steps": 1,
+      "stageSeconds": [
+        275
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "pickle",
+        "onion",
+        "mushroom"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "sweet-fries",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.bean-burger"
+    },
+    {
+      "id": "veg-fajitas",
+      "label": "Garden fajitas",
+      "kind": "main",
+      "family": "Vegetable",
+      "base": "tasting",
+      "original": false,
+      "priceCents": 325,
+      "ingredientCents": 480,
+      "weight": 23,
+      "protein": "plant",
+      "steps": 3,
+      "stageSeconds": [
+        265,
+        45,
+        85
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "salsa",
+        "sour-cream",
+        "cheddar"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "black-beans",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.veg-fajitas"
+    },
+    {
+      "id": "eggplant",
+      "label": "Miso eggplant",
+      "kind": "main",
+      "family": "Vegetable",
+      "base": "special",
+      "original": false,
+      "priceCents": 300,
+      "ingredientCents": 470,
+      "weight": 22,
+      "protein": "plant",
+      "steps": 2,
+      "stageSeconds": [
+        335,
+        45
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 1,
+      "defaultSideId": "rice",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.eggplant"
+    },
+    {
+      "id": "halloumi",
+      "label": "Halloumi and onion skewers",
+      "kind": "main",
+      "family": "Skewer",
+      "base": "tasting",
+      "original": false,
+      "priceCents": 500,
+      "ingredientCents": 555,
+      "weight": 18,
+      "protein": "plant",
+      "steps": 3,
+      "stageSeconds": [
+        210,
+        35,
+        75
+      ],
+      "targetSeconds": 900,
+      "temperatureIds": [
+        "medium",
+        "medium-well",
+        "well-done"
+      ],
+      "defaultTemperatureId": "medium",
+      "toppingIds": [
+        "salsa",
+        "scallions"
+      ],
+      "maxToppings": 1,
+      "sideCount": 1,
+      "defaultSideId": "cucumber",
+      "quantityIds": [
+        "one",
+        "two"
+      ],
+      "fragmentId": "item.halloumi"
+    },
+    {
+      "id": "fries",
+      "label": "Fries",
+      "kind": "side",
+      "family": "Potato",
+      "base": "fries",
+      "original": true,
+      "priceCents": 0,
+      "ingredientCents": 82,
+      "weight": 42,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "chili",
+        "garlic"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.fries"
+    },
+    {
+      "id": "salad",
+      "label": "Side salad",
+      "kind": "side",
+      "family": "Greens",
+      "base": "salad",
+      "original": true,
+      "priceCents": 0,
+      "ingredientCents": 95,
+      "weight": 26,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "croutons",
+        "parmesan",
+        "bacon",
+        "cucumber-dice"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.salad"
+    },
+    {
+      "id": "potatoes",
+      "label": "Roasted potatoes",
+      "kind": "side",
+      "family": "Potato",
+      "base": "potatoes",
+      "original": true,
+      "priceCents": 0,
+      "ingredientCents": 88,
+      "weight": 23,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "butter",
+        "parmesan",
+        "chives"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.potatoes"
+    },
+    {
+      "id": "vegetables",
+      "label": "Seasonal vegetables",
+      "kind": "side",
+      "family": "Vegetable",
+      "base": "vegetables",
+      "original": true,
+      "priceCents": 0,
+      "ingredientCents": 110,
+      "weight": 21,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.vegetables"
+    },
+    {
+      "id": "baked-potato",
+      "label": "Baked potato",
+      "kind": "side",
+      "family": "Potato",
+      "base": "potatoes",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 103,
+      "weight": 24,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "butter",
+        "sour-cream",
+        "cheddar",
+        "bacon",
+        "chives",
+        "broccoli",
+        "chili"
+      ],
+      "maxToppings": 3,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.baked-potato"
+    },
+    {
+      "id": "sweet-potato",
+      "label": "Baked sweet potato",
+      "kind": "side",
+      "family": "Potato",
+      "base": "potatoes",
+      "original": false,
+      "priceCents": 100,
+      "ingredientCents": 125,
+      "weight": 15,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "butter",
+        "cinnamon",
+        "honey"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.sweet-potato"
+    },
+    {
+      "id": "wedges",
+      "label": "Potato wedges",
+      "kind": "side",
+      "family": "Potato",
+      "base": "fries",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 85,
+      "weight": 24,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "chili",
+        "garlic"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.wedges"
+    },
+    {
+      "id": "shoestring",
+      "label": "Shoestring fries",
+      "kind": "side",
+      "family": "Potato",
+      "base": "fries",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 83,
+      "weight": 27,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "chili",
+        "garlic"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.shoestring"
+    },
+    {
+      "id": "sweet-fries",
+      "label": "Sweet potato fries",
+      "kind": "side",
+      "family": "Potato",
+      "base": "fries",
+      "original": false,
+      "priceCents": 150,
+      "ingredientCents": 136,
+      "weight": 20,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "chili",
+        "garlic"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.sweet-fries"
+    },
+    {
+      "id": "mash",
+      "label": "Mashed potatoes",
+      "kind": "side",
+      "family": "Potato",
+      "base": "potatoes",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 95,
+      "weight": 24,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "gravy",
+        "butter",
+        "chives"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.mash"
+    },
+    {
+      "id": "gratin",
+      "label": "Potato gratin",
+      "kind": "side",
+      "family": "Potato",
+      "base": "potatoes",
+      "original": false,
+      "priceCents": 250,
+      "ingredientCents": 182,
+      "weight": 10,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "butter",
+        "parmesan",
+        "chives"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.gratin"
+    },
+    {
+      "id": "onion-rings",
+      "label": "Onion rings",
+      "kind": "side",
+      "family": "Crispy",
+      "base": "fries",
+      "original": false,
+      "priceCents": 150,
+      "ingredientCents": 148,
+      "weight": 20,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "chili",
+        "garlic"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.onion-rings"
+    },
+    {
+      "id": "fried-pickles",
+      "label": "Fried pickles",
+      "kind": "side",
+      "family": "Crispy",
+      "base": "fries",
+      "original": false,
+      "priceCents": 100,
+      "ingredientCents": 111,
+      "weight": 14,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "cheddar",
+        "bacon",
+        "chili",
+        "garlic"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.fried-pickles"
+    },
+    {
+      "id": "corn",
+      "label": "Corn on the cob",
+      "kind": "side",
+      "family": "Vegetable",
+      "base": "vegetables",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 101,
+      "weight": 23,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "butter",
+        "lime-zest",
+        "chili-flakes"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.corn"
+    },
+    {
+      "id": "asparagus",
+      "label": "Charred asparagus",
+      "kind": "side",
+      "family": "Vegetable",
+      "base": "vegetables",
+      "original": false,
+      "priceCents": 300,
+      "ingredientCents": 223,
+      "weight": 12,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.asparagus"
+    },
+    {
+      "id": "green-beans",
+      "label": "Green beans",
+      "kind": "side",
+      "family": "Vegetable",
+      "base": "vegetables",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 118,
+      "weight": 19,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.green-beans"
+    },
+    {
+      "id": "brussels",
+      "label": "Roasted Brussels sprouts",
+      "kind": "side",
+      "family": "Vegetable",
+      "base": "vegetables",
+      "original": false,
+      "priceCents": 175,
+      "ingredientCents": 149,
+      "weight": 14,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.brussels"
+    },
+    {
+      "id": "peas",
+      "label": "Minted peas",
+      "kind": "side",
+      "family": "Vegetable",
+      "base": "vegetables",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 86,
+      "weight": 15,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.peas"
+    },
+    {
+      "id": "cabbage",
+      "label": "Braised cabbage",
+      "kind": "side",
+      "family": "Vegetable",
+      "base": "vegetables",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 86,
+      "weight": 16,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.cabbage"
+    },
+    {
+      "id": "slaw",
+      "label": "Creamy coleslaw",
+      "kind": "side",
+      "family": "Greens",
+      "base": "salad",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 82,
+      "weight": 28,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [],
+      "maxToppings": 0,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.slaw"
+    },
+    {
+      "id": "cucumber",
+      "label": "Cucumber salad",
+      "kind": "side",
+      "family": "Greens",
+      "base": "salad",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 105,
+      "weight": 19,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "croutons",
+        "parmesan",
+        "bacon",
+        "cucumber-dice"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.cucumber"
+    },
+    {
+      "id": "caesar-side",
+      "label": "Side Caesar",
+      "kind": "side",
+      "family": "Greens",
+      "base": "salad",
+      "original": false,
+      "priceCents": 125,
+      "ingredientCents": 139,
+      "weight": 21,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "croutons",
+        "parmesan",
+        "bacon",
+        "cucumber-dice"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.caesar-side"
+    },
+    {
+      "id": "fruit",
+      "label": "Fresh fruit cup",
+      "kind": "side",
+      "family": "Fruit",
+      "base": "salad",
+      "original": false,
+      "priceCents": 125,
+      "ingredientCents": 129,
+      "weight": 18,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "mint",
+        "honey"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.fruit"
+    },
+    {
+      "id": "rice",
+      "label": "Steamed rice",
+      "kind": "side",
+      "family": "Rice",
+      "base": "potatoes",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 62,
+      "weight": 25,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "butter",
+        "scallions"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.rice"
+    },
+    {
+      "id": "wild-rice",
+      "label": "Wild rice",
+      "kind": "side",
+      "family": "Rice",
+      "base": "potatoes",
+      "original": false,
+      "priceCents": 100,
+      "ingredientCents": 96,
+      "weight": 16,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "butter",
+        "scallions"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.wild-rice"
+    },
+    {
+      "id": "coconut-rice",
+      "label": "Coconut rice",
+      "kind": "side",
+      "family": "Rice",
+      "base": "potatoes",
+      "original": false,
+      "priceCents": 150,
+      "ingredientCents": 121,
+      "weight": 16,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "butter",
+        "scallions"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.coconut-rice"
+    },
+    {
+      "id": "pilaf",
+      "label": "Rice pilaf",
+      "kind": "side",
+      "family": "Rice",
+      "base": "potatoes",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 92,
+      "weight": 24,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "butter",
+        "scallions"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.pilaf"
+    },
+    {
+      "id": "risotto",
+      "label": "Parmesan risotto",
+      "kind": "side",
+      "family": "Rice",
+      "base": "potatoes",
+      "original": false,
+      "priceCents": 300,
+      "ingredientCents": 202,
+      "weight": 11,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "butter",
+        "scallions"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.risotto"
+    },
+    {
+      "id": "black-beans",
+      "label": "Black beans",
+      "kind": "side",
+      "family": "Beans",
+      "base": "vegetables",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 78,
+      "weight": 19,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "cheddar",
+        "scallions",
+        "sour-cream"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.black-beans"
+    },
+    {
+      "id": "mac",
+      "label": "Mac and cheese",
+      "kind": "side",
+      "family": "Pasta",
+      "base": "potatoes",
+      "original": false,
+      "priceCents": 200,
+      "ingredientCents": 157,
+      "weight": 23,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "bacon",
+        "breadcrumbs",
+        "chili-flakes"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.mac"
+    },
+    {
+      "id": "biscuits",
+      "label": "Buttermilk biscuits",
+      "kind": "side",
+      "family": "Bread",
+      "base": "potatoes",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 82,
+      "weight": 17,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "butter",
+        "honey"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.biscuits"
+    },
+    {
+      "id": "cornbread",
+      "label": "Skillet cornbread",
+      "kind": "side",
+      "family": "Bread",
+      "base": "potatoes",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 80,
+      "weight": 17,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "butter",
+        "honey"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.cornbread"
+    },
+    {
+      "id": "garlic-toast",
+      "label": "Garlic toast",
+      "kind": "side",
+      "family": "Bread",
+      "base": "potatoes",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 69,
+      "weight": 23,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
+      "toppingIds": [
+        "butter",
+        "honey"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.garlic-toast"
+    },
+    {
+      "id": "tomato",
+      "label": "Grilled tomato",
+      "kind": "starter",
+      "family": "Hot starter",
+      "base": "tomato",
+      "original": true,
+      "priceCents": 500,
+      "ingredientCents": 145,
+      "weight": 24,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [
+        240
+      ],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "warm",
+        "hot"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.tomato"
+    },
+    {
+      "id": "garden",
+      "label": "Garden salad",
+      "kind": "starter",
+      "family": "Cold starter",
+      "base": "garden",
+      "original": true,
+      "priceCents": 600,
+      "ingredientCents": 177,
+      "weight": 30,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "croutons",
+        "parmesan",
+        "bacon",
+        "cucumber-dice"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.garden"
+    },
+    {
+      "id": "wedge",
+      "label": "Blue cheese wedge",
+      "kind": "starter",
+      "family": "Cold starter",
+      "base": "garden",
+      "original": false,
+      "priceCents": 850,
+      "ingredientCents": 255,
+      "weight": 14,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "croutons",
+        "parmesan",
+        "bacon",
+        "cucumber-dice"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.wedge"
+    },
+    {
+      "id": "caprese",
+      "label": "Tomato and mozzarella",
+      "kind": "starter",
+      "family": "Cold starter",
+      "base": "garden",
+      "original": false,
+      "priceCents": 950,
+      "ingredientCents": 318,
+      "weight": 16,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.caprese"
+    },
+    {
+      "id": "beet",
+      "label": "Beet and goat cheese salad",
+      "kind": "starter",
+      "family": "Cold starter",
+      "base": "garden",
+      "original": false,
+      "priceCents": 950,
+      "ingredientCents": 301,
+      "weight": 12,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "croutons",
+        "parmesan",
+        "bacon",
+        "cucumber-dice"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.beet"
+    },
+    {
+      "id": "shrimp-cocktail",
+      "label": "Shrimp cocktail",
+      "kind": "starter",
+      "family": "Cold starter",
+      "base": "garden",
+      "original": false,
+      "priceCents": 1400,
+      "ingredientCents": 524,
+      "weight": 10,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "garlic-butter"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.shrimp-cocktail"
+    },
+    {
+      "id": "smoked-fish",
+      "label": "Smoked trout toast",
+      "kind": "starter",
+      "family": "Cold starter",
+      "base": "garden",
+      "original": false,
+      "priceCents": 1250,
+      "ingredientCents": 438,
+      "weight": 12,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "garlic-butter"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.smoked-fish"
+    },
+    {
+      "id": "hummus",
+      "label": "Hummus and flatbread",
+      "kind": "starter",
+      "family": "Cold starter",
+      "base": "garden",
+      "original": false,
+      "priceCents": 800,
+      "ingredientCents": 206,
+      "weight": 20,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.hummus"
+    },
+    {
+      "id": "melon",
+      "label": "Melon and ham",
+      "kind": "starter",
+      "family": "Cold starter",
+      "base": "garden",
+      "original": false,
+      "priceCents": 1100,
+      "ingredientCents": 355,
+      "weight": 11,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [],
+      "maxToppings": 0,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.melon"
+    },
+    {
+      "id": "bruschetta",
+      "label": "Tomato bruschetta",
+      "kind": "starter",
+      "family": "Cold starter",
+      "base": "garden",
+      "original": false,
+      "priceCents": 750,
+      "ingredientCents": 204,
+      "weight": 24,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.bruschetta"
+    },
+    {
+      "id": "leek-soup",
+      "label": "Chilled leek soup",
+      "kind": "starter",
+      "family": "Cold starter",
+      "base": "garden",
+      "original": false,
+      "priceCents": 700,
+      "ingredientCents": 165,
+      "weight": 14,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "cream",
+        "croutons"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.leek-soup"
+    },
+    {
+      "id": "gazpacho",
+      "label": "Gazpacho",
+      "kind": "starter",
+      "family": "Cold starter",
+      "base": "garden",
+      "original": false,
+      "priceCents": 675,
+      "ingredientCents": 155,
+      "weight": 18,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "cream",
+        "croutons"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.gazpacho"
+    },
+    {
+      "id": "zucchini",
+      "label": "Grilled zucchini",
+      "kind": "starter",
+      "family": "Hot starter",
+      "base": "tomato",
+      "original": false,
+      "priceCents": 600,
+      "ingredientCents": 156,
+      "weight": 22,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [
+        205
+      ],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "warm",
+        "hot"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.zucchini"
+    },
+    {
+      "id": "peppers",
+      "label": "Blistered peppers",
+      "kind": "starter",
+      "family": "Hot starter",
+      "base": "tomato",
+      "original": false,
+      "priceCents": 725,
+      "ingredientCents": 214,
+      "weight": 19,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [
+        155
+      ],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "warm",
+        "hot"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "garlic",
+        "parmesan",
+        "olive-oil"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.peppers"
+    },
+    {
+      "id": "cheese-toast",
+      "label": "Grilled cheese toast",
+      "kind": "starter",
+      "family": "Hot starter",
+      "base": "tomato",
+      "original": false,
+      "priceCents": 650,
+      "ingredientCents": 202,
+      "weight": 22,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [
+        125
+      ],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "warm",
+        "hot"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "butter",
+        "honey"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.cheese-toast"
+    },
+    {
+      "id": "pineapple",
+      "label": "Charred pineapple",
+      "kind": "starter",
+      "family": "Hot starter",
+      "base": "tomato",
+      "original": false,
+      "priceCents": 600,
+      "ingredientCents": 161,
+      "weight": 15,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [
+        175
+      ],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "warm",
+        "hot"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "mint",
+        "honey"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.pineapple"
+    },
+    {
+      "id": "stuffed-mushrooms",
+      "label": "Stuffed mushrooms",
+      "kind": "starter",
+      "family": "Hot starter",
+      "base": "tomato",
+      "original": false,
+      "priceCents": 850,
+      "ingredientCents": 266,
+      "weight": 16,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [
+        290
+      ],
+      "targetSeconds": 480,
+      "temperatureIds": [
+        "warm",
+        "hot"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "butter",
+        "parmesan",
+        "chives"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.stuffed-mushrooms"
+    },
+    {
+      "id": "cake",
+      "label": "Chocolate cake",
+      "kind": "dessert",
+      "family": "Cake",
+      "base": "cake",
+      "original": true,
+      "priceCents": 800,
+      "ingredientCents": 236,
+      "weight": 29,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "chilled",
+        "ambient",
+        "warm"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "whipped-cream",
+        "berries"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.cake"
+    },
+    {
+      "id": "sundae",
+      "label": "Berry sundae",
+      "kind": "dessert",
+      "family": "Ice cream",
+      "base": "sundae",
+      "original": true,
+      "priceCents": 700,
+      "ingredientCents": 202,
+      "weight": 28,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "frozen",
+        "soft"
+      ],
+      "defaultTemperatureId": "frozen",
+      "toppingIds": [
+        "sprinkles",
+        "cherry",
+        "fudge",
+        "caramel"
+      ],
+      "maxToppings": 3,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.sundae"
+    },
+    {
+      "id": "apple-pie",
+      "label": "Apple pie",
+      "kind": "dessert",
+      "family": "Pie",
+      "base": "cake",
+      "original": false,
+      "priceCents": 775,
+      "ingredientCents": 220,
+      "weight": 26,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "warm",
+        "hot",
+        "ambient"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "whipped-cream",
+        "scoop",
+        "caramel"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.apple-pie"
+    },
+    {
+      "id": "pecan-pie",
+      "label": "Pecan pie",
+      "kind": "dessert",
+      "family": "Pie",
+      "base": "cake",
+      "original": false,
+      "priceCents": 850,
+      "ingredientCents": 274,
+      "weight": 20,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "warm",
+        "hot",
+        "ambient"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "whipped-cream",
+        "scoop",
+        "caramel"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.pecan-pie"
+    },
+    {
+      "id": "lime-pie",
+      "label": "Key lime pie",
+      "kind": "dessert",
+      "family": "Pie",
+      "base": "cake",
+      "original": false,
+      "priceCents": 800,
+      "ingredientCents": 235,
+      "weight": 22,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "whipped-cream",
+        "berries"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.lime-pie"
+    },
+    {
+      "id": "lemon-tart",
+      "label": "Lemon tart",
+      "kind": "dessert",
+      "family": "Tart",
+      "base": "cake",
+      "original": false,
+      "priceCents": 925,
+      "ingredientCents": 300,
+      "weight": 16,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "whipped-cream",
+        "berries"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.lemon-tart"
+    },
+    {
+      "id": "cheesecake",
+      "label": "Vanilla cheesecake",
+      "kind": "dessert",
+      "family": "Cake",
+      "base": "cake",
+      "original": false,
+      "priceCents": 950,
+      "ingredientCents": 297,
+      "weight": 22,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "whipped-cream",
+        "berries"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.cheesecake"
+    },
+    {
+      "id": "carrot-cake",
+      "label": "Carrot cake",
+      "kind": "dessert",
+      "family": "Cake",
+      "base": "cake",
+      "original": false,
+      "priceCents": 750,
+      "ingredientCents": 240,
+      "weight": 18,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "whipped-cream",
+        "berries"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.carrot-cake"
+    },
+    {
+      "id": "brownie",
+      "label": "Fudge brownie",
+      "kind": "dessert",
+      "family": "Chocolate",
+      "base": "cake",
+      "original": false,
+      "priceCents": 700,
+      "ingredientCents": 195,
+      "weight": 24,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "warm",
+        "hot",
+        "ambient"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "whipped-cream",
+        "scoop",
+        "caramel"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.brownie"
+    },
+    {
+      "id": "bread-pudding",
+      "label": "Bread pudding",
+      "kind": "dessert",
+      "family": "Pudding",
+      "base": "cake",
+      "original": false,
+      "priceCents": 725,
+      "ingredientCents": 176,
+      "weight": 19,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "warm",
+        "hot",
+        "ambient"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "whipped-cream",
+        "scoop",
+        "caramel"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.bread-pudding"
+    },
+    {
+      "id": "rice-pudding",
+      "label": "Cinnamon rice pudding",
+      "kind": "dessert",
+      "family": "Pudding",
+      "base": "cake",
+      "original": false,
+      "priceCents": 625,
+      "ingredientCents": 145,
+      "weight": 18,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "chilled",
+        "ambient",
+        "warm"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "butter",
+        "cinnamon",
+        "honey"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.rice-pudding"
+    },
+    {
+      "id": "mousse",
+      "label": "Dark chocolate mousse",
+      "kind": "dessert",
+      "family": "Pudding",
+      "base": "sundae",
+      "original": false,
+      "priceCents": 900,
+      "ingredientCents": 291,
+      "weight": 17,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "whipped-cream",
+        "berries"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.mousse"
+    },
+    {
+      "id": "banana-split",
+      "label": "Banana split",
+      "kind": "dessert",
+      "family": "Ice cream",
+      "base": "sundae",
+      "original": false,
+      "priceCents": 1000,
+      "ingredientCents": 326,
+      "weight": 13,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "frozen",
+        "soft"
+      ],
+      "defaultTemperatureId": "frozen",
+      "toppingIds": [
+        "sprinkles",
+        "cherry",
+        "fudge",
+        "caramel"
+      ],
+      "maxToppings": 3,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.banana-split"
+    },
+    {
+      "id": "vanilla-scoop",
+      "label": "Vanilla ice cream",
+      "kind": "dessert",
+      "family": "Ice cream",
+      "base": "sundae",
+      "original": false,
+      "priceCents": 425,
+      "ingredientCents": 126,
+      "weight": 27,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "frozen",
+        "soft"
+      ],
+      "defaultTemperatureId": "frozen",
+      "toppingIds": [
+        "sprinkles",
+        "cherry",
+        "fudge",
+        "caramel"
+      ],
+      "maxToppings": 3,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.vanilla-scoop"
+    },
+    {
+      "id": "lemon-sorbet",
+      "label": "Lemon sorbet",
+      "kind": "dessert",
+      "family": "Ice cream",
+      "base": "sundae",
+      "original": false,
+      "priceCents": 525,
+      "ingredientCents": 155,
+      "weight": 18,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "frozen",
+        "soft"
+      ],
+      "defaultTemperatureId": "frozen",
+      "toppingIds": [
+        "mint",
+        "honey"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.lemon-sorbet"
+    },
+    {
+      "id": "peaches",
+      "label": "Peaches and cream",
+      "kind": "dessert",
+      "family": "Fruit",
+      "base": "sundae",
+      "original": false,
+      "priceCents": 675,
+      "ingredientCents": 215,
+      "weight": 15,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "mint",
+        "honey"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.peaches"
+    },
+    {
+      "id": "waffle",
+      "label": "Caramel waffle",
+      "kind": "dessert",
+      "family": "Pastry",
+      "base": "cake",
+      "original": false,
+      "priceCents": 950,
+      "ingredientCents": 285,
+      "weight": 17,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "warm",
+        "hot",
+        "ambient"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "whipped-cream",
+        "scoop",
+        "caramel"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.waffle"
+    },
+    {
+      "id": "churros",
+      "label": "Cinnamon churros",
+      "kind": "dessert",
+      "family": "Pastry",
+      "base": "cake",
+      "original": false,
+      "priceCents": 700,
+      "ingredientCents": 185,
+      "weight": 18,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 360,
+      "temperatureIds": [
+        "warm",
+        "hot",
+        "ambient"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "whipped-cream",
+        "scoop",
+        "caramel"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.churros"
+    },
+    {
+      "id": "orange",
+      "label": "Orange fizz",
+      "kind": "drink",
+      "family": "Fountain",
+      "base": "orange",
+      "original": true,
+      "priceCents": 400,
+      "ingredientCents": 92,
+      "weight": 14,
+      "protein": null,
+      "steps": 3,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.orange",
+      "mix": [
+        {
+          "label": "Orange",
+          "ml": 120,
+          "msPerMl": 10,
+          "color": "ff982f"
+        },
+        {
+          "label": "Vanilla",
+          "ml": 40,
+          "msPerMl": 25,
+          "color": "df9f57"
+        },
+        {
+          "label": "Soda",
+          "ml": 160,
+          "msPerMl": 7,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 230,
+      "ml": 320
+    },
+    {
+      "id": "berry",
+      "label": "Berry cooler",
+      "kind": "drink",
+      "family": "Cooler",
+      "base": "berry",
+      "original": true,
+      "priceCents": 600,
+      "ingredientCents": 168,
+      "weight": 8,
+      "protein": null,
+      "steps": 3,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.berry",
+      "mix": [
+        {
+          "label": "Berry",
+          "ml": 60,
+          "msPerMl": 18,
+          "color": "c84271"
+        },
+        {
+          "label": "Cranberry",
+          "ml": 80,
+          "msPerMl": 14,
+          "color": "ef5c59"
+        },
+        {
+          "label": "Iced tea",
+          "ml": 100,
+          "msPerMl": 12,
+          "color": "d79341"
+        }
+      ],
+      "toleranceMs": 230,
+      "ml": 240
+    },
+    {
+      "id": "lime",
+      "label": "Lime soda",
+      "kind": "drink",
+      "family": "Fountain",
+      "base": "lime",
+      "original": true,
+      "priceCents": 200,
+      "ingredientCents": 68,
+      "weight": 20,
+      "protein": null,
+      "steps": 2,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.lime",
+      "mix": [
+        {
+          "label": "Lime",
+          "ml": 50,
+          "msPerMl": 20,
+          "color": "95cd35"
+        },
+        {
+          "label": "Soda",
+          "ml": 300,
+          "msPerMl": 7,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 260,
+      "ml": 350
+    },
+    {
+      "id": "soda",
+      "label": "Plain soda",
+      "kind": "drink",
+      "family": "Fountain",
+      "base": "soda",
+      "original": true,
+      "priceCents": 0,
+      "ingredientCents": 40,
+      "weight": 55,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.soda",
+      "mix": [
+        {
+          "label": "Soda",
+          "ml": 300,
+          "msPerMl": 5,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 300
+    },
+    {
+      "id": "sunset",
+      "label": "Sunset cocktail",
+      "kind": "drink",
+      "family": "Cocktail",
+      "base": "sunset",
+      "original": true,
+      "priceCents": 1200,
+      "ingredientCents": 340,
+      "weight": 3,
+      "protein": null,
+      "steps": 3,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.sunset",
+      "mix": [
+        {
+          "label": "Rum",
+          "ml": 45,
+          "msPerMl": 32,
+          "color": "d98c36"
+        },
+        {
+          "label": "Pineapple",
+          "ml": 90,
+          "msPerMl": 14,
+          "color": "ffce42"
+        },
+        {
+          "label": "Grenadine",
+          "ml": 15,
+          "msPerMl": 92,
+          "color": "cf274e"
+        }
+      ],
+      "toleranceMs": 145,
+      "ml": 150
+    },
+    {
+      "id": "water",
+      "label": "Still water",
+      "kind": "drink",
+      "family": "Water",
+      "base": "soda",
+      "original": false,
+      "priceCents": 0,
+      "ingredientCents": 12,
+      "weight": 48,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "mint"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.water",
+      "mix": [
+        {
+          "label": "Water",
+          "ml": 300,
+          "msPerMl": 5,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 300
+    },
+    {
+      "id": "sparkling",
+      "label": "Sparkling water",
+      "kind": "drink",
+      "family": "Water",
+      "base": "soda",
+      "original": false,
+      "priceCents": 100,
+      "ingredientCents": 42,
+      "weight": 31,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "mint"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.sparkling",
+      "mix": [
+        {
+          "label": "Sparkling water",
+          "ml": 300,
+          "msPerMl": 5,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 300
+    },
+    {
+      "id": "cola",
+      "label": "Cola",
+      "kind": "drink",
+      "family": "Fountain",
+      "base": "soda",
+      "original": false,
+      "priceCents": 150,
+      "ingredientCents": 43,
+      "weight": 40,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.cola",
+      "mix": [
+        {
+          "label": "Cola",
+          "ml": 300,
+          "msPerMl": 5,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 300
+    },
+    {
+      "id": "diet-cola",
+      "label": "Diet cola",
+      "kind": "drink",
+      "family": "Fountain",
+      "base": "soda",
+      "original": false,
+      "priceCents": 150,
+      "ingredientCents": 46,
+      "weight": 27,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.diet-cola",
+      "mix": [
+        {
+          "label": "Diet cola",
+          "ml": 300,
+          "msPerMl": 5,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 300
+    },
+    {
+      "id": "root-beer",
+      "label": "Root beer",
+      "kind": "drink",
+      "family": "Fountain",
+      "base": "soda",
+      "original": false,
+      "priceCents": 200,
+      "ingredientCents": 52,
+      "weight": 19,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [],
+      "maxToppings": 0,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.root-beer",
+      "mix": [
+        {
+          "label": "Root beer",
+          "ml": 300,
+          "msPerMl": 5,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 300
+    },
+    {
+      "id": "ginger-ale",
+      "label": "Ginger ale",
+      "kind": "drink",
+      "family": "Fountain",
+      "base": "soda",
+      "original": false,
+      "priceCents": 175,
+      "ingredientCents": 47,
+      "weight": 20,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.ginger-ale",
+      "mix": [
+        {
+          "label": "Ginger ale",
+          "ml": 300,
+          "msPerMl": 5,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 300
+    },
+    {
+      "id": "cherry-cola",
+      "label": "Cherry cola",
+      "kind": "drink",
+      "family": "Fountain",
+      "base": "lime",
+      "original": false,
+      "priceCents": 275,
+      "ingredientCents": 65,
+      "weight": 17,
+      "protein": null,
+      "steps": 2,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.cherry-cola",
+      "mix": [
+        {
+          "label": "Cherry syrup",
+          "ml": 20,
+          "msPerMl": 50,
+          "color": "95cd35"
+        },
+        {
+          "label": "Cola",
+          "ml": 280,
+          "msPerMl": 8,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 260,
+      "ml": 300
+    },
+    {
+      "id": "vanilla-cola",
+      "label": "Vanilla cola",
+      "kind": "drink",
+      "family": "Fountain",
+      "base": "lime",
+      "original": false,
+      "priceCents": 275,
+      "ingredientCents": 72,
+      "weight": 14,
+      "protein": null,
+      "steps": 2,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [],
+      "maxToppings": 0,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.vanilla-cola",
+      "mix": [
+        {
+          "label": "Vanilla",
+          "ml": 20,
+          "msPerMl": 50,
+          "color": "95cd35"
+        },
+        {
+          "label": "Cola",
+          "ml": 280,
+          "msPerMl": 8,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 260,
+      "ml": 300
+    },
+    {
+      "id": "lemonade",
+      "label": "Lemonade",
+      "kind": "drink",
+      "family": "Juice",
+      "base": "soda",
+      "original": false,
+      "priceCents": 225,
+      "ingredientCents": 70,
+      "weight": 26,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.lemonade",
+      "mix": [
+        {
+          "label": "Lemonade",
+          "ml": 300,
+          "msPerMl": 5,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 300
+    },
+    {
+      "id": "pink-lemonade",
+      "label": "Raspberry lemonade",
+      "kind": "drink",
+      "family": "Juice",
+      "base": "lime",
+      "original": false,
+      "priceCents": 375,
+      "ingredientCents": 108,
+      "weight": 19,
+      "protein": null,
+      "steps": 2,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.pink-lemonade",
+      "mix": [
+        {
+          "label": "Raspberry",
+          "ml": 45,
+          "msPerMl": 22,
+          "color": "95cd35"
+        },
+        {
+          "label": "Lemonade",
+          "ml": 255,
+          "msPerMl": 8,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 260,
+      "ml": 300
+    },
+    {
+      "id": "orange-juice",
+      "label": "Orange juice",
+      "kind": "drink",
+      "family": "Juice",
+      "base": "soda",
+      "original": false,
+      "priceCents": 275,
+      "ingredientCents": 88,
+      "weight": 23,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [],
+      "maxToppings": 0,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.orange-juice",
+      "mix": [
+        {
+          "label": "Orange juice",
+          "ml": 240,
+          "msPerMl": 6,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 240
+    },
+    {
+      "id": "apple-juice",
+      "label": "Apple juice",
+      "kind": "drink",
+      "family": "Juice",
+      "base": "soda",
+      "original": false,
+      "priceCents": 225,
+      "ingredientCents": 68,
+      "weight": 21,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [],
+      "maxToppings": 0,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.apple-juice",
+      "mix": [
+        {
+          "label": "Apple juice",
+          "ml": 240,
+          "msPerMl": 6,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 240
+    },
+    {
+      "id": "peach-tea",
+      "label": "Peach tea",
+      "kind": "drink",
+      "family": "Tea",
+      "base": "lime",
+      "original": false,
+      "priceCents": 350,
+      "ingredientCents": 91,
+      "weight": 20,
+      "protein": null,
+      "steps": 2,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.peach-tea",
+      "mix": [
+        {
+          "label": "Peach",
+          "ml": 45,
+          "msPerMl": 22,
+          "color": "95cd35"
+        },
+        {
+          "label": "Iced tea",
+          "ml": 250,
+          "msPerMl": 8,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 260,
+      "ml": 295
+    },
+    {
+      "id": "iced-tea",
+      "label": "Iced tea",
+      "kind": "drink",
+      "family": "Tea",
+      "base": "soda",
+      "original": false,
+      "priceCents": 100,
+      "ingredientCents": 34,
+      "weight": 34,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "sugar",
+        "honey",
+        "lemon-wedge"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.iced-tea",
+      "mix": [
+        {
+          "label": "Iced tea",
+          "ml": 310,
+          "msPerMl": 5,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 310
+    },
+    {
+      "id": "half-and-half",
+      "label": "Tea and lemonade",
+      "kind": "drink",
+      "family": "Tea",
+      "base": "lime",
+      "original": false,
+      "priceCents": 300,
+      "ingredientCents": 74,
+      "weight": 19,
+      "protein": null,
+      "steps": 2,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.half-and-half",
+      "mix": [
+        {
+          "label": "Iced tea",
+          "ml": 150,
+          "msPerMl": 7,
+          "color": "95cd35"
+        },
+        {
+          "label": "Lemonade",
+          "ml": 150,
+          "msPerMl": 14,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 260,
+      "ml": 300
+    },
+    {
+      "id": "black-tea",
+      "label": "Black tea",
+      "kind": "drink",
+      "family": "Tea",
+      "base": "soda",
+      "original": false,
+      "priceCents": 150,
+      "ingredientCents": 38,
+      "weight": 20,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "warm",
+        "hot"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "sugar",
+        "honey",
+        "lemon-wedge"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.black-tea",
+      "mix": [
+        {
+          "label": "Tea",
+          "ml": 240,
+          "msPerMl": 6,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 240
+    },
+    {
+      "id": "mint-tea",
+      "label": "Mint tea",
+      "kind": "drink",
+      "family": "Tea",
+      "base": "soda",
+      "original": false,
+      "priceCents": 225,
+      "ingredientCents": 59,
+      "weight": 18,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "warm",
+        "hot"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "sugar",
+        "honey",
+        "lemon-wedge"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.mint-tea",
+      "mix": [
+        {
+          "label": "Mint tea",
+          "ml": 240,
+          "msPerMl": 6,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 240
+    },
+    {
+      "id": "coffee",
+      "label": "House coffee",
+      "kind": "drink",
+      "family": "Coffee",
+      "base": "soda",
+      "original": false,
+      "priceCents": 150,
+      "ingredientCents": 48,
+      "weight": 35,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "warm",
+        "hot",
+        "extra-hot"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "cream",
+        "sugar",
+        "cinnamon"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.coffee",
+      "mix": [
+        {
+          "label": "Coffee",
+          "ml": 230,
+          "msPerMl": 7,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 230
+    },
+    {
+      "id": "espresso",
+      "label": "Espresso",
+      "kind": "drink",
+      "family": "Coffee",
+      "base": "soda",
+      "original": false,
+      "priceCents": 225,
+      "ingredientCents": 54,
+      "weight": 18,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "warm",
+        "hot",
+        "extra-hot"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "cream",
+        "sugar",
+        "cinnamon"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.espresso",
+      "mix": [
+        {
+          "label": "Espresso",
+          "ml": 45,
+          "msPerMl": 33,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 45
+    },
+    {
+      "id": "latte",
+      "label": "Vanilla latte",
+      "kind": "drink",
+      "family": "Coffee",
+      "base": "berry",
+      "original": false,
+      "priceCents": 525,
+      "ingredientCents": 144,
+      "weight": 16,
+      "protein": null,
+      "steps": 3,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "warm",
+        "hot",
+        "extra-hot"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "cream",
+        "sugar",
+        "cinnamon"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.latte",
+      "mix": [
+        {
+          "label": "Vanilla",
+          "ml": 20,
+          "msPerMl": 54,
+          "color": "c84271"
+        },
+        {
+          "label": "Espresso",
+          "ml": 45,
+          "msPerMl": 25,
+          "color": "ef5c59"
+        },
+        {
+          "label": "Milk",
+          "ml": 180,
+          "msPerMl": 7,
+          "color": "d79341"
+        }
+      ],
+      "toleranceMs": 230,
+      "ml": 245
+    },
+    {
+      "id": "mocha",
+      "label": "Mocha",
+      "kind": "drink",
+      "family": "Coffee",
+      "base": "orange",
+      "original": false,
+      "priceCents": 550,
+      "ingredientCents": 153,
+      "weight": 17,
+      "protein": null,
+      "steps": 3,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "warm",
+        "hot",
+        "extra-hot"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "whipped-cream",
+        "cinnamon",
+        "caramel"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.mocha",
+      "mix": [
+        {
+          "label": "Chocolate",
+          "ml": 25,
+          "msPerMl": 48,
+          "color": "ff982f"
+        },
+        {
+          "label": "Espresso",
+          "ml": 45,
+          "msPerMl": 22,
+          "color": "df9f57"
+        },
+        {
+          "label": "Milk",
+          "ml": 170,
+          "msPerMl": 7,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 230,
+      "ml": 240
+    },
+    {
+      "id": "cold-brew",
+      "label": "Cold brew",
+      "kind": "drink",
+      "family": "Coffee",
+      "base": "soda",
+      "original": false,
+      "priceCents": 450,
+      "ingredientCents": 118,
+      "weight": 16,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "cream",
+        "sugar",
+        "cinnamon"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.cold-brew",
+      "mix": [
+        {
+          "label": "Cold brew",
+          "ml": 270,
+          "msPerMl": 6,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 270
+    },
+    {
+      "id": "hot-cocoa",
+      "label": "Cocoa",
+      "kind": "drink",
+      "family": "Chocolate",
+      "base": "lime",
+      "original": false,
+      "priceCents": 375,
+      "ingredientCents": 101,
+      "weight": 16,
+      "protein": null,
+      "steps": 2,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "warm",
+        "hot",
+        "extra-hot"
+      ],
+      "defaultTemperatureId": "hot",
+      "toppingIds": [
+        "whipped-cream",
+        "cinnamon",
+        "caramel"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.hot-cocoa",
+      "mix": [
+        {
+          "label": "Chocolate",
+          "ml": 35,
+          "msPerMl": 29,
+          "color": "95cd35"
+        },
+        {
+          "label": "Milk",
+          "ml": 220,
+          "msPerMl": 10,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 260,
+      "ml": 255
+    },
+    {
+      "id": "vanilla-shake",
+      "label": "Vanilla shake",
+      "kind": "drink",
+      "family": "Shake",
+      "base": "lime",
+      "original": false,
+      "priceCents": 650,
+      "ingredientCents": 192,
+      "weight": 17,
+      "protein": null,
+      "steps": 2,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "frozen",
+        "soft"
+      ],
+      "defaultTemperatureId": "frozen",
+      "toppingIds": [
+        "whipped-cream",
+        "sprinkles",
+        "cherry"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.vanilla-shake",
+      "mix": [
+        {
+          "label": "Vanilla",
+          "ml": 40,
+          "msPerMl": 25,
+          "color": "95cd35"
+        },
+        {
+          "label": "Shake mix",
+          "ml": 265,
+          "msPerMl": 8,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 260,
+      "ml": 305
+    },
+    {
+      "id": "chocolate-shake",
+      "label": "Chocolate shake",
+      "kind": "drink",
+      "family": "Shake",
+      "base": "lime",
+      "original": false,
+      "priceCents": 650,
+      "ingredientCents": 201,
+      "weight": 16,
+      "protein": null,
+      "steps": 2,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "frozen",
+        "soft"
+      ],
+      "defaultTemperatureId": "frozen",
+      "toppingIds": [
+        "whipped-cream",
+        "sprinkles",
+        "cherry"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.chocolate-shake",
+      "mix": [
+        {
+          "label": "Chocolate",
+          "ml": 40,
+          "msPerMl": 25,
+          "color": "95cd35"
+        },
+        {
+          "label": "Shake mix",
+          "ml": 265,
+          "msPerMl": 8,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 260,
+      "ml": 305
+    },
+    {
+      "id": "berry-shake",
+      "label": "Strawberry shake",
+      "kind": "drink",
+      "family": "Shake",
+      "base": "lime",
+      "original": false,
+      "priceCents": 700,
+      "ingredientCents": 225,
+      "weight": 12,
+      "protein": null,
+      "steps": 2,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "frozen",
+        "soft"
+      ],
+      "defaultTemperatureId": "frozen",
+      "toppingIds": [
+        "whipped-cream",
+        "sprinkles",
+        "cherry"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.berry-shake",
+      "mix": [
+        {
+          "label": "Strawberry",
+          "ml": 55,
+          "msPerMl": 18,
+          "color": "95cd35"
+        },
+        {
+          "label": "Shake mix",
+          "ml": 255,
+          "msPerMl": 8,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 260,
+      "ml": 310
+    },
+    {
+      "id": "banana-shake",
+      "label": "Banana caramel shake",
+      "kind": "drink",
+      "family": "Shake",
+      "base": "orange",
+      "original": false,
+      "priceCents": 775,
+      "ingredientCents": 247,
+      "weight": 10,
+      "protein": null,
+      "steps": 3,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "frozen",
+        "soft"
+      ],
+      "defaultTemperatureId": "frozen",
+      "toppingIds": [
+        "whipped-cream",
+        "sprinkles",
+        "cherry"
+      ],
+      "maxToppings": 2,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.banana-shake",
+      "mix": [
+        {
+          "label": "Banana",
+          "ml": 50,
+          "msPerMl": 24,
+          "color": "ff982f"
+        },
+        {
+          "label": "Caramel",
+          "ml": 20,
+          "msPerMl": 50,
+          "color": "df9f57"
+        },
+        {
+          "label": "Shake mix",
+          "ml": 230,
+          "msPerMl": 5,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 230,
+      "ml": 300
+    },
+    {
+      "id": "ginger-spark",
+      "label": "Ginger pear sparkler",
+      "kind": "drink",
+      "family": "Cooler",
+      "base": "orange",
+      "original": false,
+      "priceCents": 650,
+      "ingredientCents": 175,
+      "weight": 9,
+      "protein": null,
+      "steps": 3,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "mint"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.ginger-spark",
+      "mix": [
+        {
+          "label": "Ginger",
+          "ml": 25,
+          "msPerMl": 48,
+          "color": "ff982f"
+        },
+        {
+          "label": "Pear",
+          "ml": 100,
+          "msPerMl": 10,
+          "color": "df9f57"
+        },
+        {
+          "label": "Sparkling water",
+          "ml": 155,
+          "msPerMl": 7,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 230,
+      "ml": 280
+    },
+    {
+      "id": "melon-cooler",
+      "label": "Watermelon cooler",
+      "kind": "drink",
+      "family": "Cooler",
+      "base": "berry",
+      "original": false,
+      "priceCents": 500,
+      "ingredientCents": 156,
+      "weight": 13,
+      "protein": null,
+      "steps": 3,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "mint"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.melon-cooler",
+      "mix": [
+        {
+          "label": "Watermelon",
+          "ml": 100,
+          "msPerMl": 11,
+          "color": "c84271"
+        },
+        {
+          "label": "Lime",
+          "ml": 25,
+          "msPerMl": 45,
+          "color": "ef5c59"
+        },
+        {
+          "label": "Sparkling water",
+          "ml": 145,
+          "msPerMl": 8,
+          "color": "d79341"
+        }
+      ],
+      "toleranceMs": 230,
+      "ml": 270
+    },
+    {
+      "id": "sunrise",
+      "label": "Pineapple sunrise",
+      "kind": "drink",
+      "family": "Cooler",
+      "base": "sunset",
+      "original": false,
+      "priceCents": 700,
+      "ingredientCents": 164,
+      "weight": 8,
+      "protein": null,
+      "steps": 3,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.sunrise",
+      "mix": [
+        {
+          "label": "Pineapple",
+          "ml": 135,
+          "msPerMl": 11,
+          "color": "d98c36"
+        },
+        {
+          "label": "Orange juice",
+          "ml": 105,
+          "msPerMl": 12,
+          "color": "ffce42"
+        },
+        {
+          "label": "Grenadine",
+          "ml": 15,
+          "msPerMl": 92,
+          "color": "cf274e"
+        }
+      ],
+      "toleranceMs": 145,
+      "ml": 255
+    },
+    {
+      "id": "hibiscus",
+      "label": "Hibiscus spritz",
+      "kind": "drink",
+      "family": "Cooler",
+      "base": "berry",
+      "original": false,
+      "priceCents": 625,
+      "ingredientCents": 144,
+      "weight": 12,
+      "protein": null,
+      "steps": 3,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.hibiscus",
+      "mix": [
+        {
+          "label": "Hibiscus",
+          "ml": 45,
+          "msPerMl": 24,
+          "color": "c84271"
+        },
+        {
+          "label": "Cranberry",
+          "ml": 90,
+          "msPerMl": 12,
+          "color": "ef5c59"
+        },
+        {
+          "label": "Sparkling water",
+          "ml": 125,
+          "msPerMl": 10,
+          "color": "d79341"
+        }
+      ],
+      "toleranceMs": 230,
+      "ml": 260
+    },
+    {
+      "id": "lager",
+      "label": "Draft lager",
+      "kind": "drink",
+      "family": "Beer",
+      "base": "soda",
+      "original": false,
+      "priceCents": 575,
+      "ingredientCents": 192,
+      "weight": 13,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [],
+      "maxToppings": 0,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.lager",
+      "mix": [
+        {
+          "label": "Lager",
+          "ml": 355,
+          "msPerMl": 4,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 355
+    },
+    {
+      "id": "amber-ale",
+      "label": "Amber ale",
+      "kind": "drink",
+      "family": "Beer",
+      "base": "soda",
+      "original": false,
+      "priceCents": 675,
+      "ingredientCents": 215,
+      "weight": 9,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [],
+      "maxToppings": 0,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.amber-ale",
+      "mix": [
+        {
+          "label": "Amber ale",
+          "ml": 355,
+          "msPerMl": 4,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 355
+    },
+    {
+      "id": "red-wine",
+      "label": "House red",
+      "kind": "drink",
+      "family": "Wine",
+      "base": "soda",
+      "original": false,
+      "priceCents": 825,
+      "ingredientCents": 264,
+      "weight": 9,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "ambient",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [],
+      "maxToppings": 0,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.red-wine",
+      "mix": [
+        {
+          "label": "Red wine",
+          "ml": 150,
+          "msPerMl": 10,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 150
+    },
+    {
+      "id": "white-wine",
+      "label": "House white",
+      "kind": "drink",
+      "family": "Wine",
+      "base": "soda",
+      "original": false,
+      "priceCents": 825,
+      "ingredientCents": 267,
+      "weight": 9,
+      "protein": null,
+      "steps": 1,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "chilled",
+        "ambient"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [],
+      "maxToppings": 0,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.white-wine",
+      "mix": [
+        {
+          "label": "White wine",
+          "ml": 150,
+          "msPerMl": 10,
+          "color": "49c1e9"
+        }
+      ],
+      "toleranceMs": 320,
+      "ml": 150
+    },
+    {
+      "id": "rum-cola",
+      "label": "Rum and cola",
+      "kind": "drink",
+      "family": "Cocktail",
+      "base": "lime",
+      "original": false,
+      "priceCents": 950,
+      "ingredientCents": 281,
+      "weight": 6,
+      "protein": null,
+      "steps": 2,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.rum-cola",
+      "mix": [
+        {
+          "label": "Rum",
+          "ml": 45,
+          "msPerMl": 22,
+          "color": "95cd35"
+        },
+        {
+          "label": "Cola",
+          "ml": 165,
+          "msPerMl": 13,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 260,
+      "ml": 210
+    },
+    {
+      "id": "peach-bellini",
+      "label": "Peach bellini",
+      "kind": "drink",
+      "family": "Cocktail",
+      "base": "lime",
+      "original": false,
+      "priceCents": 1150,
+      "ingredientCents": 340,
+      "weight": 5,
+      "protein": null,
+      "steps": 2,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [],
+      "maxToppings": 0,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.peach-bellini",
+      "mix": [
+        {
+          "label": "Peach",
+          "ml": 50,
+          "msPerMl": 20,
+          "color": "95cd35"
+        },
+        {
+          "label": "Sparkling wine",
+          "ml": 125,
+          "msPerMl": 17,
+          "color": "72c8df"
+        }
+      ],
+      "toleranceMs": 260,
+      "ml": 175
+    },
+    {
+      "id": "citrus-sour",
+      "label": "Citrus sour",
+      "kind": "drink",
+      "family": "Cocktail",
+      "base": "sunset",
+      "original": false,
+      "priceCents": 1300,
+      "ingredientCents": 377,
+      "weight": 4,
+      "protein": null,
+      "steps": 3,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.citrus-sour",
+      "mix": [
+        {
+          "label": "Whiskey",
+          "ml": 45,
+          "msPerMl": 32,
+          "color": "d98c36"
+        },
+        {
+          "label": "Lemon",
+          "ml": 35,
+          "msPerMl": 36,
+          "color": "ffce42"
+        },
+        {
+          "label": "Syrup",
+          "ml": 20,
+          "msPerMl": 69,
+          "color": "cf274e"
+        }
+      ],
+      "toleranceMs": 145,
+      "ml": 100
+    },
+    {
+      "id": "ginger-mule",
+      "label": "Ginger mule",
+      "kind": "drink",
+      "family": "Cocktail",
+      "base": "sunset",
+      "original": false,
+      "priceCents": 1250,
+      "ingredientCents": 345,
+      "weight": 5,
+      "protein": null,
+      "steps": 3,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "mint"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.ginger-mule",
+      "mix": [
+        {
+          "label": "Vodka",
+          "ml": 45,
+          "msPerMl": 32,
+          "color": "d98c36"
+        },
+        {
+          "label": "Lime",
+          "ml": 25,
+          "msPerMl": 50,
+          "color": "ffce42"
+        },
+        {
+          "label": "Ginger beer",
+          "ml": 155,
+          "msPerMl": 9,
+          "color": "cf274e"
+        }
+      ],
+      "toleranceMs": 145,
+      "ml": 225
+    },
+    {
+      "id": "island",
+      "label": "Island punch",
+      "kind": "drink",
+      "family": "Cocktail",
+      "base": "sunset",
+      "original": false,
+      "priceCents": 1450,
+      "ingredientCents": 422,
+      "weight": 3,
+      "protein": null,
+      "steps": 3,
+      "stageSeconds": [],
+      "targetSeconds": 0,
+      "temperatureIds": [
+        "iced",
+        "chilled"
+      ],
+      "defaultTemperatureId": "chilled",
+      "toppingIds": [
+        "lemon-wedge",
+        "lime-wedge",
+        "cherry"
+      ],
+      "maxToppings": 1,
+      "sideCount": 0,
+      "defaultSideId": null,
+      "quantityIds": [
+        "one"
+      ],
+      "fragmentId": "item.island",
+      "mix": [
+        {
+          "label": "Rum",
+          "ml": 55,
+          "msPerMl": 26,
+          "color": "d98c36"
+        },
+        {
+          "label": "Mango",
+          "ml": 110,
+          "msPerMl": 11,
+          "color": "ffce42"
+        },
+        {
+          "label": "Grenadine",
+          "ml": 15,
+          "msPerMl": 92,
+          "color": "cf274e"
+        }
+      ],
+      "toleranceMs": 145,
+      "ml": 180
+    }
+  ],
+  "temperatures": [
+    {
+      "id": "rare",
+      "label": "Rare",
+      "mode": "doneness",
+      "multiplier": 0.76
+    },
+    {
+      "id": "medium-rare",
+      "label": "Medium rare",
+      "mode": "doneness",
+      "multiplier": 0.88
+    },
+    {
+      "id": "medium",
+      "label": "Medium",
+      "mode": "doneness",
+      "multiplier": 1
+    },
+    {
+      "id": "medium-well",
+      "label": "Medium well",
+      "mode": "doneness",
+      "multiplier": 1.12
+    },
+    {
+      "id": "well-done",
+      "label": "Well done",
+      "mode": "doneness",
+      "multiplier": 1.24
+    },
+    {
+      "id": "iced",
+      "label": "Iced",
+      "mode": "serving",
+      "multiplier": 1
+    },
+    {
+      "id": "chilled",
+      "label": "Chilled",
+      "mode": "serving",
+      "multiplier": 1
+    },
+    {
+      "id": "ambient",
+      "label": "Room temperature",
+      "mode": "serving",
+      "multiplier": 1
+    },
+    {
+      "id": "warm",
+      "label": "Warm",
+      "mode": "serving",
+      "multiplier": 1
+    },
+    {
+      "id": "hot",
+      "label": "Hot",
+      "mode": "serving",
+      "multiplier": 1
+    },
+    {
+      "id": "extra-hot",
+      "label": "Extra hot",
+      "mode": "serving",
+      "multiplier": 1
+    },
+    {
+      "id": "frozen",
+      "label": "Frozen",
+      "mode": "serving",
+      "multiplier": 1
+    },
+    {
+      "id": "soft",
+      "label": "Softened",
+      "mode": "serving",
+      "multiplier": 1
+    }
+  ],
+  "toppings": [
+    {
+      "id": "butter",
+      "label": "Butter",
+      "priceCents": 0,
+      "ingredientCents": 13
+    },
+    {
+      "id": "sour-cream",
+      "label": "Sour cream",
+      "priceCents": 50,
+      "ingredientCents": 21
+    },
+    {
+      "id": "cheddar",
+      "label": "Cheddar",
+      "priceCents": 75,
+      "ingredientCents": 31
+    },
+    {
+      "id": "bacon",
+      "label": "Bacon",
+      "priceCents": 125,
+      "ingredientCents": 58
+    },
+    {
+      "id": "chives",
+      "label": "Chives",
+      "priceCents": 0,
+      "ingredientCents": 9
+    },
+    {
+      "id": "broccoli",
+      "label": "Broccoli",
+      "priceCents": 75,
+      "ingredientCents": 24
+    },
+    {
+      "id": "chili",
+      "label": "Chili",
+      "priceCents": 150,
+      "ingredientCents": 65
+    },
+    {
+      "id": "parmesan",
+      "label": "Parmesan",
+      "priceCents": 75,
+      "ingredientCents": 29
+    },
+    {
+      "id": "cinnamon",
+      "label": "Cinnamon",
+      "priceCents": 0,
+      "ingredientCents": 3
+    },
+    {
+      "id": "honey",
+      "label": "Honey",
+      "priceCents": 25,
+      "ingredientCents": 12
+    },
+    {
+      "id": "gravy",
+      "label": "Gravy",
+      "priceCents": 50,
+      "ingredientCents": 19
+    },
+    {
+      "id": "garlic",
+      "label": "Garlic",
+      "priceCents": 0,
+      "ingredientCents": 9
+    },
+    {
+      "id": "lime-zest",
+      "label": "Lime zest",
+      "priceCents": 0,
+      "ingredientCents": 6
+    },
+    {
+      "id": "chili-flakes",
+      "label": "Chili flakes",
+      "priceCents": 0,
+      "ingredientCents": 4
+    },
+    {
+      "id": "croutons",
+      "label": "Croutons",
+      "priceCents": 25,
+      "ingredientCents": 11
+    },
+    {
+      "id": "cucumber-dice",
+      "label": "Diced cucumber",
+      "priceCents": 25,
+      "ingredientCents": 9
+    },
+    {
+      "id": "olive-oil",
+      "label": "Olive oil",
+      "priceCents": 0,
+      "ingredientCents": 8
+    },
+    {
+      "id": "mint",
+      "label": "Mint",
+      "priceCents": 0,
+      "ingredientCents": 8
+    },
+    {
+      "id": "scallions",
+      "label": "Scallions",
+      "priceCents": 0,
+      "ingredientCents": 8
+    },
+    {
+      "id": "breadcrumbs",
+      "label": "Toasted crumbs",
+      "priceCents": 25,
+      "ingredientCents": 7
+    },
+    {
+      "id": "cream",
+      "label": "Cream",
+      "priceCents": 0,
+      "ingredientCents": 13
+    },
+    {
+      "id": "pickle",
+      "label": "Pickles",
+      "priceCents": 0,
+      "ingredientCents": 11
+    },
+    {
+      "id": "onion",
+      "label": "Red onion",
+      "priceCents": 0,
+      "ingredientCents": 12
+    },
+    {
+      "id": "mushroom",
+      "label": "Sautéed mushrooms",
+      "priceCents": 100,
+      "ingredientCents": 42
+    },
+    {
+      "id": "garlic-butter",
+      "label": "Garlic butter",
+      "priceCents": 50,
+      "ingredientCents": 18
+    },
+    {
+      "id": "peppercorn",
+      "label": "Peppercorn sauce",
+      "priceCents": 75,
+      "ingredientCents": 35
+    },
+    {
+      "id": "salsa",
+      "label": "Salsa",
+      "priceCents": 50,
+      "ingredientCents": 22
+    },
+    {
+      "id": "lemon-wedge",
+      "label": "A lemon wedge",
+      "priceCents": 0,
+      "ingredientCents": 9
+    },
+    {
+      "id": "lime-wedge",
+      "label": "A lime wedge",
+      "priceCents": 0,
+      "ingredientCents": 10
+    },
+    {
+      "id": "sprinkles",
+      "label": "Sprinkles",
+      "priceCents": 25,
+      "ingredientCents": 5
+    },
+    {
+      "id": "cherry",
+      "label": "A cherry",
+      "priceCents": 25,
+      "ingredientCents": 12
+    },
+    {
+      "id": "fudge",
+      "label": "Hot fudge",
+      "priceCents": 75,
+      "ingredientCents": 24
+    },
+    {
+      "id": "caramel",
+      "label": "Caramel",
+      "priceCents": 50,
+      "ingredientCents": 18
+    },
+    {
+      "id": "whipped-cream",
+      "label": "Whipped cream",
+      "priceCents": 50,
+      "ingredientCents": 13
+    },
+    {
+      "id": "berries",
+      "label": "Fresh berries",
+      "priceCents": 125,
+      "ingredientCents": 59
+    },
+    {
+      "id": "scoop",
+      "label": "A scoop of vanilla",
+      "priceCents": 150,
+      "ingredientCents": 48
+    },
+    {
+      "id": "sugar",
+      "label": "Sugar",
+      "priceCents": 0,
+      "ingredientCents": 3
+    }
+  ],
+  "quantities": [
+    {
+      "id": "one",
+      "label": "One plate",
+      "count": 1
+    },
+    {
+      "id": "two",
+      "label": "Two plates",
+      "count": 2
+    }
+  ]
+}

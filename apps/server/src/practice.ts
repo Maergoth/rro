@@ -34,7 +34,7 @@ function submit(db:Database,id:string,shift:string,body:Record<string,unknown>,n
     WHERE character_id=? AND service_shift_id=? AND example=?`).get(id,shift,body.example);
   if(!entry)throw new ApiError(404,"No such drill on this shift.");
   if(!entry.training_id)throw new ApiError(409,"That training session ended. Start a new drill.");
-  const {challenge,started,phaseCount:count}=JSON.parse(String(entry.sample_json));
+  const {challenge,wash,started,phaseCount:count}=JSON.parse(String(entry.sample_json));
   if(body.kind!==challenge.kind || body.roleId!==entry.role_id)throw new ApiError(409,"Choose the current drill.");
   const sear=challenge.kind==="sear";
   if(body.startCooking===true){
@@ -43,6 +43,7 @@ function submit(db:Database,id:string,shift:string,body:Record<string,unknown>,n
     return startCooking(db,String(entry.training_id),body.example,challenge,now,limit);
   }
   if(entry.result_json)return JSON.parse(String(entry.result_json));
+  if(wash)judgeStep(wash,body.strokes,now-started,0);
   const verdict=sear?finishCooking(db,body.example,challenge,body.inputs,now,Number(entry.safety)):
     judgeStep(challenge,body.inputs,now-started,Number(entry.safety));
   let restedGranted=0;
@@ -113,8 +114,8 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
   if(!role)throw new ApiError(400,"Select a role.");
   const choices=new Map<string,Ticket>();
   for(const activity of reg.content.activities){
-    if(activity.roleId!==role.id)continue;
-    const ticket:Ticket={id:"",activity_id:activity.id,owner_role_id:role.id as Ticket["owner_role_id"],phase_index:0};
+    if(role.id==="manager"?!["host-busser","server","dishwasher","cook","chef"].includes(activity.roleId):activity.roleId!==role.id)continue;
+    const ticket:Ticket={id:"",activity_id:activity.id,owner_role_id:activity.roleId as Ticket["owner_role_id"],phase_index:0};
     choices.set(challengeKind(ticket),ticket);
   }
   const menu=restaurantMenu(db,restaurantId);
@@ -134,7 +135,16 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
   // An unnumbered tasting drill is the stand-alone steak. Its tray may
   // include a drink, unlike course two of a paired order.
   const requestedCourse=body.course??(body.menuId==="tasting" && plateDrill?null:1);
-  const request=JSON.stringify([role.id,body.kind,body.menuId,body.drinkId,body.phase??0,requestedCourse]);
+  // Retry the same cut in a one-step role exercise without converting it
+  // into a whole menu recipe or carrying progress across practice modes.
+  const practiceMain=body.practiceMainId;
+  if(practiceMain!==undefined && (body.kind!=="sear" || body.menuId!==undefined ||
+      body.drinkId!==undefined || body.course!==undefined || body.sideId!==undefined ||
+      typeof practiceMain!=="string" || !menu.mains.includes(practiceMain)))
+    throw new ApiError(400,"Choose a grill item on the current menu.");
+  // Keep request keys from existing drills valid when no side was specified.
+  const request=JSON.stringify([role.id,body.kind,body.menuId,body.drinkId,body.phase??0,requestedCourse,
+    ...(body.sideId===undefined?[]:[body.sideId]),...(practiceMain===undefined?[]:[{practiceMain}])]);
   const existing=db.prepare(`SELECT request_json,sample_json,training_id FROM practice_drills
     WHERE character_id=? AND service_shift_id=? AND request_id=?`).get(id,shift,body.requestId);
   if(existing){
@@ -144,7 +154,7 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
   }
   task.id=randomUUID();
   const perks=visualPerks(role);
-  const selection:Record<string,unknown>={};
+  const selection:Record<string,unknown>={practice:true};
   // The role practice screen offers one station action, even if its
   // randomly illustrated drink would have several steps on the menu.
   let count=1;
@@ -156,20 +166,27 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
       selection.menuId=body.menuId;
       selection.drinkId=body.drinkId;
     } else {
-      selection.menuId=menu.mains[task.id.charCodeAt(0)%menu.mains.length];
+      selection.menuId=practiceMain??menu.mains[task.id.charCodeAt(0)%menu.mains.length];
       selection.drinkId=menu.drinks[task.id.charCodeAt(1)%menu.drinks.length];
     }
     if(body.phase!==undefined) {
       if(body.phase!==0 && body.phase!==1 && body.phase!==2)throw new ApiError(400,"Choose a practice step.");
       task.phase_index=body.phase;
     }
-    if(body.course!==undefined && body.course!==1 && !(body.course===2 && selection.menuId==="tasting"))
+    if(body.course!==undefined && body.course!==1 && !(body.course===2 && selection.menuId==="tasting" && menu.starters.includes("tomato")))
       throw new ApiError(400,"Select an available course.");
     selection.course=requestedCourse??1;
     // Order practice asks for the set by name. The kitchen rehearses
     // the particular plate the worker selected.
-    selection.tomato=selection.menuId==="tasting" && body.course===1 && plateDrill;
-    selection.practice=true;
+    selection.tomato=selection.menuId==="tasting" && menu.starters.includes("tomato") && body.course===1 && plateDrill;
+    if(body.sideId!==undefined && (typeof body.sideId!=="string" || !menu.sides.includes(body.sideId)))
+      throw new ApiError(409,"That side is no longer on the menu. Choose a side from today's menu.");
+    if(!selection.tomato){
+      selection.orderSide=menu.sideChoices.find(side=>side.id===body.sideId)?.label
+        ??menu.choices.find(dish=>dish.id===selection.menuId)!.side;
+      selection.offeredSides=menu.sides;
+    }
+    selection.board={variations:menu.variations,prices:menu.prices};
     selection.offeredMains=menu.mains;
     selection.offeredDrinks=menu.drinks;
     selection.orderCents=body.kind==="pour"?drinkById(selection.drinkId).cents:
@@ -178,7 +195,8 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
     if(task.phase_index>=count)
       throw new ApiError(400,"That recipe has no such step.");
   }
-  const challenge=visualChallenge(task,{...selection,...perks,visualSenseRank:kitchenRank(ranks(db,id),role.id)});
+  const wash=body.kind==="rack"?visualChallenge(task,{...selection,...perks}):undefined;
+  const challenge=visualChallenge(wash?{...task,phase_index:1}:task,{...selection,...perks,visualSenseRank:kitchenRank(ranks(db,id),role.id)});
   let held=table;
   if(!held){
     const [seat]=freeTables(db,shift,getLayout(db,reg,restaurantId,false),reg.furnitureById);
@@ -191,7 +209,7 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
   const sear=challenge.kind==="sear";
   if(!sear && task.phase_index===0)db.prepare("UPDATE training_tables SET next_step=? WHERE id=?")
     .run(stepKey(role.id,challenge,0,count),held.id!);
-  const sample={example:task.id,started:now,challenge,phaseCount:count,tableLabel:held.table_label,
+  const sample={example:task.id,started:now,challenge,...(wash?{wash}:{}),phaseCount:count,tableLabel:held.table_label,
     tableObjectId:held.object_id,...rest(db,id,shift),
     ...(sear?{...grillOffer(challenge),practiceBurners:practiceCapacity(db,reg,restaurantId)}:{})};
   db.prepare(`INSERT INTO practice_drills

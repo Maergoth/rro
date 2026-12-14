@@ -32,6 +32,11 @@ function kitchenCue(task:any, id:string, rank:number, now:number) {
 // The worker needs the recipe to draw a target crust. The future result of
 // the skill check is private even before the first pan starts.
 export function recipeForClient({senseRoll, ...recipe}:Challenge) {
+  if(recipe.conversation || recipe.recipe?.serving)return {...recipe,target:-1,sequence:[] as number[]};
+  if(recipe.kind==="pour" && recipe.recipe){
+    const {drink,drinkIndex,ml,note,phase,servingRequest}=recipe.recipe;
+    return {...recipe,recipe:{drink,drinkIndex,ml,note,phase,...(servingRequest?{servingRequest}:{})}};
+  }
   if(recipe.recipe?.portion){
     const {thicknessPct,...nominal}=recipe.recipe.portion;
     return {...recipe,recipe:{...recipe.recipe,portion:nominal}};
@@ -47,6 +52,10 @@ export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
   const parties = state.parties.map((p:any) => {
     if (p.guestCharacterId === id) return p;
     const {reorder,canReorder,...order} = p.order;
+    if(["host-busser-arrival-dialogue","server-contextual-greeting","server-beverage-discovery","server-seat-order"].includes(p.servicePhase)){
+      delete order.main;
+      delete order.quantity;
+    }
     return {...p,order};
   });
   // Only a cook currently looking at the grill sees the other food brown.
@@ -61,6 +70,21 @@ export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
       context.sense = sense;
     }
     const result = {...t,context};
+    if(t.activityId==="server-beverage-discovery"){
+      for(const key of ["courses","quantity","tomato","menuId","orderSide","offeredMains"])delete context[key];
+      if(t.challenge)result.challenge=recipeForClient(t.challenge);
+    }
+      if(t.challenge?.recipe?.serving)result.challenge=recipeForClient(t.challenge);
+      if(context.conversation){
+      for(const field of ["menuId","drinkId","orderSide","offeredMains","offeredDrinks","quantity","courses","tomato","orderCents","stakesCents","item"])delete context[field];
+      if(t.claimedByCharacterId!==id || !t.challenge?.conversation)delete result.challenge;
+      else{
+        const challenge=recipeForClient(t.challenge);
+        const line=t.challenge.conversation;
+        const expired=line.part!=="tone" && t.elapsedMs>line.readMs+2000;
+        result.challenge=expired?{...challenge,conversation:{...line,seen:true,line:"",laughAtMs:0}}:challenge;
+      }
+    }
     if (context.panAt!=null) {
       context.panActive=true;
       if(watching && t.challenge)context.browning=Math.floor(panHeat(t.challenge,context.panAt,now)/250);

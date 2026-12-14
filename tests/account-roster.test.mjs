@@ -103,6 +103,9 @@ test("roster checkout is atomic, binds only this session and rejects another acc
   assert.equal(after.cashCents,before.cashCents-item.priceCents);
   assert.equal(after.selectedId,after.characters[1].id);
   assert.equal(after.characters[1].name,"Sean");
+  assert.equal(after.characters[0].upkeepCents,0);
+  assert.equal(after.characters[1].upkeepCents,item.monthlyCents,"an unequipped purchase still counts");
+  assert.equal((await request("bootstrap")).character.personalUpkeep.totalCents,after.characters[1].upkeepCents);
   assert.deepEqual(after.characters[1].appearance.creator,creator);
   assert.equal(after.characters[1].starter,false);
   assert.equal(after.characters[0].starter,true);

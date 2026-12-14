@@ -56,7 +56,7 @@ func run() -> void:
 	loot.buy.pressed.emit()
 	if not await ready_for(editor,"loot gear"):return
 	var store=game.current_editor.guide.loadout
-	assert(store.shop.role=="cook" and store.selected_item==item.id and not store.controls.buy.visible)
+	assert(store.shop.role=="cook" and store.selected_item==item.id and store.section=="bag" and not store.controls.has("buy"))
 	var first:=OS.get_environment("RRO_TEST_FIRST")
 	assert(store.shop.owned(first)==2)
 	store.controls.equip.pressed.emit()
@@ -81,27 +81,46 @@ func run() -> void:
 		store.shop_pick(id)
 		store.controls.equip.pressed.emit()
 	check_card(store.edition_panel,item,"3 / 4 equipped",true)
-	store.controls.back.pressed.emit()
+	assert(store.section=="bag")
 	await shot("slots")
 	for id in extra:
 		store.shop_pick(id)
 		store.controls.equip.pressed.emit()
 	store.controls.save_gear.pressed.emit()
 	if not await ready_for(home,"save set"):return
-	game.career_view.controls["World shop"].pressed.emit()
-	var feature=game.career_view.world_shop
-	if not await ready_for(func():return not feature.fetching,"world shop"):return
-	var legendary: Dictionary=feature.offer.item
-	check_card(feature.effects,legendary,"Not equipped",false)
-	await shot("legendary-world")
-	feature.buy.pressed.emit()
-	if not await ready_for(func():return feature.offer.purchased and not feature.busy,"world purchase"):return
-	feature.buy.pressed.emit()
-	if not await ready_for(editor,"world gear"):return
+	assert(not game.career_view.controls.has("World shop"))
+	game.career_view.controls.Shop.pressed.emit()
+	if not await ready_for(editor,"shop"):return
 	store=game.current_editor.guide.loadout
-	assert(store.selected_item==legendary.id and not store.controls.buy.visible)
+	var legendary_id:=OS.get_environment("RRO_TEST_LEGENDARY")
+	assert(not store.buttons.has(legendary_id) and not store.buttons.has(first))
+	store.controls.auction.pressed.emit()
+	var feature=store.ledger
+	if not await ready_for(func():return not feature.fetching and not feature.offer.is_empty(),"daily auction"):return
+	var offer: Dictionary=feature.offer
+	assert(offer.item.id==first and offer.item.rarity=="purple" and offer.ownedQuantity==2)
+	assert(offer.priceCents==offer.item.priceCents*10 and offer.limit==10)
+	var cash:=int(store.shop.wallet.cashCents)
+	await shot("auction")
+	for increase in [1,2]:
+		var amount:=int(offer.priceCents)+int(increase)*100
+		feature.entry.text=str(floori(amount/100.))
+		feature.entry.text_changed.emit(feature.entry.text)
+		await process_frame
+		assert(not feature.buy.disabled)
+		feature.buy.pressed.emit()
+		if not await ready_for(func():return not feature.busy and feature.offer.bidCents==amount,"sealed bid"):return
+		assert(feature.offer.bidders==1 and feature.offer.ownedQuantity==2)
+		assert(feature.offer.cashCents==cash and store.shop.wallet.cashCents==cash)
+	await shot("auction-bid")
+	feature.close.pressed.emit()
+	if not await ready_for(func():return not is_instance_valid(store.ledger),"auction exit"):return
+	store.controls.inventory.pressed.emit()
+	store.buttons[legendary_id].pressed.emit()
+	assert(store.selected_item==legendary_id and not store.controls.has("buy"))
+	check_card(store.edition_panel,store.active_item,"Not equipped",false)
 	store.controls.equip.pressed.emit()
-	check_card(store.edition_panel,legendary,"Equipped",true)
+	check_card(store.edition_panel,store.active_item,"Equipped",true)
 	await shot("legendary")
 	store.shop_pick(first)
 	check_card(store.edition_panel,item,"1 / 4 equipped",false)

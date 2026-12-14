@@ -3,7 +3,11 @@ import test from "node:test";
 import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
-import {foundRestaurant} from "../dist/server/layout-service.js";
+import {ensureLayout,foundRestaurant} from "../dist/server/layout-service.js";
+import {setMenu} from "../dist/server/menu.js";
+import {generatePlots} from "../dist/server/plots.js";
+import {supplier} from "../dist/server/supplier.js";
+import {competitionBand,reputationGrade} from "../dist/server/market-card.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {regionalMarket} from "../dist/server/market.js";
 import {distanceSquared,localDraw,pressure,weeklyListings} from "../dist/server/market-sites.js";
@@ -18,6 +22,66 @@ function city(t){
   const read=()=>live.listWorld().countries.flatMap(c=>c.regions).find(r=>r.id===regionId);
   return {db,live,owner,read};
 }
+
+test("vacant streets quote existing parcels and keep a stable score through listing changes",t=>{
+  const {db,read,owner}=city(t);
+  const {cells,refreshAt}=read().market,plots=generatePlots(owner.characterId);
+  const listed=cells.filter(c=>c.forSale);
+  assert.ok(new Set(listed.map(c=>c.lotScore)).size>1);
+  assert.ok(new Set(listed.map(c=>c.featuredPlot)).size>1);
+  for(const point of listed){
+    assert.ok(point.lotScore>0&&point.lotScore<=100);
+    assert.ok(plots[point.featuredPlot]?.priceCents>0);
+    for(const key of ["reputationGrade","priceCents","propertyValue","competitionBand"])assert.ok(!(key in point));
+  }
+  t.mock.timers.setTime(refreshAt);
+  const next=read().market.cells;
+  for(const point of listed){
+    assert.equal(next[point.cell].lotScore,point.lotScore);
+    assert.equal(next[point.cell].featuredPlot,point.featuredPlot);
+  }
+  const point=next.find(p=>p.forSale),plot=plots[point.featuredPlot];
+  const receipt=foundRestaurant(db,reg,owner,{name:"Arcade",regionId,site:point.cell,plotId:plot.id,ownerOptIn:true,finance:true});
+  assert.equal(receipt.foundingCostCents+receipt.debtCents,plot.priceCents);
+  assert.equal(read().market.cells[point.cell].lotScore,point.lotScore);
+});
+
+test("district summaries reflect the active menu, guest reviews and real contents without materializing idle rivals",t=>{
+  const {db,read,owner,live}=city(t);
+  assert.deepEqual([0,19.9,20,37.9,38,100].map(competitionBand),["Low","Low","Medium","Medium","High","High"]);
+  assert.deepEqual([1.9,2,3,4,4.5,5].map(reputationGrade),["F","D","C","B","A","A"]);
+  const first=read(),npc=first.sites[0];
+  assert.equal(db.prepare("SELECT 1 FROM floor_cells WHERE restaurant_id=?").get(npc.id),undefined);
+  ensureLayout(db,reg,npc.id);
+  assert.equal(read().market.cells[npc.cell].propertyValue,npc.location.propertyValue);
+  const site=first.market.cells.find(p=>p.forSale).cell;
+  const {id}=foundRestaurant(db,reg,owner,{name:"Trial",regionId,site,finance:true});
+  const current=()=>read().market.cells[site];
+  const before=current();
+  assert.ok(before.propertyValue>before.lotScore);
+  assert.equal(before.reputationGrade,"C");
+  assert.ok(!("featuredPlot" in before));
+  db.prepare("UPDATE restaurants SET rating=4.8 WHERE id=?").run(id);
+  const menu={mains:["house"],drinks:["soda"],pricing:"standard",bulk:false};
+  setMenu(db,id,owner.characterId,menu);
+  const regular=current();
+  assert.equal(regular.priceCents,1700+11*first.demand);
+  assert.equal(regular.reputationGrade,"A");
+  setMenu(db,id,owner.characterId,{...menu,mains:["house","special"],drinks:["soda","sunset"],pricing:"premium"});
+  assert.equal(current().priceCents,regular.priceCents+400+600+300);
+  assert.equal(current().propertyValue,before.propertyValue);
+  supplier(db,reg,owner,{action:"buy",restaurantId:id,sku:"cargo-bicycle-00"});
+  const purchased=current();
+  assert.ok(purchased.propertyValue>before.propertyValue);
+  supplier(db,reg,owner,{action:"store",restaurantId:id,sku:"cargo-bicycle-00"});
+  assert.equal(current().propertyValue,purchased.propertyValue);
+  db.prepare("INSERT INTO ingredient_lots(restaurant_id,ingredient,quantity,expires_at,unit_cents) VALUES(?,?,?,?,?)")
+    .run(id,"tomato",100,Date.now()+60000,100);
+  assert.equal(current().propertyValue,purchased.propertyValue+1);
+  t.mock.timers.tick(60000);
+  assert.equal(current().propertyValue,purchased.propertyValue);
+  assert.deepEqual(live.listRestaurants(regionId).find(v=>v.id===id).location,current());
+});
 
 test("only weekly listings may be previewed or bought, and switching weeks and adding addresses preserve every title",t=>{
   const {db,read,owner,live}=city(t);

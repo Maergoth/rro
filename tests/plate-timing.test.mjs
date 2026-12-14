@@ -10,9 +10,9 @@ const heat={id:"grill",party_id:"T2",owner_role_id:"cook",activity_id:"cook-heat
 
 test("delivery promises and standard heat times cover each course independently",()=>{
   for(const [menu,course,tomato,targetSeconds,cookMs] of [
-    ["house",1,false,900,11800],["special",1,false,900,15000],["tasting",1,true,480,5800],["tasting",2,false,900,20400],
+    ["house",1,false,900,480000],["special",1,false,900,540000],["tasting",1,true,480,240000],["tasting",2,false,900,570000],
     // Legacy in-flight pairs and single extra steaks carry no plate marker.
-    ["tasting",1,undefined,900,20400],["tasting",2,undefined,480,5800],
+    ["tasting",1,undefined,900,570000],["tasting",2,undefined,480,240000],
   ]){
     assert.deepEqual(recipeTime(menu,course,tomato),{targetSeconds,cookMs});
     assert.equal(mealTargetMs(menu,course,tomato),1000*targetSeconds);
@@ -27,10 +27,10 @@ test("lamp uses the intended full cook, including thickness and later stages but
   const intended=stages.reduce((sum,c)=>sum+Math.round(c.target*panScale(c)),0);
   const resumed=originalCookMs({...heat,phase_index:2},{...ctx,panAt:158,visualStartedAt:100000});
   assert.equal(resumed,intended);
-  assert.ok(resumed>14800);
+  assert.ok(resumed>400000);
   assert.ok(resumed<originalCookMs(heat,{...ctx,thicknessPct:12}));
-  assert.equal(originalCookMs(heat,{...ctx,course:2}),5800);
-  assert.equal(originalCookMs(heat,{}),11800);
+  assert.equal(originalCookMs(heat,{...ctx,course:2}),240000);
+  assert.equal(originalCookMs(heat,{}),480000);
 });
 
 test("lamp gives transfer grace, a gradual per-plate loss and a single cap",()=>{
@@ -42,7 +42,7 @@ test("lamp gives transfer grace, a gradual per-plate loss and a single cap",()=>
 test("strict diners return food sooner at an inclusive deterministic threshold, even on a short course",()=>{
   assert.deepEqual([0,50,100].map(s=>refireThresholdMs(15000,s)),[120000,90000,15000]);
   assert.deepEqual([0,50,100].map(s=>refireThresholdMs(5800,s)),[52600,41000,12000]);
-  for(const cook of [5800,11800,15000,20400]){
+  for(const cook of [5800,11800,15000,20400,240000,480000,540000,570000]){
     let previous=Infinity;
     for(let standards=0;standards<=100;standards++){
       const limit=refireThresholdMs(cook,standards);
@@ -64,7 +64,9 @@ test("ordinary demanding guests accept a well-made burger at 17s and a steak at 
   }
   assert.equal(needsRefire(17000,burger,92,45),true);
   assert.equal(needsRefire(17000,burger,50,45),false);
-  assert.equal(needsRefire(72000,burger,50,90),true);
+  assert.equal(needsRefire(72000,burger,50,90),false);
+  assert.equal(refireThresholdMs(burger,50,90),252000);
+  assert.equal(needsRefire(252000,burger,50,90),true);
   for(const ms of [7900,9000,11800,14700,16464])assert.equal(needsRefire(17000,ms,98,85),false);
 });
 
@@ -77,7 +79,7 @@ test("17s returns on good burgers remain rare across the actual open-menu budget
       const room=spendingRoom({rating,localDemand},(i+.5)/100);
       for(let roll=0;roll<=100;roll++){
         const standards=standardsFor(room,roll);
-        if(needsRefire(17000,11800,standards,90))returned++;
+        if(needsRefire(17000,480000,standards,90))returned++;
       }
     }
     assert.equal(returned,expected);

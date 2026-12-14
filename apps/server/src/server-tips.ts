@@ -90,6 +90,13 @@ export function tipReceipts(db:Database,shift:string,worker:string,ids:string[])
 // Difficulty fees never count. Use the same total on the check presenter
 // and at departure, after outstanding extra courses have been resolved.
 export function checkCents(db:Database,partyId:string) {
+  // Guests who stop after a starter owe no automatic dinner cover.
+  const v=db.prepare(`SELECT p.size,o.quantity,v.lines_json FROM dining_visits v JOIN parties p ON p.id=v.party_id
+    JOIN party_orders o ON o.party_id=p.id WHERE v.party_id=?`).get(partyId);
+  if(v && (v.size===1 || v.quantity===0)){
+    const lines=JSON.parse(String(v.lines_json)) as {priceCents:number,delivered:boolean}[];
+    return lines.reduce((n,line)=>n+(line.delivered?line.priceCents:0),0);
+  }
   const party=db.prepare(`
     SELECT p.size,r.demand,
       COALESCE((SELECT price_delta FROM party_orders WHERE party_id=p.id),0) AS priceChange,

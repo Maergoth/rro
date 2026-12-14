@@ -4,6 +4,7 @@ signal selected(item_id: String)
 signal place(item_id: String, x: int, y: int)
 
 const UI = preload("res://scripts/atlas_ui.gd")
+const Art = preload("res://scripts/style_art.gd")
 const BOARD := Rect2i(0, 0, 4, 3)
 const OUT := Vector2i(-1, -1)
 const GOLD := Color("ffd482")
@@ -33,6 +34,7 @@ func setup(items: Array, carried: Array, selected_id: String, owned: Array) -> v
 	owned_ids = owned
 	cancel_drag()
 	for item in items:
+		if item.get("worn",false):continue
 		stock[item.id] = item
 	for entry in carried:
 		var key: String = entry.itemId
@@ -144,7 +146,8 @@ func _draw() -> void:
 			var caption := Rect2(region.position.x + 3, region.end.y - 25, region.size.x - 6, 21)
 			if region.size.y > 110:caption.position.y -= 9
 			draw_string(caption_font, caption.position + Vector2(0, 15), stock[key].label, HORIZONTAL_ALIGNMENT_CENTER, caption.size.x, 14, ink)
-		Glyph.paint(self, key, Rect2(center - Vector2.ONE * icon_size * .5, Vector2.ONE * icon_size), ink)
+		var picture:=Art.texture(key)
+		if picture:draw_texture_rect(picture,Rect2(center-Vector2.ONE*icon_size*.5,Vector2.ONE*icon_size),false,Color(1,1,1,.45) if dim else Color.WHITE)
 	if hover == OUT or (not dragging and under_pointer != ""):return
 	var key := pressed_id if dragging else chosen
 	if key not in owned_ids or not stock.has(key):return
@@ -154,92 +157,11 @@ func _draw() -> void:
 	var ink := MINT if good else RED
 	draw_style_box(UI.box(Color(ink, .21), ink, 13, 2), region)
 	if good:
-		Glyph.paint(self, key, Rect2(region.get_center() - Vector2(20, 20), Vector2(40, 40)), ink)
+		var picture:=Art.texture(key)
+		if picture:draw_texture_rect(picture,Rect2(region.get_center()-Vector2(20,20),Vector2(40,40)),false)
 	else:
 		var center := bounds(Rect2i(hover, Vector2i.ONE)).get_center()
 		draw_circle(center, 14, Color("462935"), true, -1, true)
 		for s in [-1, 1]:
 			var offset := Vector2(6, 6 * s)
 			draw_line(center - offset, center + offset, RED, 2.5, true)
-
-static func symbol(parent: Control, item_id: String, rect: Rect2, tint: Color) -> void:
-	var glyph := Glyph.new()
-	glyph.mouse_filter = MOUSE_FILTER_IGNORE
-	glyph.key = item_id
-	glyph.ink = tint
-	UI.place(parent, glyph, rect)
-
-class Glyph:
-	extends Control
-	var key: String
-	var ink: Color
-
-	func _draw() -> void:
-		paint(self, key, Rect2(Vector2.ZERO, size), ink)
-
-	static func stroke(c: Control, points: Array, tone: Color, width := 1.7) -> void:
-		var path := PackedVector2Array()
-		for i in range(0, points.size(), 2):path.append(Vector2(points[i], points[i + 1]))
-		c.draw_polyline(path, tone, width, true)
-
-	static func paint(c: Control, item: String, rect: Rect2, tone: Color) -> void:
-		var ratio := minf(rect.size.x, rect.size.y) / 32.0
-		c.draw_set_transform(rect.get_center() - Vector2(16, 16) * ratio, 0, Vector2.ONE * ratio)
-		match item:
-			"cologne":
-				c.draw_style_box(UI.box(Color.TRANSPARENT,tone,4,2),Rect2(6,11,20,17))
-				stroke(c,[12,11,12,6,20,6,20,11],tone)
-				stroke(c,[16,6,16,3,24,3],tone)
-				c.draw_circle(Vector2(16,20),4,tone,false,1.8,true)
-			"socks","compression-socks":
-				stroke(c,[13,4,25,4,25,20,12,29,6,28,4,23,13,17,13,4],tone)
-				stroke(c,[13,9,25,9],tone)
-				if item=="compression-socks":stroke(c,[13,13,25,13],tone)
-			"charm":
-				c.draw_circle(Vector2(15,16),11,tone,false,1.8,true)
-				for j in 4:c.draw_circle(Vector2(22,23)+Vector2.from_angle(j*PI/2)*3,2.5,tone)
-			"hand-cream":
-				stroke(c,[6,4,26,4,21,23,11,23,6,4],tone)
-				stroke(c,[12,23,12,28,20,28,20,23],tone)
-				stroke(c,[12,13,20,13],tone)
-				stroke(c,[16,9,16,17],tone)
-			"puzzle-book":
-				c.draw_style_box(UI.box(Color.TRANSPARENT,tone,3,2),Rect2(5,4,22,24))
-				for i in [9,14,19,24]:
-					stroke(c,[i,8,i,23],tone,1.1)
-					stroke(c,[9,i-1,24,i-1],tone,1.1)
-				c.draw_rect(Rect2(14,13,5,5),tone)
-			"earring-single", "earring-pair":
-				for x in ([16] if item == "earring-single" else [9, 23]):
-					c.draw_circle(Vector2(x, 6), 2.6, tone, false, 1.7, true)
-					stroke(c, [x,9,x,12,x-5,20,x,28,x+5,20,x,12], tone)
-					stroke(c, [x-5,20,x+5,20,x,20,x,27], tone, 1.2)
-			"nose-ring":
-				c.draw_arc(Vector2(16, 16), 11, -.26 * PI, 1.26 * PI, 48, tone, 2.2, true)
-				for x in [9, 23]:c.draw_circle(Vector2(x, 8), 2.5, tone, true, -1, true)
-				c.draw_circle(Vector2(16, 27), 2.3, tone, true, -1, true)
-			"pocket-notebook":
-				c.draw_style_box(UI.box(Color.TRANSPARENT, tone, 3, 2), Rect2(6, 4, 20, 24))
-				for y in [9, 16, 23]:stroke(c, [3,y,9,y], tone)
-				stroke(c, [12,10,21,10], tone)
-				stroke(c, [12,15,19,15], tone)
-				stroke(c, [16,28,16,22,20,22,20,28], tone)
-			"towel":
-				stroke(c, [5,23,5,8,8,5,24,5,27,8,27,24,24,27,8,27,5,24,5,22], tone)
-				stroke(c, [5,19,13,19,13,8,16,5], tone)
-				stroke(c, [13,19,26,19], tone)
-				stroke(c, [6,23,26,23], tone, 1.2)
-				stroke(c, [9,10,9,16], tone, 1.2)
-			"lucky-coin":
-				c.draw_circle(Vector2(16, 16), 13, tone, false, 1.8, true)
-				c.draw_circle(Vector2(16, 16), 10, tone, false, 1.1, true)
-				stroke(c, [16,8,18,14,23,16,18,18,16,24,14,18,9,16,14,14,16,8], tone, 1.6)
-			"timer":
-				c.draw_circle(Vector2(16, 18), 11, tone, false, 1.9, true)
-				stroke(c, [12,3,20,3,16,3,16,7], tone, 2)
-				stroke(c, [24,10,27,7], tone, 2)
-				stroke(c, [16,11,16,18,21,21], tone, 1.8)
-				c.draw_circle(Vector2(16, 18), 1.6, tone, true, -1, true)
-			_:
-				stroke(c, [4,11,16,4,28,11,28,23,16,30,4,23,4,11,16,18,28,11,16,18,16,30], tone)
-		c.draw_set_transform(Vector2.ZERO)

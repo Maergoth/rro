@@ -26,6 +26,7 @@ var sidebar: Panel
 var notice: Label
 var back: Button
 var controls := {}
+var party_size:=2
 var roles := {}
 var role := ""
 var role_sheet: Panel
@@ -55,6 +56,7 @@ func setup(host, entry: Dictionary) -> void:
 	game.status_label=notice
 	ui.panel(self,Rect2(1002,49,560,802),WHITE,40,true)
 	town=Town.new()
+	town.quotes=game.bootstrap.get("plots",[])
 	UI.place(self,town,Rect2(60,184,900,609))
 	town.toolbar(panel,Vector2(24,83),896)
 	town.picked.connect(select_site)
@@ -147,11 +149,18 @@ func select_site(cell: int) -> void:
 	var title: Label=ui.label(sidebar,Rect2(30,68,502,58),venue.name,31 if venue.name.length()<27 else 24,INK,890)
 	title.tooltip_text=venue.name
 	ui.label(sidebar,Rect2(32,124,490,36),venue.concept+"   ·   "+venue.style,18,MID,610)
-	var figures: Array=[["Rating","%.2f / 5"%venue.rating],["Sanitation","%d%%"%venue.sanitation],["Guest draw","%.1f%%"%venue.market.share]]
+	var spot: Dictionary=venue.location
+	var figures: Array=[
+		["Reputation",spot.get("reputationGrade","—"),"Guest reviews average %.2f out of 5."%venue.rating],
+		["Property value","%d pts"%int(spot.get("propertyValue",0)),Town.VALUE_HINT],
+		["Price",Town.money(int(spot.get("priceCents",0))),Town.PRICE_HINT]
+	]
 	for i in figures.size():
 		var stat: Panel=ui.panel(sidebar,Rect2(31+i*170,177,157,91),PALE,22)
 		ui.label(stat,Rect2(2,8,153,32),figures[i][0],16,MID,660,CENTER)
 		ui.label(stat,Rect2(2,36,153,45),figures[i][1],23,INK,830,CENTER)
+		stat.mouse_filter=Control.MOUSE_FILTER_STOP
+		stat.tooltip_text=figures[i][2]
 	# Use the server's current draw. A clean inspection can clear the
 	# warning before the 24 hours expire, even on a different shift.
 	var offset:=0
@@ -166,7 +175,9 @@ func select_site(cell: int) -> void:
 	var traffic:="%d guests estimated"%estimate if estimate else "%d guests here"%venue.market.covers
 	ui.label(sidebar,Rect2(32,281+offset,493,39),"%s    ·    %d of %d left in the district"%[traffic,venue.market.remaining,venue.market.budget],17,MID,660)
 	ui.label(sidebar,Rect2(32,330+offset,153,45),"Staff    ·    %d"%venue.staff.size(),22,INK,840)
-	ui.label(sidebar,Rect2(173,330+offset,354,45),"Demand %d    ·    Pressure %.1f%%    ·    Cost %d"%[venue.location.demand,venue.location.competition,venue.location.costIndex],15,SEA,740,HORIZONTAL_ALIGNMENT_RIGHT)
+	var details: Label=ui.label(sidebar,Rect2(167,330+offset,360,45),"Competition  %s    ·    Sanitation  %d%%"%[spot.get("competitionBand","—"),venue.sanitation],15,SEA,740,HORIZONTAL_ALIGNMENT_RIGHT)
+	details.mouse_filter=Control.MOUSE_FILTER_STOP
+	details.tooltip_text=Town.TIPS.competition
 	show_staff(offset)
 	if venue.isNpc:
 		var labels:=PackedStringArray()
@@ -182,23 +193,17 @@ func show_listing(point: Dictionary) -> void:
 	ui.mark(sidebar,30,29,63,"owner",GOLD,INK)
 	ui.label(sidebar,Rect2(114,20,395,49),"Site "+Address.address(current)+"   ·   For sale",30,INK,880)
 	ui.label(sidebar,Rect2(115,66,402,33),Town.next_sale(region),17,MID,650)
-	for i in 3:
-		var stat: Panel=ui.panel(sidebar,Rect2(31+i*170,125,157,96),PALE,22)
-		ui.label(stat,Rect2(2,9,153,33),["Demand","Rival pressure","Cost index"][i],16,MID,700,CENTER)
-		ui.label(stat,Rect2(2,41,153,44),["%d"%point.demand,"%.1f%%"%point.competition,"%d"%point.costIndex][i],26,INK,870,CENTER)
-	var hint: Label=ui.label(sidebar,Rect2(34,240,493,91),"High demand attracts guests. Rival pressure estimates how much draw you lose if every nearby restaurant opens. Lower costs help you keep more of each sale.",17,MID,590)
+	var parcel:=Town.feature(point,game.bootstrap.get("plots",[]))
+	var nameplate:=str(parcel.get("name","Available lot"))
+	ui.label(sidebar,Rect2(32,123,496,55),nameplate,28,INK,850)
+	if parcel:
+		ui.label(sidebar,Rect2(32,174,496,36),"%s    ·    %s    ·    %d × %d m"%[parcel.area,parcel.structure,parcel.width*.5,parcel.height*.5],19,MID,670)
+	for i in 2:
+		var stat: Panel=ui.panel(sidebar,Rect2(31+i*255,240,241,111),PALE,22)
+		ui.label(stat,Rect2(2,12,237,33),["Price","Lot score"][i],17,MID,700,CENTER)
+		ui.label(stat,Rect2(2,46,237,52),[Town.money(int(parcel.get("priceCents",0))),"%d / 100"%int(point.get("lotScore",0))][i],28,INK,870,CENTER)
+	var hint: Label=ui.label(sidebar,Rect2(34,353,493,91),Town.LOT_HINT,17,MID,590)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	ui.label(sidebar,Rect2(34,349,485,44),"Local supply",23,INK,820)
-	ui.label(sidebar,Rect2(34,389,490,35),"Better supply reduces operating costs.",17,MID,640)
-	for i in 3:
-		var key: String=["produce","labor","fuel"][i]
-		var y:=441+47*i
-		var score:=int(point.resources[key])
-		ui.label(sidebar,Rect2(34,y,121,33),key.capitalize(),17,INK,750)
-		ui.panel(sidebar,Rect2(150,y+9,305,14),PALE,7)
-		if score:ui.panel(sidebar,Rect2(150,y+9,score*3.05,14),SEA,7)
-		ui.label(sidebar,Rect2(463,y,57,33),str(score),18,INK,780,HORIZONTAL_ALIGNMENT_RIGHT)
-	ui.label(sidebar,Rect2(34,597,495,35),"%.4f°   ·   %.4f°"%[point.lat,point.lon],15,MID,650)
 	if ui.first_home:settle()
 	elif game.bootstrap.ownedRestaurants.is_empty():
 		controls.property=ui.button(sidebar,Rect2(33,703,494,65),"Compare plots at "+Address.address(current),explore_site,LIME,INK,20)
@@ -269,25 +274,56 @@ func actions() -> void:
 	else:
 		controls.work=ui.button(sidebar,Rect2(31,701,249,63),"Choose a job",jobs,LIME,INK,20)
 	if walk_ins(venue):
-		controls.visit=ui.button(sidebar,Rect2(293,701,236,63),"Visit as guest",visit_npc,GOLD,INK,19)
+		controls.visit=ui.button(sidebar,Rect2(293,701,236,63),"Visit as guest",visit_options,GOLD,INK,19)
+	elif venue.get("lastSeatingReached",false):
+		ui.label(sidebar,Rect2(293,701,236,63),"Last seating passed",17,MID,650,CENTER)
 	elif venue.serving and venue.get("liveShift"):
-		controls.visit=ui.button(sidebar,Rect2(293,701,236,63),"Visit as guest",game.join_shift.bind(venue.liveShift.id,"guest",""),GOLD,INK,19)
+		controls.visit=ui.button(sidebar,Rect2(293,701,236,63),"Visit as guest",visit_options,GOLD,INK,19)
 	else:
 		ui.label(sidebar,Rect2(293,701,236,63),"Closed to guests",17,MID,650,CENTER)
+
+func visit_options() -> void:
+	if applying or is_instance_valid(role_sheet):return
+	role_sheet=ui.panel(sidebar,Rect2(16,367,528,413),WHITE,27)
+	role_sheet.mouse_filter=Control.MOUSE_FILTER_STOP
+	ui.label(role_sheet,Rect2(19,7,484,53),"How many guests?",26,INK,820)
+	ui.label(role_sheet,Rect2(19,61,484,39),"Large groups need nearby tables that can join.",17,MID,640)
+	controls.sizes=[]
+	for i in 16:
+		var pick:Button=ui.button(role_sheet,Rect2(17+62*(i%8),117+77*floori(i/8.),55,64),str(i+1),pick_size.bind(i+1),PALE,INK,19)
+		controls.sizes.append(pick)
+	controls.cancel=ui.button(role_sheet,Rect2(17,316,159,63),"Back",select_site.bind(current),PALE)
+	controls.confirm=ui.button(role_sheet,Rect2(187,316,324,63),"Visit as guest",confirm_visit,GOLD,INK,19)
+	pick_size(1)
+
+func pick_size(count:int) -> void:
+	party_size=count
+	for i in controls.sizes.size():
+		var b:Button=controls.sizes[i]
+		UI.skin(b,LIME if i+1==count else PALE,LIME,PALE,17)
+	controls.confirm.text="Find a table for %d"%count
+
+func confirm_visit() -> void:
+	if applying or not is_instance_valid(role_sheet):return
+	role_sheet.hide()
+	role_sheet.queue_free()
+	role_sheet=null
+	if walk_ins(venue):visit_npc()
+	elif venue.serving and venue.get("liveShift"):game.join_shift(venue.liveShift.id,"guest","",party_size)
 
 func visit_npc() -> void:
 	if applying or not walk_ins(venue) or is_instance_valid(role_sheet):return
 	applying=true
 	controls.visit.disabled=true
 	if controls.has("work"):controls.work.disabled=true
-	notice.text="Checking for a table for two…"
-	game.api.post_json("/v1/restaurants/%s/visit"%venue.id,{"partySize":2},func(ok: bool,data: Dictionary,code: int):
+	notice.text="Checking for a table for %d…"%party_size
+	game.api.post_json("/v1/restaurants/%s/visit"%venue.id,{"partySize":party_size},func(ok: bool,data: Dictionary,code: int):
 		applying=false
 		if not is_inside_tree():return
 		controls.visit.disabled=false
 		if controls.has("work"):controls.work.disabled=false
 		if ok:
-			game.join_shift(data.id,"guest","")
+			game.join_shift(data.id,"guest","",party_size)
 			return
 		var reason: String=data.get("error",{}).get("message","No table is available.")
 		if code==409:

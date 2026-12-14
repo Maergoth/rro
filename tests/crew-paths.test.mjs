@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {CrewPaths} from "../dist/server/crew-paths.js";
+import {walk} from "../dist/server/movement.js";
+
+const makeSlot=(id="s")=>({id,roleId:"server",staffing:"npc",slotIndex:0,npc:{name:"Rae"}});
+const shift="lunch";
+const site=(x,y)=>[x-.2,y-.2,x+1.2,y+1.2];
+function house(){
+  const width=9,height=6;
+  const cells=Array(width*height).fill(0);
+  // North and south parts of this wall are stored on different faces.
+  for(const row of [0,1,2,3,5])cells[row*width+(row%2?4:3)]=row%2?8:2;
+  cells[2*width+2]=16;
+  return {entrance:{x:.5,y:5.5},collision:{cells,width,height,speed:2,boxes:[site(0,0),site(7,0),site(1,2)]},
+    objects:[{id:"bar",definitionId:"service-station",x:0,y:0},{id:"meal",definitionId:"table-two",x:7,y:0}]};
+}
+function validMove(map,a,b){
+  const dx=b.x-a.x,dy=b.y-a.y;
+  assert.ok(Math.abs(dx)+Math.abs(dy)<=1);
+  const end=walk(map,a.x,a.y,dx,dy,30);
+  assert.ok(Math.hypot(end.x-b.x,end.y-b.y)<.0001);
+}
+test("a runner walks around furniture, through the door and back without accelerating on spectator polling",()=>{
+  const paths=new CrewPaths(),layout=house(),slot=makeSlot();
+  const tick=ms=>paths.update(shift,layout,[slot],[],ms)[0];
+  let prior=tick(0);
+  assert.ok(prior.x<3);
+  slot.npc.activityId="server-delivery-seat-match";
+  slot.npc.tableObjectId="meal";
+  let crossed=0;
+  for(let i=1;i<=36;i++){
+    if(i===19)slot.npc.activityId="server-beverage-discovery";
+    const point=tick(500*i);
+    validMove(layout.collision,prior,point);
+    if((prior.x<4)!==(point.x<4)){
+      assert.equal(point.y,4.5);
+      crossed++;
+    }
+    for(const ms of [0,1,120,399,499])assert.deepEqual(tick(500*i+ms),point);
+    if(i===18)assert.ok(point.x>=6 && point.y<2);
+    prior=point;
+  }
+  assert.equal(crossed,2);
+  assert.ok(prior.x<2 && prior.y<2);
+});
+test("the active duty slots have distinct positions, yield to an approaching player, and hand off immediately",()=>{
+  const paths=new CrewPaths(),layout=house(),slots=[makeSlot(),makeSlot("s2")];
+  const current=paths.update(shift,layout,slots,[],0);
+  assert.equal(current.length,2);
+  assert.notDeepEqual([current[0].x,current[0].y],[current[1].x,current[1].y]);
+  const player={x:current[0].x,y:current[0].y};
+  const newer=paths.update(shift,layout,slots,[player],500);
+  assert.ok(newer.every(p=>Math.hypot(p.x-player.x,p.y-player.y)>=1));
+  for(const [i,p] of newer.entries())validMove(layout.collision,current[i],p);
+  assert.deepEqual(paths.get(shift),newer);
+  slots[0].staffing="player";
+  assert.deepEqual(paths.update(shift,layout,slots,[player],500),[newer[1]]);
+  paths.clear(shift);
+  assert.deepEqual(paths.get(shift),[]);
+});
+test("a fresh replacement avoids the player and can never materialize behind a sealed wall",()=>{
+  const paths=new CrewPaths(),layout=house(),slot=makeSlot();
+  slot.npc.tableObjectId="meal";
+  layout.collision.cells[4*9+4]=8;
+  const [p]=paths.update(shift,layout,[slot],[{position_x:3.5,position_y:.5}],0);
+  assert.ok(p.x<4 && Math.hypot(p.x-3.5,p.y-.5)>=1);
+  layout.collision.cells.fill(16);
+  assert.deepEqual(paths.update(shift,layout,[slot],[],500),[]);
+  assert.deepEqual(paths.update(shift,{},[slot],[],1000),[]);
+});
+
+test("an approaching person gets room before contact unless a wall already separates the two",()=>{
+  const paths=new CrewPaths(),layout=house(),slot=makeSlot();
+  layout.objects[0].x=2;
+  layout.collision.boxes[0]=site(2,0);
+  const [initial]=paths.update(shift,layout,[slot],[],0);
+  assert.deepEqual([initial.x,initial.y],[1.5,.5]);
+  layout.collision.cells[0]=2;
+  const person={x:.5,y:.5};
+  assert.deepEqual(paths.update(shift,layout,[slot],[person],500),[initial]);
+  assert.deepEqual(paths.update(shift,layout,[slot],[person],1000),[initial]);
+  layout.collision.cells[0]=0;
+  paths.update(shift,layout,[slot],[person],1500);
+  const [after]=paths.update(shift,layout,[slot],[person],2000);
+  validMove(layout.collision,initial,after);
+  assert.ok(Math.hypot(after.x-person.x,after.y-person.y)>1);
+});

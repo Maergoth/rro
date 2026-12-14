@@ -10,9 +10,9 @@ export function practiceCapacity(db:Database,reg:ContentRegistry,restaurant:stri
 }
 
 export function grillOffer(challenge:Challenge){
-  // Keep about one second either side of the ideal flip regardless of how
-  // quickly this recipe heats. Live kitchen difficulty is unchanged.
-  challenge.tolerance=Math.round(1000/panScale(challenge));
+  // The same recipe clock and heat window as service. Training has no
+  // guest deadline. Heat still accumulates and abandoned food can burn.
+  challenge.timeLimitMs=0;
   return {panScale:panScale(challenge)};
 }
 

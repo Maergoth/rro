@@ -170,28 +170,15 @@ func paragraph(parent: Control,rect: Rect2,copy: String,size_px: int,color: Colo
 	line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	return line
 
-# Explain transfer between jobs with an example that applies on a live shift.
-const CROSS_ROLE={
-	"host-busser":"Charisma helps you welcome a new party as a Host and calm an upset guest as a Server.",
-	"server":"Dexterity helps you pour drinks as a Server and time a pan as a Cook.",
-	"cook":"Dexterity helps you time a pan as a Cook and pour drinks as a Server.",
-	"dishwasher":"Stamina helps you keep up with dirty dishes here and a rush of orders as a Cook.",
-	"chef":"Intellect helps you coordinate orders as a Chef and plan staffing as a Manager.",
-	"manager":"Charisma helps you lead a crew as a Manager and welcome guests as a Host.",
-	"owner":"Intellect helps you manage costs as an Owner and plan staffing as a Manager."
-}
-
 func presets() -> void:
 	var role: Dictionary=roles_by_id[direction]
 	header("3   /   PATH","Choose a starting path","Pick the kind of work you enjoy. Each path suggests two stats and a skill. You spend the points yourself.")
-	var guide: Panel=ui.panel(base,Rect2(49,192,1278,106),NAVY,28)
-	ui.mark(guide,22,20,66,role_id,TEAL,NAVY)
-	ui.label(guide,Rect2(110,13,1134,36),"Your stats help in every role",23,MINT,820)
-	paragraph(guide,Rect2(111,47,1138,44),CROSS_ROLE[direction],19,WHITE)
+	base.position.y=124
+	base.size.y=652
 	preset_buttons.clear()
 	for i in 3:
 		var branch: Dictionary=role.branches[i]
-		var b: Button=ui.button(base,Rect2(49+432*i,320,414,318),"",choose_preset.bind(i),TEAL if i==preset_index else PALE,BLUE,17,"",29)
+		var b: Button=ui.button(base,Rect2(49+432*i,204,414,318),"",choose_preset.bind(i),TEAL if i==preset_index else PALE,BLUE,17,"",29)
 		preset_buttons.append(b)
 		remember_focus(b,"preset"+str(i))
 		ui.mark(b,22,19,49,role_id,[TEAL,ORANGE,LIME][i],BLUE)
@@ -203,8 +190,8 @@ func presets() -> void:
 		ui.label(b,Rect2(25,218,365,28),"Skill   ·   "+str(path_skill(i).label),17,MID,690)
 		var band: Panel=ui.panel(b,Rect2(21,254,372,46),LIME if i==preset_index else WHITE,23)
 		ui.label(band,Rect2(0,0,372,46),"Return to path   ›" if i==preset_index else "Choose path   ›",19,BLUE,780,CENTER)
-	ui.button(base,Rect2(49,665,237,60),"Back to roles",change_page.bind("roles"),PALE)
-	if preset_index>=0:ui.label(base,Rect2(318,665,987,60),"Choosing a different path clears your stat and skill choices.",18,MID)
+	ui.button(base,Rect2(49,549,237,60),"Back to roles",change_page.bind("roles"),PALE)
+	if preset_index>=0:ui.label(base,Rect2(318,549,987,60),"Choosing a different path clears your stat and skill choices.",18,MID)
 
 func remaining() -> int:
 	return int(profile.skillPoints)-choices.size()

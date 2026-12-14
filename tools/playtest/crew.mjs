@@ -126,7 +126,7 @@ function packet(w,view,second){
   }
   // Complete a real stroke/placement sequence at a human-scale cadence.
   // This models a practiced player. It doesn't measure mouse difficulty.
-  const delay=c.turnover?(c.turnover.spotless?1700:1100+c.turnover.guests*620+(c.turnover.covers?1150:0)):c.kind==="pour"?c.target+300:["scrub","spill","prep"].includes(c.kind)?3900:1950;
+  const delay=c.conversation?c.conversation.readMs+1400:c.turnover?(c.turnover.spotless?1700:1100+c.turnover.guests*620+(c.turnover.covers?1150:0)):c.kind==="pour"?c.target+300:["scrub","spill","prep"].includes(c.kind)?3900:1950;
   const at=Math.max(time()+50,w.since+delay);
   if(at>=time()+1000)return [];
   return [send("task.action",{...payload,inputs:visualAnswer(c)},at)];

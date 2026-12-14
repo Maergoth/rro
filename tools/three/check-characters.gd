@@ -128,14 +128,16 @@ func create(i: int) -> bool:
 	var store=game.current_editor.guide.loadout
 	if int(store.shop.wallet.cashCents)!=1000000-spent-debit:return fail("Draft commute cost incorrect")
 	if i==0:
-		store.controls.back.pressed.emit()
+		if store.section!="gear" or store.controls.has("auction"):return fail("Starting shop must open without auction bids")
+		store.controls.Jewelry.pressed.emit()
 		store.buttons["earring-pair"].pressed.emit()
 		store.current_action.pressed.emit()
 		if not await wait_for(func():return not store.busy,"buy accessory"):return false
+		if store.section!="bag" or "earring-pair" in store.state.equipped:return fail("A purchase should go into inventory first")
 		store.current_action.pressed.emit()
 		if not await wait_for(func():return not store.busy,"wear accessory"):return false
 		if not "earring-pair" in store.state.equipped:return fail("First character failed to equip an accessory")
-		store.back()
+		if store.state.carried:return fail("Earrings used a Misc slot")
 		debit=1000000-store.shop.wallet.cashCents
 	if not await roster_count(maxi(1,i)):return false
 	if i==0 and reply.characters[0].appearance.creator:return fail("Saved before checkout")

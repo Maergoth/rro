@@ -51,7 +51,7 @@ func run() -> void:
 	assert(shop.immediate.visible and shop.pay.disabled)
 	assert(shop.starter.visible and not shop.starter.disabled)
 	shop.starter.pressed.emit()
-	assert(shop.starter.disabled and not shop.pay.disabled and shop._total(shop.rows)==120)
+	assert(shop.starter.disabled and not shop.pay.disabled and shop._total(shop.rows)==25)
 	assert(shop.due.text==shop._money(shop.data.starterBasket.totalCents))
 	assert(shop.data.firstOrder and not shop.request)
 	await shot("basket")

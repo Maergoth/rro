@@ -6,18 +6,34 @@ const UI=preload("res://scripts/atlas_ui.gd")
 var host
 var pans: Array[Dictionary]=[]
 var focus:=0
-var adding:=false
 var pending_since:=0
+var initial: Dictionary
+var reset: Button
 
 func setup(screen,data: Dictionary) -> void:
 	host=screen
+	initial=host.selection.duplicate()
+	reset=host.ui.button(host.panel,Rect2(601,20,193,57),"Reset grill",reset_grill,host.PALE,host.INK,18)
+	reset.tooltip_text="Stop all your practice pans and return to the first cut."
+	prepare(data)
+
+func prepare(data: Dictionary) -> void:
+	for item in pans:
+		if item.has("view"):
+			item.view.hide()
+			item.view.queue_free()
+	pans.clear()
+	focus=0
 	var choices: Array=host.house_menu.mains.duplicate()
 	var recipe: Dictionary=data.challenge.recipe
 	if choices.size()>1:choices.erase(recipe.id)
+	if not initial.has("menuId"):initial.practiceMainId=recipe.id
+	host.selection=initial.duplicate()
 	pans.append({"selection":host.selection.duplicate()})
 	for i in range(1,int(data.practiceBurners)):
 		var choice: String=choices[(i-1)%choices.size()]
 		var order: Dictionary={"menuId":choice,"drinkId":host.selection.get("drinkId",host.house_menu.drinks[0]),"phase":0}
+		if not initial.has("menuId"):order={"practiceMainId":choice}
 		pans.append({"selection":order})
 	install(data)
 
@@ -36,6 +52,9 @@ func install(data: Dictionary) -> void:
 	host.sample=data
 	host.outcome={}
 	host.again.hide()
+	host.again.text="Retry burner"
+	host.again.tooltip_text="Repeat this step on the selected burner. Other pans keep cooking."
+	if is_instance_valid(host.advance):host.advance.hide()
 	view.pan_pressed.connect(operate)
 	view.food_selected.connect(switch_to)
 	view.setup(data.challenge,int(host.selection.get("phase",0)))
@@ -44,12 +63,8 @@ func install(data: Dictionary) -> void:
 	host.note.text=data.challenge.assist+host.practice_target(data.challenge)
 	host.status.text=host.ui.training_status()
 	redraw_rack()
-	if adding:
-		adding=false
-		operate()
 
-func switch_to(entry: Dictionary) -> void:
-	if host.busy or focus==int(entry.slot):return
+func store_view() -> void:
 	var current: Dictionary=pans[focus]
 	current.note=host.note.text
 	current.width=host.note.size.x
@@ -59,14 +74,16 @@ func switch_to(entry: Dictionary) -> void:
 		current.next=host.advance.text
 		host.advance.hide()
 	current.view.hide()
-	focus=int(entry.slot)
-	current=pans[focus]
-	host.selection=current.selection.duplicate()
-	host.again.hide()
-	if not current.has("view"):
-		adding=true
-		request()
+
+func switch_to(entry: Dictionary) -> void:
+	if host.busy or focus==int(entry.slot):return
+	if not pans[int(entry.slot)].has("view"):
+		request(int(entry.slot))
 		return
+	store_view()
+	focus=int(entry.slot)
+	var current: Dictionary=pans[focus]
+	host.selection=current.selection.duplicate()
 	host.workspace=current.view
 	host.sample=current.sample
 	host.outcome=current.outcome
@@ -81,28 +98,48 @@ func switch_to(entry: Dictionary) -> void:
 		host.advance.text=current.next
 	redraw_rack()
 
-func request() -> void:
+func request(slot: int=-1,restarting:=false) -> void:
 	if host.busy:return
 	host.busy=true
-	host.again.hide()
-	if is_instance_valid(host.workspace):host.workspace.hide()
-	host.workspace=null
-	host.caption.text="Setting up the next cut…"
-	var body: Dictionary={"shiftId":host.ui.game.current_shift_id,"kind":"sear","roleId":"cook",
-		"requestId":Crypto.new().generate_random_bytes(16).hex_encode()}.merged(host.selection)
-	host.ui.game.api.post_json(host.ROUTE,body,offered)
+	# Keep the current station drawn and its heat advancing until the
+	# replacement is ready. A failed offer leaves the old controls intact.
+	reset.disabled=true
+	host.again.disabled=true
+	if is_instance_valid(host.advance):host.advance.disabled=true
+	var selection: Dictionary=pans[slot].selection if slot>=0 else (initial if restarting else host.selection)
+	var body: Dictionary={"shiftId":host.ui.game.current_shift_id,"kind":"sear","roleId":host.role,
+		"requestId":Crypto.new().generate_random_bytes(16).hex_encode()}.merged(selection)
+	host.ui.game.api.post_json(host.ROUTE,body,offered.bind(slot,restarting))
 
-func offered(ok: bool,data: Dictionary,_code: int) -> void:
+func offered(ok: bool,data: Dictionary,_code: int,slot: int,restarting: bool) -> void:
 	host.busy=false
-	if ok:install(data)
-	else:
+	reset.disabled=false
+	host.again.disabled=false
+	if is_instance_valid(host.advance):host.advance.disabled=false
+	if not ok:
+		if restarting:
+			# The previous pans have already been cancelled.
+			exit_station()
+			return
+		host.selection=pans[focus].selection.duplicate()
 		host.caption.text=data.get("error",{}).get("message","Couldn’t set up this dish.")
-		host.again.show()
+		if is_instance_valid(host.advance) and not host.outcome.is_empty() and host.outcome.get("success") and int(host.selection.get("phase",0))+1<host.sample.phaseCount:
+			host.advance.show()
+		return
+	if restarting:
+		prepare(data)
+		return
+	if slot>=0:
+		store_view()
+		focus=slot
+		host.selection=pans[slot].selection.duplicate()
+	install(data)
+	if slot>=0:operate()
 
 func operate() -> void:
 	if host.busy or host.workspace._done:return
 	host.busy=true
-	var body: Dictionary={"shiftId":host.ui.game.current_shift_id,"kind":"sear","roleId":"cook","example":host.sample.example}
+	var body: Dictionary={"shiftId":host.ui.game.current_shift_id,"kind":"sear","roleId":host.role,"example":host.sample.example}
 	pending_since=Time.get_ticks_msec()
 	if host.workspace._down_at<0:
 		body.startCooking=true
@@ -136,11 +173,10 @@ func _process(_delta: float) -> void:
 		if not item.has("view") or item.view._down_at<0:continue
 		var challenge: Dictionary=item.sample.challenge
 		var slot: Dictionary=host.workspace.grill[i]
-		slot.heat=item.view._elapsed/3000.
+		slot.heat=item.view._elapsed/Station.BROWNING_UNITS
 		slot.rotation=item.view.turn_degrees
 		if item.view._elapsed>=int(challenge.target+challenge.tolerance+300):
 			slot.cue="Burnt"
-			if focus==i and not host.busy:operate()
 		host.workspace.queue_redraw()
 
 func redraw_rack() -> void:
@@ -150,6 +186,7 @@ func redraw_rack() -> void:
 	for i in pans.size():
 		var item: Dictionary=pans[i]
 		var slot:={"focus":i==focus,"menu":item.selection,"phase":item.selection.get("phase",0)}
+		if item.selection.has("practiceMainId"):slot.menu={"menuId":item.selection.practiceMainId}
 		if item.has("view"):
 			var sample: Dictionary=item.sample
 			var recipe: Dictionary=sample.challenge.recipe
@@ -160,24 +197,43 @@ func redraw_rack() -> void:
 			if item.outcome:
 				slot.owner="Finished"
 				slot.result="%d%% match"%int(item.outcome.get("matchPercent",0)) if item.outcome.get("success") else "Try again"
-				slot.heat=item.view._elapsed/3000.
+				slot.heat=item.view._elapsed/Station.BROWNING_UNITS
 				slot.rotation=item.view.turn_degrees
 		else:slot.offer={"slot":i}
 		view.grill.append(slot)
 	view.arrange_grill()
 	view.queue_redraw()
 
-func leave() -> void:
-	host.busy=true
-	host.ui.game.api.post_json(host.ROUTE,{"shiftId":host.ui.game.current_shift_id,"cancelCooking":true},cancelled)
+func reset_grill() -> void:
+	if host.busy:return
+	cancel(true)
 
-func cancelled(ok: bool,data: Dictionary,_code: int) -> void:
+func leave() -> void:
+	cancel(false)
+
+func cancel(restarting: bool) -> void:
+	host.busy=true
+	reset.disabled=true
+	host.ui.game.api.post_json(host.ROUTE,{"shiftId":host.ui.game.current_shift_id,"cancelCooking":true},cancelled.bind(restarting))
+
+func cancelled(ok: bool,data: Dictionary,_code: int,restarting: bool) -> void:
 	host.busy=false
+	reset.disabled=false
 	if not ok:
 		host.note.text=data.get("error",{}).get("message","Choose Back to retry.")
 		return
+	if restarting:
+		request(-1,true)
+		return
+	exit_station()
+
+func exit_station() -> void:
 	set_process(false)
-	host.selection=pans[0].selection.duplicate()
+	reset.hide()
+	reset.queue_free()
+	host.again.tooltip_text=""
+	host.selection=initial.duplicate()
+	host.selection.erase("practiceMainId")
 	host.cooking=null
 	host.leave()
 	queue_free()

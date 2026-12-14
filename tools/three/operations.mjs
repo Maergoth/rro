@@ -300,7 +300,7 @@ sofa/sit 1.94 159 Break room sofa
 water/pour 1.15 95 Water cooler
 box/open .33 9 Lunch box
 `);
-group("Personal garage","form","function",`
+group("Personal garage","xpPercent","monthlyCents",`
 wedge/drive 4.45 65000 Vesper wedge supercar
 gt/drive 4.62 34500 Meridian grand tourer
 speedster/drive 3.91 26500 Riviera open speedster
@@ -314,16 +314,19 @@ woody/drive 4.83 4950 Boardwalk surf wagon
 trail/drive 4.52 7500 Highpass trail SUV
 tailfin/drive 5.19 9300 Stardust finned cruiser
 `);
-// Personal models carry Form, Function and a fixed condition age in years.
-// The same variant always costs the same to maintain, even on a starter discount.
+// Base age and first-hour XP percentages, in tier order (Line then Arc).
+// Keep the original bonuses of cars players already bought.
 const cars={
-  wedge:[8,2,3],gt:[7,3,4],speedster:[7,2,5],muscle:[6,3,8],hyper:[9,1,1],rally:[4,4,6],
-  tuner:[6,3,7],comet:[5,4,9],mini:[1,2,25],woody:[2,4,19],trail:[3,5,14],tailfin:[6,2,11]
+  wedge:[3,[10,10,12,12,14,13]],gt:[4,[10,10,12,12,14,14]],speedster:[5,[9,9,11,11,13,13]],
+  muscle:[8,[9,9,11,11,13,13]],hyper:[1,[10,11,12,11,13,12]],rally:[6,[8,8,10,10,12,12]],
+  tuner:[7,[9,9,11,11,13,13]],comet:[9,[9,9,11,11,13,13]],mini:[25,[3,3,5,5,7,7]],
+  woody:[19,[6,6,8,8,10,10]],trail:[14,[8,8,10,10,12,12]],tailfin:[11,[8,8,10,10,12,12]]
 };
 function maintenance(item,t,s,priceCents){
   if(item.bay!=="personal")return {monthlyCents:Math.max(1,Math.round(priceCents/100))};
-  const age=Math.max(0,Math.round(cars[item.recipe][2]*[1,.5,.15][t])-s);
-  return {age,monthlyCents:2500+400*age+50*age*age};
+  const [years,xp]=cars[item.recipe];
+  const age=Math.max(0,Math.round(years*[1,.5,.15][t])-s);
+  return {age,monthlyCents:2500+400*age+50*age*age,xpPercent:xp[t*2+s]};
 }
 // Free-placement lots use conservative X/Z extents in metres for all six styles.
 const outdoor={"bicycle-rack":[1.9,.35,1,4,18],"parking-lamp":[1.35,1.35,3,3,46],
@@ -340,7 +343,7 @@ for (const [i,item] of items.entries()) {
   item.bay=cars[item.recipe]?"personal":item.zone==="Fleet"?"fleet":item.motion==="park"?"display":
     ["chalkboard-menu","street-marquee","projecting-shop-sign","open-sign","direction-sign","pickup-zone-sign","sidewalk-flag"].includes(item.id)?"sign":
     ["Cleaning","Warewashing"].includes(item.zone)&&["wipe","mop","sweep","vacuum","scrub","spin"].includes(item.motion)?"clean":null;
-  const ratings=item.bay==="personal"?cars[item.recipe]:item.bay==="fleet"?fleet[item.recipe]:item.bay==="display"?display[item.recipe]:null;
+  const ratings=item.bay==="fleet"?fleet[item.recipe]:item.bay==="display"?display[item.recipe]:null;
   const outside=outdoor[item.id];
   const top=outside?outside.slice(2):centerpieces[item.id];
   if(outside)item.ground=outside.slice(0,2);
@@ -351,7 +354,7 @@ for (const [i,item] of items.entries()) {
   item.variants=[];
   for(let t=0;t<3;t++)for(let s=0;s<2;s++) {
     const key=item.id+"-"+t+s;
-    const stats=top?{form:top[0]+2*t+s,function:top[1]+2*t,upkeepCents:Math.round(top[2]*([1,.85,1.15][t]+s*.12))}:ratings?{
+    const stats=item.bay==="personal"?{}:top?{form:top[0]+2*t+s,function:top[1]+2*t,upkeepCents:Math.round(top[2]*([1,.85,1.15][t]+s*.12))}:ratings?{
       form:Math.min(10,ratings[0]+t+s),
       function:ratings[1]===0?0:ratings[1]===10?10:Math.max(1,Math.min(9,ratings[1]+t-s))
     }:{[item.benefit]:[1,4,8][t]+s,[item.cost]:[3,1,2][t]+s, durability:[35,72,96][t]-s*4};
@@ -374,14 +377,14 @@ function costLabel(i) {
   const rate=monthlyCents??upkeepCents;
   return rate?"$"+(rate/100).toFixed(2)+"/month":"—";
 }
-const rows=items.map(i=>[i.code,i.zone,i.name,i.metres,"$"+i.base,i.benefit==="form"?"Form "+i.variants[0].stats.form:i.benefit,i.benefit==="form"?"Function "+i.variants[0].stats.function:i.cost,costLabel(i),i.motion,i.socket??i.bay??(i.ground?"Free placement":"Preview")].join(" | "));
+const rows=items.map(i=>[i.code,i.zone,i.name,i.metres,"$"+i.base,i.bay==="personal"?"+"+i.variants[0].stats.xpPercent+"% XP":i.benefit==="form"?"Form "+i.variants[0].stats.form:i.benefit,i.bay==="personal"?"First hour":i.benefit==="form"?"Function "+i.variants[0].stats.function:i.cost,costLabel(i),i.motion,i.socket??i.bay??(i.ground?"Free placement":"Preview")].join(" | "));
 const pages=[["packages/game-data/operations.json",JSON.stringify(result)+"\n"],["planning/OPENING_LIST.md",`# Restaurant opening list
 
 The additional supplier catalog covers ${items.length} families and ${items.length*6} models. See [operations.json](../packages/game-data/operations.json) for exact prices in cents, stat values, motion IDs and capacities. The first price is the cheapest variant. Dimensions are nominal in metres. The earlier furniture, surfaces, staff equipment and station catalogs remain in [the production inventory](SPRITE_LIST.md).
 
-Upkeep is billed at month-end, prorated for time owned. Personal cars have fixed monthly rates based on age. Form plus Function gives the percentage bonus to personal XP for the first hour of a shift. Function determines eligible deliveries and return time. Neighbourhood jobs require 1, offices 4, weddings 7 and chilled orders 10. Personal drivers keep 70% of the route fee and the restaurant keeps 30%. Fleet deliveries pay the full fee to the restaurant. Only signs and dedicated display pieces boost route fees. Display cars have Function 0.
+Upkeep is billed at month-end, prorated for time owned. Personal cars have fixed monthly rates based on age. The car selected at clock-in boosts your character's XP for your first hour of each shift. For restaurant fleets, Function determines eligible deliveries and return time. Neighbourhood jobs require 1, offices 4, weddings 7 and chilled orders 10. Fleet deliveries pay the full fee to the restaurant. Only signs and dedicated display pieces boost route fees. Display cars have Function 0.
 
-The table lists base ratings. On most vehicles Arc favors Form and Line favors Function. The supplier shows all six choices side by side. Tabletop pieces use Form for ambience and Function for service. On tools, the second rating describes a burden. These values are game balance proposals except where the gameplay handoff specifies an active effect.
+The table lists base ratings. On fleet vehicles Arc favors Form and Line favors Function. The supplier shows all six choices side by side. Tabletop pieces use Form for ambience and Function for service. On tools, the second rating describes a burden. These values are game balance proposals except where the gameplay handoff specifies an active effect.
 
 Code | Department | Item | Size | From | First rating | Second rating | Upkeep | Action | Active slot
 ---|---|---|---:|---:|---|---|---|---|---

@@ -1,0 +1,90 @@
+extends AudioStreamPlayer
+## Match only the transient words sent by the server. An absent or older
+## sound bank falls back to the same timed text, never a guessed order.
+const CAST:=["m1","m2","m3","f1","f2","f3"]
+const DIRECTORY:="res://assets/sound/guests/"
+var voice_id: String
+var word_starts:=PackedFloat32Array()
+var starts:=PackedFloat32Array()
+var tracks: Array[AudioStreamOggVorbis]=[]
+var cursor:=0
+var mixer: Node
+
+static func normalize(line:String) -> String:
+	var key:=line.to_lower()
+	for punctuation in ["…",".",",","!","?","’","'","“","”",":",";","—"]:
+		key=key.replace(punctuation,"")
+	return key.strip_edges()
+
+static func match_phrases(line:String,index:Dictionary) -> Array:
+	var lookup:={}
+	var longest:=0
+	for row in index.values():
+		var key:=normalize(row[0])
+		lookup[key]=row
+		longest=maxi(longest,key.count(" ")+1)
+	var words:=normalize(line).split(" ",false)
+	var result:=[]
+	var first:=0
+	while first<words.size():
+		var end:=mini(first+longest,words.size())
+		while end>first:
+			var phrase:=" ".join(words.slice(first,end))
+			if lookup.has(phrase):
+				result.append(lookup[phrase])
+				break
+			end-=1
+		if end==first:return []
+		first=end
+	return result
+
+func prepare(order:Dictionary) -> bool:
+	if order.get("seen",false) or not order.get("line",""):return false
+	voice_id=order.get("voice","")
+	if voice_id not in CAST:voice_id=CAST[absi(str(order.table).hash())%CAST.size()]
+	var path:=DIRECTORY+voice_id+".bank"
+	if not FileAccess.file_exists(path):return false
+	var bank:=FileAccess.open(path,FileAccess.READ)
+	if not bank:return false
+	var size:=bank.get_32()
+	if size<=0 or size>bank.get_length()-4:return false
+	var index:Variant=JSON.parse_string(bank.get_buffer(size).get_string_from_utf8())
+	if not index is Dictionary:return false
+	var clips:=match_phrases(order.line,index)
+	if clips.is_empty():return false
+	var audio_ms:=0.
+	var gaps:=0.
+	for clip in clips:
+		bank.seek(4+size+int(clip[1]))
+		var decoded:=AudioStreamOggVorbis.load_from_buffer(bank.get_buffer(int(clip[2])))
+		if not decoded:return false
+		tracks.append(decoded)
+		audio_ms+=float(clip[3])
+		gaps+=float(clip[4])
+	gaps-=float(clips[-1][4])
+	# Allow a short tail for the audio device. Use natural pauses on slow
+	# requests and shorten the gaps before speeding up any spoken syllables.
+	var budget:=float(order.readMs)-82.
+	if budget<audio_ms*.64:return false
+	pitch_scale=clampf((audio_ms+gaps*.38)/budget,.96,1.56)
+	var gap_scale:=clampf((budget-audio_ms/pitch_scale)/maxf(1.,gaps),.15,1.9)
+	var elapsed:=0.
+	for clip in clips:
+		starts.append(elapsed)
+		var spoken_ms:=float(clip[3])/pitch_scale
+		var count:=str(clip[0]).split(" ",false).size()
+		for i in count:word_starts.append(elapsed+i*spoken_ms/count)
+		elapsed+=spoken_ms+float(clip[4])*gap_scale
+	if word_starts.size()!=str(order.line).split(" ",false).size():return false
+	mixer=get_tree().get_first_node_in_group("rro_audio")
+	return true
+
+func at_time(ms:int) -> void:
+	volume_db=mixer.level("effects",.95) if is_instance_valid(mixer) else -4.
+	if cursor>=starts.size() or ms<starts[cursor]:return
+	# A slow frame can skip a beat. Never replay a backlog over the menu.
+	while cursor+1<starts.size() and ms>=starts[cursor+1]:cursor+=1
+	stream=tracks[cursor]
+	var seek_seconds:=maxf(0.,(ms-starts[cursor]-30.)*.001*pitch_scale)
+	if seek_seconds<stream.get_length():play(seek_seconds)
+	cursor+=1

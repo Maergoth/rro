@@ -8,6 +8,7 @@ const surfaces={
   pass:{name:"Kitchen pass",mess:"Sauce splashes",limit:30},
   drinks:{name:"Drink station",mess:"Sticky rings",limit:24},
   floor:{name:"Dining floor",mess:"Footprints",limit:76},
+  restroom:{name:"Restroom sink",mess:"Splashes",limit:48},
   grill:{name:"Grill",mess:"Grease",limit:24},
   sink:{name:"Dish station",mess:"Residue",limit:14},
   host:{name:"Host stand",mess:"Fingerprints",limit:42},
@@ -26,7 +27,8 @@ const loss=(key:Station,uses:number)=>Math.min(3,Math.floor(uses/area(key).limit
 export function inUse(db:Database,id:string,station:unknown){
   if(typeof station!=="string" || !station.startsWith("chairs:"))return false;
   const table=station.slice(7);
-  return !!db.prepare(`SELECT 1 FROM party_tables pt JOIN parties p ON pt.party_id=p.id
+  return !!db.prepare(`SELECT 1 FROM (SELECT party_id,object_id FROM party_tables UNION ALL
+    SELECT party_id,object_id FROM party_group_tables WHERE ordinal>0) pt JOIN parties p ON pt.party_id=p.id
     WHERE p.service_shift_id=? AND pt.object_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'
     UNION ALL SELECT 1 FROM training_tables WHERE service_shift_id=? AND object_id=? LIMIT 1`)
     .get(id,table,id,table);
@@ -85,6 +87,19 @@ export function applyPaidCleaning(db:Database,house:string,chargedCents:number){
   }
   // Restore only cleared dirt thresholds. Incidents and unrelated costs stand.
   if(recovered)db.prepare("UPDATE restaurants SET sanitation=MIN(100,sanitation+?) WHERE id=?").run(recovered,house);
+}
+
+export function walkAreas(db:Database,house:string,id:string){
+  const soil=new Map(rows(db,house).map(r=>[r.station,r]));
+  const active=new Map(db.prepare(`SELECT id,json_extract(context_json,'$.surface') surface FROM service_tasks
+    WHERE service_shift_id=? AND state IN ('open','claimed') AND activity_id='dishwasher-clean-inspection'`)
+    .all(id).map(t=>[t.surface,String(t.id)]));
+  const all=new Set<Station>([...Object.keys(surfaces) as Station[],...soil.keys()]);
+  return Array.from(all,station=>{
+    const row=soil.get(station),{name:label,mess}=area(station,row?.label);
+    const uses=row?.uses??0;
+    return {station,label,mess,uses:Math.ceil(uses),loss:loss(station,uses),inUse:inUse(db,id,station),taskId:active.get(station)??""};
+  }).sort((a,b)=>b.loss-a.loss || b.uses-a.uses);
 }
 
 export function sanitationState(db:Database,house:string,id:string){

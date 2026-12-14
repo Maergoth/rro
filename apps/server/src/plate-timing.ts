@@ -9,7 +9,7 @@ type HeatTicket = Parameters<typeof visualChallenge>[0];
 // no extra time under the lamp. Include every heat stage, even after resume.
 export function originalCookMs(task:HeatTicket,context:Record<string,unknown>):number{
   const dish=courseDish(context.menuId,context.course,context.tomato)??mains[0]!;
-  if(dish.id!==context.menuId)context={menuId:dish.id,practice:true};
+  if(dish.id!==context.menuId)context={menuId:dish.id,standardCut:true};
   let ms=0;
   for(let phase_index=0;phase_index<dish.heat.length;phase_index++){
     const challenge=visualChallenge({...task,phase_index},context);
@@ -23,7 +23,7 @@ export function originalCookMs(task:HeatTicket,context:Record<string,unknown>):n
 export function recipeTime(menuId:unknown,course:unknown=1,tomato?:unknown){
   const dish=courseDish(menuId,course,tomato)??mains[0]!;
   const cookMs=originalCookMs({id:"standard",activity_id:"cook-heat-control",owner_role_id:"cook",phase_index:0},
-    {menuId:dish.id,course,tomato,practice:true});
+    {menuId:dish.id,course,tomato,standardCut:true});
   return {targetSeconds:dish.targetSeconds,cookMs};
 }
 
@@ -34,7 +34,9 @@ export function mealTargetMs(menuId:unknown,course:unknown=1,tomato?:unknown){
 // The public curve is stable across snapshots. Clients only advance the
 // elapsed time. No diner information belongs in this projection.
 export function lampCurve(cookMs:number){
-  return {graceMs:12000,fadeMs:2*Math.max(1,cookMs),maxLoss:30};
+  // Longer cooks hold heat a little better. A plate still cools in a
+  // few minutes. Preserve the curve of plates saved during a short cook.
+  return {graceMs:12_000,fadeMs:cookMs<30_000?2*Math.max(1,cookMs):Math.min(150_000,Math.round(cookMs*.25)),maxLoss:30};
 }
 
 export function lampPenalty(ageMs:number,cookMs:number){
@@ -43,16 +45,19 @@ export function lampPenalty(ageMs:number,cookMs:number){
   return Math.min(maxLoss,Math.floor(elapsed*maxLoss/fadeMs));
 }
 
-// Private. A disappointing temperature normally costs quality, not a
-// second trip to the kitchen. Well-made food gets several cook cycles
-// of leeway. Only the extreme tail of the existing diner roll loses it.
-// Use the original Cook/Chef result so the lamp isn't scored twice.
+// Private. Tie a return to the actual cut, workmanship and diner, with
+// the strictest 1–2% of the standards scale especially sensitive to delay.
+// A typical well-made burger lasts 12 s + 50% of its original heat time.
+// Preserve the old behavior of short plates already on the pass in saves.
 export function refireThresholdMs(cookMs:number,standards:number,quality=90){
   const strictness=Math.min(100,Math.max(0,standards));
-  const extraCycles=7-4*strictness/100;
-  const tolerance=Math.min(1,(100-strictness)/4)**2;
-  const workmanship=.1+.9*Math.min(1,Math.max(0,(quality-45)/40));
-  return Math.max(12000,cookMs)+Math.round(cookMs*extraCycles*tolerance*workmanship);
+  const legacy=cookMs<30_000;
+  const tolerance=Math.min(1,(100-strictness)/4)**(legacy?2:3);
+  const fraction=(7-4*strictness/100)*(legacy ? 1 : .1);
+  const floor=legacy?Math.max(12_000,cookMs):12_000;
+  const minimum=legacy ? .1 : .025;
+  const workmanship=minimum+(1-minimum)*Math.min(1,Math.max(0,(quality-45)/40));
+  return floor+Math.round(cookMs*fraction*tolerance*workmanship);
 }
 
 export function needsRefire(ageMs:number,cookMs:number,standards:number,quality=90){

@@ -21,10 +21,10 @@ function setup(t){
   const venue=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 LIMIT 1").get();
   const open=()=>live.openShift(venue.id,null).id;
   const shift=open();
-  function hire(name){
+  function hire(name,role="server"){
     const {account}=signup(db,reg,{username:name,displayName:name,email:name+"@example.invalid",password:randomUUID()});
     db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
-      .run(randomUUID(),account.characterId,venue.id,venue.region_id,"server",Date.now());
+      .run(randomUUID(),account.characterId,venue.id,venue.region_id,role,Date.now());
     train(db,reg,account.characterId,{starter:true,points:1,skills:["server-timing-1"],strengths:Array(5).fill("luck")});
     return account;
   }
@@ -90,7 +90,7 @@ test("rested, duty and commute each apply to base XP without multiplying each ot
 test("remaining XP and claim state stay private, survive a reconnect, refill later and reset on a fresh career",t=>{
   const {db,live,id,account,shift,hire,clockIn,exercise,open,work}=setup(t);
   clockIn();
-  const other=hire("Mira");
+  const other=hire("Mira","cook");
   live.join(other,shift,{kind:"employee",roleId:"cook"});
   exercise();
   const {base,personal,duty}=work();

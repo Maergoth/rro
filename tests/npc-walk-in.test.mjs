@@ -95,6 +95,26 @@ test("an NPC hire's prep blocks both visit paths, then guests join the active sh
   assert.equal(db.prepare("SELECT count(*) n FROM service_shifts").get().n,1);
 });
 
+test("last seating blocks new NPC walk-ins and direct arrivals while seated guests can reconnect",async t=>{
+  const {db,guest,worker,home,other,apply,visit,join,list}=await fixture(t);
+  await apply(guest,other);
+  await apply(worker,home);
+  const {id}=await visit(home.id);
+  t.mock.timers.tick(30*60_000-1);
+  const active=(await list()).find(h=>h.id===home.id);
+  assert.equal(active.lastSeatingReached,false);
+  const prior=await join(id);
+  t.mock.timers.tick(1);
+  const finishing=(await list()).find(h=>h.id===home.id);
+  assert.equal(finishing.liveShift.id,id);
+  assert.equal(finishing.serving,true);
+  assert.equal(finishing.lastSeatingReached,true);
+  await visit(home.id,409);
+  await join(id,409,worker);
+  assert.equal((await join(id)).partyId,prior.partyId);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM parties WHERE service_shift_id=? AND party_kind='player'").get(id).n,1);
+});
+
 test("a table for two turns an idle rival live, then the last guest's departure returns it to estimates",async t=>{
   const {db,guest,worker,home,other,apply,visit,join,leave,open,api,list}=await fixture(t);
   await apply(guest,other);
@@ -113,6 +133,9 @@ test("a table for two turns an idle rival live, then the last guest's departure 
   assert.equal(idle.market.covers,0);
   const {id}=await visit(rival);
   const active=await listing();
+  // The neighboring shift may admit its opening queue between HTTP calls.
+  const otherCovers=()=>market().used-(market().served.get(rival)??0);
+  const beforeOthers=otherCovers();
   assert.equal(active.liveShift.id,id);
   assert.equal(active.serving,true);
   assert.equal(market().places.find(h=>h.id===rival).estimated,false);
@@ -130,5 +153,5 @@ test("a table for two turns an idle rival live, then the last guest's departure 
   const after=await listing();
   assert.equal(after.market.estimatedCovers,5);
   assert.equal(after.market.covers,active.market.covers);
-  assert.equal(after.market.remaining,active.market.remaining-3);
+  assert.equal(after.market.remaining,active.market.remaining-3-(otherCovers()-beforeOthers));
 });

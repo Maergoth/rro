@@ -97,19 +97,17 @@ export function depart(db:Database, character:string) {
   db.prepare("UPDATE personal_vehicles SET parked_at=NULL WHERE character_id=?").run(character);
 }
 
-export function commute(db:Database,character:string,id:string,optional=false) {
-  const v=db.prepare("SELECT parked_at FROM personal_vehicles WHERE character_id=? AND selected=1").get(character);
-  if (!v||v.parked_at===id||db.prepare("SELECT 1 FROM personal_trips WHERE character_id=?").get(character))return;
-  if(!reserve(db,id,"driver:"+character,optional))return;
-  db.prepare("DELETE FROM parking_reservations WHERE occupant=? AND restaurant_id<>?").run("driver:"+character,id);
-  db.prepare("UPDATE personal_vehicles SET parked_at=? WHERE character_id=? AND selected=1").run(id,character);
-}
-
+// A free marked bay may show an employee's car while they are clocked in.
+// These cosmetic cars never reserve space or affect XP or construction.
 export function parkedDrivers(db:Database,id:string){
-  return db.prepare(`SELECT 'driver'||p.bay_index AS bay, v.sku FROM personal_vehicles v
-    JOIN parking_reservations p ON p.restaurant_id=v.parked_at AND p.occupant='driver:'||v.character_id
-    LEFT JOIN personal_trips t ON t.character_id=v.character_id
-    WHERE v.parked_at=? AND t.character_id IS NULL`).all(id);
+  const drivers=db.prepare(`SELECT v.sku FROM shift_presences p
+    JOIN service_shifts s ON s.id=p.service_shift_id
+    JOIN personal_vehicles v ON v.character_id=p.character_id AND v.selected=1
+    WHERE s.restaurant_id=? AND s.state IN ('open','closing') AND p.kind='employee' AND p.left_at IS NULL
+    ORDER BY p.joined_at,p.character_id`).all(id);
+  if(!drivers.length)return [];
+  const free=parking(db,id).filter(bay=>bay.space&&!bay.blocked&&!bay.vehicle);
+  return drivers.slice(0,free.length).map(({sku},i)=>({bay:"driver"+free[i]!.index,sku:sku!}));
 }
 
 

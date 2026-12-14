@@ -1,6 +1,6 @@
 extends RefCounted
-## Render the actual staffing snapshot. This never claims a task, grants
-## progress, blocks movement, or creates a worker for an empty seat.
+## Real shifts follow the host's aisle positions. Older replays and previews
+## without those positions still choose a nearby working spot locally.
 const STATIONS:={
 	"host-busser":["host-stand","dining"],"server":["service-station","dining"],
 	"manager":["dining"],"owner":["host-stand"],"dishwasher":["dish-machine"],
@@ -33,7 +33,7 @@ func _build(view,layout: Dictionary) -> void:
 	cells.erase(door)
 
 func _target(view,slot: Dictionary) -> String:
-	var role: String=slot.roleId
+	var role: String=slot.npc.get("roleId",slot.roleId)
 	var job: String=slot.npc.activityId if slot.npc.get("activityId") else ""
 	var table: String=slot.npc.tableObjectId if slot.npc.get("tableObjectId") else ""
 	var home: Array=STATIONS.get(role,["host-stand"])
@@ -121,22 +121,34 @@ func _route(view,layout: Dictionary,g: Dictionary,next: Vector3) -> void:
 		to=back[to]
 
 func sync(view,data: Dictionary) -> void:
+	# Crew routes lead to an occupied square (their own authoritative goal).
+	# The host has already resolved pedestrians and the right of way.
+	var layout: Dictionary=data.layout
+	if layout.get("collision",{}).has("people"):
+		layout=layout.duplicate()
+		layout.collision=layout.collision.duplicate()
+		layout.collision.erase("people")
 	var roster: Array=data.get("dutySlots",[]).filter(func(slot):return slot.get("staffing")=="npc" and slot.get("npc") is Dictionary)
 	var seen:={}
 	if signature!=view.map_hash or roster.is_empty():
 		for g in crew.values():g.actor.free()
 		crew.clear()
 		if roster.is_empty():return
-		_build(view,data.layout)
-	if not cells:return
+		_build(view,layout)
+	var reported: bool=layout.has("crewPositions")
+	var positions: Dictionary={}
+	for worker in layout.get("crewPositions",[]):
+		positions[worker.id]=Vector3(worker.x,0,worker.y)*.5
+	if not reported and not cells:return
 	var used: Array[Vector3]=[]
 	for player in view.actors.values():used.append(player.goal)
 	for slot in roster:
 		var key: String=slot.id
-		var role: String=slot.roleId
+		if reported and not positions.has(key):continue
+		var role: String=slot.npc.get("roleId",slot.roleId)
 		var identity:=str(data.restaurant.id)+str(slot.npc.name)
 		var station:=_target(view,slot)
-		var place:=_spot(view,station,role,used)
+		var place: Vector3=positions[key] if reported else _spot(view,station,role,used)
 		used.append(place)
 		seen[key]=true
 		if crew.has(key) and identity!=crew[key].identity:
@@ -145,7 +157,13 @@ func sync(view,data: Dictionary) -> void:
 		var fresh:=not crew.has(key)
 		if fresh:crew[key]=_make(view,identity,role,place)
 		var g: Dictionary=crew[key]
-		_route(view,data.layout,g,place)
+		_route(view,layout,g,place)
+		if reported and not g.goal.is_equal_approx(place):
+			# A moved table can invalidate the old aisle. Re-anchor at the
+			# host's new free position instead of crossing a wall to reach it.
+			g.path.clear()
+			g.goal=place
+			g.actor.position=place
 		g.station=station
 		g.active=slot.npc.get("activityId")!=null
 		g.tag.text="%s  ·  %s %d"%[slot.npc.name,role.capitalize(),slot.npc.level]
@@ -190,7 +208,7 @@ func animate(view,delta: float) -> void:
 			actor.pose(0,0.,0.,breath)
 			actor.react("nod" if g.active else "turn",fmod(g.clock,3.1 if g.active else 7.7))
 		g.tag.visible=false
-		var point: Vector2=view.project_to_floor(actor.position+Vector3.UP*1.37)
+		var point: Vector2=view.project_to_floor(actor.to_global(Vector3.UP*1.5))
 		var distance:=point.distance_to(cursor)
 		if distance<closest:
 			closest=distance

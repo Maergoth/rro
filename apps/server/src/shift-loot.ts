@@ -7,7 +7,7 @@ import {editionPreview} from "./gear-stats.js";
 import {ApiError,type AuthenticatedAccount,type Database,type RoleEquipmentDefinition} from "./types.js";
 
 const HOUR=3600000;
-const TIP_CENTS_PER_POINT=900;
+const TIP_CENTS_PER_POINT=100;
 const discounts={green:35,blue:25,purple:0,orange:0};
 
 // Hour zero is the guaranteed shop discount. Preserve the first duty worked

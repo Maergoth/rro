@@ -9,9 +9,10 @@ import {signup} from "../../dist/server/auth.js";
 import {loadContent} from "../../dist/server/content.js";
 import {createDatabase} from "../../dist/server/database.js";
 import {LiveService} from "../../dist/server/live-service.js";
+import {CrewPaths} from "../../dist/server/crew-paths.js";
 
 mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
-const reg=loadContent(),db=createDatabase(":memory:",reg),live=new LiveService(db,reg,1,1,false,true);
+const reg=loadContent(),db=createDatabase(":memory:",reg),live=new LiveService(db,reg,1,1,false,true,true);
 const scratch=mkdtempSync(join(tmpdir(),"rro-coworkers-"));
 try{
   const {account}=signup(db,reg,{username:"test_crew",displayName:"Rory",email:"crew@test.invalid",password:"Morning$Shift12"});
@@ -33,20 +34,26 @@ try{
   // Stage the visual transition to a delivery without forcing a diner to buy it.
   const runner=active.dutySlots.find(s=>s.npc&&s.roleId==="server");
   Object.assign(runner.npc,{activityId:"server-delivery-seat-match",tableObjectId:active.parties[0].tableObjectId});
+  // Re-evaluate the mocked assignment using the same path solver as live play.
+  const paths=new CrewPaths();
+  const frame=(snapshot,ms)=>paths.update(shift.id,snapshot.layout,snapshot.dutySlots,snapshot.presences,ms);
+  assert.deepEqual(prep.layout.crewPositions,frame(prep,0));
+  for(let i=1;i<=12;i++)active.layout.crewPositions=frame(active,i*1000);
   const file=join(scratch,"staff.json");
   writeFileSync(file,JSON.stringify({prep,active,runner:runner.id}));
   const render=process.argv.includes("--render");
+  const scale=process.argv.includes("--scale"),hud=process.argv.includes("--hud");
   if(render)mkdirSync("run/models",{recursive:true});
   const game=spawnSync(process.env.GODOT||"godot",[
     ...(render?["--resolution","1600x900","--position","4000,4000","--disable-vsync"]:["--headless"]),
     "--path","apps/client-godot","--log-file",join(scratch,"staff.log"),
-    "--script","../../tools/three/check-coworkers.gd","--",file,
+    "--script",hud?"../../tools/three/check-hud.gd":scale?"../../tools/three/check-room-scale.gd":"../../tools/three/check-coworkers.gd","--",file,
   ],{windowsHide:true,timeout:30000,encoding:"utf8",env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,HOME:scratch,
     XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch}});
   const log=game.stdout+"\n"+game.stderr;
   assert.equal(game.status,0,log.slice(0,1800));
-  assert.doesNotMatch(log,/SCRIPT ERROR|ERROR:/);
-  assert.match(log,/Verified coworkers/);
+  assert.doesNotMatch(log,/SCRIPT ERROR|ERROR:(?! Failed to read the root certificate store\.)/);
+  assert.match(log,hud?/Verified floor HUD/:scale?/Verified room scale/:/Verified coworkers/);
   console.log(log);
 }finally{
   live.stop();

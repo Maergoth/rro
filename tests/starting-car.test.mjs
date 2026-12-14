@@ -43,7 +43,11 @@ test("a starting transport choice follows training and selects a real personal v
   const {pending,choices}=initial.startingCar;
   assert.equal(pending,true);
   assert.deepEqual(choices,preview.firstCars);
-  for(const choice of choices)assert.ok(choice.priceCents<choice.listCents);
+  for(const choice of choices){
+    assert.ok(choice.priceCents<choice.listCents);
+    assert.ok(Number.isInteger(choice.xpPercent)&&choice.xpPercent>0);
+    assert.ok(!("form" in choice)&&!("function" in choice));
+  }
   await request(route,{sku:choices[5].sku,priceCents:1},409);
   const {sku,priceCents,monthlyCents}=choices[1];
   await request("character/garage",{action:"buy",sku},409);
@@ -67,7 +71,8 @@ test("a starting transport choice follows training and selects a real personal v
   await request(route,{sku:choices[2].sku},409);
   const garage=await request("character/garage",{action:"view"});
   assert.equal(garage.cash,purchased.cashCents);
-  assert.deepEqual(garage.items,[{sku,parkedAt:null,bay:"personal"}]);
+  assert.deepEqual(garage.items,[{sku,monthlyCents,xpPercent:choices[1].xpPercent,bay:"personal"}]);
+  assert.deepEqual(Object.keys(garage).sort(),["cash","items"]);
   await request("character/style-shop",{action:"continue"});
   assert.equal((await character()).startingCar.pending,false);
   const second=await character();

@@ -1,0 +1,152 @@
+import {servicePositions,type Collision} from "./movement.js";
+
+type Point={x:number,y:number};
+type CrewPosition=Point & {id:string};
+type Slot={id:string,roleId:string,slotIndex:number,staffing:string,
+  npc?:{roleId?:string,activityId?:string|null,tableObjectId?:string|null}|null};
+type ObjectSite=Point & {id:string,definitionId:string,rotation:number};
+type Floor={objects?:ObjectSite[],tableSlides?:unknown,collision?:Collision,entrance?:Partial<Point>};
+type Node=Point & {edges:number[]};
+type State={key:string,graph:Map<number,Node>,entry:number,cells:Map<string,number>,lastStep:number};
+const jobs:Record<string,string>={
+  "cook-knife-prep":"prep","cook-heat-control":"range","chef-plate-inspection":"pass",
+  "server-beverage-discovery":"service-station","host-busser-arrival-dialogue":"host-stand",
+};
+const homes:Record<string,string[]>={
+  "host-busser":["host-stand","dining"],server:["service-station","dining"],manager:["dining"],
+  owner:["host-stand"],dishwasher:["dish-machine"],chef:["pass"],cook:["range","prep"],
+};
+const tables=new Set(["table-two","table-four","booth","banquette"]);
+const gap=(a:Point,b:Point)=>(a.x-b.x)**2+(a.y-b.y)**2;
+
+// Build only the reachable aisle network. A static furniture or wall change
+// invalidates it, whereas moving employees and additional snapshots do not.
+function aisles(map:Collision,entry:Partial<Point>){
+  const {width,height,cells,boxes}=map;
+  const graph=new Map<number,Node>();
+  for(let i=0;i<width*height;i++){
+    const x=i%width+.5,y=Math.floor(i/width)+.5;
+    if((cells[i]!&16) || boxes.some(b=>x>b[0]! && x<b[2]! && y>b[1]! && y<b[3]!))continue;
+    graph.set(i,{x,y,edges:[]});
+  }
+  for(const [i,p] of graph){
+    const link=(j:number,out:number,back:number)=>{
+      const to=graph.get(j);
+      if(!to || (cells[i]!&out) || (cells[j]!&back))return;
+      p.edges.push(j);
+      to.edges.push(i);
+    };
+    if(p.x+1<width)link(i+1,2,8);
+    link(i+width,4,1);
+  }
+  let start=Math.floor(entry.x??0)+width*Math.floor(entry.y??0);
+  if(!graph.has(start))start=graph.keys().next().value??-1;
+  const seen=new Set<number>([start]);
+  for(const i of seen)for(const j of graph.get(i)?.edges??[])seen.add(j);
+  for(const i of graph.keys())if(!seen.has(i))graph.delete(i);
+  return {graph,start};
+}
+
+function station(slot:Slot,objects:ObjectSite[],map:Collision){
+  const role=slot.npc?.roleId??slot.roleId;
+  const job=jobs[slot.npc?.activityId??""];
+  const table=!job && ["host-busser","server","manager"].includes(role) && slot.npc?.tableObjectId;
+  const bases=homes[role]??["host-stand"];
+  const type=job??bases[slot.slotIndex%bases.length];
+  const choices=objects.filter(o=>type==="dining"?tables.has(o.definitionId):o.definitionId===type);
+  const index=type==="dining" && role==="server"?choices.length-1:
+    type==="dining" && role==="host-busser"?Math.floor(choices.length/2):slot.slotIndex;
+  const item=(table && objects.find(o=>o.id===table)) || choices[index%choices.length];
+  if(!item)return {x:map.width/2,y:map.height/2,dx:0,dy:0};
+  // Object coordinates are the upper left. The collision box includes equal
+  // padding around each side and follows rotated and temporarily slid tables.
+  const box=map.boxes.find(b=>Math.abs(b[0]!+.2-item.x)<.001 && Math.abs(b[1]!+.2-item.y)<.001);
+  const angle=(item.rotation??0)*Math.PI/180;
+  const face=["cook","chef","dishwasher"].includes(role);
+  return {x:box?(box[0]!+box[2]!)/2:item.x+.5,y:box?(box[1]!+box[3]!)/2:item.y+.5,
+    dx:face?-Math.sin(angle):0,dy:face?Math.cos(angle):0};
+}
+
+function advance(state:State,slot:Slot,target:ReturnType<typeof station>,occupied:Set<number>,clearance:Map<number,number>){
+  const {graph,cells,entry}=state;
+  const start=cells.get(slot.id);
+  if(start!==undefined)occupied.delete(start);
+  const via=new Map<number,number>();
+  if(start!==undefined)via.set(start,start);
+  let best=-1,cost=Infinity;
+  // Initial placement can use any connected free square. Once in the room a
+  // worker must walk one cardinal edge at a time, including while yielding.
+  for(const i of start===undefined?graph.keys():via.keys()){
+    const p=graph.get(i)!;
+    const d=clearance.get(i)??Infinity;
+    if(occupied.has(i) || (d<.9**2 && i!==start))continue;
+    const behind=(p.x-target.x)*target.dx+(p.y-target.y)*target.dy<0;
+    const value=gap(p,target)+(behind?5:0)+(i===entry?18:0)+(d<1.4**2?2000*(2-d):0);
+    if(value<cost){best=i;cost=value}
+    if(start!==undefined)for(const j of p.edges)if(!via.has(j))via.set(j,i);
+  }
+  if(best<0)return;
+  if(start!==undefined)while(via.get(best)!==start)best=via.get(best)!;
+  occupied.add(best);
+  cells.set(slot.id,best);
+}
+
+export class CrewPaths{
+  private readonly shifts=new Map<string,State>();
+  clear(shift:string){this.shifts.delete(shift)}
+  get(shift:string):CrewPosition[]{
+    const state=this.shifts.get(shift);
+    if(!state)return [];
+    return Array.from(state.cells,([id,i])=>{
+      const {x,y}=state.graph.get(i)!;
+      return {id,x,y};
+    });
+  }
+  update(shift:string,layout:Floor,slots:Slot[],workers:{x?:number,y?:number,position_x?:number,position_y?:number}[],now:number):CrewPosition[]{
+    const map=layout.collision;
+    const roster=slots.filter(s=>s.staffing==="npc" && s.npc);
+    if(!map || !roster.length){this.clear(shift);return []}
+    const key=JSON.stringify([map.width,map.height,map.cells,map.boxes,layout.entrance]);
+    let state=this.shifts.get(shift);
+    if(!state || state.key!==key){
+      const {graph,start}=aisles(map,layout.entrance??{});
+      const cells=new Map(state?.cells);
+      for(const [id,i] of cells)if(!graph.has(i))cells.delete(id);
+      state={key,graph,entry:start,cells,lastStep:now};
+      this.shifts.set(shift,state);
+    }
+    for(const id of state.cells.keys())if(!roster.some(s=>s.id===id))state.cells.delete(id);
+    const ms=1000/Math.max(.5,Math.min(3,map.speed||2));
+    const steps=Math.floor((now-state.lastStep)/ms);
+    if(steps<1 && roster.length===state.cells.size)return this.get(shift);
+    // No burst of catch-up movement after a reconnect. More frequent view
+    // requests and per-client fanout must never accelerate a coworker.
+    if(steps>0)state.lastStep+=steps*ms;
+    const objects=servicePositions(layout.objects??[],layout.tableSlides);
+    const targets=roster.map(slot=>station(slot,objects,map));
+    const occupied=new Set(state.cells.values());
+    const clearance=new Map<number,number>();
+    for(const w of workers){
+      const x=w.x??w.position_x,y=w.y??w.position_y;
+      if(x==null || y==null)continue;
+      const a=Math.floor(x),b=Math.floor(y),source=map.cells[b*map.width+a]!;
+      for(let j=b-1;j<=b+1;j++)for(let i=a-1;i<=a+1;i++){
+        if(i<0 || i>=map.width)continue;
+        const k=j*map.width+i,p=state.graph.get(k);
+        if(!p)continue;
+        // No yielding to a passerby on the other side of a closed wall.
+        const dest=map.cells[k]!;
+        if((i>a && ((source&2)||(dest&8))) || (i<a && ((source&8)||(dest&2))) ||
+          (j>b && ((source&4)||(dest&1))) || (j<b && ((source&1)||(dest&4))))continue;
+        clearance.set(k,Math.min(clearance.get(k)??Infinity,gap(p,{x,y})));
+      }
+    }
+    for(let n=0;n<Math.max(1,Math.min(3,steps));n++){
+      for(const [i,slot] of roster.entries()){
+        if(steps<1 && state.cells.has(slot.id))continue;
+        advance(state,slot,targets[i]!,occupied,clearance);
+      }
+    }
+    return this.get(shift);
+  }
+}

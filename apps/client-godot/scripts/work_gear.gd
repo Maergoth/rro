@@ -30,11 +30,11 @@ static func slot(item: Dictionary,stock: Dictionary,role_id: String) -> String:
 		if row.id in item.equipSlots and row.id in stock.roleSlots[role_id]:return row.label
 	return "Work gear"
 
-static func bonus(item: Dictionary,role_id: String) -> String:
+static func bonus(item: Dictionary,role_id: String,show_duty:=true) -> String:
 	var boosts: Dictionary=item.roleStats[role_id]
 	var key: String=boosts.keys()[0]
 	var stat: String=key.capitalize()
-	if item.get("edition"):return "+%d %s rating"%[boosts[key],stat]
+	if item.get("edition") or not show_duty:return "+%d %s rating"%[boosts[key],stat]
 	return "+%d %s rating   ·   %s" % [boosts[key],stat,role(role_id)]
 
 # The loadout editor changes a draft before Save. Count distinct IDs in that
@@ -62,7 +62,7 @@ static func _line(parent: Control,area: Rect2,caption: String,pt: int,color: Col
 	label.add_theme_font_size_override("font_size",pt)
 	return label
 
-## Shared by Work gear (draft), legacy inventory, shift loot and World shop.
+## Shared by inventory, shift loot and the daily auction.
 ## Once equipped, both effects follow the actual task, including cover work.
 static func effects(parent: Control,rect: Rect2,item: Dictionary,role_id: String,wallet: Dictionary,dark:=false) -> Panel:
 	var box:=Panel.new()
@@ -82,46 +82,28 @@ static func effects(parent: Control,rect: Rect2,item: Dictionary,role_id: String
 	var count: String="%d / %d equipped"%[state.count,ed.members.size()] if group else "Equipped" if state.active else "Not equipped"
 	_line(box,Rect2(15,7,w-160,30),title,20,accent,840).name="SetName"
 	_line(box,Rect2(w-155,7,140,30),count,16,green if state.active else quiet,790,HORIZONTAL_ALIGNMENT_RIGHT).name="Progress"
-	var rule: String="Match any 2   ·   Borrow the tool on shift" if group else "Single item   ·   "+role(role_id)+" loadout"
-	_line(box,Rect2(15,37,w-30,24),rule,16,ink,660).name="Requirement"
 	if group:
 		var col:=(w-26.)*.5
 		for i in ed.members.size():
 			var member: Dictionary=ed.members[i]
 			var wearing: bool=state.equipped.has(member.id)
 			var x: float=13+(i%2)*col
-			var y: float=65+floori(i/2.)*27
+			var y: float=41+floori(i/2.)*28
 			var current: bool=member.id==item.id
 			var name_color:=green if wearing else accent if current else quiet
 			if member.slotLabel=="House tool":UI.mark(box,"bag",x,y+4,17,accent)
 			elif wearing:UI.mark(box,"check",x,y+4,17,green)
 			else:_line(box,Rect2(x,y,17,25),"•" if state.owned.has(member.id) else "–",18,name_color,800,HORIZONTAL_ALIGNMENT_CENTER)
 			_line(box,Rect2(x+19,y,col-22,25),member.name,15,name_color,800 if current or wearing else 610).name="Member%d"%i
-	var start:=122 if group else 70
-	var span:=(rect.size.y-start-(40 if group else 80))/2.
+	var start:=105 if group else 50
+	var span:=(rect.size.y-start-40)/2.
 	UI.block(box,Rect2(15,start,w-30,1),Color("466580") if dark else Color("d6e6f0"))
-	_line(box,Rect2(15,start+4,w-144,26),"Task bonuses   ·   Any role",16,accent,800)
+	_line(box,Rect2(15,start+4,w-144,26),"%d-piece bonus"%ed.required if group else "Bonuses",16,accent,800)
 	_line(box,Rect2(w-129,start+4,114,26),"Active" if state.active else "Inactive",16,green if state.active else quiet,780,HORIZONTAL_ALIGNMENT_RIGHT).name="Status"
 	for i in 2:
 		var y: float=start+31+i*span
 		_line(box,Rect2(15,y,w-30,span),ed.special if i==0 else ed.specialty,18,ink,690).name="General" if i==0 else "Specialty"
-	if not group:
-		_line(box,Rect2(15,rect.size.y-43,w-30,29),"Works on these tasks even when covering a teammate.",15,quiet,600)
 	return box
-
-static func members_tip(item: Dictionary,role_id: String,wallet: Dictionary) -> String:
-	if not item.get("edition"):return ""
-	var state:=progress(item,role_id,wallet)
-	var ed: Dictionary=item.edition
-	var lines:=PackedStringArray()
-	for member in ed.members:
-		var status: String="Equipped" if state.equipped.has(member.id) else "Owned" if state.owned.has(member.id) else "Missing"
-		if member.slotLabel=="House tool":status="Borrow from the supply closet"
-		lines.append("%s   ·   %s   ·   %s"%[member.name,member.slotLabel,status])
-	if ed.required>1:lines.append("Two different pieces activate the set once. Spares do not count.")
-	lines.append("Both bonuses follow the task, even when covering another role.")
-	lines.append("Total extra quality from these effects is capped at +8 per action.")
-	return "\n".join(lines)
 
 static var portraits: Dictionary={}
 

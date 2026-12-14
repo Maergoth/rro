@@ -30,7 +30,7 @@ try{
   live.join(account,shiftId,{kind:"employee",roleId:"owner"});
   const read=()=>live.view(live.snapshot(shiftId),me);
   const command=(type,payload)=>live.handleCommand(account,{id:randomUUID(),type,shiftId,payload});
-  const purchase=orderProteins(db,house,me,{requestId:randomUUID(),firstOrder:true,items:[{protein:"patty",portions:430}]});
+  const purchase=orderProteins(db,house,me,{requestId:randomUUID(),firstOrder:true,items:[{protein:"patty",portions:25}]});
   assert.equal(start-treasury(),purchase.receipt.totalCents);
   if(minutes)command("shift.seating",{lastSeatingMinutes:minutes});
   const samples=[];
@@ -53,17 +53,22 @@ try{
     live.tick();
   }
   assert.equal(read().shift.state,"closed");
-  if(minutes)assert.equal(pausedAt,3600-minutes*60);
+  const cutoff=shift.seatingLeadMinutes+minutes;
+  assert.equal(pausedAt,3600-cutoff*60);
   const lastAdmission=db.prepare("SELECT MAX(created_at) last FROM parties WHERE service_shift_id=?").get(shiftId).last;
-  assert.ok(lastAdmission<shift.closesAt-minutes*60000);
+  assert.ok(lastAdmission<shift.closesAt-cutoff*60000);
   const tables=db.prepare("SELECT state,COUNT(*) n,SUM(size) covers FROM parties WHERE service_shift_id=? GROUP BY state").all(shiftId);
   const xp=db.prepare("SELECT xp FROM action_progress WHERE character_id=? AND node='owner/fundamentals'").get(me)?.xp??0;
   const loot=db.prepare("SELECT COUNT(*) n FROM shift_loot WHERE shift_id=? AND character_id=?").get(shiftId,me).n;
-  assert.equal(loot,0,"setting the pace does not earn loot");
-  assert.equal(xp,10,"one profitable service milestone");
-  assert.equal(db.prepare("SELECT xp FROM role_progress WHERE character_id=? AND role_id='owner'").get(me).xp,10);
-  assert.equal(db.prepare("SELECT xp FROM characters WHERE id=?").get(me).xp,11);
   console.log(JSON.stringify({minutes,pausedAt,samples,tables,xp,loot,cashChange:(treasury()-start)/100}));
+  assert.equal(loot,0,"setting the pace does not earn loot");
+  // Actual party sizes and extra courses change the result. The debt
+  // payment is after the service milestone, stock was prepaid at opening.
+  const principal=-Number(db.prepare("SELECT amount_cents FROM ledger_entries WHERE reference_id=? AND category='loan-payment'").get(shiftId)?.amount_cents??0);
+  const earned=treasury()-start+principal>0?10:0;
+  assert.equal(xp,earned,"pay the owner milestone exactly once on profitable service");
+  assert.equal(db.prepare("SELECT xp FROM role_progress WHERE character_id=? AND role_id='owner'").get(me)?.xp??0,earned);
+  assert.equal(db.prepare("SELECT xp FROM characters WHERE id=?").get(me).xp,earned?11:0);
 }finally{
   live.stop();
   db.close();

@@ -24,7 +24,7 @@ try{
     db.prepare("UPDATE characters SET home_region_id=?, cash_cents=15000000 WHERE id=?").run(r.regionId,account.characterId);
     db.prepare("UPDATE restaurants SET treasury_cents=8000000 WHERE id=?").run(r.id);
     const sku="vesper-wedge-supercar-10";
-    for(const action of ["buy","park"])garage(db,reg,account,{action,sku,restaurantId:r.id});
+    garage(db,reg,account,{action:"buy",sku});
     for(const item of ["catering-van-10","open-sign-10"])supplier(db,reg,account,{action:"buy",sku:item,restaurantId:r.id});
     editParking(db,reg,account,r.id,{bay:1,slot:"front",sku:"wheel-stop-10"});
   }

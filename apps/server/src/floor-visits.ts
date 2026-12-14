@@ -1,4 +1,5 @@
 import type { Database, FurnitureDefinition, Snapshot } from "./types.js";
+import {servicePositions} from "./movement.js";
 import { canHeat } from "./burners.js";
 
 type Point = { x: number; y: number };
@@ -97,7 +98,7 @@ function floorAccess(layout: Snapshot["layout"], furnitureById: ReadonlyMap<stri
     if (cell.walkable) free[n] = 1;
     room[n] = cell.roomTag;
   }
-  const fixtures = objects.flatMap(obj => {
+  const fixtures = servicePositions(objects,layout.tableSlides).flatMap(obj => {
     const def = furnitureById.get(obj.definitionId);
     if (!def) return [];
     const turned = obj.rotation === 90 || obj.rotation === 270;
@@ -204,7 +205,9 @@ export function freeTables(db:Database,shiftId:string,layout:Snapshot["layout"],
   const wiping=db.prepare(`SELECT substr(json_extract(context_json,'$.surface'),8) object_id, NULL AS table_label
     FROM service_tasks WHERE service_shift_id=? AND state='claimed'
     AND json_extract(context_json,'$.surface') LIKE 'chairs:%'`).all(shiftId);
-  const occupied=[...parties,...training,...wiping].filter(row=>row.object_id);
+  const joined=db.prepare(`SELECT t.object_id,t.table_label FROM party_group_tables t JOIN parties p ON p.id=t.party_id
+    WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'`).all(shiftId);
+  const occupied=[...parties,...joined,...training,...wiping].filter(row=>row.object_id);
   const tables=diningTables(layout,furnitureById)
     .filter(table=>!occupied.some(row=>row.object_id===table.tableObjectId))
     .sort((a,b)=>a.seats-b.seats);
@@ -265,8 +268,12 @@ export function checkSpots(
   // The service supplies its last assignment. A departure must not move
   // another worker's destination. A customer without a seat gets no marker.
   const waiting = new Map(state.parties.map(p => [String(p.id), p]));
-  const fits=(p:Record<string,unknown>,table:Table)=>table.seats>=Number(p.size??1) &&
-    (p.tableObjectId===undefined || p.tableObjectId===table.tableObjectId);
+  const fits=(p:Record<string,unknown>,table:Table)=>{
+    if(p.tableObjectId!==undefined && p.tableObjectId!==table.tableObjectId)return false;
+    const seats=Array.isArray(p.tables) && p.tables[0]?.tableObjectId===table.tableObjectId
+      ? p.tables.reduce((n,t)=>n+Number(t.seats),0):table.seats;
+    return seats>=Number(p.size??1);
+  };
   for (const old of previous) {
     const party = waiting.get(old.id);
     if (!party) continue;

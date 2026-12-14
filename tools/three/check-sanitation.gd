@@ -53,8 +53,8 @@ func run() -> void:
 	stage="checking the room"
 	var badge=screen.sanitation_button
 	var before: int=screen.latest_snapshot.restaurant.sanitation
-	if not is_instance_valid(badge) or not badge.visible or badge.text!="Inspector here":
-		fail("Visit was not visible")
+	if not is_instance_valid(badge) or badge.text!="Look around" or badge.tooltip_text:
+		fail("Look around should not identify the inspector")
 		return
 	var iso=screen.current_floor.iso
 	if not iso.diners.inspector.get("actor") or not iso.events.targets.has("prep"):
@@ -88,45 +88,60 @@ func run() -> void:
 				fail("Anonymous table has a visible marker")
 				return
 	await capture("career-visitors.png")
-	badge.pressed.emit()
+	badge.toggle()
 	await capture("career-inspector.png")
 	stage="revealing a published critic review"
 	print("Verified anonymous meal")
 	while screen.latest_snapshot.specialReviews.is_empty():await process_frame
 	var published: Dictionary=screen.latest_snapshot.specialReviews[0]
-	if published.kind!="critic" or published.label!=reviewed_table or badge.text!="Critic review" or not badge.tooltip_text.contains(reviewed_table):
-		fail("Missing critic review or incorrect table")
+	if published.kind!="critic" or published.label!=reviewed_table or badge.text!="Look around" or badge.tooltip_text:
+		fail("Incorrect review or private results on the floor")
 		return
 	print("Verified critic reveal")
-	await capture("career-guest-report.png")
-	# Also exercise the maximum report layout without altering the server's bills or reviews.
-	var sample: Dictionary=screen.latest_snapshot.duplicate(true)
-	sample.friendGrowth={"label":"T8","gainBp":20,"at":sample.serverTime}
-	sample.restaurant.friendChanceBp=120
-	sample.specialReviews=[
-		{"label":"T6","kind":"critic","rating":4.6,"summary":"Food 4.9/5   ·   Rating +0.23","at":sample.serverTime},
-		{"label":"T7","kind":"friend","rating":5.,"summary":"Friends left the table spotless.","at":sample.serverTime}]
-	badge.refresh(sample)
-	if badge.card.get_global_rect().end.y>screen.size.y:
-		fail("Full room report exceeds the viewport")
-		return
-	badge.refresh(screen.latest_snapshot)
-	var chairs: Array=badge.buttons.keys().filter(func(k):return k.begins_with("chairs:"))
+	badge.close()
+	var chairs: Array=iso.events.targets.keys().filter(func(k):return k.begins_with("chairs:"))
 	if chairs.size()!=1:
 		fail("Expected one table with dirty chairs")
 		return
+	# Freeze the observer's position in this isolated client, keeping stain
+	# placement, tickets, job submissions and all charges on the real server.
+	var floor_view=screen.current_floor
+	floor_view.local_actor={"x":-50,"y":-50}
+	badge.toggle()
+	if badge.nearby or badge.preview.visible or badge.caption.text!="No mess in sight.":
+		fail("Distant work leaked through Look around")
+		return
+	badge.close()
 	var finished:=0
 	for spot in ["prep",chairs[0]]:
-		if finished:badge.pressed.emit()
-		if badge.buttons[spot].disabled:
-			fail("Expected vacant chairs")
+		var stain: Vector3=iso.events.props[spot].position
+		var line: String=iso.events.targets[spot]
+		floor_view.local_actor={"x":stain.x*2.,"y":stain.z*2.+1.5}
+		iso.zoom=.35
+		iso.pan=stain-Vector3(iso.map_size.x*.5,iso.focus.y,iso.map_size.y*.5)
+		iso.refresh_camera()
+		badge.toggle()
+		for i in badge.nearby.size():
+			if badge.focus==spot:break
+			badge.swap.pressed.emit()
+		var expected: String="Crumbs" if finished else "Food scraps"
+		if badge.focus!=spot or badge.preview.disabled or badge.ticket!=line or badge.caption.text!=expected:
+			fail("Did not identify the right stain at "+str(spot))
 			return
-		badge.buttons[spot].pressed.emit()
-		if panel.selected_task.get("context",{}).get("surface")!=spot or is_instance_valid(screen.activity_window):
+		if badge.card.get_global_rect().end.y>screen.size.y or badge.card.find_children("*","Label",true,false).size()!=2:
+			fail("Look around includes a report or does not fit")
+			return
+		if DisplayServer.get_name()!="headless":
+			await RenderingServer.frame_post_draw
+			var folder:=ProjectSettings.globalize_path("res://").path_join("../../run/models").simplify_path()
+			root.get_texture().get_image().save_png(folder.path_join("career-look-chair.png" if finished else "career-look-prep.png"))
+		badge.preview.pressed.emit()
+		var hud=floor_view.floor_hud
+		if not is_instance_valid(hud.picker) or hud.picker.get_meta("ids")!=[line] or is_instance_valid(screen.activity_window):
 			fail("Expected an unclaimed surface preview")
 			return
 		stage="wiping "+spot
-		panel.begin.pressed.emit()
+		hud.picker.find_children("*","Button",true,false).back().pressed.emit()
 		var activity=screen.activity_window
 		while activity.waiting or not activity.last_seen.has("challenge"):await process_frame
 		var challenge: Dictionary=activity.last_seen.challenge
@@ -146,4 +161,18 @@ func run() -> void:
 			fail("Wiping should improve the current room and preserve the report")
 			return
 	print("Verified inspection, voluntary station work and recovery")
+	stage="clocking out"
+	screen.request_leave_shift()
+	while not is_instance_valid(screen.career_view) or not screen.career_view.controls.has("done"):await process_frame
+	if is_instance_valid(screen.career_view.loot_card) or not screen.career_view.controls.has("rewards"):
+		fail("Expected shift totals first, then a choice to view earned offers")
+		return
+	await capture("career-report-clockout.png")
+	screen.career_view.controls.rewards.pressed.emit()
+	if not is_instance_valid(screen.career_view.loot_card) or not screen.career_view.loot_card.photo.texture:
+		fail("Shift offers not available")
+		return
+	print("Verified focused shift report and optional earned offer")
+	screen.queue_free()
+	await create_timer(.42).timeout
 	quit(0)

@@ -59,6 +59,8 @@ test("the role-equipment catalog has durable icon identities and broad role cove
     if (!item.restaurantOnly) {
       assert.equal(item.upkeepCents,undefined);
       assert.equal(item.monthlyCents,Math.round(item.priceCents/50));
+      assert.deepEqual(new Set(item.allowedRoleIds),new Set(baseRoles.map(r=>r.id)));
+      assert.ok(item.preferredRoleIds.length && item.preferredRoleIds.every(r=>item.allowedRoleIds.includes(r)));
     }
     assert.deepEqual(Object.keys(item.roleStats), item.allowedRoleIds);
     if(item.id==="cook-four-channel-timer"){
@@ -85,6 +87,23 @@ test("the role-equipment catalog has durable icon identities and broad role cove
   }
 });
 
+test("shop recommendations never gate a pen or candy for any duty",t=>{
+  const reg=loadContent(),db=createDatabase(":memory:",reg);
+  t.after(()=>db.close());
+  const {account}=signup(db,reg,{username:"test_shared",email:"jobs@test.invalid",displayName:"Jobs",password:"Restaurant2026!"});
+  const itemId="server-click-pen",roleId="dishwasher",candy="manager-morale-candy-tin";
+  purchaseInventoryItem(db,reg,account,{itemId,roleId});
+  purchaseInventoryItem(db,reg,account,{itemId:candy,roleId,quantity:7});
+  assert.deepEqual(getInventoryState(db,account).loadouts,[]);
+  const pen=reg.roleEquipmentById.get(itemId);
+  for(const roleId of Object.keys(reg.content.roleEquipment.roleSlots)){
+    const slotId=reg.content.roleEquipment.roleSlots[roleId].find(s=>pen.equipSlots.includes(s));
+    equipInventoryItem(db,reg,account,{itemId,roleId,slotId});
+    assert.deepEqual(gearForAction(db,reg,account.characterId,roleId).stats,{intellect:8});
+    assert.deepEqual(useInventoryItem(db,reg,account,{itemId:candy,roleId}).queuedStats,{charisma:8});
+  }
+});
+
 test("the closet never enters a personal sale, reward, loadout, consumable queue or bill",t=>{
   const reg=loadContent(),db=createDatabase(":memory:",reg);
   t.after(()=>db.close());
@@ -98,7 +117,7 @@ test("the closet never enters a personal sale, reward, loadout, consumable queue
     "economy-nonslip-shoes","compression-service-shoes","manager-morale-candy-tin",
     "owner-tasting-notebook","server-click-pen","server-palate-mints",
   ]);
-  assert.deepEqual(catalog.roleSlots.dishwasher,["dish-protective","dish-utility"]);
+  assert.deepEqual(catalog.roleSlots.dishwasher,["dish-wash","dish-protective","dish-utility"]);
   const tools=reg.content.roleEquipment.items.filter(item=>item.restaurantOnly);
   assert.equal(tools.length,46);
   for (const item of tools) {
@@ -203,7 +222,7 @@ test("shift redemption validates price, role, balance and ownership while leavin
   const grant=(price,role=roleId)=>grantShiftLoot(db,reg,account,itemId,role,price);
   expectApiError(409,()=>purchaseInventoryItem(db,reg,account,{itemId,roleId}));
   for (const price of [-1,0.1,Number.NaN,reg.roleEquipmentById.get(itemId).priceCents+1])expectApiError(400,()=>grant(price));
-  expectApiError(403,()=>grant(10,"owner"));
+  expectApiError(403,()=>grant(10,"invalid"));
   db.prepare("UPDATE characters SET cash_cents=0 WHERE id=?").run(account.characterId);
   expectApiError(409,()=>grant(1));
   assert.deepEqual(getInventoryState(db,account).ownedItems,[]);
@@ -244,9 +263,9 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
     purchaseInventoryItem(db, registry, auth.account, { itemId: "owner-tasting-notebook", roleId: "server" });
     expectApiError(409, () => equipInventoryItem(db, registry, auth.account, { itemId: "owner-tasting-notebook", roleId: "server", slotId: "server-order" }));
 
-    expectApiError(403, () => equipInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "cook", slotId: "cook-station" }));
+    expectApiError(409, () => equipInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "cook", slotId: "cook-attire" }));
     expectApiError(403, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "manager-incident-seal-kit", roleId: "manager" }));
-    expectApiError(403, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "manager-morale-candy-tin", roleId: "cook" }));
+    expectApiError(404, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "manager-morale-candy-tin", roleId: "invalid" }));
     expectApiError(400, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "server-palate-mints", roleId: "server", quantity: "3" }));
     expectApiError(404, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "not-a-real-item", roleId: "server" }));
 

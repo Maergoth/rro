@@ -2,6 +2,7 @@ extends Control
 ## Opened directly from Career or on top of an unsaved service menu.
 signal dismissed
 const UI = preload("res://scripts/atlas_ui.gd")
+const Recipe = preload("res://scripts/recipe_target.gd")
 const INK := Color("103e5d")
 const SEA := Color("007b81")
 const MID := Color("496a80")
@@ -355,7 +356,7 @@ func _show_stock(result: Dictionary) -> void:
 			cell.add_theme_stylebox_override("panel",UI.box(MINT if level==0 and value else WHITE,Color.TRANSPARENT,13))
 			cell.tooltip_text = "Standard thickness" if not level else "%d%% %s than standard"%[absi(level),"thinner" if level<0 else "thicker"]
 			if item.get("standardSeconds"):
-				cell.tooltip_text += "\nStandard medium cut    %.1f s"%item.standardSeconds
+				cell.tooltip_text += "\nStandard medium cut    "+Recipe.cook_time(item.standardSeconds)
 	for item in data.get("ingredients",[]):
 		var bulk: Dictionary = packs[item.ingredient]
 		var tray: Dictionary = trays[item.ingredient]

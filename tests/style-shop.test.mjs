@@ -7,7 +7,7 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase,transaction} from "../dist/server/database.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
-import {accessoryScore,migrateStyles} from "../dist/server/style-shop.js";
+import {accessoryScore,migrateStyles,styleRatings} from "../dist/server/style-shop.js";
 import {purchaseInventoryItem} from "../dist/server/inventory-service.js";
 
 const registry=loadContent();
@@ -119,11 +119,11 @@ test("casual clothing bonuses follow the worn outfit and never occupy carry spac
   await request("character/train",starter);
   const buyer=await request("character/starting-car",car);
   const clothes=buyer.styleShop.catalog.filter(item=>item.kind==="clothes");
-  assert.deepEqual(clothes.map(item=>item.label),["Casual overshirt","Spill-resistant denim","Chinos","Court shoes"]);
+  assert.deepEqual(clothes.map(item=>item.label),["Casual overshirt","Spill-resistant denim","Chinos","Stretch cargo pants","Court shoes"]);
   const scores=()=>[accessoryScore(db,id,true,true),accessoryScore(db,id,true,false),
     accessoryScore(db,id,false,true),accessoryScore(db,id,false,false)];
   for(const item of clothes) {
-    assert.match(item.effect,/^(Helps |\+8 Charisma rating)/);
+    assert.match(item.effect,/^(Helps |\+8 Charisma rating|\+12 Stamina rating)/);
     await shop("buy",item.id);
   }
   assert.deepEqual(scores(),[0,0,0,0]);
@@ -138,6 +138,8 @@ test("casual clothing bonuses follow the worn outfit and never occupy carry spac
   const full=await shop("equip","shoes-1");
   assert.deepEqual(scores(),[1,2,1,2]);
   assert.deepEqual(full.styleShop.carried,[]);
+  assert.equal((await shop("equip","legs-2")).appearance.creator.legs,2);
+  assert.equal(styleRatings(db,id).stamina,12);
   await patch({...look,shoes:1});
   assert.deepEqual(scores(),[0,0,1,1]);
   await patch(look);
@@ -149,8 +151,7 @@ test("the 4 by 3 carry grid rejects overlaps, bad cells and duplicates, and stor
   await request("character/train",starter);
   await request("character/starting-car",car);
   const items=(await read()).styleShop.catalog.filter(i=>i.kind==="accessory");
-  assert.equal(items.length,13);
-  assert.ok(items.reduce((sum,item)=>sum+item.w*item.h,0)>12);
+  assert.ok(items.filter(i=>!i.worn).reduce((sum,item)=>sum+item.w*item.h,0)>12);
   await shop("equip","towel",{},403);
   for (const item of items) await shop("buy",item.id);
   assert.equal(accessoryScore(db,id,false,true),0);
@@ -169,15 +170,16 @@ test("the 4 by 3 carry grid rejects overlaps, bad cells and duplicates, and stor
   await shop("equip","towel",{x:0,y:0});
   await shop("equip","pocket-notebook");
   await shop("equip","earring-single");
-  await shop("equip","nose-ring",{x:1,y:2});
-  await shop("equip","earring-pair",{x:0,y:2},409);
+  await shop("equip","nose-ring");
+  await shop("equip","earring-pair",{x:0,y:2},400);
   assert.ok((await read()).styleShop.equipped.includes("earring-single"));
-  await shop("equip","nose-ring",{x:2,y:2});
-  await shop("equip","earring-pair",{x:0,y:2});
-  await shop("equip","lucky-coin");
-  await shop("equip","timer",{},409);
+  await shop("equip","earring-pair");
+  await shop("equip","lucky-coin",{x:1,y:2});
+  await shop("equip","timer",{x:0,y:2},409);
+  await shop("equip","puzzle-book",{},409);
   const full=await read();
   assert.deepEqual(full.styleShop.equipped,["earring-pair","lucky-coin","nose-ring","pocket-notebook","towel"]);
+  assert.deepEqual(full.styleShop.carried.map(i=>i.itemId),["lucky-coin","pocket-notebook","towel"]);
   assert.equal(full.styleShop.owned.length,items.length);
   assert.equal(accessoryScore(db,id,true,true),6);
   assert.equal(accessoryScore(db,id,true,false),3);
@@ -188,6 +190,46 @@ test("the 4 by 3 carry grid rejects overlaps, bad cells and duplicates, and stor
   assert.equal(accessoryScore(db,id,false,true),3);
   assert.equal(accessoryScore(db,id,false,false),1);
   assert.equal((await read()).cashCents,full.cashCents);
+});
+
+test("checkout only adds items until explicitly worn, and swapping a belt leaves the bag and jewelry intact",async t=>{
+  const {db,id,read,shop,request,patch}=await fixture(t);
+  await patch(look);
+  await request("character/train",starter);
+  await request("character/starting-car",car);
+  const {styleShop,draftRevision}=await read();
+  const belts=styleShop.catalog.filter(i=>i.worn && i.slot==="belt");
+  assert.equal(belts.length,3);
+  const selections=[...belts.map(i=>i.id),"legs-2","charm","opal-cuff","cedar-cologne","mint-balm","towel","socks","compression-socks"];
+  await request("character/checkout",{revision:draftRevision,creator:look,changes:[
+    ...selections.map(itemId=>({kind:"style",action:"buy",itemId})),
+    {kind:"purchase",itemId:"server-click-pen",roleId:"server"}
+  ]});
+  const {character,inventory}=await request("bootstrap");
+  assert.deepEqual(character.styleShop.owned,selections.sort());
+  assert.equal(character.appearance.creator.legs,0);
+  assert.deepEqual(character.styleShop.equipped,[]);
+  assert.deepEqual(character.styleShop.carried,[]);
+  assert.deepEqual(inventory.loadouts,[]);
+  assert.deepEqual(styleRatings(db,id),{});
+  await shop("equip","towel");
+  await shop("equip","canvas-belt");
+  await shop("equip","canvas-belt",{},409);
+  await shop("equip","charm");
+  await shop("equip","socks");
+  assert.deepEqual(styleRatings(db,id),{stamina:15,luck:12});
+  await shop("equip","compression-socks");
+  await shop("equip","mint-balm");
+  await shop("equip","cedar-cologne");
+  await shop("equip","opal-cuff");
+  const swapped=await shop("equip","star-belt");
+  assert.deepEqual(swapped.styleShop.equipped,["cedar-cologne","compression-socks","mint-balm","opal-cuff","star-belt","towel"]);
+  assert.deepEqual(swapped.styleShop.carried,[{itemId:"towel",x:0,y:0}]);
+  assert.deepEqual(swapped.appearance.accessories,swapped.styleShop.equipped);
+  assert.deepEqual(styleRatings(db,id),{stamina:19,intellect:9,charisma:14,luck:14});
+  assert.equal(swapped.personalUpkeep.totalCents,character.personalUpkeep.totalCents);
+  await shop("unequip","star-belt");
+  assert.equal(styleRatings(db,id).luck,undefined);
 });
 
 test("an active employee cannot shop from a stale draft, a second window or the direct purchase service",async t=>{
@@ -271,9 +313,12 @@ test("an old saved outfit keeps its unlocks and accessories with no debit or rep
   assert.deepEqual(previousShop.styleShop.owned,after.styleShop.owned);
   assert.deepEqual(previousShop.personalUpkeep.items,after.personalUpkeep.items);
   assert.deepEqual(after.appearance.accessories,["earring-pair","towel"]);
+  assert.deepEqual(after.styleShop.carried,[{itemId:"towel",x:2,y:0}]);
   assert.equal(after.cashCents,1000000);
   await request("character/train",starter);
   await request("character/starting-car",car);
+  await shop("equip","towel",{x:0,y:0});
+  assert.equal(accessoryScore(db,id,true,false),3,"old earrings remain active after reclaiming their bag space");
   await shop("unequip","towel");
   transaction(db,()=>migrateStyles(db));
   assert.deepEqual((await read()).appearance.accessories,["earring-pair"]);

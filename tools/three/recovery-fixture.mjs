@@ -1,5 +1,5 @@
 // Run after building the server and staging Godot. Set GODOT to the binary.
-// node tools/three/recovery-fixture.mjs [--render]
+// node tools/three/recovery-fixture.mjs [--render] [--manager]
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -36,6 +36,9 @@ try {
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
     .run(randomUUID(),worker,house.id,house.region_id,"manager",Date.now());
   const shift = live.openShift(house.id,null).id;
+  const manager=process.argv.includes("--manager");
+  if(manager)db.prepare("INSERT INTO station_soil(restaurant_id,station,uses,label) VALUES(?,?,?,?)")
+    .run(house.id,"prep",3,"Prep counter");
   const party = db.prepare("SELECT id FROM parties WHERE service_shift_id=? ORDER BY rowid LIMIT 1").get(shift).id;
   db.prepare("UPDATE parties SET table_label='T7',satisfaction=56 WHERE id=?").run(party);
   for (const fact of ["Late order","Missed refill"]) {
@@ -62,8 +65,8 @@ try {
   const game = spawn(process.env.GODOT || "godot",[
     ...(render?["--resolution","1600x900","--position","4000,4000","--disable-vsync"]:["--headless"]),
     "--path","apps/client-godot","--log-file",join(scratch,"recovery.log"),
-    "--script","../../tools/three/check-recovery.gd","--",shift,party
-  ],{windowsHide:true,timeout:40000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,
+    "--script","../../tools/three/check-recovery.gd","--",shift,party,...(manager?["manager"]:[])
+  ],{windowsHide:true,timeout:manager?65000:40000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,
     HOME:scratch,XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch,
     RRO_CAREER_TOKEN:sessionToken,RRO_CAREER_URL:"http://127.0.0.1:"+http.address().port}});
   let output = "";
@@ -84,7 +87,14 @@ try {
   assert.equal(db.prepare("SELECT SUM(delta) n FROM review_evidence WHERE party_id=? AND dimension='service'").get(party).n,-11);
   const commands = db.prepare("SELECT command_type FROM command_log WHERE character_id=? ORDER BY rowid").all(worker);
   assert.match(output,/Verified voluntary cover request and cancel/);
-  assert.deepEqual(commands.map(row=>row.command_type),["manager.call","manager.call","manager.recover"],"Guest care must never auto-start another activity");
+  const walkthrough=manager?["manager.assign","manager.assign","manager.inspect","manager.visit"]:[];
+  assert.deepEqual(commands.map(row=>row.command_type),["manager.call","manager.call",...walkthrough,"manager.recover"],"Guest care must never auto-start another activity");
+  if(manager){
+    assert.match(output,/Verified manager coverage, walkthrough and visit/);
+    assert.equal(db.prepare("SELECT count(*) n FROM duty_slots WHERE service_shift_id=? AND cover_role IS NOT NULL").get(shift).n,0);
+    assert.equal(db.prepare(`SELECT count(*) n FROM service_tasks WHERE service_shift_id=?
+      AND activity_id='dishwasher-clean-inspection' AND json_extract(context_json,'$.surface')='prep'`).get(shift).n,1);
+  }
   console.log("Verified one $12 restaurant expense, unchanged manager cash and three points of service recovery.");
 } finally {
   await realtime.close();

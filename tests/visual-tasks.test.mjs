@@ -203,6 +203,16 @@ test("prep measures line accuracy and coverage independently, allowing either di
   assert.equal(short.coverage,50);
   assert.equal(grade(cut(72)).success,true);
   assert.equal(grade(cut(71)).success,false);
+  const trace=curve=>centers.flatMap(x=>Array.from({length:33},(_,i)=>
+    pack(x+Math.round((i-16)*6),220+Math.round(curve(i)))));
+  const bowed=grade(trace(i=>10*Math.sin(Math.PI*i/32)));
+  const scribble=grade(trace(i=>35*Math.sin(Math.PI*i/4)));
+  assert.ok(bowed.success && bowed.accuracy>90);
+  assert.equal(scribble.success,false);
+  assert.equal(scribble.accuracy,0);
+  assert.ok(scribble.modifier<=-50);
+  assert.equal(grade(trace(i=>i%2===0?6:-6)).success,false);
+  assert.deepEqual(grade(trace(()=>0)),exact);
   const zigzag=cut();
   zigzag[1]=pack(160,290);
   assert.equal(grade(zigzag).success,false);
@@ -237,7 +247,7 @@ test("each dish directs one to three cuts through its actual ingredients",()=>{
 test("plating and tray drops match the ordered components in position and quantity",()=>{
   const meal={menuId:"tasting",drinkId:"berry",quantity:2,includeDrink:false};
   const plate=visualChallenge({id:"pass",owner_role_id:"chef",activity_id:"chef-plate-inspection",phase_index:1},meal);
-  assert.deepEqual(plate.parts.map(p=>p.label),["Caramelized onion","Caramelized onion"]);
+  assert.deepEqual(plate.parts.map(p=>p.label),["Seasonal vegetables","Seasonal vegetables"]);
   const grade=positions=>judgeStep(plate,positions,1000,0);
   const exact=grade(plate.sequence);
   assert.equal(exact.modifier,8);
@@ -385,7 +395,7 @@ test("the server judges expensive orders by its clock and starts a fresh timer o
   assert.equal(good.challengeModifier, 8);
 });
 
-test("an expert duel allows every timed steak step even with heat faster than the practice clock",t=>{
+test("an expert duel leaves enough time for every real-time steak stage",t=>{
   const {db,ticket,claim,send,read}=crew(t);
   const taskId=ticket("cook-heat-control");
   db.prepare("UPDATE service_tasks SET context_json=? WHERE id=?")
@@ -397,8 +407,8 @@ test("an expert duel allows every timed steak step even with heat faster than th
     const elapsed=Math.ceil(challenge.target*panScale);
     assert.ok(elapsed<challenge.timeLimitMs);
     if(phase>0){
-      assert.ok(elapsed+250<challenge.target);
-      reject(400,()=>judgeStep(challenge,answer(challenge),elapsed,0));
+      assert.equal(elapsed,phase===1?60_000:90_000);
+      reject(400,()=>judgeStep(challenge,answer(challenge),0,0));
     }
     t.mock.timers.tick(elapsed);
     const result=send("kitchen.turn",{taskId,phase,rotation:answer(challenge)[1]});

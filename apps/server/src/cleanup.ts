@@ -18,23 +18,37 @@ export function workload(db:Database, id:string) {
 }
 
 export function addCovers(db:Database,id:string,n:number) {
-  // Cumulative thresholds make the rate independent of how customers are grouped.
+  // A tub contains dirty place settings and waste, never a scripted incident.
   db.prepare(`UPDATE shift_cleanup SET dishes=dishes+2*$n,trash=trash+$n,
-    spills=spills+CAST((covers+$n)/24 AS INTEGER)-covers/24, maintenance=maintenance+CAST((covers+$n)/64 AS INTEGER)-covers/64,
     covers=covers+$n WHERE shift_id=$id`).run({$id:id,$n:Math.round(n)});
+}
+
+// Moving a setting into a tub is a transfer, not a second delivery.
+// Only an actual drop at the dish pit starts dish work for a walking player.
+export function collectCovers(db:Database,shift:string,party:string|undefined,covers:number,worker?:string|null){
+  if(!party || !worker)return addCovers(db,shift,covers);
+  db.prepare(`INSERT INTO shift_bus_tubs(shift_id,character_id,party_id,covers) VALUES(?,?,?,?)
+    ON CONFLICT(shift_id,character_id,party_id) DO UPDATE SET covers=covers+excluded.covers`)
+    .run(shift,worker,party,covers);
 }
 
 // Plates still in use cannot be washed and do not count against the line.
 // Move them exactly once when cleared, on the last reset, or at closing.
-export function busTable(db:Database,shift:string,party?:string) {
+export function busTable(db:Database,shift:string,party?:string,worker?:string|null) {
   const ids=party?[shift,party]:[shift];
+  // A Server may clear first. Retire any optional busser work in the
+  // same transaction, including late arrivals and end-of-shift cleanup.
+  db.prepare(`UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL,updated_at=?
+    WHERE service_shift_id=? AND activity_id='host-busser-prebus-circuit'
+    AND state IN ('dining','open','claimed') AND json_extract(context_json,'$.prebus.party') IS NOT NULL`+
+    (party?" AND json_extract(context_json,'$.prebus.party')=?":"")).run(Date.now(),...ids);
   const where="service_shift_id=? AND unbussed_covers>0"+(party?" AND id=?":"");
   // Friends still see and eat the meal. Their clean table never sends
   // anything to the pit or advances spill, waste or fault counters.
   const due=Number(db.prepare("SELECT SUM(unbussed_covers) n FROM parties WHERE special_guest<>'friend' AND "+where).get(...ids)!.n);
   db.prepare("UPDATE parties SET unbussed_covers=0 WHERE "+where).run(...ids);
   if(!due)return false;
-  addCovers(db,shift,due);
+  collectCovers(db,shift,party,due,worker);
   return true;
 }
 
@@ -45,7 +59,8 @@ export function quickRackReady(db:Database,shift:string) {
     AND activity_id='dishwasher-rack-geometry' AND json_extract(context_json,'$.cleanup')='dishes'`).get(shift);
 }
 
-// A completed ticket represents a load. The score sets its capacity.
+// The relief crew uses commercial machine loads for its quote. A player
+// hand-washes only the pieces in front of them.
 function capacity(score:number){
   const grade=Math.floor(score/20);
   return {scrub:4*(2+grade),rack:5*(2+grade),trash:5*(1+grade)};
@@ -54,7 +69,7 @@ export function parallelLoads(dishes:number){
   return Math.min(3,Math.ceil(dishes/24));
 }
 
-export function finishWork(db:Database,id:string,activity:string,queue:unknown,score:number,receipt?:Record<string,number>) {
+export function finishWork(db:Database,id:string,activity:string,queue:unknown,score:number,receipt?:Record<string,number>,washed=3) {
   if (queues.includes(queue as Queue)) {
     const before=workload(db,id);
     if(!before)return false;
@@ -69,8 +84,8 @@ export function finishWork(db:Database,id:string,activity:string,queue:unknown,s
       const idle=other.filter(t=>t.state==="open" && !t.action_count && t.started===null);
       const active=other.length-idle.length;
       const rack=activity==="dishwasher-rack-geometry";
-      const batch=Math.min(Math.max(0,before.dishes-active),
-        rack?Math.min(sizes.rack,Math.max(0,before.dishes-before.pans)):sizes.scrub);
+      const batch=Math.min(Math.max(0,before.dishes-active),washed,
+        rack?Math.max(0,before.dishes-before.pans):before.dishes);
       // Scrub cooked-on pans first. This also keeps one rackable piece for
       // an outstanding rack even when a coworker finishes on the same tick.
       const pans=rack?0:Math.min(before.pans,batch);
@@ -89,7 +104,7 @@ export function finishWork(db:Database,id:string,activity:string,queue:unknown,s
       receipt.kitchenBefore=pressure(before);
       receipt.kitchenAfter=pressure(after);
     }
-  } else if (["cook-heat-control","cook-knife-prep","cook-batch-scaling","chef-plate-inspection"].includes(activity)) {
+  } else if (["cook-heat-control","cook-knife-prep","cook-batch-scaling"].includes(activity)) {
     db.prepare("UPDATE shift_cleanup SET dishes=dishes+1,pans=pans+?,trash=trash+? WHERE shift_id=?")
       .run(Number(activity==="cook-heat-control"),Number(activity==="cook-knife-prep" || activity==="cook-batch-scaling"),id);
   } else if (activity === "cook-equipment-anomaly") {
@@ -126,7 +141,7 @@ export function clockOut(db:Database,p:any,at:number) {
     WHERE shift_id=?`).run(at,at,p.joined_at,p.service_shift_id);
 }
 
-export function cleanupState(db:Database,shift:{id:string;state:string;closes_at:number;closed_at?:number},now=Date.now()) {
+export function cleanupState(db:Database,shift:{id:string;state:string;closes_at:number;closed_at?:number;manual_close?:number},now=Date.now()) {
   const w=workload(db,shift.id);
   const counts:Counts={dishes:w?.dishes??0,trash:w?.trash??0,spills:w?.spills??0,maintenance:w?.maintenance??0};
   const duty=db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(MAX(0,?-MAX(joined_at,?))),0) ms
@@ -142,7 +157,9 @@ export function cleanupState(db:Database,shift:{id:string;state:string;closes_at
   const batches=scrubs+racks+Math.ceil(counts.trash/sizes.trash)+counts.spills+counts.maintenance;
   // Extra hands cap the wait, not the cost. Price every remaining load,
   // including the ones that run in parallel. The last exit starts the clock.
-  const delay=Math.min(180000,batches*36000);
+  // Walk-in crews pay for any unfinished loads at the final clock-out.
+  // The store need not stay open billing empty-room time after they leave.
+  const delay=shift.manual_close?0:Math.min(180000,batches*36000);
   const fallbackAt=Math.max(shift.closes_at,w?.last_out??0)+delay;
   const until=shift.closed_at??(workers?now:Math.min(now,fallbackAt));
   const facility=w?Math.round(FACILITY*Math.max(0,until-shift.closes_at)/60000):0;

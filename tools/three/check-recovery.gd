@@ -46,7 +46,8 @@ func capture(file: String="career-recovery.png") -> void:
 	if image.save_png(folder.path_join(file))!=OK:fail("Could not save recovery preview")
 
 func run() -> void:
-	create_timer(25.0).timeout.connect(fail.bind("timeout"))
+	var manage:=OS.get_cmdline_user_args().size()>2
+	create_timer(48.0 if manage else 25.0).timeout.connect(fail.bind("timeout"))
 	root.add_child(screen)
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	screen.api.request_failed.connect(fail)
@@ -94,6 +95,49 @@ func run() -> void:
 	if not is_instance_valid(care) or not care.options.has("dish"):
 		fail("No complimentary dish option")
 		return
+	if manage:
+		stage="moving a coworker"
+		care.tabs[1].pressed.emit()
+		await process_frame
+		var candidate:Dictionary
+		for person in care.floor_data.staff:
+			if not person.busy and person.roleId=="server":
+				candidate=person
+				break
+		if candidate.is_empty():
+			fail("Missing available NPC Server")
+			return
+		care.focus(candidate.slot)
+		care.actions.dishwasher.pressed.emit()
+		while care.command or care.current.roleId!="dishwasher":await process_frame
+		assert(care.current.level==maxi(1,int(candidate.level)-1))
+		assert(care.current.homeRoleId=="server" and care.actions.dishwasher.disabled)
+		await capture("career-manager-crew.png")
+		stage="returning a coworker to their job"
+		care.actions.server.pressed.emit()
+		while care.command or care.current.roleId!="server":await process_frame
+		assert(care.current.level==candidate.level)
+		stage="requesting a wipe"
+		care.tabs[2].pressed.emit()
+		care.focus("prep")
+		if care.current.loss!=0 or care.actions.inspect.disabled:
+			fail("Expected a lightly used prep counter")
+			return
+		await capture("career-manager-walkthrough.png")
+		care.actions.inspect.pressed.emit()
+		while care.command or not care.current.taskId:await process_frame
+		assert(care.actions.inspect.disabled)
+		stage="checking on guests"
+		care.tabs[3].pressed.emit()
+		await process_frame
+		care.tabs[0].pressed.emit()
+		care.focus(table().id)
+		care.actions.visit.pressed.emit()
+		while care.command or not care.floor_data.get("visit"):await process_frame
+		assert(care.floor_data.visit.partyId==table().id and not care.floor_data.visit.message.is_empty())
+		assert(screen.latest_snapshot.checkResult.spotId==table().id)
+		assert(not is_instance_valid(screen.activity_window))
+		print("Verified manager coverage, walkthrough and visit")
 	stage="previewing a complimentary dish"
 	var dish: Button=care.options["dish"]
 	if dish.disabled or not dish.is_visible_in_tree():
@@ -121,4 +165,18 @@ func run() -> void:
 		fail("Recovery must settle once without claiming minigame work")
 		return
 	print("Verified manager recovery")
+	if manage:
+		stage="cross-training"
+		care.close()
+		screen.open_staff(true)
+		var hub=screen.staff_hub
+		hub.tabs.manager.pressed.emit()
+		while hub.drills.options.is_empty():await process_frame
+		var drills:Dictionary=hub.drills.options
+		for kind in ["order","pour","tray","prep","sear","inspect","seat","reset","scrub","rack","spill","trash","maintenance"]:
+			assert(drills.has(kind))
+		assert(not drills.has("staff") and not drills.has("dispatch"))
+		assert(not hub.training_table)
+		await capture("career-manager-training.png")
+		print("Verified manager cross-training in five jobs without claiming a table.")
 	quit(0)

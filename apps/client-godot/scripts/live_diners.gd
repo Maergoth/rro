@@ -16,6 +16,7 @@ const VISITORS:={
 	"friend":["Friend","crew",Color("91f4c9"),89]
 }
 var tables:={}
+var positions_key:=-1
 var previous:={}
 var door:=Vector2i.ZERO
 var street:=Vector3.ZERO
@@ -35,11 +36,12 @@ func _routes(view,layout: Dictionary) -> void:
 	mat=null
 	previous.clear()
 	tables.clear()
+	positions_key=-1
 	for obj in layout.objects:
 		if not view.placed.has(obj.id):continue
 		var key: String=view.ids[obj.definitionId]+("-alt" if obj.get("variant","")=="alternate" else "")
 		var entry: Dictionary=view.library.index[key]
-		if not entry.get("seats",[]).is_empty():tables[obj.id]={"model":view.placed[obj.id],"entry":entry}
+		if not entry.get("seats",[]).is_empty():tables[obj.id]={"model":view.placed[obj.id],"entry":entry,"home":view.placed[obj.id].position,"x":obj.x,"y":obj.y}
 	var entrance: Dictionary=layout.get("entrance",{})
 	door=Vector2i(entrance.get("x",.5),entrance.get("y",.5))
 	var start:=_center(door)
@@ -125,7 +127,7 @@ func _make(view,identity: String,number: int,queue: int,trainer:=false,special:=
 	view.renderer.contours.clear()
 	var origin:=street+inside.cross(Vector3.UP)*(2.3+queue*.68)
 	actor.position=origin
-	var g:={"actor":actor,"path":[street],"history":[origin],"table":"","seat":number,"special":special,
+	var g:={"actor":actor,"style":style,"path":[street],"history":[origin],"table":"","seat":number,"special":special,
 		"stride":0.,"clock":dice.randf()*TAU,"sit":0.,"leaving":false,"meal":false,"drinks":false,
 		"plate":null,"cup":null,"wait":Vector3.ZERO,"pose_delay":0.,"trainer":trainer}
 	if special:_visitor_tag(view,g)
@@ -215,12 +217,12 @@ func _place_visitors(view) -> void:
 		var foot: Vector2=view.project_to_floor(worker.actor.position)
 		occupied.append(Rect2(name_at-Vector2(17,0),Vector2(34,maxf(0.,foot.y-name_at.y))))
 	for guest in guests.values():
-		var head: Vector2=view.project_to_floor(guest.actor.position+Vector3.UP*(1.57-.36*guest.sit))
+		var head: Vector2=view.project_to_floor(_head(guest))
 		occupied.append(Rect2(head-Vector2(12,12),Vector2(24,24)))
 	var usable:=Rect2(5,55,view.size.x-10,view.size.y-126)
 	for g in tagged:
 		var placard: Panel=g.sign
-		var anchor: Vector2=view.project_to_floor(g.actor.position+Vector3.UP*(1.78-.36*g.sit))
+		var anchor: Vector2=view.project_to_floor(_head(g)+Vector3.UP*.18)
 		placard.visible=Rect2(Vector2.ZERO,view.size).has_point(anchor)
 		g.stem.visible=placard.visible
 		if not placard.visible:continue
@@ -491,6 +493,18 @@ func _leave_line(g: Dictionary) -> void:
 		g.special=""
 	g.queued=false
 
+func _arrange(layout:Dictionary) -> void:
+	var slides:Array=layout.get("tableSlides",[])
+	var key:=hash(slides)
+	if key==positions_key:return
+	positions_key=key
+	for booking in tables.values():
+		booking.model.position=booking.home
+	for slide in slides:
+		var t:Dictionary=tables.get(slide.id,{})
+		if t:t.model.position=t.home+Vector3(slide.x-t.x,0,slide.y-t.y)*.5
+	previous=_flood(layout,door)
+
 func sync(view,data: Dictionary) -> void:
 	var drills: Array=data.get("trainingTables",[])
 	var shift: Dictionary=data.get("shift",{})
@@ -513,6 +527,7 @@ func sync(view,data: Dictionary) -> void:
 			_remove(inspector)
 			inspector={}
 		_routes(view,data.layout)
+	_arrange(data.layout)
 	if visiting:_visit(view,data,visit,elapsed)
 	_sync_training(view,drills)
 	var seen:={}
@@ -521,9 +536,15 @@ func sync(view,data: Dictionary) -> void:
 	var arrivals:=0
 	for party in data.get("parties",[]):
 		if party.get("kind","npc")!="npc":continue
-		var table:=str(party.get("tableObjectId",""))
 		var visitor:=str(party.get("specialGuest",""))
 		for i in range(int(party.size)):
+			var table:=str(party.get("tableObjectId",""))
+			var seat_index:int=i
+			for part in party.get("tables",[]):
+				if seat_index<int(part.seats):
+					table=str(part.tableObjectId)
+					break
+				seat_index-=int(part.seats)
 			var id: String=str(party.id)+"/"+str(i)
 			seen[id]=true
 			if not guests.has(id):
@@ -542,14 +563,22 @@ func sync(view,data: Dictionary) -> void:
 					g.special="friend"
 					_visitor_tag(view,g)
 			if g.table.is_empty():
-				if tables.has(table) and i<tables[table].entry.seats.size():
+				if party.get("state")=="waiting":
+					# The host may choose a different table. Wait at the
+					# entrance until the seat assignment is final.
+					if g.wait==Vector3.ZERO:
+						g.wait=line_head+inside*.4-along*.48*waiting
+						g.path.append(g.wait)
+					waiting+=1
+				elif tables.has(table) and seat_index<tables[table].entry.seats.size():
+					g.seat=seat_index
 					_book(view,g,table)
 				else:
 					waiting+=1
 					if g.wait==Vector3.ZERO:
 						g.wait=street+(_center(door)-street).normalized().cross(Vector3.UP)*(-.64*waiting)
 						g.path.append(g.wait)
-			g.meal=party.platesOnTable>0 if party.has("platesOnTable") else party.get("servicePhase","") in MEAL_PHASES
+			g.meal=party.platesOnTable>i if party.has("platesOnTable") else party.get("servicePhase","") in MEAL_PHASES
 			g.drinks=party.get("drinksServed",false)
 	for id in guests:
 		var g: Dictionary=guests[id]
@@ -562,25 +591,41 @@ func sync(view,data: Dictionary) -> void:
 			g.plate.hide()
 			g.cup.hide()
 
+func _head(g: Dictionary) -> Vector3:
+	var actor=g.actor
+	var head: Transform3D=actor.rig.get_bone_global_pose(actor.bind.Head[0])
+	return actor.rig.to_global(head.origin+Vector3.UP*.22)
+
 func _pose(g: Dictionary,amount: float,scale: float) -> void:
 	var actor=g.actor
 	var t: float=g.clock
 	var bite:=smoothstep(.16,.93,sin(t*1.83))*amount if g.meal else 0.
 	actor.pose(0,0.,1.,sin(t*2.2))
 	var pelvis: Vector3=actor.rests.Pelvis.origin
-	pelvis.y=lerpf(pelvis.y,(float(tables[g.table].entry.seats[g.seat].surface)*.5+.076)/scale,amount)
+	var cushion:=float(tables[g.table].entry.seats[g.seat].surface)*.5
+	pelvis.y=lerpf(pelvis.y,cushion/scale+.084,amount)
 	actor.rig.set_bone_pose_position(actor.bind.Pelvis[0],pelvis)
 	for side in ["_L","_R"]:
-		actor.orient("Thigh"+side,Basis(Vector3.RIGHT,-1.54*amount))
-		actor.orient("Shin"+side,Basis(Vector3.RIGHT,.12*amount))
+		# Keep the knee at its standing height as the hips settle. With
+		# shins upright, shoes stay on the floor at any chair height.
+		var thigh: Vector3=actor.rests["Shin"+side].origin-actor.rests["Thigh"+side].origin
+		var knee_y: float=thigh.y+actor.rests.Pelvis.origin.y-pelvis.y
+		var knee_z:=sqrt(maxf(0.,thigh.y*thigh.y+thigh.z*thigh.z-knee_y*knee_y))
+		var pitch:=atan2(thigh.y,thigh.z)-atan2(knee_y,knee_z)
+		actor.orient("Thigh"+side,Basis(Vector3.RIGHT,pitch))
+		actor.orient("Shin"+side,Basis.IDENTITY)
 		actor.orient("Foot"+side,Basis.IDENTITY)
 	actor.orient("Spine",Basis(Vector3.RIGHT,(.082+.036*sin(t*1.8))*amount+.105*bite))
 	actor.orient("Head",Basis(Vector3.UP,sin(t)*.18*amount)*Basis(Vector3.RIGHT,.09*amount+.24*bite))
 	for side in ["_L","_R"]:
 		var rest:=Vector3(.312,.757,.046) if side=="_L" else Vector3(-.29,.757,.046)
-		var target:=Vector3(.18 if side=="_L" else -.18,.81/scale,.344)
-		if side=="_L" and g.meal:target=Vector3(.095,.86/scale,.425).lerp(Vector3(.052,1.15,.202),bite)
-		if side=="_R" and g.trainer:target=Vector3(-.052+.035*sin(2.*t),.84/scale,.38+.042*cos(t))
+		# Reach in table metres, then convert to the rig's local units.
+		var target:=Vector3(.14 if side=="_L" else -.14,.792,.37)/scale
+		if side=="_L" and g.meal:
+			var head: Transform3D=actor.rig.get_bone_global_pose(actor.bind.Head[0])
+			var mouth:=head.origin+head.basis.orthonormalized()*Vector3(.045,.11,.19)
+			target=(Vector3(.062,.838,.41)/scale).lerp(mouth,bite)
+		if side=="_R" and g.trainer:target=Vector3(-.052+.035*sin(2.*t),.84,.38+.042*cos(t))/scale
 		actor.grip(side,rest.lerp(target,amount),Vector3(-.025 if side=="_L" else .025,.023+.08*bite,.1))
 
 func _move_chair(view,g: Dictionary,pull: float) -> void:

@@ -55,7 +55,7 @@ func leave_setup() -> void:
 
 func appearance(look: Dictionary) -> Dictionary:
 	var data:=look.duplicate()
-	for key in ["tray","nose_ring","single_earring","belt_towel","casual","wearables","work_shoes"]:data.erase(key)
+	for key in ["tray","nose_ring","single_earring","belt_towel","belt","opal_cuff","casual","wearables","work_shoes","work_shirt"]:data.erase(key)
 	data.earrings=false
 	data.towel=false
 	return data
@@ -113,7 +113,7 @@ func gear(shop,action: String) -> String:
 	if order.changes.size()>510:return "Finish this set of purchases first."
 	if action=="purchase":
 		if wallet.get("clockedIn",false):return "Clock out before shopping."
-		if item.get("lootOnly",false):return "Available from shift offers and the World shop."
+		if item.get("lootOnly",false):return "Find this item in shift rewards or the Daily auction."
 		if shop.buy.disabled:return "Check your balance and item limit."
 		charge(item.priceCents)
 		add_upkeep(item.id,item.name,item.monthlyCents)
@@ -129,7 +129,7 @@ func gear(shop,action: String) -> String:
 		wallet.queuedBoosts.append({"roleId":shop.role,"itemId":item.id,"quantity":1})
 		add_upkeep(item.id,item.name,-int(item.monthlyCents))
 	else:
-		if shop.wear.disabled:return "Choose an owned item for this role."
+		if shop.wear.disabled:return "Choose an item you own."
 		for link in wallet.loadouts:
 			if link.slotId==shop.slot and link.roleId==shop.role:
 				if action=="equip":
@@ -155,7 +155,10 @@ func style(store,request: Dictionary) -> String:
 		return "Add this item first."
 	elif item.kind=="accessory":
 		var cell:=Vector2i(-1,-1)
-		if request.action=="equip":
+		if request.action=="equip" and item.get("worn",false):
+			if id in state.equipped:return "Already wearing this item."
+			if request.has("x") or request.has("y"):return "Wear this in its own slot."
+		elif request.action=="equip":
 			if request.has("x"):cell=Vector2i(request.x,request.y)
 			else:
 				for index in int(state.columns*state.rows):
@@ -168,9 +171,13 @@ func style(store,request: Dictionary) -> String:
 			request.y=cell.y
 			for row in state.carried:
 				if row.itemId==id and row.x==cell.x and row.y==cell.y:return "Already in that spot."
+		else:
+			if id not in state.equipped:return "This item is already unequipped."
+		state.equipped=state.equipped.filter(func(key):return store.catalog[key].slot!=item.slot)
 		state.carried=state.carried.filter(func(row):return store.catalog[row.itemId].slot!=item.slot)
-		if request.action=="equip":state.carried.append({"itemId":id,"x":cell.x,"y":cell.y})
-		state.equipped=state.carried.map(func(row):return row.itemId)
+		if request.action=="equip":
+			state.equipped.append(id)
+			if not item.get("worn",false):state.carried.append({"itemId":id,"x":cell.x,"y":cell.y})
 		profile.appearance.accessories=state.equipped
 	else:
 		store.base[item.field]=int(item.value) if request.action=="equip" else 0

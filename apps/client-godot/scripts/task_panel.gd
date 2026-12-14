@@ -19,9 +19,6 @@ var queue_scroll: ScrollContainer
 var detail_box: VBoxContainer
 var title_label: Label
 var workload_label: Label
-var rested_meter: ProgressBar
-var rested_label: Label
-var rested_flash: Timer
 var rested_xp:=-1
 var role_label: Label
 var prompt_label: Label
@@ -85,21 +82,6 @@ func _ready() -> void:
 		workload_label.clip_text=true
 		workload_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		load_row.add_child(workload_label)
-		rested_meter=ProgressBar.new()
-		rested_meter.max_value=1000
-		rested_meter.custom_minimum_size=Vector2(122,20)
-		rested_meter.show_percentage=false
-		rested_meter.mouse_filter=Control.MOUSE_FILTER_PASS
-		rested_meter.add_theme_stylebox_override("background",UI.box(Color("183f55"),Color("3b7780"),9))
-		rested_meter.add_theme_stylebox_override("fill",UI.box(Color("126862"),Color.TRANSPARENT,9))
-		rested_meter.tooltip_text="Rested XP doubles base character XP from live work.\nCar bonuses stack. Skill XP stays the same.\nTraining refills up to 1,000 rested XP once per shift.\nUnused XP carries over."
-		load_row.add_child(rested_meter)
-		rested_label=UI.text(rested_meter,Rect2(0,0,122,20),"",13,Color("d0ffec"),740,HORIZONTAL_ALIGNMENT_CENTER)
-		rested_meter.hide()
-		rested_flash=Timer.new()
-		rested_flash.one_shot=true
-		rested_flash.timeout.connect(_show_rested.bind(0))
-		add_child(rested_flash)
 	else:add_child(workload_label)
 	if visual:
 		burners=BurnerBoard.new()
@@ -179,22 +161,9 @@ func _ready() -> void:
 	add_child(detail_box)
 	show_empty_detail()
 
-func _show_rested(spent: int) -> void:
-	rested_meter.visible=rested_xp>0 or spent>0
-	rested_meter.value=rested_xp
-	rested_label.text="1,000 rested XP" if rested_xp==1000 else "%d rested XP"%rested_xp
-	if spent>0:
-		rested_label.text="+%d XP  ·  %d left"%[spent,rested_xp]
-		rested_flash.start(2.6)
-
 func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) -> void:
 	if visual and snapshot.has("restedXp"):
-		var remaining:=maxi(0,int(snapshot.restedXp))
-		if remaining!=rested_xp:
-			var spent:=maxi(0,rested_xp-remaining) if character_id==own_character_id else 0
-			rested_xp=remaining
-			rested_flash.stop()
-			_show_rested(spent)
+		rested_xp=maxi(0,int(snapshot.restedXp))
 	character_id = own_character_id
 	current_role_id = role_id
 	called_ticket=str(snapshot.get("managerCallId",""))
@@ -220,6 +189,11 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 		# Let the queue give up a row for Guest care and Call for help,
 		# just as it does for the kitchen pass. It fills any unused space.
 		queue_scroll.custom_minimum_size.y=159 if pass_status.visible or current_role_id=="manager" else 215
+		care_button.visible=current_role_id=="manager" and not snapshot.shift.get("closedTraining",false)
+		care_button.text="Manage floor"
+		if current_role_id=="manager" and not show_cover.has_meta("floor"):
+			show_cover.set_pressed_no_signal(true)
+			show_cover.set_meta("floor",true)
 		if before_service:
 			staff_only=true
 			show_prep_crew(snapshot)
@@ -236,8 +210,7 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 		var issues:=0
 		for p in snapshot.get("parties",[]):
 			if p.get("recovery",{}).get("eligible"):issues+=1
-		care_button.visible=current_role_id=="manager" and issues>0
-		care_button.text="Guest care    ·    %d waiting"%issues
+		care_button.text="Manage floor    ·    %d waiting"%issues if issues>0 else "Manage floor"
 		closing = snapshot.shift.state=="closing"
 		show_burners()
 		var work: Dictionary=snapshot.get("cleanup",{})
@@ -251,7 +224,7 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 		if not cleanup_button.visible:cleanup_only=false
 		cleanup_button.set_meta("counts"," · ".join(counts))
 		if closing:
-			workload_label.text="Help with cleanup or clock out." if counts else "All clear. Clock out to stop labor costs."
+			workload_label.text="Closing" if counts else "Room clean"
 			workload_label.add_theme_color_override("font_color",UI.GOLD)
 		filter_tickets()
 	else:refresh_tickets()
@@ -330,13 +303,12 @@ func filter_tickets() -> void:
 	var previous: String="All tickets" if show_cover.button_pressed else "My tickets"
 	var action:=previous if cleanup_only else "Show cleanup"
 	if closing:action="If everyone leaves now   +$%.2f"%(cleanup.get("relief",{}).get("extraCents",0)/100.)
-	if kitchen_loss and not closing:action+="    ·    Cook & Chef −%d"%kitchen_loss
 	if cleanup_only and not closing:
 		for task in all_tasks:
 			if unanswered(task):
 				action=previous+"    ·    %s calling"%table_names.get(task.partyId,"Table")
 				break
-	cleanup_button.text=cleanup_button.get_meta("counts")+"\n"+action
+	cleanup_button.text=action
 	cleanup_button.disabled=closing
 	cleanup_button.tooltip_text="The last exit hires relief for unfinished loads." if closing else "A backlog costs the Cook and Chef points. Teammates can share big loads."
 	var tint: Color=UI.GOLD if kitchen_loss or closing else Color("8adac7")
@@ -345,7 +317,7 @@ func filter_tickets() -> void:
 	var available:=all_tasks.filter(func(t):return not for_me(t) and not t.claimedByCharacterId)
 	show_cover.visible=not closing and not cleanup_only
 	show_cover.text="My role only" if show_cover.button_pressed else "Cover · %d"%available.size()
-	if closing or cleanup_only:tasks=all_tasks.filter(func(t):return t.context.get("cleanup")!=null)
+	if closing or cleanup_only:tasks=all_tasks.filter(func(t):return t.context.get("cleanup")!=null or t.context.has("surface"))
 	elif show_cover.button_pressed:tasks=all_tasks.filter(func(t):return for_me(t) or not t.claimedByCharacterId)
 	else:tasks=all_tasks.filter(for_me)
 	refresh_tickets()
@@ -396,16 +368,23 @@ func ticket_before(a: Dictionary,b: Dictionary) -> bool:
 	return first>second
 
 func drink_name(context: Dictionary) -> String:
+	if context.get("drinkLabel"):return str(context.drinkLabel)
 	return Menu.DRINKS.get(context.get("drinkId"),"Drink")
 
 func ticket_drink(context: Dictionary) -> String:
-	if context.get("course",1)!=1 or not context.get("includeDrink",true):return ""
+	if context.get("extra") or context.get("course",1)!=1 or not context.get("includeDrink",true):return ""
+	if context.get("drinkLabel"):return str(context.drinkLabel)
 	return Menu.DRINKS.get(context.get("drinkId"),"")
 
 func order_label(context: Dictionary) -> String:
+	if context.get("mealLabel"):
+		return "%s ×%d"%[context.mealLabel,context.quantity] if context.get("quantity",1)>1 else str(context.mealLabel)
+	if context.get("extra"):
+		return {"garden":"Garden salad","cake":"Chocolate cake","sundae":"Berry sundae"}.get(context.extra,str(context.extra).capitalize())
+	if not context.get("menuId") and context.get("drinkId"):return drink_name(context)
 	var label: String=Menu.MAINS.get(context.get("menuId"),"House burger")
 	if Round.Target.is_tomato(context):label="Grilled tomato"
-	elif context.get("menuId")=="tasting" and (context.get("course")==2 or context.get("reorderStage") or context.get("guestChallenge")):label="Onion steak"
+	elif context.get("menuId")=="tasting" and (context.get("part")=="main" or context.get("course")==2 or context.get("reorderStage") or context.get("guestChallenge")):label="Onion steak"
 	return "%s ×%d"%[label,context.quantity] if context.get("quantity",1)>1 else label
 
 func refresh_workload(snapshot: Dictionary) -> void:
@@ -421,12 +400,7 @@ func refresh_workload(snapshot: Dictionary) -> void:
 		workload_label.text = "LIVE WORKLOAD CALCULATING"
 		return
 	var workload := int(selected_slot.get("workload", 0))
-	var furniture_pressure := float(selected_slot.get("furniturePressure", 0))
-	var band := "STEADY" if workload < 45 else ("BUSY" if workload < 70 else ("PEAK" if workload < 90 else "RECOVERY"))
-	var sign_text := "+" if furniture_pressure >= 0 else ""
-	var template:="LIVE WORKLOAD %d%%  ·  %s  ·  FURNITURE %s%.1f"
-	if visual and rested_meter.visible:template="%d%% load  ·  %s  ·  Furniture %s%.1f"
-	workload_label.text = template % [workload, band, sign_text, furniture_pressure]
+	workload_label.text = "Steady" if workload < 45 else ("Busy" if workload < 70 else ("Peak" if workload < 90 else "Overloaded"))
 	workload_label.add_theme_color_override("font_color", Color("80cdb1") if workload < 70 else (Color("efbc54") if workload < 90 else Color("e68b7e")))
 
 # Give the assigned station first refusal. Only consider tasks in the
@@ -465,6 +439,7 @@ func refresh_queue() -> void:
 	var owned_count := 0
 	for task in tasks:
 		var task_role := str(task.get("ownerRoleId", ""))
+		var talking: bool=visual and Round.is_conversation(task)
 		var off_role := task_role != current_role_id
 		var claimed_by := str(task.get("claimedByCharacterId") if task.get("claimedByCharacterId")!=null else "")
 		var unavailable := not claimed_by.is_empty() and claimed_by != character_id
@@ -481,22 +456,27 @@ func refresh_queue() -> void:
 			button.clip_text=true
 			button.add_theme_font_size_override("font_size",14)
 			if visual:
+				if task.context.get("dinnerTray"):prefix+="  ·  Tray %d/%d"%[task.context.dinnerTray,task.context.dinnerTrays]
 				if friend_tables.has(task.partyId):
 					prefix+="  Friend"
 				if task.context.get("cleanup"):prefix=task.context.get("reporter","Kitchen")
-				if task.context.get("orderCents"):prefix+="  $%d"%int(task.context.orderCents/100.)
-				if task.context.get("plate") and task.context.quantity>1:prefix+="  %d/%d"%[task.context.plate,task.context.quantity]
-				if task.context.get("requestNumber"):prefix+="  %d/%d"%[task.context.requestNumber,task.context.requestCount]
-				if task.context.get("expectation") in ["time-sensitive","high-touch"]:prefix+="  Demanding"
+				if task.context.get("prebus"):
+					prefix=task.context.turnover.table
+					button.set_meta("sense","Optional")
+				if not talking:
+					if task.context.get("orderCents"):prefix+="  $%d"%int(task.context.orderCents/100.)
+					if task.context.get("plate") and task.context.quantity>1:prefix+="  %d/%d"%[task.context.plate,task.context.quantity]
+					if task.context.get("requestNumber"):prefix+="  %d/%d"%[task.context.requestNumber,task.context.requestCount]
+					if task.context.get("expectation") in ["time-sensitive","high-touch"]:prefix+="  Demanding"
 				if kitchen_loss and task_role in ["cook","chef"]:marker+="  ·  Kitchen −%d"%kitchen_loss
 				var title: String=Round.station_title(task)
-				if task.context.get("event"):title=task.context.event
+				if not talking and task.context.get("event"):title=task.context.event
 				if task.context.get("course",1)>1:prefix+="   ·   Course %d"%task.context.course
 				var extra: String=task.context.get("reorderStage","")
 				if not off_role and task.context.has("assignedServerId"):marker=table_credit(task.context)
 				if extra=="call":
 					prefix+=" calling" if unanswered(task) else " answered"
-					title=order_label(task.context)
+					if not talking:title=order_label(task.context)
 					if unanswered(task):button.set_meta("sense",task.context.get("sense","Ready to order"))
 					else:button.set_meta("answered",true)
 				elif EXTRA_STEPS.has(extra):
@@ -514,6 +494,8 @@ func refresh_queue() -> void:
 				if task.context.get("recook"):prefix="Remake · "+prefix
 				button.set_meta("caption","%s   /   %s\n%s"%[prefix,title,"YOURS" if claimed_by==character_id else marker])
 				if task.get("challengeKind") in ["scrub","spill"]:button.set_meta("sense","")
+				elif task.context.get("targetSeconds") and not button.has_meta("sense"):
+					button.set_meta("sense",Round.Target.duration(int(task.context.targetSeconds))+" target")
 				elif not button.has_meta("sense"):button.set_meta("due",task.dueAt)
 				set_time_left(button)
 			if visual and task.context.get("recook"):button.add_theme_color_override("font_color",UI.GOLD)
@@ -527,10 +509,13 @@ func refresh_queue() -> void:
 		button.tooltip_text = "This interaction belongs to %s." % task_role if off_role else "Owned responsibility."
 		if visual:button.tooltip_text=task.label+"   ·   Preview ticket"
 		if visual and task.context.has("assignedServerId"):button.tooltip_text=credit_hint(task.context)
-		if visual and task.context.get("targetSeconds"):
+		if talking:
+			button.tooltip_text=Round.station_title(task)
+			if task.context.get("targetSeconds"):button.tooltip_text+="   ·   "+Round.Target.hint(task.context)
+		elif visual and task.context.get("targetSeconds"):
 			var meal:=order_label(task.context)
 			if task.context.get("recook"):meal="Remake · "+meal
-			button.tooltip_text=meal+"\n"+Round.Target.hint(task.context)+"\n"+button.tooltip_text
+			button.tooltip_text=meal+"   ·   "+Round.Target.hint(task.context)
 		if friend_tables.has(task.partyId):
 			button.tooltip_text+="\nFriend · A generous review, 30% tip and a spotless table."
 		button.pressed.connect(select_task.bind(task.duplicate(true)))
@@ -545,14 +530,14 @@ func refresh_queue() -> void:
 		if current_role_id=="dishwasher" and not closing and cleanup.get("incoming",0):
 			empty.text="Sink clear. %d pieces still at tables."%int(cleanup.incoming)
 			if not suggestion.is_empty():empty.text+=" You can help while guests eat."
-		if closing:empty.text="Cleanup complete. Clock out when you’re ready."
+		if closing:empty.text="No tickets here"
 		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		queue_box.add_child(empty)
 		if not suggestion.is_empty():
 			var offer:=Button.new()
 			offer.set_meta("support_id",suggestion.id)
 			offer.custom_minimum_size=Vector2(315,62)
-			var task_name: String=suggestion.context.get("event",Round.station_title(suggestion))
+			var task_name: String=Round.station_title(suggestion) if Round.is_conversation(suggestion) else suggestion.context.get("event",Round.station_title(suggestion))
 			if table_names.has(suggestion.partyId):task_name=table_names[suggestion.partyId]+"   ·   "+task_name
 			offer.text=task_name+"\n"+str(support.get("reason","Preview cover"))
 			offer.clip_text=true
@@ -592,6 +577,7 @@ func _clear_call_button() -> void:
 
 func select_task(task: Dictionary) -> void:
 	selected_task = task
+	var talking: bool=visual and Round.is_conversation(task)
 	if visual:
 		table_target.text=Round.Target.live(task.context,server_now)
 		table_target.visible=not table_target.text.is_empty()
@@ -599,7 +585,7 @@ func select_task(task: Dictionary) -> void:
 			var remake: bool=task.context.get("recook",false)
 			if remake:table_target.text="Remake   ·   "+table_target.text
 			table_target.add_theme_color_override("font_color",UI.GOLD if remake else UI.MINT)
-			table_target.tooltip_text=order_label(task.context)+"\n"+Round.Target.hint(task.context)
+			table_target.tooltip_text=("" if talking else order_label(task.context)+"\n")+Round.Target.hint(task.context)
 	show_burners()
 	var key:=str(task.id,called_ticket,task.context.get("panActive"),task.context.get("panCue"),task.get("phaseIndex"),task.get("claimedByCharacterId"),task.get("timing"),task.get("context",{}).get("ability"),task.get("rivalry"),kitchen_loss if task.ownerRoleId in ["cook","chef"] else 0)
 	if visual and task.get("challengeKind")=="sear":key+=str(burners.kitchen.get("available"),burners.kitchen.get("capacity"),task.context.get("panAttended"))
@@ -636,10 +622,20 @@ func select_task(task: Dictionary) -> void:
 			consequence_label.text="%s  ·  Rank %d  ·  %d / 100 XP\nFinish for +%d XP. Every 100 XP earns 1 skill point.\nSpace to claim and play. Tab switches tickets."%[node.label,node.rank,int(node.xp)%100,20 if task.partyId else 10]
 			if task.context.get("ability"):consequence_label.text+="   "+str(task.context.ability).capitalize()+" active."
 	for child in action_box.get_children(): child.queue_free()
-	if visual:
+	if talking:
+		var table: String=table_names.get(task.partyId,"Table")
+		var credit: String=table_credit(task.context) if task.context.has("assignedServerId") else owner_role.capitalize()
+		role_label.text=table+"    /    "+credit
+		if off_role:role_label.text+="   ·   Cover −%d"%cover_costs.get(owner_role,18)
+		role_label.tooltip_text=credit_hint(task.context) if task.context.has("assignedServerId") else ""
+		prompt_label.text=Round.station_title(task)
+		if task.context.get("reorderStage")=="call":
+			prompt_label.text+="\n"+(task.context.get("sense","Ready to order") if unanswered(task) else "Call answered")
+		consequence_label.text="The guest says each request once."
+	elif visual:
 		prompt_label.text=Round.station_title(task)+"\n"+task.label
-		if task.context.get("menuId"):
-			var drink_only: bool=task.get("challengeKind")=="pour"
+		if task.context.get("menuId") or task.context.get("extra") or task.context.get("drinkOnly") or (task.get("challengeKind")=="pour" and task.context.get("drinkId")):
+			var drink_only: bool=task.get("challengeKind")=="pour" or task.context.get("drinkOnly",false)
 			var dish:=drink_name(task.context) if drink_only else order_label(task.context)
 			var drink:="" if drink_only else ticket_drink(task.context)
 			prompt_label.text=Round.station_title(task)+"\n"+dish+(" + "+drink if drink else "")
@@ -648,8 +644,10 @@ func select_task(task: Dictionary) -> void:
 		elif kitchen_loss and owner_role in ["cook","chef"]:
 			prompt_label.text+="\nThe cleanup backlog is hurting kitchen work."
 		if not task.rivalry:
-			var path: Dictionary=primaries.get(task.get("primary",""),{})
-			consequence_label.text="%s    ·    %d / 100 XP\nFinish all %d steps for +%d XP."%[path.get("label","Practice"),int(path.get("xp",0))%100,task.phaseCount,20 if task.partyId else 10]
+			consequence_label.text=""
+			if task.context.get("prebus"):
+				prompt_label.text="Clear empty places   ·   "+task.context.turnover.table
+				consequence_label.text="Guests are still seated. Take %d finished settings to the dish pit now or leave them for the next clear."%task.context.turnover.covers
 			if task.context.get("ability"):consequence_label.text+="   "+str(task.context.ability).capitalize()+" active."
 			if task.get("handoff"):consequence_label.text+="\nHandoff    ·    "+task.handoff
 		if task.context.get("expectation"):
@@ -660,11 +658,7 @@ func select_task(task: Dictionary) -> void:
 			var special: String=task.rivalry.challengeLabel if task.rivalry else (drink_name(task.context) if task.challengeKind=="pour" else order_label(task.context))
 			prompt_label.text="%s   ·   $%d\n%s"%[special,int(price/100.),Round.TITLES[task.challengeKind]]
 			if task.context.get("requestNumber"):prompt_label.text+="   %d of %d"%[task.context.requestNumber,task.context.requestCount]
-			var cost:="$%.2f supplies    ·    "%(price*.008)
-			consequence_label.text=cost+("2× complaint" if price>=1800 else "1.5× complaint" if price>=800 else "Timed order")
-			if task.rivalry:consequence_label.text+="    ·    "+str(task.rivalry.intensity).capitalize()
-			consequence_label.text+="\nBeat the clock with no misses and a 70+ average."
-			if task.rivalry:consequence_label.text+="\n"+("Plate this order before time runs out." if task.challengeKind=="inspect" else str(task.rivalry.counterplay.strategy))
+			if task.rivalry:consequence_label.text=str(task.rivalry.counterplay.strategy)
 		if task.context.get("quantity",1)>1:
 			var part:="Plate %d of 2"%task.context.plate if task.context.get("plate") else "Double order"
 			consequence_label.text+="\n"+part+"    ·    Both plates must be ready."
@@ -716,7 +710,7 @@ func select_task(task: Dictionary) -> void:
 			if pans:prompt_label.text+="   ·   %d pan%s"%[pans,"s" if pans!=1 else ""]
 			var incoming:=int(cleanup.get("incoming",0))
 			if incoming:prompt_label.text+="\n%d more still at tables"%incoming
-			consequence_label.text="Scrub clears pans first, then dishes.\nQuick rack takes two rounds and leaves pans."
+			consequence_label.text="Scrub pans or wash a rack of tableware."
 			var rack:=Button.new()
 			rack.name="QuickRack"
 			rack.text="Quick rack"
@@ -793,7 +787,7 @@ func start_rack(task: Dictionary) -> void:
 	var chosen:=task.duplicate(true)
 	chosen.dishMethod="rack"
 	chosen.challengeKind="rack"
-	chosen.label="Quick rack"
+	chosen.label="Wash a rack"
 	chosen.steps=chosen.rackSteps
 	chosen.phaseCount=chosen.steps.size()
 	activity_started.emit(chosen)

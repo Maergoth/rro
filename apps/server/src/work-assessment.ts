@@ -1,5 +1,6 @@
 import type {Database} from "./types.js";
 import type {Challenge} from "./visual-tasks.js";
+import {courseItem} from "./meal-sequence.js";
 import {courseDish} from "./menu.js";
 import {tipReceipts} from "./server-tips.js";
 
@@ -20,6 +21,14 @@ type Assessment={
 // measured heat, never a client-supplied duration or the next phase's target.
 export function matchPercent(challenge:Challenge,inputs:unknown,result:Verdict) {
   if(!Array.isArray(inputs)||result.outcome==="Time expired")return 0;
+  if(challenge.conversation){
+    if(challenge.conversation.part==="tone")return inputs[0]===challenge.target?100:result.success?65:0;
+    return result.success?100:inputs[0]===challenge.target && challenge.conversation.modifiers.length>0?50:0;
+  }
+  if(challenge.recipe?.serving)return result.accuracy??0;
+  if(challenge.balance)return result.success?result.accuracy??0:0;
+  if(challenge.kind==="prep" && result.accuracy!==undefined && result.coverage!==undefined)
+    return Math.round(result.accuracy*result.coverage/100);
   if(challenge.mix && inputs[0]!==challenge.sequence[0])return 0;
   if(challenge.kind==="sear"||challenge.kind==="pour"){
     const timing=Math.max(0,100*(1-Math.abs(Number(inputs[challenge.mix?1:0])-challenge.target)/Math.max(1,challenge.target)));
@@ -43,7 +52,7 @@ export function assessAction(db:Database,task:Ticket,worker:string,context:Recor
   const service=!!table && (role==="server"||role==="host-busser");
   const plate=!!table && (role==="cook"||role==="chef");
   const meal=courseDish(context.menuId,context.course,context.tomato);
-  const dish=meal?.label??"Plate";
+  const dish=courseItem(context.extra)?.label??meal?.label??"Plate";
   const number=(context.plate?" #"+context.plate:"")+(Number(context.courses)>1?" · Course "+context.course:"");
   const job=service?(role==="server"?"Service":"Hosting"):plate?dish+number:labels[kind];
   const unit=service?role+"/"+task.party_id:task.id;
@@ -67,13 +76,14 @@ export function assessAction(db:Database,task:Ticket,worker:string,context:Recor
       WHERE party_id=? AND activity_id='cook-heat-control' AND state='completed' AND action_count>0
       AND json_extract(context_json,'$.plate') IS NOT NULL
       AND json_extract(context_json,'$.calledAt') IS ?
+      AND json_extract(context_json,'$.dinnerTray') IS ?
       AND COALESCE(json_extract(context_json,'$.course'),1)=?
       AND COALESCE(json_extract(context_json,'$.recook'),0)=?
-      ORDER BY json_extract(context_json,'$.plate')`).all(task.party_id,Number(context.calledAt)||null,Number(context.course)||1,Number(!!context.recook));
+      ORDER BY json_extract(context_json,'$.plate')`).all(task.party_id,Number(context.calledAt)||null,Number(context.dinnerTray)||null,Number(context.course)||1,Number(!!context.recook));
     for(const p of cooked)plates.push(Math.round((inspection+Number(p.score_total)/Number(p.action_count))/2));
   }
   const step=kind==="sear"?meal?.heat[history.length-1]:null;
-  const action=step==="baste"?"Butter baste":step==="onion"?"Caramelize onion":labels[kind];
+  const action=step==="baste"?"Butter baste":step==="onion"?"Finish onions":labels[kind];
   return {unit,subject,action,match,score:history.at(-1)!.score,average:Math.round(sum/count),count,plates};
 }
 

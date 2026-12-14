@@ -7,7 +7,8 @@ import {mkdirSync,mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {signup} from "../../dist/server/auth.js";
-import {worldDate} from "../../dist/server/calendar.js";
+import {worldDate,midnight} from "../../dist/server/calendar.js";
+import {settleAuctions} from "../../dist/server/world-shop.js";
 import {loadContent} from "../../dist/server/content.js";
 import {createDatabase} from "../../dist/server/database.js";
 import {createHttpServer} from "../../dist/server/http-server.js";
@@ -44,12 +45,15 @@ try{
   const [first,...extra]=set.filter(x=>x!==second);
   // Two copies of one piece must not turn on the set until a different one is worn.
   for(const item of [first,first,...extra])grantShiftLoot(db,reg,account,item.id,"cook",0);
+  // The orange is a past shift reward. Only the purple can be auctioned.
+  grantShiftLoot(db,reg,account,legendary.id,"cook",0);
   equipInventoryItem(db,reg,account,{itemId:first.id,roleId:"cook",slotId:first.equipSlots[0]});
   const details=JSON.stringify({hours:1,quality:99,tables:0,tipCents:0,basis:"quality",...gradeChances(99)});
   db.prepare("INSERT INTO shift_loot(shift_id,character_id,hour,role_id,offer_id,item_id,price_cents,discount_percent,details_json,state) VALUES(?,?,1,'cook',?,?,?,0,?,'open')")
     .run(shift.id,id,randomUUID(),second.id,second.priceCents,details);
-  db.prepare("INSERT INTO world_shop_days(day,item_id,price_cents,stock_limit) VALUES(?,?,?,3)")
-    .run(worldDate().ordinal,legendary.id,legendary.priceCents);
+  const day=worldDate().ordinal;
+  db.prepare("INSERT INTO world_shop_days(day,item_id,price_cents,stock_limit) VALUES(?,?,?,10)")
+    .run(day,first.id,first.priceCents*10);
   http.listen(0,"127.0.0.1");
   await once(http,"listening");
   if(render)mkdirSync("run/models",{recursive:true});
@@ -58,7 +62,7 @@ try{
     "--path","apps/client-godot","--log-file",join(scratch,"editions.log"),"--script","../../tools/three/check-editions.gd"
   ],{windowsHide:true,timeout:36000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,HOME:scratch,
     XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch,RRO_TEST_FIRST:first.id,
-    RRO_TEST_EXTRA:extra.map(item=>item.id).join(","),RRO_CAREER_TOKEN:sessionToken,
+    RRO_TEST_EXTRA:extra.map(item=>item.id).join(","),RRO_TEST_LEGENDARY:legendary.id,RRO_CAREER_TOKEN:sessionToken,
     RRO_CAREER_URL:"http://127.0.0.1:"+http.address().port}});
   let output="";
   for(const stream of [game.stdout,game.stderr])stream.on("data",chunk=>{output+=chunk;process.stdout.write(chunk)});
@@ -69,6 +73,18 @@ try{
   const rows=db.prepare("SELECT role_id,item_id FROM character_role_loadouts WHERE character_id=?").all(id);
   assert.deepEqual(rows.filter(x=>x.role_id==="cook").map(x=>x.item_id).sort(),[first.id,legendary.id].sort());
   assert.deepEqual(rows.filter(x=>x.role_id!=="cook").map(x=>x.item_id).sort(),[first.id,second.id].sort());
+  const bid=db.prepare("SELECT bid,result FROM world_bids WHERE day=? AND character_id=?").get(day,id);
+  assert.equal(bid.result,"pending");
+  assert.equal(bid.bid,first.priceCents*10+200);
+  const read=()=>db.prepare("SELECT i.quantity,c.cash_cents cash FROM character_inventory i JOIN characters c ON i.character_id=c.id WHERE c.id=? AND i.item_id=?").get(id,first.id);
+  const before=read();
+  assert.equal(before.quantity,2);
+  assert.equal(before.cash,1_000_000-second.priceCents);
+  settleAuctions(db,reg,midnight(day+1));
+  settleAuctions(db,reg,midnight(day+1)+1);
+  assert.deepEqual({...read()},{quantity:3,cash:before.cash-bid.bid});
+  assert.equal(db.prepare("SELECT result FROM world_bids WHERE day=? AND character_id=?").get(day,id).result,"won");
+  console.log("Godot bid and raise stayed pending until midnight. Exactly one duplicate and one debit after settlement replay.");
 }finally{
   live.stop();
   ws.close();

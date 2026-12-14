@@ -1,3 +1,4 @@
+import {amenities,facilitiesRecorded,furnishFacilities} from "./facilities.js";
 import { assertApplianceIdle, kitchenCapacity } from "./burners.js";
 import { placeHouse } from "./opponents.js";
 import { buildRate, debt, property, purchaseSpec } from "./plots.js";
@@ -57,11 +58,21 @@ function occupiedCells(db: Database, registry: ContentRegistry, restaurantId: st
       for (let x = row.grid_x; x < row.grid_x + size.width; x += 1) occupied.add(`${x}:${y}`);
     }
   }
+  for(const row of db.prepare(`SELECT o.definition_id,o.rotation,t.x,t.y FROM active_table_slides t
+      JOIN object_instances o ON t.object_id=o.id WHERE t.restaurant_id=?`).all(restaurantId)){
+    const def=registry.furnitureById.get(String(row.definition_id));
+    if(!def)continue;
+    const d=dimensions(def,Number(row.rotation));
+    for(let y=0;y<d.height;y++)for(let x=0;x<d.width;x++)occupied.add(`${Number(row.x)+x}:${Number(row.y)+y}`);
+  }
   return occupied;
 }
 
 function assertClear(db: Database, registry: ContentRegistry, restaurantId: string, x: number, y: number, width: number, height: number, exceptId?: string): void {
   const occupied = occupiedCells(db, registry, restaurantId, exceptId);
+  if(db.prepare(`SELECT 1 FROM floor_cells WHERE restaurant_id=? AND grid_x>=? AND grid_x<? AND grid_y>=? AND grid_y<?
+      AND (walkable=0 OR room_tag='restroom') LIMIT 1`).get(restaurantId,x,x+width,y,y+height))
+    throw new ApiError(409,"Keep the restroom and supply station clear.");
   for(const c of connections(db,restaurantId)){
     for (const [cx,cy] of [[c.x,c.y],[c.nx,c.ny]] as const){
       if(cx>=x && cx<x+width && cy>=y && cy<y+height)throw new ApiError(409,"Keep both sides of a section door clear.");
@@ -94,6 +105,12 @@ const furnished:StarterObject[]=[
   ["dish-machine",20,11,90],["plants",0,12,90],["table-four",9,5,0],["booth",1,9,0],
   ["table-four",9,9,0],["banquette",1,13,0],["banquette",8,13,0],
 ];
+
+// Idle NPC layouts materialize on first visit. Value the identical contents
+// in the district preview without creating rooms or changing the save.
+export function defaultFurnishings(reg:ContentRegistry){
+  return furnished.reduce((sum,[id])=>sum+(reg.furnitureById.get(id)?.costCents??0),0);
+}
 const original:StarterObject[]=[
   ["host-stand",2,2,0],["table-two",3,6,0],["table-four",8,5,0],["table-two",4,11,0],
   ["service-station",11,10,0],["range",16,3,0],["prep",16,8,0],["pass",15,12,0],
@@ -130,6 +147,7 @@ function furnish(db:Database,restaurantId:string,now:number,existing=false) {
     if(old[i])move.run(x,y,r,now,old[i]!);
     else insert.run(newId("object"),restaurantId,id,x,y,r,now,now);
   }
+  furnishFacilities(db,restaurantId,now);
 }
 
 export function ensureLayout(db: Database, registry: ContentRegistry, restaurantId: string, nested=false): void {
@@ -140,6 +158,12 @@ export function ensureLayout(db: Database, registry: ContentRegistry, restaurant
     if(row.build_width===24 && row.build_height===16 &&
       !db.prepare("SELECT 1 FROM application_meta WHERE key=?").get("dining-room-v2/"+restaurantId))
       transaction(db,()=>furnish(db,restaurantId,Date.now(),true));
+    if(row.build_width===24 && row.build_height===16 && !facilitiesRecorded(db,restaurantId)){
+      const saved=db.prepare("SELECT definition_id,grid_x,grid_y,rotation FROM object_instances WHERE restaurant_id=?").all(restaurantId);
+      if(saved.length===furnished.length && furnished.every(([id,x,y,r])=>saved.some(o=>
+        o.definition_id===id && o.grid_x===x && o.grid_y===y && o.rotation===r)))
+        transaction(db,()=>furnishFacilities(db,restaurantId,Date.now(),true));
+    }
     return;
   }
   const now = Date.now();
@@ -243,8 +267,9 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
       OR (edge='south' AND grid_y=?) OR (edge='east' AND grid_x=?))
     ORDER BY CASE opening_type WHEN 'door' THEN 0 WHEN 'arch' THEN 1 ELSE 2 END,grid_y,grid_x LIMIT 1`)
     .get(restaurantId,restaurant.build_height-1,restaurant.build_width-1);
-  return {
+  const layout={
     entrance:entrance??{},
+    ...(!builder?{tableSlides:db.prepare("SELECT object_id AS id,x,y FROM active_table_slides WHERE restaurant_id=? ORDER BY object_id").all(restaurantId)}:{}),
     parking:parking(db,restaurantId),
     lot:lotSize(db,restaurantId),outside:lotProps(db,restaurantId),
     connections:connections(db,restaurantId),
@@ -264,6 +289,7 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
       }),
     furnitureEffects: getFurnitureEffects(db, registry, restaurantId),
   };
+  return {...layout,...amenities(layout,registry)};
 }
 
 export function getFurnitureEffects(db: Database, registry: ContentRegistry, restaurantId: string): FurnitureEffectsSummary {
@@ -352,8 +378,8 @@ export function paintFloor(db: Database, registry: ContentRegistry, account: Aut
   if (restaurant.treasury_cents < cost) throw new ApiError(409, "Restaurant treasury cannot cover this floor purchase.");
   const now = Date.now();
   transaction(db, () => {
-    const update = db.prepare("UPDATE floor_cells SET surface_id = ?, room_tag = COALESCE(?, room_tag), updated_at = ? WHERE restaurant_id = ? AND grid_x = ? AND grid_y = ?");
-    for (const cell of unique.values()) update.run(surfaceId, body.roomTag ? String(body.roomTag).slice(0, 20) : null, now, restaurantId, cell.x, cell.y);
+    const update = db.prepare("UPDATE floor_cells SET surface_id = ?, room_tag = CASE WHEN room_tag IN ('restroom','janitor') OR ? IN ('restroom','janitor') THEN room_tag ELSE COALESCE(?, room_tag) END, updated_at = ? WHERE restaurant_id = ? AND grid_x = ? AND grid_y = ?");
+    for (const cell of unique.values()) update.run(surfaceId, body.roomTag ? String(body.roomTag).slice(0, 20) : null, body.roomTag ? String(body.roomTag).slice(0, 20) : null, now, restaurantId, cell.x, cell.y);
     db.prepare("UPDATE restaurants SET treasury_cents = treasury_cents - ? WHERE id = ?").run(cost, restaurantId);
     db.prepare("INSERT INTO ledger_entries (id, restaurant_id, character_id, category, amount_cents, reference_type, reference_id, created_at) VALUES (?, ?, ?, 'construction', ?, 'surface', ?, ?)")
       .run(newId("ledger"), restaurantId, account.characterId, -cost, surfaceId, now);
@@ -388,6 +414,11 @@ export function upsertWall(db: Database, registry: ContentRegistry, account: Aut
       if(cx===c.x && cy===c.y && edge===c.edge && !["door","service-door","arch"].includes(opening))
         throw new ApiError(409,"A section connection must stay open.");
     }
+    const nx=cx+(edge==="east"?1:edge==="west"?-1:0);
+    const ny=cy+(edge==="south"?1:edge==="north"?-1:0);
+    if(db.prepare(`SELECT 1 FROM floor_cells WHERE restaurant_id=? AND room_tag IN ('restroom','janitor')
+      AND ((grid_x=? AND grid_y=?) OR (grid_x=? AND grid_y=?))`).get(restaurantId,cx,cy,nx,ny))
+      throw new ApiError(409,"Keep the restroom entrance and supply station accessible.");
     const current=existing.get(restaurantId,cx,cy,edge);
     if(current?.wall_style_id!==styleId || current.opening_type!==opening)sections.push({cx,cy});
   }
@@ -435,7 +466,8 @@ export function placeObject(db: Database, registry: ContentRegistry, account: Au
 function assertTableEmpty(db: Database, objectId: string) {
   if(db.prepare("SELECT 1 FROM training_tables WHERE object_id=?").get(objectId))
     throw new ApiError(409,"Wait for training to end before changing this table.");
-  if(db.prepare(`SELECT 1 FROM party_tables t JOIN parties p ON p.id=t.party_id
+  if(db.prepare(`SELECT 1 FROM (SELECT party_id,object_id FROM party_tables UNION ALL
+      SELECT party_id,object_id FROM party_group_tables WHERE ordinal>0) t JOIN parties p ON p.id=t.party_id
     JOIN service_shifts s ON s.id=p.service_shift_id WHERE t.object_id=? AND s.state='open'
     AND p.departed_at IS NULL AND p.state<>'walked-out' LIMIT 1`).get(objectId))
     throw new ApiError(409,"Wait for the guests to leave before changing this table.");

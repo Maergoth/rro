@@ -1,0 +1,93 @@
+extends SceneTree
+## Exercise the receipt and camera path without logging in or touching a save.
+class Client:
+	extends "res://scripts/main.gd"
+	func _ready() -> void:
+		bootstrap={"character":{"id":"server"}}
+		current_task_panel=TaskPanel.new()
+		add_child(current_task_panel)
+		current_task_panel.hide()
+		current_task_panel.table_names={"party":"Table 4"}
+		current_floor=RestaurantFloor.new()
+		add_child(current_floor)
+		current_floor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		current_floor.iso=preload("res://scripts/iso_room.gd").new()
+		current_floor.add_child(current_floor.iso)
+		current_floor.iso.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+var game:=Client.new()
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func fail(message: String) -> void:
+	push_error(message)
+	quit(1)
+
+func capture(label: String) -> void:
+	if DisplayServer.get_name()=="headless":return
+	await RenderingServer.frame_post_draw
+	var path:=ProjectSettings.globalize_path("res://../../run/models/career-guest-"+label+".png").simplify_path()
+	if root.get_texture().get_image().save_png(path)!=OK:fail("Screenshot failed")
+
+func run() -> void:
+	root.content_scale_size=Vector2i(1600,900)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+	root.add_child(game)
+	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var iso:=game.current_floor.iso
+	var layout:={"width":14,"height":10,"cells":[],"walls":[],"objects":[{"id":"prep","definitionId":"prep","x":3,"y":1,"rotation":0}],"entrance":{"x":4.5,"y":.5,"edge":"north"}}
+	for y in 10:
+		for x in 14:
+			layout.cells.append({"x":x,"y":y,"surfaceId":"oak-plank"})
+	game.latest_snapshot={"layout":layout,"parties":[{"id":"party","state":"waiting","size":2}]}
+	iso.update_snapshot(game.latest_snapshot)
+	iso.focus=Vector3(2,.75,.5)
+	iso.zoom=.52
+	iso.refresh_camera()
+	var lens_before:=iso.lens.transform
+	var seats:=[{"seat":1,"label":"Seat 1","color":"#3d85ce"},{"seat":2,"label":"Seat 2","color":"#c95a42"}]
+	var talk:={"part":"main","table":"Table 4","reaction":"They nod politely.","tone":"Warm","speaker":seats[1],"diners":seats,
+		"readMs":2800,"laughAtMs":0,"laughWindowMs":0,"seen":true,"modifiers":[],"line":"",
+		"choices":["House burger","Butter-basted steak","Onion steak"],"ids":["house","special","tasting"]}
+	var task:={"id":"ticket","partyId":"party","context":{"conversation":true},"challengeKind":"order","claimedByCharacterId":"server",
+		"label":"Order","ownerRoleId":"server","phaseIndex":0,"phaseCount":2,"phase":{"actions":["serve"]},
+		"challenge":{"kind":"order","conversation":talk}}
+	var activity:=preload("res://scripts/activity_round.gd").new()
+	game.activity_window=activity
+	game.add_child(activity)
+	activity.setup(game,task)
+	for f in 8:await process_frame
+	await capture("before")
+	var voice_before:int=game.sound.voice
+	activity.waiting=true
+	activity.workspace.hide()
+	activity.command="mock"
+	activity.pending_inputs["mock"]=0
+	game.on_command_ack("mock",{"taskId":"ticket","score":66,"outcome":"Guest corrected the order","success":false,"completed":false,
+		"nextPhaseIndex":1,"guestMistake":{"partyId":"party","seat":2,"kind":"order"}})
+	var cut=activity.reaction
+	if not is_instance_valid(cut) or cut.identity!="party/1" or not cut.face:return fail("Wrong diner or face")
+	if not game.sound.last_fx.has("miss") or game.sound.voice!=(voice_before+1)%game.sound.voices.size():return fail("Expected exactly one error cue")
+	var next:=task.duplicate(true)
+	next.phaseIndex=1
+	next.challenge.conversation.merge({"part":"side","line":"A side salad, please.","seen":false,"choices":["Fries","Side salad"],"ids":["fries","salad"]},true)
+	activity.snapshot([next])
+	await create_timer(.42).timeout
+	if not activity.waiting or activity.phase!=0 or cut.face.get_shader_parameter("displeasure")<.9:return fail("No frown or speech played early")
+	await capture("reaction")
+	await cut.tree_exited
+	await process_frame
+	if not activity.visible or activity.waiting or activity.phase!=1 or not activity.workspace.visible:return fail("Did not return to next speech")
+	if not iso.lens.transform.is_equal_approx(lens_before):return fail("Changed gameplay camera")
+	await create_timer(.4).timeout
+	await capture("restored")
+	game.on_command_ack("other",{"taskId":"other","score":88,"success":true,"completed":false})
+	if is_instance_valid(activity.reaction):return fail("Repeated a reaction for a success")
+	game.on_command_ack("other",{"taskId":"other","score":72,"success":false,"completed":true,"guestMistake":{"partyId":"party","seat":1,"kind":"seat"}})
+	cut=game.get_node("GuestReaction")
+	if cut.identity!="party/0":return fail("Seat mismatch")
+	await create_timer(.43).timeout
+	await capture("seat")
+	await cut.tree_exited
+	print("PASS guest reaction: correct seat, order, sound once, visible frown, no early speech, unchanged camera and clean return")
+	quit()

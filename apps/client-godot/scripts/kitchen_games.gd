@@ -19,7 +19,7 @@ const RACKS := ["Plates", "Cups", "Cutlery"]
 const Sorter=preload("res://scripts/drag_sort.gd")
 var sorting:=Sorter.new()
 const COLORS := [Color("f5a84c"), Color("43b99d"), Color("688fce")]
-const SEAR_SCALE_MS := 3000.0
+const BROWNING_UNITS := 3000.0
 const CHECK_DURATION_MS := 650
 const SENSE_CHANCE := [0, 45, 75, 100]
 const SENSE_LEAD_MS := [0, 0, 150, 300]
@@ -32,10 +32,13 @@ var _seed := 0
 var _variant := 0
 var _done := false
 var _down_at := -1
+var _heat_at_sync_ms := 0
 var _elapsed := 0
 var turn_degrees:=0.
-var turn_origin:=0.
+var turn_origin:=Vector2.ZERO
+var turn_pivot:=Vector2.ZERO
 var turn_start:=0.
+var turn_grip:=0.
 var turning:=false
 var dragged:=false
 var cut_rotation:=0.
@@ -73,8 +76,10 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	_variant = int(challenge.variant)
 	_done = false
 	_down_at = -1
+	_heat_at_sync_ms = 0
 	_elapsed = 0
 	turn_degrees=0.
+	turn_grip=0.
 	turning=false
 	dragged=false
 	butter_side=0
@@ -122,7 +127,8 @@ func setup(challenge: Dictionary, phase: int) -> void:
 		"rack":
 			instruction = "Drag each dish off the conveyor into a matching rack."
 			focus_mode=FOCUS_ALL
-			sorting.setup(challenge.sequence if challenge.sequence else [challenge.target],103,Rect2(32,232,262,151),317)
+			# The whole highlighted rack including its label accepts drops.
+			sorting.setup(challenge.sequence if challenge.sequence else [challenge.target],103,Rect2(12,210,302,234),317)
 	queue_redraw()
 
 # Native buttons provide tab focus and keyboard activation.
@@ -143,13 +149,20 @@ func _button(title: String, area: Rect2) -> Button:
 # During service the clock belongs to the server. This local copy drives
 # only the browning illustration and a manual reading while at the pan.
 func show_pan(scale_ms: float,heated_ms:=0) -> void:
-	pan_scale = maxf(1.0, scale_ms)
+	if _done or scale_ms<=0.:return
+	pan_scale = scale_ms
 	blocked_label = ""
 	buttons[0].name = action_caption(true)
 	buttons[0].disabled = false
 	buttons[1].disabled = false
-	_start_sear()
-	_down_at=maxi(0,_down_at-heated_ms)
+	if _down_at<0:get_tree().call_group("rro_audio","play_effect","sizzle")
+	# Heat can predate this client session. Replace the previous sample
+	# on each focus receipt, even if the same pan is acknowledged twice.
+	_down_at=Time.get_ticks_msec()
+	_heat_at_sync_ms=maxi(0,heated_ms)
+	_elapsed=_browning(_down_at)
+	set_process(true)
+	queue_redraw()
 
 func burner_status(reason: String) -> void:
 	if _done or _down_at>=0 or not live_grill or blocked_label==reason:return
@@ -166,12 +179,8 @@ func finish_pan() -> void:
 	buttons[0].disabled = true
 	queue_redraw()
 
-func _start_sear() -> void:
-	if _done or _down_at >= 0:return
-	get_tree().call_group("rro_audio","play_effect","sizzle")
-	_down_at = Time.get_ticks_msec()
-	set_process(true)
-	queue_redraw()
+func _browning(now: int) -> int:
+	return clampi(floori((_heat_at_sync_ms+maxi(0,now-_down_at))/pan_scale),0,5000)
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or is_queued_for_deletion() or _game.get("kind") != "sear":return
@@ -185,20 +194,22 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:_check_sear()
 
 func grill_instruction() -> String:
-	match technique:
-		"baste":return "Sweep butter between dots 3 times. Lift at golden brown."
-		"onion":return "Stir halfway around the pan. Lift at amber."
-	var cut: String=_game.get("recipe",{}).get("cut","Steak")
+	var recipe: Dictionary=_game.get("recipe",{})
+	var cut: String=recipe.get("cut","Steak")
 	if cut=="Burger":cut="Patty"
-	var portion: Dictionary=_game.get("recipe",{}).get("portion",{})
+	var portion: Dictionary=recipe.get("portion",{})
 	if portion:
-		return "%s   ·   %s   ·   %.1f s at standard thickness"%[cut,portion.doneness,portion.baseSeconds]
-	return cut+"   ·   Drag to 90°, then flip to match the crust."
+		return "%s   ·   %s   ·   %s at standard thickness"%[cut,portion.doneness,Recipe.cook_time(portion.baseSeconds)]
+	var timing:="   ·   "+Recipe.cook_time(recipe.stageSeconds) if recipe.get("stageSeconds") else ""
+	match technique:
+		"baste":return "Baste"+timing+"   ·   Sweep between dots 3 times. Lift at gold."
+		"onion":return "Finish onions"+timing+"   ·   Stir half a turn. Lift at amber."
+	return cut+timing+"   ·   Rotate a quarter turn around the center, then flip."
 
 func action_caption(heated: bool) -> String:
 	match technique:
 		"baste":return "Lift steak" if heated else "Start basting"
-		"onion":return "Lift onions" if heated else "Start onions"
+		"onion":return "Lift onions" if heated else "Finish onions"
 	return "Flip now" if heated else "Start grilling"
 
 func _baste_edge(side: int) -> void:
@@ -254,8 +265,10 @@ func _rotation_input(event: InputEvent) -> void:
 		if _down_at<0 or slot<0 or slot>=PAGE or not grill_rect(slot).has_point(pos):return
 		turning=true
 		dragged=false
-		turn_origin=pos.x
+		turn_pivot=grill_rect(slot).get_center()
+		turn_origin=pos-turn_pivot
 		turn_start=turn_degrees
+		if turn_origin.length()>=6.:turn_grip=turn_origin.angle()-deg_to_rad(turn_start)
 		if technique!="grill":
 			butter_side=0
 			_spoon(pos,grill_rect(slot),true)
@@ -264,15 +277,29 @@ func _rotation_input(event: InputEvent) -> void:
 		if technique!="grill":
 			_spoon(pos,grill_rect(grill_focus-grill_page*PAGE),false)
 			return
-		if absf(pos.x-turn_origin)>4.:dragged=true
-		if dragged:turn_degrees=clampf(turn_start+pos.x-turn_origin,-180.,180.)
+		# Keep the grabbed point under the cursor, regardless of panel scale
+		# or burner position. Crossing the center has no defined angle.
+		var radial:=pos-turn_pivot
+		if radial.length()<6.:
+			turn_origin=Vector2.ZERO
+			return
+		if turn_origin.length()<6.:
+			turn_start=turn_degrees
+			turn_origin=radial
+			turn_grip=turn_origin.angle()-deg_to_rad(turn_start)
+			return
+		if radial.distance_to(turn_origin)>3.:dragged=true
+		if dragged:
+			var angle:=turn_start+rad_to_deg(turn_origin.angle_to(radial))
+			turn_degrees=wrapf(angle,-180.,180.)
+			queue_redraw()
 
 func _check_sear() -> void:
 	if _done or _down_at < 0:return
 	# A fixed reading from the animation clock, independent of skill rolls.
 	# It does not track the cut as the heat rises.
 	var now := Time.get_ticks_msec()
-	var remaining := int(_game.target) - floori((now - _down_at) / pan_scale)
+	var remaining := int(_game.target) - _browning(now)
 	var tolerance := int(_game.tolerance)
 	if remaining < -tolerance:_last_check = "Overdone"
 	elif remaining <= tolerance:_last_check = "Ready"
@@ -283,7 +310,7 @@ func _check_sear() -> void:
 
 func _process(_delta: float) -> void:
 	if _down_at < 0:return
-	_elapsed = floori((Time.get_ticks_msec() - _down_at) / pan_scale)
+	_elapsed = _browning(Time.get_ticks_msec())
 	queue_redraw()
 
 func _pick(index: int) -> void:
@@ -456,15 +483,17 @@ func finish_slice() -> void:
 		hint="Drag across the highlighted ingredient"
 		stroke.clear()
 		return
-	var remaining:=length*.5
-	var middle:=stroke[0]
-	for i in range(1,stroke.size()):
-		var segment:=stroke[i-1].distance_to(stroke[i])
-		if remaining<=segment:
-			middle=stroke[i-1].move_toward(stroke[i],remaining)
-			break
-		remaining-=segment
-	for p in [stroke[0],middle,stroke[-1]]:
+	# Even distances preserve curves at both high and low mouse polling rates.
+	var segment:=1
+	var traveled:=0.
+	for sample in 33:
+		var distance:=length*sample/32.
+		while segment<stroke.size()-1:
+			var step:=stroke[segment-1].distance_to(stroke[segment])
+			if traveled+step>=distance:break
+			traveled+=step
+			segment+=1
+		var p:=stroke[segment-1].move_toward(stroke[segment],distance-traveled)
 		_picks.append(clampi(roundi(p.y),0,439)*1024+clampi(roundi(p.x),0,959))
 	cuts.append(stroke.duplicate())
 	stroke.clear()
@@ -552,9 +581,10 @@ func _draw_inspection() -> void:
 		_text(Rect2(plate.x - 125, 392, 250, 42), "Plate %d" % (i + 1), 22)
 
 func _rack_type(i: int) -> int:
-	return (i + _seed + _phase) % 3
+	return i if _game.has("washLoad") else (i + _seed + _phase) % 3
 
 func _ware(kind: int, pos: Vector2, zoom: float, tilt: float, variation: int) -> void:
+	if _game.has("washLoad"):variation=0
 	draw_set_transform(pos, tilt, Vector2.ONE * zoom)
 	match kind:
 		0:
@@ -611,7 +641,7 @@ func _draw_racks() -> void:
 	for i in 3:
 		var kind := _rack_type(i)
 		var center:=Vector2(163+317*i,327)
-		var rect:=Rect2(center-Vector2(151,117),Vector2(302,234))
+		var rect: Rect2=sorting.slots[i]
 		var active:=sorting.over==i
 		_box(rect,GREEN if active else ICE,28,SEA if active else Color("c7dce4"),4 if active else 2)
 		var offset := center - Vector2(0, 19)
@@ -741,13 +771,13 @@ func _juices(center: Vector2,k: float,heat: float) -> void:
 		_disk(p,4.8*k*strength,Color("993812"))
 		_disk(p+Vector2(-1,-1)*k,3.2*k*strength,Color("ffdc89"))
 
-func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,tomato: bool,method: String,turn: float) -> void:
+func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,tomato: bool,method: String,turn: float,flipped:=false) -> void:
 	if method=="onion":
 		Dish.skillet(self,center,k,heat)
 		Dish.onions(self,center,.89*k,heat,deg_to_rad(turn))
 	elif method=="baste":
 		Dish.skillet(self,center,k,heat)
-		_draw_cut(center,clampf(.28+.16*heat,0.,1.),Vector2.ONE*k*.55)
+		_draw_cut(center,clampf(.28+.16*heat,0.,1.),Vector2.ONE*k*.55,true)
 		var tint:=Color("fff7ac").lerp(Color("f3911f"),clampf(heat*.74,0.,1.)).lerp(Color("5f2814"),clampf((heat-.92)*1.58,0.,1.))
 		for j in 3:
 			var y: float=(j-1)*11.
@@ -760,18 +790,19 @@ func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,tomato: b
 		_disk(center,r,Color("a33329"))
 		_disk(center,r*.92,Color("fb6e48").lerp(Color("613025"),heat))
 		for i in 5:
-			var ray:=Vector2.from_angle(TAU*i/5)
+			var ray:=Vector2.from_angle(TAU*i/5+deg_to_rad(turn))
 			_disk(center+ray*r*.5,r*.25,Color("e84729"))
 			_disk(center+ray*r*.57,r*.09,Color("ffdf91"))
+		if not flipped:return
 		for i in 3:
 			var delta:=Vector2(-r*.38+i*r*.38,0)
 			var line:=Vector2(.18,.67)*r
 			for angle in [0.,deg_to_rad(turn)]:
 				_line(center+(delta-line).rotated(angle),center+(delta+line).rotated(angle),Color(Color("48201c"),clampf(heat*2.,0,1)),5.*k)
-	elif meal=="house":Dish.patty(self,center,k,heat,deg_to_rad(turn))
+	elif meal=="house":Dish.patty(self,center,k,heat,deg_to_rad(turn),flipped)
 	else:
 		cut_rotation=deg_to_rad(turn)
-		_draw_cut(center,heat,Vector2.ONE*.75*k)
+		_draw_cut(center,heat,Vector2.ONE*.75*k,flipped)
 		cut_rotation=0.
 	if method=="grill" and not tomato:_juices(center,k,heat)
 
@@ -790,6 +821,18 @@ func _guide(center: Vector2,radius: float,k: float,gold: Color) -> void:
 	var onion:=technique=="onion"
 	var goal:=180. if onion else 90.
 	var shade:=bright if absf(angle-goal)<=(16. if onion else 8.) else gold
+	if not onion:
+		radius=minf(radius,79.*k)
+		var current:=deg_to_rad(turn_degrees)
+		draw_arc(center,radius,0.,TAU,80,Color("162330b8"),4.,true)
+		for side in [-1,1]:
+			var target:=center+Vector2.from_angle(turn_grip+side*PI*.5)*radius
+			_disk(target,6.,bright)
+		draw_arc(center,radius,turn_grip,turn_grip+current,40,shade,3.,true)
+		var grip:=center+Vector2.from_angle(turn_grip+current)*radius
+		_disk(grip,7.,INK)
+		_disk(grip,5.,PAPER)
+		return
 	draw_arc(center,radius,PI,TAU,40,Color("1e262b"),7.,true)
 	draw_arc(center,radius,PI,PI+deg_to_rad(angle),40,shade,4.,true)
 	_disk(center+Vector2.from_angle(PI+deg_to_rad(goal))*radius,7.,bright)
@@ -813,7 +856,7 @@ func _technique_status(style: String,held: bool) -> void:
 				if degrees>=164:color=SEA
 			_:
 				var perfect:=absi(degrees-90)<=8
-				message=("%d°   ·   Crosshatched" if perfect else "%d°   /   90°   ·   Drag ↔")%degrees
+				message=("%d°   ·   Crosshatched" if perfect else "%d°   /   90°   ·   Rotate")%degrees
 				if perfect:color=SEA
 	_text(Rect2(710,210,240,43),message,18,color)
 
@@ -862,7 +905,7 @@ func _draw_sear() -> void:
 		var code: String=meal if mine else menu.get("menuId","house")
 		var tomato:=selected_tomato if mine else Recipe.is_tomato(menu)
 		if cooking or mine or slot.get("offer"):
-			var heat:=_elapsed/SEAR_SCALE_MS if mine else float(slot.get("heat",menu.get("browning",3)/12.)) if cooking else 0.
+			var heat:=_elapsed/BROWNING_UNITS if mine else float(slot.get("heat",menu.get("browning",3)/12.)) if cooking else 0.
 			heat=clampf(heat,0.,1.5)
 			if cooking:
 				for n in 4:
@@ -892,10 +935,10 @@ func _draw_sear() -> void:
 			if slot.get("result"):label=slot.result
 			if not live_grill:
 				var seconds: float=slot.get("duration",0.)
-				_text(Rect2(rect.position.x,330,rect.size.x,34),("About %.1f s"%seconds if seconds else "Tap to add"),17,gold if mine else PAPER)
+				_text(Rect2(rect.position.x,330,rect.size.x,34),("About "+Recipe.cook_time(seconds) if seconds else "Tap to add"),17,gold if mine else PAPER)
 		_text(Rect2(rect.position.x+3,rect.end.y-32,rect.size.x-6,27),label,15,gold if mine or slot.get("cue") else GREEN)
 	if not live_grill:
-		_text(Rect2(17,378,670,46),"Heat keeps rising. Tap another dish to switch or add it." if grill.size()>1 else "Heat keeps rising until you lift the food.",17,PAPER)
+		_text(Rect2(17,378,670,46),"Other burners keep cooking while you switch." if grill.size()>1 else "Watch the surface and check the food.",17,PAPER)
 	_box(Rect2(707,8,245,255),Color("fff3db"),25)
 	var style: String=recipe.get("crust","Light sear" if target<1300 else ("Golden crust" if target<1700 else "Deep sear"))
 	var aim: String={"grill":"Match this crust","baste":"Match the glaze","onion":"Match the onions"}[technique]
@@ -905,7 +948,7 @@ func _draw_sear() -> void:
 	_text(Rect2(709,12,241,39),aim,19,MUTED)
 	_plate(Vector2(830,130),78)
 	var sample_turn: float={"grill":90.,"baste":3.,"onion":180.}[technique]
-	draw_grill_food(Vector2(830,130),target/SEAR_SCALE_MS,.82,meal,selected_tomato,technique,sample_turn)
+	draw_grill_food(Vector2(830,130),target/BROWNING_UNITS,.82,meal,selected_tomato,technique,sample_turn,true)
 	if technique=="baste":style="Golden butter"
 	if technique=="onion":style="Amber onions"
 	_technique_status(style,held)
@@ -918,7 +961,7 @@ func _draw_sear() -> void:
 	if blocked_label:caption=blocked_label
 	if _done:caption="Submitted"
 	_text(Rect2(712,353,235,45),caption,21,INK if held else PAPER)
-	var note: String=cue if held and cue else ("Drag or use ← →" if held else "Click once to start")
+	var note: String=cue if held and cue else ("Rotate or use ← →" if held else "Click once to start")
 	if _done:note="Check your score"
 	_text(Rect2(712,395,235,36),note,16,INK if held else GREEN)
 
@@ -933,14 +976,14 @@ func _draw_cut(pos: Vector2, heat: float, factor:=Vector2.ONE,plated:=false) -> 
 	_shape(cut, Color("762e21"))
 	_shape([-98, 3, -91, -36, -58, -61, -25, -65, 50, -53, 86, -33, 98, -3, 86, 36, 63, 50, 29, 53, -18, 42, -59, 54, -85, 41], Color("ffcc91").lerp(Color("83452e"), brown * .6 + charred * .4))
 	_shape([-91, 1, -80, -31, -52, -53, 3, -55, 61, -41, 89, -10, 81, 28, 61, 40, 23, 47, -22, 34, -56, 46, -78, 31], meat)
-	for i in 6:
+	for i in (6 if plated else 0):
 		var x := -65 + i * 25
 		var border := absf(float(i) - 2.5) * 7
 		_line(Vector2(x - 13, -42 + border), Vector2(x + 13, 38 - border), Color(Color("3e2119"), .64 * brown + .36 * charred), 2 + 6 * brown + 8 * charred)
-	if plated or absf(sin(cut_rotation))>.1:
+	if plated:
 		for i in 4:
 			var y: float=-27.+i*17.
-			_line(Vector2(-69,y+9),Vector2(68,y-9),Color(Color("3e2119"),.85*brown*(1. if plated else absf(sin(cut_rotation)))),2+5*brown)
+			_line(Vector2(-69,y+9),Vector2(68,y-9),Color(Color("3e2119"),.85*brown),2+5*brown)
 	for i in 26:
 		_disk(Vector2(76 * sin(i * 2.1), 30 * cos(i * 4.4)), 1.8, Color("ffe7b8") if i % 2 else Color("492822"))
 	draw_set_transform(Vector2.ZERO)

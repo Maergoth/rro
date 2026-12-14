@@ -14,11 +14,14 @@ const CITIES := {
 	"mx-yucatan":"Cancún","gb-london":"London","gb-northwest":"Manchester","fr-idf":"Paris",
 	"fr-provence":"Marseille","jp-kanto":"Tokyo","jp-kansai":"Osaka"
 }
-const LAYERS := {"streets":"Streets","demand":"Demand","competition":"Rivals","costIndex":"Costs"}
+const LAYERS := {"streets":"Streets","demand":"Traffic","competition":"Competition","costIndex":"Expenses"}
+const LOT_HINT := "Lot score rates the location for foot traffic, local supplies, expenses and street appeal."
+const VALUE_HINT := "Property value scores the land, building, furnishings, equipment and stock."
+const PRICE_HINT := "Average menu price for one main and a drink, before tips."
 const TIPS := {
 	"streets":"View streets without market colors.",
-	"demand":"Higher demand attracts more guests. The regional customer pool is shared.",
-	"competition":"Estimated loss of drawing power if all nearby rivals open. Stronger rivals reach farther.",
+	"demand":"Busy streets attract more guests.",
+	"competition":"Nearby restaurants compete for the same guests. Stronger rivals draw from farther away.",
 	"costIndex":"Lower local costs leave more of each sale in the treasury.",
 	"produce":"Higher produce availability lowers supply costs.",
 	"fuel":"Higher fuel availability lowers supply costs.",
@@ -33,6 +36,7 @@ const HEAT_SIZE := Vector2i(96,72)
 var tiles: Dictionary = {}
 var cells: Dictionary = {}
 var shops: Dictionary = {}
+var quotes: Array = []
 var layer := "demand"
 var zoom := 1.0
 var pan := Vector2.ZERO
@@ -51,13 +55,33 @@ var _origin := Vector2.ZERO
 var _drag := Vector2.ZERO
 var _moved := false
 var _start_cell := -1
-var _low := 0.0
-var _high := 100.0
-var _radius_km := 2.5
 var _tween: Tween
 
 static func address(n: int) -> String:
 	return char(65+n%10)+str(1+floori(n/10.0)) if n>=0 else "No listings"
+
+static func money(cents: int) -> String:
+	var whole:=str(floori(cents/100.0))
+	for pos in range(whole.length()-3,0,-3):whole=whole.insert(pos,",")
+	return "$"+whole+(".%02d"%(cents%100) if cents%100 else "")
+
+static func level(value: int,medium: int,high: int) -> String:
+	return "High" if value>=high else "Medium" if value>=medium else "Low"
+
+static func feature(point: Dictionary,plots: Array) -> Dictionary:
+	var i:=int(point.get("featuredPlot",-1))
+	return plots[i] if i>=0 and i<plots.size() else {}
+
+static func lot_summary(point: Dictionary,plots: Array) -> String:
+	var parcel:=feature(point,plots)
+	var score:="Lot score  %d / 100"%int(point.get("lotScore",0))
+	return score if parcel.is_empty() else "Price  "+money(parcel.priceCents)+"     ·     "+score
+
+static func shop_summary(point: Dictionary) -> Array[String]:
+	return [
+		"Reputation  %s       Competition  %s"%[point.get("reputationGrade","—"),point.get("competitionBand","—")],
+		"Property value  %s pts       Price  %s"%[str(int(point.get("propertyValue",0))),money(int(point.get("priceCents",0)))]
+	]
 
 static func listings(region: Dictionary) -> Array:
 	return region.get("market",{}).get("cells",[]).filter(func(c):return c.forSale)
@@ -122,7 +146,7 @@ func toolbar(parent: Control, at: Vector2, width: float) -> void:
 	UI.place(parent,strip,Rect2(at,Vector2(width,42)))
 	var x:=0
 	for key in LAYERS:
-		var w:=91 if key=="demand" else 77
+		var w:=117 if key=="competition" else 89 if key=="costIndex" else 76
 		var b:=UI.button(strip,Rect2(x,0,w,40),LAYERS[key],set_layer.bind(key),15)
 		b.tooltip_text=TIPS[key]
 		_buttons[key]=b
@@ -170,9 +194,8 @@ func _paint_legend() -> void:
 	if layer=="streets":
 		_legend.draw_string(_font,Vector2(0,25),"Drag to pan",HORIZONTAL_ALIGNMENT_CENTER,w,14,INK)
 		return
-	var suffix:="%" if layer=="competition" else ""
-	_legend.draw_string(_font,Vector2(0,25),"%d"%roundi(_low)+suffix,HORIZONTAL_ALIGNMENT_LEFT,37,14,INK)
-	_legend.draw_string(_font,Vector2(w-38,25),"%d"%roundi(_high)+suffix,HORIZONTAL_ALIGNMENT_RIGHT,38,14,INK)
+	_legend.draw_string(_font,Vector2(0,25),"Low",HORIZONTAL_ALIGNMENT_LEFT,37,14,INK)
+	_legend.draw_string(_font,Vector2(w-38,25),"High",HORIZONTAL_ALIGNMENT_RIGHT,38,14,INK)
 	var span:=w-79
 	for i in int(span):
 		_legend.draw_rect(Rect2(39+i,15,1,10),_ramp(i/span))
@@ -193,7 +216,6 @@ func setup(entry: Dictionary, selected_cell: int = -1) -> void:
 	_over=-1
 	for site in entry.sites:shops[int(site.cell)]=site
 	var market: Dictionary=entry.get("market",{})
-	_radius_km=float(market.get("radiusKm",2.5))
 	for item in market.get("cells",[]):
 		var i:=int(item.cell)
 		cells[i]=item
@@ -220,8 +242,6 @@ func set_layer(key: String) -> void:
 	var mat: ShaderMaterial=_map.material
 	if layer!="streets" and not cells.is_empty():
 		if not _heat.has(key):_heat[key]=_field(key)
-		_low=_heat[key].low
-		_high=_heat[key].high
 		mat.set_shader_parameter("field",_heat[key].texture)
 	mat.set_shader_parameter("enabled",layer!="streets" and not cells.is_empty())
 	_sync_toolbar()
@@ -233,26 +253,21 @@ func _ramp(fraction: float) -> Color:
 	return PALETTE[index].lerp(PALETTE[index+1],t-index)
 
 func _field(key: String) -> Dictionary:
-	# Interpolate the server's sampled local values, never invent a harder
-	# boundary between addresses. Rival influence follows the server's Gaussian.
+	# The server already excludes each restaurant's own influence at its address.
+	# Interpolate those values so each pin agrees with its surroundings.
 	var pressure:=key=="competition"
 	var positions:=PackedVector2Array()
 	var values:=PackedFloat32Array()
 	var lo:=100.0
 	var hi:=0.0
 	for c in cells.values():
-		if pressure and not shops.has(int(c.cell)):continue
-		var v:=maxf(.25,float(shops[int(c.cell)].rating)/4.0) if pressure else float(c.get(key,c.resources.get(key,0)))
+		var v:=float(c.get(key,c.resources.get(key,0)))
 		values.append(v)
 		positions.append(Vector2(c.x,c.y)*MAP_SIZE)
 		lo=minf(v,lo)
 		hi=maxf(v,hi)
 	var image:=Image.create(HEAT_SIZE.x,HEAT_SIZE.y,false,Image.FORMAT_RGBA8)
 	var samples:=PackedFloat32Array()
-	var factor:=-2.0/(_radius_km*_radius_km)
-	if pressure:
-		lo=0
-		hi=1
 	for y in HEAT_SIZE.y:
 		for x in HEAT_SIZE.x:
 			var p:=(Vector2(x,y)+Vector2(.5,.5))/Vector2(HEAT_SIZE)*MAP_SIZE
@@ -260,14 +275,14 @@ func _field(key: String) -> Dictionary:
 			var weight:=0.0
 			for j in values.size():
 				var d:=positions[j].distance_squared_to(p)
-				var w:=exp(d*factor) if pressure else 1.0/((d+.12)*(d+.12))
+				var w:=1.0/((d+.12)*(d+.12))
 				total+=w*values[j]
 				weight+=w
-			var sample:=100.0*total/(2.0+total) if pressure else total/maxf(.0001,weight)
+			var sample:=total/maxf(.0001,weight)
 			samples.append(sample)
-			if pressure:hi=maxf(hi,sample)
 	for i in samples.size():
-		var t:=(samples[i]-lo)/maxf(1,hi-lo)
+		var t:=samples[i]/58.0 if pressure else (samples[i]-lo)/maxf(1,hi-lo)
+		t=clampf(t,0.,1.)
 		var tint:=_ramp(t)
 		tint.a=.22+.32*t
 		image.set_pixel(i%HEAT_SIZE.x,floori(float(i)/HEAT_SIZE.x),tint)
@@ -422,10 +437,14 @@ func _pin(cell: int) -> void:
 func _bubble(cell: int) -> void:
 	var item: Dictionary=cells[cell]
 	var pos:=_point(cell)
-	var label:=address(cell)+"   ·   "+str(shops.get(cell,{}).get("name","For sale"))
-	var hint:="Demand %d    Rivals %.1f%%    Cost %d"%[item.demand,item.competition,item.costIndex]
-	if item.resources.has(layer):hint=layer.capitalize()+"  %d / 100"%item.resources[layer]
-	var anchor:=Vector2(clampf(pos.x-125,4,size.x-254),pos.y-89 if pos.y>94 else pos.y+27)
-	_marks.draw_style_box(UI.box(INK,Color.WHITE,12,2),Rect2(anchor,Vector2(250,61)))
-	_marks.draw_string(_font,anchor+Vector2(12,24),label,HORIZONTAL_ALIGNMENT_LEFT,226,15,Color.WHITE)
-	_marks.draw_string(_font,anchor+Vector2(12,46),hint,HORIZONTAL_ALIGNMENT_LEFT,226,13,Color("b5efda"))
+	var parcel:=feature(item,quotes)
+	var label:=address(cell)+"   ·   "+str(shops.get(cell,{}).get("name",parcel.get("name","For sale")))
+	var lines: Array=shop_summary(item) if shops.has(cell) else [lot_summary(item,quotes)]
+	var width:=334. if shops.has(cell) else 298.
+	var height:=42.+23.*lines.size()
+	var y:=pos.y-height-27 if pos.y>height+32 else pos.y+27
+	var anchor:=Vector2(clampf(pos.x-width*.5,4,size.x-width-4),y)
+	_marks.draw_style_box(UI.box(INK,Color.WHITE,15,2),Rect2(anchor,Vector2(width,height)))
+	_marks.draw_string(_font,anchor+Vector2(15,25),label,HORIZONTAL_ALIGNMENT_LEFT,width-30,16,Color.WHITE)
+	for i in lines.size():
+		_marks.draw_string(_font,anchor+Vector2(15,49+i*23),lines[i],HORIZONTAL_ALIGNMENT_LEFT,width-30,14,Color("b5efda"))

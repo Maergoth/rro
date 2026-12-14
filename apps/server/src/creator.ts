@@ -1,7 +1,7 @@
 import { ApiError } from "./types.js";
 
 // All haircuts are free. The apron field remains for compatibility with older saves.
-const bounds = { head: 20, hair: 24, tone: 14, beard: 5, top: 3, apron: 3, legs: 2, shoes: 2 };
+const bounds = { head: 20, hair: 24, tone: 14, beard: 5, top: 3, apron: 3, legs: 3, shoes: 2 };
 const colors = ["primary","secondary","hair_primary","hair_secondary"];
 const flags = ["broad","earrings","towel"];
 const skin = ["ffe0ca","f7c8a7","edb994","e0a57d","db996f","c97f57","b97350","aa6748","945639","80452f","6c3c2c","583023","4d2a21","3e221b"];

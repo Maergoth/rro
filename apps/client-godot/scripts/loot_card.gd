@@ -75,7 +75,7 @@ func open(position_index: int) -> void:
 	source=UI.text(page,Rect2(40,70,590,36),why,17,MIST,650)
 	source.mouse_filter=MOUSE_FILTER_PASS
 	source.tooltip_text="Each full hour earns another offer.\nRare %d%%   ·   Epic %d%%   ·   Legendary %d%%"%[offer.blueChance,offer.purpleChance,offer.orangeChance]
-	if offer.basis=="tips":source.tooltip_text+="\n%d tables. Earn 1 point per $9 in tips. After an hour, use tips per hour."%offer.tables
+	if offer.basis=="tips":source.tooltip_text+="\n%d tables. Earn 1 point per $1 in tips. After an hour, use average tips per hour."%offer.tables
 	screen.panel(page,Rect2(39,120,165,165),accent.lerp(INK,.75),32)
 	photo=Gear.icon(page,item,Rect2(47,128,149,149))
 	if not revealed.has(offer.id):
@@ -94,7 +94,7 @@ func open(position_index: int) -> void:
 	if not extra:
 		var description:=UI.text(page,Rect2(40,291,586,63),item.description,17,WHITE,520)
 		description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	var cost: String=screen.money(offer.monthlyCents)+" / month"
+	var cost: String="Upkeep  "+screen.money(offer.monthlyCents)+" / month"
 	if item.kind=="consumable":cost+="    ·    Single boost for your next "+Gear.role(role)+" action"
 	UI.text(page,Rect2(40,357+extra,591,35),cost,17,MIST,620)
 	UI.block(page,Rect2(39,400+extra,588,1),Color("426480"))
@@ -114,7 +114,6 @@ func display() -> void:
 			effects.queue_free()
 		effects=Gear.effects(page,Rect2(39,293,588,241),item,offer.roleId,screen.data.inventory,true)
 		effects.mouse_filter=MOUSE_FILTER_STOP
-		effects.tooltip_text=Gear.members_tip(item,offer.roleId,screen.data.inventory)
 	if is_instance_valid(footer):
 		footer.hide()
 		footer.queue_free()

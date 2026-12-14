@@ -4,6 +4,11 @@ extends Control
 const IsoRoom = preload("res://scripts/iso_room.gd")
 const FloorChecks = preload("res://scripts/floor_checks.gd")
 var iso: IsoRoom
+var floor_hud
+var guest_view
+var first_person:=false
+var look_yaw:=0.
+var look_pitch:=-.17
 var status_3d: Label
 var visits: FloorChecks
 var visits_blocked := false:
@@ -36,6 +41,7 @@ var dragging_object: Dictionary = {}
 var drag_preview_cell := Vector2i.ZERO
 const Movement = preload("res://scripts/movement.gd")
 var motion := Movement.new()
+var down_until:=0
 var local_id := ""
 var local_actor: Dictionary = {}
 var step_time := 0.
@@ -75,13 +81,29 @@ func set_snapshot(value: Dictionary) -> void:
 			if snapshot.presences[i].characterId!=local_id:continue
 			local_actor=snapshot.presences[i].duplicate()
 			snapshot.presences[i]=local_actor
-			motion.reconcile(layout.collision,local_actor)
+			motion.pace=float(value.get("vitals",{}).get("speed",1.))
+			motion.energy=float(value.get("vitals",{}).get("physical",100.))
+			var collision:Dictionary=layout.collision.duplicate()
+			if layout.get("walkToWork"):
+				collision.people=[]
+				for p in value.presences:
+					if p.characterId!=local_id and p.get("kind")!="guest":collision.people.append(Vector2(p.x,p.y))
+				for p in layout.get("crewPositions",[]):collision.people.append(Vector2(p.x,p.y))
+				for hit in layout.get("impacts",[]):
+					if hit.id==local_id:down_until=maxi(down_until,Time.get_ticks_msec()+int(hit.until-value.serverTime))
+			motion.reconcile(collision,local_actor)
 			local_actor.x=motion.position.x
 			local_actor.y=motion.position.y
 			break
 	if is_instance_valid(iso) and iso.visible:refresh_3d()
 	if is_instance_valid(visits):visits.update_state(snapshot)
 	queue_redraw()
+
+func enable_guest_view() -> void:
+	if build_mode or not is_instance_valid(iso) or is_instance_valid(guest_view):return
+	guest_view=preload("res://scripts/guest_view.gd").new()
+	add_child(guest_view)
+	guest_view.setup(self)
 
 func enable_visits(character_id: String) -> void:
 	if build_mode or character_id.is_empty():return
@@ -115,6 +137,9 @@ func request_visit(spot_id: String) -> void:
 
 func refresh_3d() -> void:
 	iso.update_snapshot(snapshot)
+	if is_instance_valid(guest_view):
+		guest_view.refresh(snapshot)
+		return
 	if is_instance_valid(visits):
 		status_3d.text="   %d parties     /     Q E rotate   ·   Wheel zoom   ·   Middle drag   ·   Home reset   "%snapshot.get("parties",[]).size()
 		return
@@ -160,6 +185,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if is_instance_valid(iso) and iso.visible and event is InputEventKey and event.pressed and not event.echo:
+		if is_instance_valid(guest_view) and guest_view.key_input(event.keycode):
+			get_viewport().set_input_as_handled()
+			return
 		iso.key_input(event.keycode)
 
 func set_layout(value: Dictionary) -> void:
@@ -213,8 +241,10 @@ func object_at(cell: Vector2i) -> Dictionary:
 
 func _process(delta: float) -> void:
 	if build_mode or visits_blocked or not local_actor:return
+	if local_actor.get("kind")=="guest" or is_instance_valid(guest_view):return
 	var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	if is_instance_valid(iso) and iso.visible:direction=direction.rotated(-iso.angle)
+	if Time.get_ticks_msec()<down_until or (is_instance_valid(floor_hud) and floor_hud.input_blocked()):direction=Vector2.ZERO
+	if is_instance_valid(iso) and iso.visible:direction=direction.rotated(-look_yaw if first_person else -iso.angle)
 	if direction.length()<=.05:direction=Vector2.ZERO
 	step_time+=minf(.1,delta)
 	var changed:=false
@@ -257,6 +287,7 @@ func player_at(pixel: Vector2) -> String:
 		if is_instance_valid(iso) and iso.visible:
 			if not iso.actors.has(id):continue
 			var body: Node3D=iso.actors[id].actor
+			if not body.visible or iso.lens.is_position_behind(body.global_position):continue
 			var foot:=iso.project_to_floor(body.global_position)
 			var head:=iso.project_to_floor(body.to_global(Vector3.UP*1.76))
 			var label:=iso.project_to_floor(body.to_global(Vector3.UP*2.04))
@@ -274,6 +305,9 @@ func player_at(pixel: Vector2) -> String:
 	return nearest
 
 func _gui_input(event: InputEvent) -> void:
+	if is_instance_valid(guest_view) and not visits_blocked and guest_view.look_input(event):
+		accept_event()
+		return
 	if not build_mode and not visits_blocked and is_processing() and event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:
 		var id:=player_at(event.position)
 		if id:
@@ -284,6 +318,7 @@ func _gui_input(event: InputEvent) -> void:
 		if is_instance_valid(iso) and iso.visible:
 			var ticket: String=iso.events.at_pixel(iso,event.position)
 			for incident in snapshot.get("incidents",[]):
+				if ticket:break
 				var point:=project_visit(Vector2(incident.x,incident.y),.12)
 				if point.distance_to(event.position)>30:continue
 				for task in snapshot.get("tasks",[]):
@@ -292,6 +327,9 @@ func _gui_input(event: InputEvent) -> void:
 				event_selected.emit(ticket)
 				accept_event()
 				return
+		if is_instance_valid(floor_hud) and floor_hud.pick_world(event.position):
+			accept_event()
+			return
 		if visits.pick_marker(event.position):
 			accept_event()
 			return

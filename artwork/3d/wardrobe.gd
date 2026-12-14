@@ -5,7 +5,7 @@ const TOPS := ["oxford","chef","denim"]
 const CASUAL_TOPS := ["tee","overshirt","denim"]
 const SHIRT_SOURCES := {"tee":"chef","tee_front":"chef_front","overshirt":"oxford","overshirt_front":"oxford_front"}
 const APRONS := ["bib","waist","none"]
-const BOTTOMS := ["slacks","chinos"]
+const BOTTOMS := ["slacks","chinos","slacks"] # Cargo uses the fitted base with separate thigh pockets.
 const SHOES := ["derby","trainers"]
 const HEADS := ["ines","mara","cleo","lin","nora","zoya","eva","sade","pia","hana","luca","dev","raf","ken","emil","malik","hugo","joel","noel","ash"]
 const HAIR := ["hair","taper","quiff","coils","bob","pixie","puff","part","waves","twists",
@@ -27,6 +27,7 @@ var surfaces:={}
 var ink_palette: ImageTexture
 var grips: Array=[]
 var accessory_meshes: Dictionary={}
+var garment_trim: Dictionary={}
 # Keep the four hair paints and the hoop paint alive until the child meshes
 # are freed, even when a preview closes before its first OpenGL draw.
 var detail_materials: Array[Material]=[]
@@ -66,6 +67,12 @@ static func outfit(data: Dictionary) -> PackedStringArray:
 
 func style(data: Dictionary) -> void:
 	var dyes:=Appearance.palette(data)
+	var cargo: bool=data.legs==2
+	if cargo:
+		dyes.pants=Color("55624d").lerp(Color(data.primary),.22)
+		dyes.press=dyes.pants.darkened(.3)
+		dyes.edge=dyes.pants.lightened(.15)
+	var belt: String=data.get("belt","")
 	var palette:=Appearance.portrait_colors(dyes,data.get("beard",0))
 	if ink_palette:ink_palette.update(palette)
 	else:ink_palette=ImageTexture.create_from_image(palette)
@@ -90,12 +97,102 @@ func style(data: Dictionary) -> void:
 				entry[0].set_shader_parameter("ink_palette",ink_palette)
 				continue
 			var c:=Appearance.pigment(id,entry[1],entry[2],dyes)
+			if id.ends_with("_belt") and entry[1]=="strap":
+				var cloth: Color=dyes.tea if id=="chinos_belt" else dyes.pants
+				c={"canvas-belt":Color("53818a"),"leather-belt":Color("8d482a"),"star-belt":Color("282236")}.get(belt,cloth)
+			if id=="bracelet" and data.get("opal_cuff",false):
+				c=Color("95f1d8") if entry[1]=="clover" else Color("d4dbed")
 			if entry[0] is ShaderMaterial:entry[0].set_shader_parameter("pigment",c)
 			else:entry[0].albedo_color=c
 	rig.set_bone_pose_scale(bind["Head"][0],Vector3.ONE*HEAD_SCALE)
 	if active.has("earrings"):_variant("earrings",data.get("single_earring",false))
 	if active.has("towel"):_variant("towel",data.apron==2)
+	_style_trim(belt if data.apron==2 else "",cargo,dyes)
 	_style_details(data,dyes)
+
+# Each detail follows the same joint as the trouser panel beneath it, including
+# when the character sits. Only build a style the first time it is worn.
+func _trim_anchor(key: String,bone: String) -> Node3D:
+	var holder:=BoneAttachment3D.new()
+	holder.name=key
+	rig.add_child(holder)
+	holder.bone_name=bone
+	holder.transform=rig.get_bone_global_pose(rig.find_bone(bone))
+	var part:=Node3D.new()
+	holder.add_child(part)
+	part.transform=rests[bone].affine_inverse()
+	garment_trim[key]=part
+	return part
+
+func _trim_block(parent: Node3D,position_: Vector3,size_: Vector3,tint: Color) -> MeshInstance3D:
+	var piece:=MeshInstance3D.new()
+	var block:=BoxMesh.new()
+	block.size=size_
+	piece.mesh=block
+	parent.add_child(piece)
+	piece.position=position_
+	_tint_detail(piece,0,tint,false)
+	return piece
+
+func _star_medallion(part: Node3D) -> void:
+	var medallion:=_trim_block(part,Vector3(0,1.042,.115),Vector3(.08,.046,.012),Color("dab267"))
+	var disc:=CylinderMesh.new()
+	disc.top_radius=.031
+	disc.bottom_radius=.034
+	disc.height=.011
+	disc.radial_segments=16
+	medallion.mesh=disc
+	medallion.rotation.x=PI/2
+	_tint_detail(medallion,0,Color("eac47d"),false)
+	var fan:=SurfaceTool.new()
+	fan.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 10:
+		fan.add_vertex(Vector3(0,1.042,.124))
+		for j in [i,i+1]:
+			var angle: float=j*TAU/10.
+			var r:=.027 if j%2==0 else .012
+			fan.add_vertex(Vector3(sin(angle)*r,1.042+cos(angle)*r,.121))
+	fan.generate_normals()
+	var star:=MeshInstance3D.new()
+	star.mesh=fan.commit()
+	part.add_child(star)
+	_tint_detail(star,0,Color("70412c"),true)
+
+func _style_trim(belt: String,cargo: bool,dyes: Dictionary) -> void:
+	for key in garment_trim:
+		garment_trim[key].visible=key==belt or (cargo and key.begins_with("Cargo"))
+	if cargo:
+		for side in [-1,1]:
+			var suffix:="_L" if side>0 else "_R"
+			var key:="Cargo"+suffix
+			if not garment_trim.has(key):
+				var thigh:=_trim_anchor(key,"Thigh"+suffix)
+				var pocket:=Node3D.new()
+				thigh.add_child(pocket)
+				pocket.position=Vector3(side*.14,.63,.061)
+				pocket.rotation.y=side*.75
+				_trim_block(pocket,Vector3.ZERO,Vector3(.09,.112,.023),dyes.pants)
+				_trim_block(pocket,Vector3(0,.04,.012),Vector3(.094,.032,.012),dyes.pants)
+				_trim_block(pocket,Vector3(0,.036,.019),Vector3(.012,.01,.004),Color("c8b889"))
+			var detail: Node3D=garment_trim[key].get_child(0)
+			_tint_detail(detail.get_child(0),0,dyes.pants.darkened(.14),false)
+			_tint_detail(detail.get_child(1),0,dyes.pants.lightened(.12),false)
+	if belt.is_empty() or garment_trim.has(belt):return
+	var part:=_trim_anchor(belt,"Pelvis")
+	var alloy:=Color("c6d9e2") if belt=="canvas-belt" else Color("e5b665")
+	if belt=="star-belt":
+		_star_medallion(part)
+		for i in [-2,-1,1,2]:
+			_trim_block(part,Vector3(signi(i)*(.032+absi(i)*.016),1.042,.113-.008*absi(i)),Vector3(.009,.01,.006),alloy)
+	elif belt=="canvas-belt":
+		_trim_block(part,Vector3(0,1.042,.114),Vector3(.066,.036,.014),alloy)
+		_trim_block(part,Vector3(0,1.042,.122),Vector3(.044,.014,.005),Color("223745"))
+		for i in [-1,1]:
+			_trim_block(part,Vector3(i*.046,1.042,.104),Vector3(.011,.043,.014),Color("27414c"))
+	else:
+		_trim_block(part,Vector3(0,1.042,.114),Vector3(.076,.039,.014),alloy)
+		_trim_block(part,Vector3(0,1.042,.121),Vector3(.06,.025,.008),Color("573025"))
+		_trim_block(part,Vector3(.017,1.042,.127),Vector3(.037,.006,.005),alloy)
 
 # Both variants keep the authored skin, UVs, and material overrides. Only the
 # index buffer changes for the earring. The top of a belt towel tucks inside
@@ -315,7 +412,8 @@ func cache_part(id: String) -> bool:
 	for mesh in source.find_children("*","MeshInstance3D",true,false):
 		valid=valid and mesh.skin!=null and mesh.skin.get_bind_count()==rig.get_bone_count()
 		var piece:=mesh.duplicate() as MeshInstance3D
-		if id in ["tee","tee_front"]:_tee_panels(piece)
+		if id in ["tee","tee_front"]:_remove_trim(piece,["gold","inkblue"])
+		if id.ends_with("_belt"):_remove_trim(piece,["gold","leather"])
 		pieces.append(piece)
 	source.free()
 	if not valid or pieces.is_empty():
@@ -325,13 +423,13 @@ func cache_part(id: String) -> bool:
 	loaded[id]=pieces
 	return true
 
-# Keep the continuous short-sleeve panels, their skin weights and the Broad
-# morph. Remove both button rows and their raised piping from the tee mesh.
-func _tee_panels(piece: MeshInstance3D) -> void:
+# Preserve the continuous skinned panels. Remove the baked buckle or shirt
+# buttons so the separate fastenings can be changed without overlapping.
+func _remove_trim(piece: MeshInstance3D,materials: Array) -> void:
 	var panels:=piece.mesh.duplicate() as ArrayMesh
 	var paints: Array[Material]=[]
 	for i in range(panels.get_surface_count()-1,-1,-1):
-		if panels.surface_get_material(i).resource_name in ["gold","inkblue"]:
+		if panels.surface_get_material(i).resource_name in materials:
 			panels.surface_remove(i)
 		else:
 			paints.push_front(piece.get_surface_override_material(i))

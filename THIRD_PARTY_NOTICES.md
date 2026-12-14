@@ -34,6 +34,10 @@ Made with [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/).
 
 [DM Sans](https://github.com/google/fonts/tree/main/ofl/dmsans) is copyright 2014 The DM Sans Project Authors. [Fraunces](https://github.com/google/fonts/tree/main/ofl/fraunces) is copyright 2018 The Fraunces Project Authors. Both are distributed under the SIL Open Font License 1.1. See [DM Sans terms](apps/client-godot/assets/atlas/DMSans-OFL.txt) and [Fraunces terms](apps/client-godot/assets/atlas/Fraunces-OFL.txt).
 
+## Guest speech
+
+Guest lines were synthesized locally with [Kokoro-82M v1.0](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad, using [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) and its [model files](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0). The model weights are Apache-2.0 and the Python wrapper is MIT. The model card credits Koniwa and SIWIS training data. The game distributes prerecorded Ogg Vorbis clips of the project's [dialogue](packages/game-data/menu/speech.json). The model and synthesis tools stay on the development machine.
+
 ## Development-only components
 
 The GitHub source declares these tools; they are not embedded as game logic in the standalone server:

@@ -46,7 +46,11 @@ export function setSchedule(db:Database,account:AuthenticatedAccount,id:string,b
         throw new ApiError(400,"Choose a date in the next year.");
       db.prepare("INSERT INTO opening_exceptions VALUES(?,?,?)").run(id,day,Number(value));
     }
-    for(const s of db.prepare("SELECT opened_at,closes_at FROM service_shifts WHERE restaurant_id=? AND opened_at<? AND closes_at>?").all(id,midnight(today+2),midnight(today))){
+    // An attended service only occupies dates actually worked. Its rolling
+    // admission deadline must never reserve future calendar days.
+    for(const s of db.prepare(`SELECT opened_at,CASE WHEN manual_close=1 AND state='open'
+      THEN ? ELSE closes_at END closes_at FROM service_shifts WHERE restaurant_id=? AND opened_at<? AND closes_at>?`)
+      .all(now+1,id,midnight(today+2),midnight(today))){
       for(let d=today;d<=worldDate(Number(s.closes_at)-1).ordinal;d++){
         if(Number(s.opened_at)<midnight(d+1)&&!isOpen(db,id,d))throw new ApiError(409,"A shift already covers that date. Keep it open.");
       }

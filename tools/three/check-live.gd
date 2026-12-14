@@ -45,7 +45,7 @@ func test() -> void:
 		var car: Node3D=iso.parked.driver2
 		check(absf(stop.position.x-car.position.x)<.01 and stop.position.z<car.position.z and car.basis.x.z<-.99,"Misaligned stop")
 	check(iso.parked.size()==4,"Missing parking bay, display or sign")
-	check("dev" in player.active and "undercut" in player.active,"Appearance snapshot")
+	check("dev" in player.active and "slick" in player.active,"Appearance snapshot")
 	var first: Node3D=iso.placed.values()[0]
 	floor_control.set_snapshot(data)
 	check(iso.placed.values()[0]==first and iso.actors[id].actor==player,"Static layout or player recreated on identical update")
@@ -53,7 +53,7 @@ func test() -> void:
 		iso.key_input(KEY_E)
 		for cell in data.layout.cells:
 			var center:=Vector3(cell.x+.5,0,cell.y+.5)*.5
-			var pos:=iso.lens.unproject_position(center)
+			var pos:=iso.project_to_floor(center)
 			check(center.distance_to(iso.on_floor(pos))<.001,"Camera projection")
 	if DisplayServer.get_name()!="headless":
 		for j in 6:await process_frame

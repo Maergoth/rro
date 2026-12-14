@@ -9,7 +9,7 @@ import { jobReview } from "../dist/server/npc-jobs.js";
 import { commuteBonus } from "../dist/server/commute-xp.js";
 
 const HOUR=3600000;
-const model="switchback-rally-hatch-00"; // Form 4 + Function 4.
+const model="switchback-rally-hatch-00"; // +8% personal XP in the first hour.
 function setup(t) {
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,0,7,15)});
   const reg=loadContent(),db=createDatabase(":memory:",reg),live=new LiveService(db,reg,1,1);

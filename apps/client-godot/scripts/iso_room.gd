@@ -1,9 +1,16 @@
 extends "res://scripts/preview_surface.gd"
 ## Shared orthographic restaurant. In a live shift the snapshot owns every position.
 signal camera_changed
-const ACTOR_SCALE:=.91
+# Floor only. The creator's 150% heads, outfits and bone attachments stay
+# in their native proportions. Walkers of every kind share one stride scale.
+const ACTOR_SCALE:=.91*.85
+const OPENINGS:=["door","service-door","arch"]
+const WALL_HEIGHT:=2.65
 const MODEL_ROOT := "res://runtime3d/data/"
 const LIBRARY := "res://runtime3d/library.gd"
+const BusTub=preload("res://scripts/bus_tub.gd")
+const Facilities=preload("res://scripts/restroom.gd")
+const GuestView=preload("res://scripts/guest_view.gd")
 var library
 var renderer
 var wardrobe
@@ -15,6 +22,8 @@ var lens := Camera3D.new()
 var viewport_3d := SubViewport.new()
 var ids: Dictionary = {}
 var walls: Array = []
+var passages: Array = []
+var cutaway:=StandardMaterial3D.new()
 var lot:=Node3D.new()
 var scenery:=preload("res://scripts/scenery.gd").new()
 var zoom_limit:=1.65
@@ -31,10 +40,12 @@ var supply_goods:={}
 var frontage_hash:=-1
 var placed: Dictionary = {}
 var actors: Dictionary = {}
+var guest_view
 var diners:=preload("res://scripts/live_diners.gd").new()
 var coworkers:=preload("res://scripts/live_coworkers.gd").new()
 var alerts: Dictionary = {}
 var events:=preload("res://scripts/floor_events.gd").new()
+var serving_trays:=preload("res://scripts/carried_tray.gd").new()
 var map_hash: int = -1
 var angle := PI*.25
 var zoom := 1.0
@@ -50,6 +61,9 @@ static func available() -> bool:
 	return FileAccess.file_exists(MODEL_ROOT+"catalog.json") and ResourceLoader.exists(LIBRARY) and ResourceLoader.exists("res://runtime3d/wardrobe.gd") and FileAccess.file_exists(MODEL_ROOT+"wear-person.bin")
 
 func _ready() -> void:
+	cutaway.vertex_color_use_as_albedo=true
+	cutaway.albedo_color=Color(1,1,1,.18)
+	cutaway.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
 	viewport_3d.own_world_3d=true
 	mount(viewport_3d)
 	viewport_3d.add_child(room)
@@ -136,12 +150,85 @@ func place(parent: Node3D, key: String, point: Vector3, yaw:=0.0) -> Node3D:
 	model.rotation.y=yaw
 	return model
 
+func place_walls(edges: Array) -> void:
+	# Work in quarter-metres so opposite edge labels share a centre. The
+	# server's half-metre cells mark traversable centre lines, not jambs.
+	var spans:={}
+	for edge in edges:
+		var normal: Vector3={"north":Vector3.FORWARD,"south":Vector3.BACK,"west":Vector3.LEFT,"east":Vector3.RIGHT}[edge.edge]
+		var at:=Vector2i(2*edge.x+1+normal.x,2*edge.y+1+normal.z)
+		var key: String=ids.get("wall-"+str(edge.wallStyleId)+"-"+str(edge.openingType),"")
+		if key.is_empty():continue
+		spans[at]={"key":key,"normal":normal,"open":edge.openingType in OPENINGS,
+			"axis":Vector2i(2,0) if normal.x==0. else Vector2i(0,2)}
+	# An isolated door needs space on both sides of its centre for shoulders.
+	# Recess neighbouring panels by exactly what the frame takes. Merge
+	# consecutive passage cells so there is never a post in the walking path.
+	for at: Vector2i in spans:
+		var span: Dictionary=spans[at]
+		var step: Vector2i=span.axis
+		if span.open and spans.get(at-step,{}).get("open",false):continue
+		var end:=at
+		while span.open and spans.get(end+step,{}).get("open",false):end+=step
+		var first:=_edge_offset(spans,at,-step)
+		var last:=_edge_offset(spans,end,step)
+		var middle:=Vector2(at+end)*.125+Vector2(step)*.25*(last-first)
+		var normal: Vector3=span.normal
+		var wall:=place(dressing,span.key,Vector3(middle.x,0,middle.y),atan2(-normal.x,-normal.z))
+		var inner:=middle.x>.01 and middle.x<map_size.x-.01 and middle.y>.01 and middle.y<map_size.y-.01
+		var width:=.5+Vector2(end-at).length()*.25+first+last
+		# Only cut down opaque dividers. The actual service lintel has to
+		# clear hair, and kitchen staff must remain visible across the wall.
+		var height:=.98 if inner and not span.open else WALL_HEIGHT
+		wall.scale=Vector3(width/.5,height/float(library.index[span.key].max[2]),1.)
+		if height<WALL_HEIGHT:wall.set_meta("cut_height",wall.scale.y)
+		walls.append([wall,normal,inner])
+		if inner and span.open:
+			passages.append({"at":wall.position,"normal":normal,"across":wall.basis.x.normalized(),
+				"half":width*.5,"meshes":wall.find_children("*","MeshInstance3D",true,false),"faded":false})
+
+# A full-height header can hide a cook several steps behind the pass. Only
+# fade a frame when the ray from a crew member's head intersects it.
+func _see_through() -> void:
+	if passages.is_empty():return
+	var team: Array=actors.values()+coworkers.crew.values()
+	var back:=lens.basis.z
+	for frame in passages:
+		var dot: float=frame.normal.dot(back)
+		var blocked:=false
+		if absf(dot)>.01 and not (is_instance_valid(guest_view) and guest_view.seated and guest_view.at_table):
+			for worker in team:
+				var delta: Vector3=worker.actor.to_global(Vector3.UP*1.7)-frame.at
+				var depth: float=-delta.dot(frame.normal)/dot
+				if depth<=0.:continue
+				var strike:=delta+back*depth
+				var x:=absf(strike.dot(frame.across))
+				if x<frame.half+.08 and strike.y<WALL_HEIGHT+.12 and (strike.y>2.04 or x>frame.half*.71-.08):
+					blocked=true
+					break
+		if blocked==frame.faded:continue
+		for mesh in frame.meshes:mesh.material_override=cutaway if blocked else null
+		frame.faded=blocked
+
+func _edge_offset(spans: Dictionary,at: Vector2i,step: Vector2i) -> float:
+	var opening: bool=spans[at].open
+	if not spans.has(at+step):
+		if not opening:return 0.
+		var next:=at+step
+		if next.x<0 or next.y<0 or next.x>map_size.x*4 or next.y>map_size.y*4:return 0.
+	elif opening==spans[at+step].open:return 0.
+	# Leave a narrow pier if two frames share one panel.
+	var beyond:=at+step*2 if opening else at-step
+	var offset:=.2 if spans.get(beyond,{}).get("open",false) else .3
+	return offset if opening else -offset
+
 func stage(layout: Dictionary) -> void:
 	if layout.is_empty():return
-	var signature:=hash([layout.width,layout.height,layout.cells,layout.walls,layout.objects])
+	var signature:=hash([layout.width,layout.height,layout.cells,layout.walls,layout.objects,layout.get("restroom"),layout.get("janitorDock")])
 	if signature==map_hash:return
 	map_hash=signature
 	walls.clear()
+	passages.clear()
 	placed.clear()
 	for old in dressing.get_children():old.free()
 	map_size=Vector2(layout.width,layout.height)*.5
@@ -158,17 +245,7 @@ func stage(layout: Dictionary) -> void:
 	base.position=Vector3(focus.x,-.119,focus.z)
 	for c in layout.cells:
 		place(dressing,ids.get(c.surfaceId,"B001"),Vector3(c.x+.5,0,c.y+.5)*.5)
-	for w in layout.walls:
-		var normal: Vector3={"north":Vector3.FORWARD,"south":Vector3.BACK,"west":Vector3.LEFT,"east":Vector3.RIGHT}[w.edge]
-		var pos:=Vector3(w.x+.5,0,w.y+.5)*.5+normal*.25
-		var key: String=ids.get("wall-"+str(w.wallStyleId)+"-"+str(w.openingType),"")
-		if key.is_empty():continue
-		var wall:=place(dressing,key,pos,atan2(-normal.x,-normal.z))
-		var inner: bool=pos.x>.01 and pos.x<map_size.x-.01 and pos.z>.01 and pos.z<map_size.y-.01
-		if inner:
-			# Keep the serving partition visible in cutaway views without hiding the worktops.
-			wall.scale.y=.42 if w.openingType=="solid" else .51
-		walls.append([wall,normal,inner])
+	place_walls(layout.walls)
 	for obj in layout.objects:
 		var code: String=ids.get(obj.definitionId,"")
 		if code.is_empty():continue
@@ -178,6 +255,7 @@ func stage(layout: Dictionary) -> void:
 		if int(obj.rotation)%180==90:size_cells=Vector2(size_cells.y,size_cells.x)
 		var center:=Vector3(obj.x+size_cells.x*.5,0,obj.y+size_cells.y*.5)*.5
 		var model:=place(dressing,key,center,-deg_to_rad(obj.rotation))
+		model.set_meta("model_key",key)
 		placed[obj.id]=model
 		if obj.has("tabletop"):
 			var socket: Dictionary=obj.tabletop
@@ -185,11 +263,15 @@ func stage(layout: Dictionary) -> void:
 				var part:=mounted_art(model,socket.sku,Vector3.UP*float(socket.height))
 				part.name="Tabletop"
 		if obj.get("state","operational") not in ["placed","operational"]:badge(model,"Repair",library.index[key].max[2]+.21,Color("#ffcc6e"))
+	Facilities.place(self,layout)
 	place_lights(layout)
 	refresh_camera()
 
 func refresh_camera() -> void:
 	if not is_inside_tree() or (map_size==Vector2.ZERO and site_width==0.):return
+	if is_instance_valid(guest_view) and guest_view.at_table and guest_view.seated:
+		guest_view.camera()
+		return
 	var w:=maxf(size.x,1)
 	var h:=maxf(size.y,1)
 	var width:=absf(cos(angle))*maxf(map_size.x,site_width)+absf(sin(angle))*(map_size.y+lot_depth())
@@ -380,10 +462,11 @@ func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary) -
 				mounts[key+"front"]=mounted_art(lot,bay.front,Vector3(x,.01,z+bay.frontZ))
 			if supply_index.has(bay.side):
 				mounts[key+"side"]=mounted_art(lot,bay.side,Vector3(bay.sideX,.01,z+bay.frontZ),true)
-			var sku: String=items.get(bay.vehicle,"")
+			var occupant: String=bay.vehicle if bay.vehicle else "driver"+str(int(bay.index))
+			var sku: String=items.get(occupant,"")
 			if supply_index.has(sku):
 				var front: float=z+bay.noseZ+supply_index[sku].size[0]*.5
-				parked[bay.vehicle]=mounted_art(lot,sku,Vector3(x,.015,front),true)
+				parked[occupant]=mounted_art(lot,sku,Vector3(x,.015,front),true)
 		if map_size.x>0 and items.has("sign") and supply_index.has(items.sign):
 			var sign_node:=mounted_art(lot,items.sign,Vector3(minf(map_size.x,site_width)*.5,.075,map_size.y+.46))
 			if supply_index[items.sign].recipe in ["open","blade"]:
@@ -411,31 +494,46 @@ func update_snapshot(data: Dictionary) -> void:
 	diners.sync(self,data)
 	events.sync(self,data)
 	var seen: Dictionary={}
+	var loads:={}
+	var trays:=serving_trays.loads(data)
+	for tub in data.get("busTubs",[]):loads[tub.workerId]=int(loads.get(tub.workerId,0))+int(tub.pieces)
 	for p in data.get("presences",[]):
 		var id: String=p.characterId
 		seen[id]=true
 		var kit: Array=p.get("equippedItemIds",[])
 		var signature:=hash([p.get("creator"),p.get("accessories",[]),p.outfit,p.primaryColor,p.secondaryColor,p.name,kit,p.get("skinTone"),p.get("hairColor"),p.get("hairStyle")])
 		if actors.has(id) and signature!=actors[id].signature:
+			GuestView.unseat(self,actors[id])
+			serving_trays.clear(actors[id])
 			actors[id].actor.free()
 			actors.erase(id)
 		var point:=Vector3(p.x,0,p.y)*.5
 		if not actors.has(id):
 			actors[id]={"actor":staff(p,kit),"signature":signature,"goal":point,"stride":0.0,"weight":0.,"coast":0.,"yaw":atan2(p.directionX,p.directionY)}
+		BusTub.sync(self,actors[id],int(loads.get(id,0)))
+		serving_trays.sync(self,actors[id],{} if loads.has(id) else trays.get(id,{}))
 		actors[id].goal=point
+		for hit in data.layout.get("impacts",[]):
+			if hit.id==id:
+				actors[id].stumble={"until":Time.get_ticks_msec()+int(hit.until-data.serverTime),"fall":hit.fall}
 		if Vector2(p.directionX,p.directionY).length()>.05:
 			actors[id].yaw=atan2(p.directionX,p.directionY)
 	for id in actors.keys():
 		if not seen.has(id):
+			GuestView.unseat(self,actors[id])
+			serving_trays.clear(actors[id])
 			actors[id].actor.free()
 			actors.erase(id)
 	coworkers.sync(self,data)
+	GuestView.seat_players(self,data)
 	seen.clear()
 	for incident in data.get("incidents",[]):
+		# Spills have a footprint and an exact ticket hit area in floor_events.
+		if "spill" in str(incident.type):continue
 		var id: String=incident.id
 		seen[id]=true
 		if not alerts.has(id):
-			var alert:=place(room,"P024" if "spill" in str(incident.type) else "P023",Vector3.ZERO)
+			var alert:=place(room,"P023",Vector3.ZERO)
 			badge(alert,"!  "+str(incident.type).capitalize(),.46,Color("#ffcc6e"))
 			alerts[id]=alert
 		alerts[id].position=Vector3(incident.x,.004,incident.y)*.5
@@ -454,9 +552,15 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():return
 	elapsed+=delta
 	diners.animate(self,delta)
+	if is_instance_valid(guest_view):guest_view.hide_floor_markers()
 	coworkers.animate(self,delta)
 	for entry in actors.values():
 		var actor=entry.actor
+		if entry.has("seat"):
+			if actor.visible:
+				entry.seat.clock=elapsed
+				diners._pose(entry.seat,1.,ACTOR_SCALE)
+			continue
 		var dist: float=actor.position.distance_to(entry.goal)
 		var moving:=dist>.002
 		actor.rotation.y=lerp_angle(actor.rotation.y,entry.yaw,1.-exp(-delta*17.))
@@ -468,3 +572,30 @@ func _process(delta: float) -> void:
 			actor.position=next
 		else:actor.position=entry.goal
 		actor.pose(1,entry.stride*TAU,smoothstep(0.,1.,entry.weight),sin(elapsed*2.6))
+		if entry.has("tub"):BusTub.pose(entry,ACTOR_SCALE)
+		elif entry.has("serving"):serving_trays.pose(self,entry)
+		if entry.has("stumble"):_stumble(entry)
+	_see_through()
+
+func _stumble(entry: Dictionary) -> void:
+	var left:=float(entry.stumble.until-Time.get_ticks_msec())
+	if left<=0.:
+		entry.erase("stumble")
+		return
+	var fall:=bool(entry.stumble.fall)
+	var duration:=2100. if fall else 800.
+	var k:=smoothstep(0.,190.,duration-left)*smoothstep(0.,800. if fall else 420.,left)
+	var actor=entry.actor
+	# Let the knees take the fall and brace forward. Short checks just break stride.
+	var bend:=k*(1.13 if fall else .42)
+	var hip:Vector3=actor.rests.Pelvis.origin
+	actor.rig.set_bone_pose_position(actor.bind.Pelvis[0],hip+Vector3(0.,-.85*(1.-cos(bend)),0.))
+	actor.swing_joint("Pelvis",Basis.IDENTITY)
+	actor.orient("Spine",Basis(Vector3.RIGHT,bend*.84))
+	actor.orient("Head",Basis(Vector3.RIGHT,-bend*.32))
+	for side in ["_R","_L"]:
+		actor.orient("Thigh"+side,Basis(Vector3.RIGHT,-bend))
+		actor.orient("Shin"+side,Basis(Vector3.RIGHT,bend))
+		actor.orient("Foot"+side,Basis.IDENTITY)
+		if not entry.has("tub") and not entry.has("serving"):
+			actor.orient("UpperArm"+side,Basis(Vector3.RIGHT,-1.1*k))

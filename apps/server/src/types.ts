@@ -136,6 +136,7 @@ export interface RoleEquipmentDefinition {
   monthlyCents?: number;
   stackLimit: number;
   allowedRoleIds: string[];
+  preferredRoleIds?: string[];
   requiredRoleLevel: number;
   equipSlots: string[];
   roleStats: Record<string, Record<string, number>>;
@@ -218,6 +219,7 @@ export interface CommandEnvelope {
 }
 
 export interface Snapshot {
+  visit?:Record<string,unknown>;
   balance?:{covers:number;salesCents:number;costCents:number;loanCents:number;cashCents:number;cashAfterCents:number;prepaidCents:number;recoveryCents:number;serviceCents:number;baseCleaningCents:number;cleaningCents:number};
   social?:ReturnType<typeof import("./social.js").privateInbox>;
   pass?:ReturnType<typeof import("./service-pass.js").servicePass>;
@@ -243,7 +245,11 @@ export interface Snapshot {
   sanitation?:ReturnType<typeof import("./sanitation.js").sanitationState>;
   support?:{id:string;reason:string};
   managerCallId?:string;
+  vitals?:ReturnType<typeof import("./vitals.js").condition>;
+  hygiene?:ReturnType<typeof import("./hygiene.js").hands>;
+  managerFloor?:ReturnType<typeof import("./manager-floor.js").managerFloor>;
   cleanup: import("./cleanup.js").CleanupSnapshot;
+  busTubs?: import("./host-service.js").BusTub[];
   friendGrowth?: Record<string,unknown>|null;
   specialReviews?: Array<Record<string,unknown>>;
   visitorReviews: Array<Record<string,unknown>>;

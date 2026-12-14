@@ -212,7 +212,7 @@ test("old notebooks and pens retain their set, proration and offers without gran
     assert.deepEqual(saved.loadouts.map(l=>l.itemId).sort(),[shirt.id,emblem.id].sort());
     const daily=worldShop(db,reg,account);
     assert.equal(daily.item.id,emblem.id);
-    assert.equal(daily.priceCents,Math.min(1600,emblem.priceCents));
+    assert.equal(daily.priceCents,10*emblem.priceCents);
     assert.equal(daily.item.edition.equippedByRole.dishwasher,2);
     const [quote]=lootOffers(db,reg,id);
     assert.equal(quote.item.id,shirt.id);

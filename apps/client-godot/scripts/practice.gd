@@ -12,9 +12,9 @@ const CENTER=HORIZONTAL_ALIGNMENT_CENTER
 const ROUTE="/v1/character/practice"
 const HINTS={
 	"pour":"Measure one tap or bottle pour.","tray":"Load a guest’s tray.","order":"Match a guest to a dish.",
-	"scrub":"Scrub the plate clean.","rack":"Drag dishes into racks.","maintenance":"Fit and turn the part.",
+	"scrub":"Scrub the plate clean.","rack":"Wash and sort the dishes.","maintenance":"Fit and turn the part.",
 	"trash":"Drag waste into bins.","spill":"Clear the wet floor.","seat":"Fit a party at one table.",
-	"reset":"Bus a used table.","sear":"Manage several dishes.","prep":"Slice along each guide.",
+	"reset":"Bus a used table.","sear":"Rotate the food and match its crust.","prep":"Slice along each guide.",
 	"inspect":"Plate the order.","staff":"Choose a role for each job.","dispatch":"Prioritize urgent calls.",
 	"invoice":"Check a supplier receipt.","budget":"Save enough for payroll."
 }
@@ -102,6 +102,9 @@ func menu() -> void:
 	heading.text=title+" practice"
 	status.text=ui.training_status()
 	caption.text="Choose a station to practice."
+	if role=="manager":
+		cross_training()
+		return
 	var cols:=mini(stations.size(),3)
 	if cols==0:return
 	var span:=966./cols
@@ -117,6 +120,28 @@ func menu() -> void:
 		var hint: Label=ui.label(b,Rect2(15,119,span-44,35),HINTS[key],17,MID,620,CENTER)
 		hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		ui.label(b,Rect2(10,153,span-34,38),"Start",18,GREEN,820,CENTER)
+
+func cross_training() -> void:
+	heading.text="Manager cross-training"
+	caption.text="Choose the job you want to cover. Select a task to start practice."
+	var groups:=[
+		["host-busser","Host / Busser",["seat","reset"]],
+		["server","Server",["order","pour","tray"]],
+		["cook","Cook",["prep","sear"]],
+		["chef","Chef",["inspect"]],
+		["dishwasher","Dishwasher",["scrub","rack","spill","trash","maintenance"]]]
+	for i in groups.size():
+		var data:Array=groups[i]
+		var board:Panel=ui.panel(area,Rect2(i*193,5,182,443),PALE,25)
+		ui.mark(board,61,18,60,data[0],LIME if i%2==0 else Color("ffe0a0"),INK)
+		ui.label(board,Rect2(3,82,176,43),data[1],19,INK,830,CENTER)
+		var next:=136
+		for key in data[2]:
+			if key not in stations:continue
+			var b:Button=ui.button(board,Rect2(8,next,166,50),Round.TITLES[key],start.bind(key),WHITE,INK,16,"",18)
+			b.tooltip_text=HINTS[key]
+			options[key]=b
+			next+=59
 
 func retry() -> void:
 	start(kind) # Each deliberate retry is a new drill.
@@ -154,14 +179,28 @@ func begin(ok: bool,data: Dictionary,_code: int,view) -> void:
 		add_child(cooking)
 		cooking.setup(self,data)
 		return
-	workspace=Round.make_station(kind)
+	if data.has("wash"):
+		_show_board(data.wash,true)
+	else:_show_board(data.challenge,false)
+
+var rack_strokes:Array=[]
+
+func _show_board(challenge:Dictionary,washing:bool) -> void:
+	if kind=="rack":heading.text="Wash the rack" if washing else "Sort the rack"
+	workspace=Round.make_station(challenge.kind)
 	UI.place(area,workspace,Rect2(0,0,960,460))
-	workspace.played.connect(check_inputs)
-	workspace.setup(data.challenge,int(selection.get("phase",0)))
+	if washing:workspace.played.connect(_washed)
+	else:workspace.played.connect(check_inputs)
+	workspace.setup(challenge.merged({"washTogether":true}) if washing else challenge,int(selection.get("phase",0)))
 	caption.text=workspace.instruction
 	note.size.x=952
-	note.text=data.challenge.assist
-	if kind in ["prep","inspect","tray","order"]:note.text+=practice_target(data.challenge)
+	note.text="" if kind=="rack" else challenge.assist
+	if kind in ["prep","inspect","tray","order"]:note.text+=practice_target(challenge)
+
+func _washed(strokes:Array) -> void:
+	rack_strokes=strokes.duplicate()
+	workspace.queue_free()
+	_show_board(sample.challenge,false)
 
 func practice_target(challenge: Dictionary) -> String:
 	var recipe: Dictionary=challenge.get("recipe",{})
@@ -169,14 +208,18 @@ func practice_target(challenge: Dictionary) -> String:
 	if recipe.has("orderPart"):
 		for dish in house_menu.get("choices",[]):
 			if dish.id==recipe.id and dish.get("firstCourse"):
-				return "\n"+Round.Target.card(dish)+". The main’s clock starts when the starter arrives."
-	var start:="after course one" if recipe.get("course",1)==2 else "from order to table"
-	return "\nAim for %s %s. "%[Round.Target.duration(recipe.targetSeconds),start]+Round.Target.allowance(recipe.targetSeconds)
+				return "\n"+Round.Target.card(dish)
+	var target:="Table target "+Round.Target.duration(recipe.targetSeconds)
+	if challenge.get("kind")=="sear":
+		var guide:=Round.Target.grill_guide(recipe)
+		if guide:return "\n"+guide+"   ·   "+target
+	return "\n"+target
 
 func check_inputs(inputs: Array) -> void:
 	if busy:return
 	busy=true
 	var body:={"shiftId":ui.game.current_shift_id,"roleId":role,"kind":kind,"example":sample.example,"started":sample.started,"inputs":inputs}
+	if sample.has("wash"):body.strokes=rack_strokes
 	ui.game.api.post_json(ROUTE,body.merged(selection),feedback.bind(area))
 
 func feedback(ok: bool,data: Dictionary,_code: int,view) -> void:

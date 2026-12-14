@@ -114,7 +114,7 @@ try{
     const lead=tips.filter(tip=>tip.character_id===p.me);
     assert.equal(view.rewardProgress.tables,lead.length);
     assert.equal(view.rewardProgress.tipCents,lead.reduce((n,t)=>n+t.tip_cents,0));
-    assert.equal(view.rewardProgress.score,Math.min(100,Math.floor(view.rewardProgress.tipCents/900)));
+    assert.equal(view.rewardProgress.score,Math.min(100,Math.floor(view.rewardProgress.tipCents/100)));
     samples.push({name:p.name,won:p.won,lost:p.lost,tables:lead.length,tips:view.rewardProgress.tipCents,
       score:view.rewardProgress.score});
   }

@@ -78,7 +78,7 @@ class SiteCard:
 		draw_line(land.end-Vector2(span.x,-4),land.end+Vector2(0,4),Color("809290"),4)
 		var bottom:=size.y
 		print_line("%d obstacles   ·   $%.2f to clear all"%[plot.obstacles.size(),plot.clearance/100.],bottom-127,14,Color("d9cdbd"))
-		print_line("Form  %d / 10       Function  %d / 10"%[plot.form,plot.function],bottom-99,17,Color("e9f4eb"))
+		print_line("Curb appeal  %d / 10    Access  %d / 10"%[plot.form,plot.function],bottom-99,15,Color("e9f4eb"))
 		print_line("Upkeep   $%d / month"%(plot.upkeepCents/100),bottom-72,15,Color("addacb"))
 		print_line("$%.2f"%(plot.priceCents/100.),bottom-35,25,tone)
 	func print_line(txt: String,y: float,pt: int,color: Color) -> void:
@@ -169,6 +169,14 @@ func choose_location(entry: Dictionary,cell: int) -> void:
 			region.select(i)
 			site_region=entry
 			set_address(cell)
+			if site_index>=0:
+				var parcel:=Town.feature(entry.market.cells[cell],session.plots)
+				if parcel:
+					district.get_child(AREAS.find(parcel.area)).button_pressed=true
+					area(parcel.area)
+					var index:=venues.find_custom(func(item):return item.id==parcel.id)
+					cards.get_child(index).button_pressed=true
+					choose(venues[index])
 			return
 
 func _process(delta:float) -> void:
@@ -207,7 +215,9 @@ func update_prompt() -> void:
 		prompt.text="The listings have changed. Pick another gold address on the map."
 		return
 	var point: Dictionary=site_region.market.cells[site_index]
-	prompt.text="%s   ·   %s     Demand %d     Rival pressure %.1f%%     Costs %d     ·     %s"%[Town.city(site_region),District.address(site_index),point.demand,point.competition,point.costIndex,Town.next_sale(site_region)]
+	prompt.text="%s   ·   %s     Lot score  %d / 100     ·     %s"%[Town.city(site_region),District.address(site_index),int(point.get("lotScore",0)),Town.next_sale(site_region)]
+	prompt.mouse_filter=Control.MOUSE_FILTER_STOP
+	prompt.tooltip_text=Town.LOT_HINT
 
 func open_district() -> void:
 	if site_region.is_empty():return
@@ -227,6 +237,8 @@ func open_district() -> void:
 	modal.add_child(board)
 	board.size=Vector2(900,703)
 	board.http=http
+	# Changing the address keeps the selected parcel and its exact price.
+	board.town.quotes=session.plots.map(func(_plot):return current) if current else session.plots
 	board.update(site_region,site_index,[],true)
 	board.selected.connect(func(cell: int):
 		set_address(cell)
@@ -251,7 +263,7 @@ func area(key: String) -> void:
 		card.button_group=group
 		card.pressed.connect(choose.bind(row))
 		card.resized.connect(card.queue_redraw)
-		card.tooltip_text="Green trees   ·   Grey rocks   ·   Orange debris   ·   Street along the bottom"
+		card.tooltip_text="Curb appeal draws guests. Better access improves arrivals and reduces wear."
 		cards.add_child(card)
 	footer.show()
 	update_prompt()

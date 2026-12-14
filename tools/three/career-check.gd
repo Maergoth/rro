@@ -79,6 +79,10 @@ func drag_round(view,step: Dictionary) -> void:
 		event.pressed=false
 		root.push_input(event,true)
 		await process_frame
+	if step.has("balance"):
+		assert(not view._done and not view.carry.disabled and view._level(view.drops)>=90)
+		view.carry.pressed.emit()
+		await process_frame
 
 func move_item(view,from:Vector2,to:Vector2,arc:=false) -> void:
 	var origin:Vector2=view.global_position
@@ -435,31 +439,32 @@ func run() -> void:
 	var store=game.current_editor.guide.loadout
 	if store.shop.wallet.cashCents!=car_balance or store.shop.role!="cook" or not store.pending:quit(1);return
 	await shot("career-start-gear")
-	store.controls.back.pressed.emit()
+	if store.section!="gear" or store.controls.has("auction"):quit(1);return
 	for id in ["earring-pair","towel","nose-ring"]:
+		if store.section!="gear":store.controls.shop.pressed.emit()
+		store.controls["Accessories" if id=="towel" else "Jewelry"].pressed.emit()
 		store.buttons[id].pressed.emit()
 		store.current_action.pressed.emit()
 		if not await check(func():return not store.busy,"buy "+id):return
 		if id not in store.state.owned or id in store.state.equipped:quit(1);return
 		store.current_action.pressed.emit()
-		if not await check(func():return not store.busy,"pack "+id):return
+		if not await check(func():return not store.busy,"equip "+id):return
 		if id not in store.state.equipped:quit(1);return
-	store.back()
-	store.place_bonus("nose-ring",0,2)
+	if store.state.carried.size()!=1 or store.state.carried[0].itemId!="towel":quit(1);return
+	store.place_bonus("towel",2,1)
 	if not await check(func():return not store.busy,"rearrange"):return
 	await shot("career-bag")
 	store.buttons["towel"].grab_focus()
 	await shot("career-accessory")
-	store.controls.back.pressed.emit()
-	store.controls.Clothing.pressed.emit()
+	store.controls.shop.pressed.emit()
+	store.controls.Shirt.pressed.emit()
 	store.buttons["top-1"].pressed.emit()
 	await shot("career-clothes")
 	for action in 2:
 		store.current_action.pressed.emit()
 		if not await check(func():return not store.busy,"buy and wear"):return
 	if store.base.top!=1:quit(1);return
-	store.back()
-	store.open_gear("Footwear")
+	store.open_gear("Shoes")
 	if store.buttons.has("cook-fish-turner"):quit(1);return
 	store.buttons["economy-nonslip-shoes"].pressed.emit()
 	if store.shop.goods.any(func(item):return item.lootOnly):push_error("An exclusive appeared in the shop");quit(1);return
@@ -473,7 +478,6 @@ func run() -> void:
 	await shot("career-clogs")
 	if not await check(func():return not store.locked(),"equip"):return
 	if "economy-nonslip-shoes" not in store.shop.equipment():push_error("Gear missing");quit(1);return
-	store.back()
 	await shot("career-equipped")
 	store.toggle_ledger()
 	await shot("career-ledger")
@@ -732,15 +736,17 @@ func check_loot(worked: String) -> bool:
 	var screen=game.career_view
 	var offers: Array=game.bootstrap.lootOffers
 	var extended: bool="--loot" in OS.get_cmdline_user_args()
-	if offers.size()!=(2 if extended else 1) or not is_instance_valid(screen.loot_card):
+	if offers.size()!=(2 if extended else 1) or is_instance_valid(screen.loot_card) or not screen.controls.has("rewards"):
 		push_error("Expected one discount plus one item per hour. Got "+str(offers.size()))
 		return false
+	screen.controls.rewards.pressed.emit()
+	if not is_instance_valid(screen.loot_card):return false
 	var base: Dictionary=offers.front()
 	if base.shiftId!=worked or base.kind!="discount" or base.item.lootOnly or base.discountPercent<=0 or not screen.loot_card.photo.texture:
 		push_error("Missing guaranteed discounted shop item or artwork")
 		return false
 	var before: int=game.bootstrap.character.cashCents
-	screen.controls.done.pressed.emit()
+	screen.loot_card.later.pressed.emit()
 	if is_instance_valid(screen.sheet) or not screen.controls.loot.visible or game.bootstrap.character.cashCents!=before:
 		push_error("Closing the recap must keep the offers and cash")
 		return false
@@ -787,7 +793,7 @@ func check_loot(worked: String) -> bool:
 	var store=game.current_editor.guide.loadout
 	var item: Dictionary=offer.item
 	if store.shop.owned(item.id)<1 or store.shop.goods[store.gear_index].id!=item.id or store.shop.role!=offer.roleId:return false
-	if item.lootOnly and store.controls.buy.visible:return false
+	if store.section!="bag" or store.controls.has("buy"):return false
 	await shot("career-loot-gear")
 	if item.kind=="equipment":
 		if store.controls.equip.disabled:return false

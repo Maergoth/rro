@@ -5,6 +5,15 @@ import type {Database} from "./types.js";
 // Preserve existing purchases when upgrading a garage that computed its
 // monthly bill from the old list price. A starter's signed quote takes priority.
 export function migrateVehicleTerms(db:Database,reg:ContentRegistry) {
+  // Retire legacy personal trips in the same transaction as the credits.
+  // Existing drivers keep their promised pay even if a trip was still running.
+  for(const trip of db.prepare("SELECT * FROM personal_trips").all()){
+    db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(trip.payout_cents!,trip.character_id!);
+    db.prepare("UPDATE restaurants SET treasury_cents=treasury_cents+? WHERE id=?").run(trip.merchant_cents!,trip.restaurant_id!);
+  }
+  db.exec(`DELETE FROM personal_trips;
+    DELETE FROM parking_reservations WHERE occupant LIKE 'driver:%';
+    UPDATE personal_vehicles SET parked_at=NULL WHERE parked_at IS NOT NULL;`);
   if(db.prepare("SELECT 1 FROM pragma_table_info('personal_vehicles') WHERE name='monthly_cents'").get())return;
   db.exec("ALTER TABLE personal_vehicles ADD COLUMN monthly_cents INTEGER CHECK(monthly_cents>=0)");
   const oldBase:Record<string,number>={
