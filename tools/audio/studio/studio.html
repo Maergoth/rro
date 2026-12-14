@@ -53,6 +53,8 @@ dialog{max-width:min(515px,94vw);color:var(--ink);padding:26px 28px;box-shadow:0
 #orderLines{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0}
 #orderLines button{background:#f3f3eb}#orderLines button.has{background:var(--mint);color:#075637}
 #sample{display:block;width:100%;margin-top:6px}
+#settings select{display:block;width:100%;margin:6px 0 16px}
+#formatHint{font-size:13px;margin-top:-8px}
 #note{text-wrap:pretty;text-align:left}
 .scope{display:flex;gap:3px;margin:10px 0 0;background:#f0f2eb;border-radius:9px;padding:3px}
 .scope button{font-size:13px;line-height:1.15;height:32px;min-height:32px;padding:4px 6px;gap:5px;flex:1 1 auto;border-radius:7px;color:var(--text)}
@@ -118,13 +120,15 @@ dialog{max-width:min(515px,94vw);color:var(--ink);padding:26px 28px;box-shadow:0
 <h3>Start with a sound check</h3><p>Open this file in desktop Chrome or Edge. Choose Record, allow microphone access and wait for “Recording”. Leave a short breath before and after each read. Try <strong>Test order</strong> to hear your clips together. Use Disconnect to release the mic.</p>
 <h3>Continue an earlier script</h3><p>Reopen the file in the same browser or use <strong>Resume ZIP</strong> to open an earlier backup in a separate session. Your guest recordings follow their lines even if the numbers change. Select <strong>Unrecorded</strong> to skip finished reads and work through any new or missing phrases.</p>
 <h3>Work at your own pace</h3><p>Space starts and stops a take. Each clip can last up to 7¾ seconds. P plays it back. Arrow keys move between lines. Auto-advance moves on after a good recording. Retake replaces the clip and Undo restores the previous one. Each filler variation has its own slot.</p>
-<h3>Listen for background noise</h3><p>Leave a little room tone at the start and end. Light reduces low rumble and steady hiss. Switch to Off to compare the original. This setting applies to playback and export for the entire session. Light includes both cleaned and original files in the ZIP.</p>
-<h3>Send your work</h3><p>Add an optional credit name under Session. Export a ZIP at each break and send the final ZIP to your producer. Audio stays on your device until you share the file.</p>
+<h3>Listen for background noise</h3><p>Leave a little room tone at the start and end. Light reduces low rumble and steady hiss. Switch to Off to compare the original. The ZIP remembers this choice for playback and game import.</p>
+<h3>Send your work</h3><p>Add an optional credit name under Session. Use <strong>Export ZIP</strong> at each break and send the final ZIP to your producer. Compact saves every original in lossless FLAC. Choose WAV under Session if the producer needs separate cleaned files. Audio stays on your device until you share it.</p>
 <button class="solid" data-close>Back to studio</button></dialog>
 <dialog id="settings"><div class="row"><h2>Session</h2><button data-close>Close</button></div>
 <p>Record one character voice per session. Use a name or alias you’d like included in the ZIP.</p>
 <label>Credit name<input id="actor" maxlength="60" placeholder="Name or alias" autocomplete="off"></label>
-<label>Local sessions<select id="sessions" style="width:100%;display:block;margin:6px 0 18px"></select></label>
+<label>Local sessions<select id="sessions"></select></label>
+<label>ZIP format<select id="format" aria-describedby="formatHint"><option value="compact">Compact · Lossless FLAC</option><option value="wav">WAV · Uncompressed</option></select></label>
+<p id="formatHint"></p>
 <button id="new" class="line">New session</button><button class="solid" data-close>Done</button></dialog>
 <script>
 'use strict';

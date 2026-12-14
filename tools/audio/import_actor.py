@@ -1,9 +1,11 @@
 """Check a Voice Studio ZIP, or make a new, uninstalled guest bank for review."""
 import argparse
+from contextlib import ExitStack
 import io
 import json
 from pathlib import Path
 import struct
+import subprocess
 import wave
 import zipfile
 
@@ -37,9 +39,13 @@ def manifest(archive, phrases):
     if "manifest.json" not in names or archive.getinfo("manifest.json").file_size > 1024**2:
         raise ValueError("Expected manifest.json at the root of a Voice Studio ZIP")
     data = json.loads(archive.read("manifest.json").decode("utf-8-sig"))
-    if (not isinstance(data, dict) or data.get("format") != "rro-actor-v1" or
+    if (not isinstance(data, dict) or data.get("format") not in ("rro-actor-v1", "rro-actor-v2") or
             not isinstance(data.get("lines"), list)):
         raise ValueError("Unknown recording format")
+    compact = data["format"] == "rro-actor-v2"
+    if compact and data.get("noiseReduction") not in ("off", "light"):
+        raise ValueError("Invalid noise reduction setting")
+    extension = "flac" if compact else "wav"
     takes = {}
     files = set()
     texts = {**RETIRED_GREETINGS, **{key: phrase["text"] for key, phrase in phrases.items()}}
@@ -51,7 +57,7 @@ def manifest(archive, phrases):
                 or type(n) is not int or n not in (1, 2, 3) or (key, n) in takes
                 or (key in RETIRED_GREETINGS and n != 1)):
             raise ValueError(f"Unknown, changed or duplicate script row {key!r}")
-        filename = f"audio/{key}.{n:02d}.wav"
+        filename = f"audio/{key}.{n:02d}.{extension}"
         if row.get("file") is not None:
             if row["file"] != filename or filename not in names:
                 raise ValueError(f"Expected {filename}")
@@ -59,10 +65,56 @@ def manifest(archive, phrases):
         takes[key, n] = row
     if files != {name for name in names if name.startswith("audio/") and name != "audio/"}:
         raise ValueError("Unlisted audio in ZIP")
-    return {pair: row for pair, row in takes.items() if pair[0] in phrases}
+    if compact and names - files - {"manifest.json", "script.csv", "audio/"}:
+        raise ValueError("Unexpected files in compact ZIP")
+    # Legacy Light sessions already have the processed WAVs in audio/.
+    return ({pair: row for pair, row in takes.items() if pair[0] in phrases},
+            compact and data["noiseReduction"] == "light")
 
 
-def read_take(raw, row):
+def decode_flac(raw, filename):
+    """Bound the decoded size before reading samples, even for highly compressed silence."""
+    import soundfile as sf
+
+    if not raw.startswith(b"fLaC"):
+        raise ValueError(f"Invalid FLAC in {filename}")
+    try:
+        with sf.SoundFile(io.BytesIO(raw)) as source:
+            rate, frames = source.samplerate, source.frames
+            if (source.format != "FLAC" or source.subtype != "PCM_16" or source.channels != 1
+                    or not 8000 <= rate <= 96000 or not 0 < frames <= 13 * rate):
+                raise ValueError(f"{filename} must be mono PCM16 FLAC at 8–96 kHz, up to 13 seconds")
+            samples = source.read(frames, dtype="int16")
+            if samples.size != frames:
+                raise ValueError(f"Truncated FLAC in {filename}")
+    except sf.SoundFileError as exc:
+        raise ValueError(f"Invalid FLAC in {filename}") from exc
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav:
+        wav.setparams((1, 2, rate, 0, "NONE", ""))
+        wav.writeframes(samples.astype("<i2", copy=False).tobytes())
+    return buffer.getvalue()
+
+
+def start_cleanup():
+    helper = Path(__file__).resolve().parent / "studio" / "process-takes.cjs"
+    try:
+        return subprocess.Popen(["node", str(helper)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    except FileNotFoundError as exc:
+        raise RuntimeError("Install Node.js to import compact ZIPs with Light noise reduction") from exc
+
+
+def read_take(raw, row, cleanup=None):
+    if row["file"].endswith(".flac"):
+        raw = decode_flac(raw, row["file"])
+        if cleanup is not None:
+            # One request per take. The studio filter always preserves the sample count.
+            cleanup.stdin.write(raw)
+            cleanup.stdin.flush()
+            filtered = cleanup.stdout.read(len(raw))
+            if len(filtered) != len(raw) or filtered[:44] != raw[:44]:
+                raise RuntimeError(f"Light noise reduction failed for {row['file']}")
+            raw = filtered
     with wave.open(io.BytesIO(raw), "rb") as wav:
         rate = wav.getframerate()
         if wav.getnchannels() != 1 or wav.getsampwidth() != 2 or not 8000 <= rate <= 96000:
@@ -127,20 +179,21 @@ def review(source, out=None, picks=(), variants=False):
     choices = {}
     index, body, missing = {}, bytearray(), []
     total = 0
-    with zipfile.ZipFile(source) as archive:
-        takes = manifest(archive, phrases)
+    with zipfile.ZipFile(source) as archive, ExitStack() as stack:
+        takes, light = manifest(archive, phrases)
         for pick in picks:
             key, _, n = pick.partition("=")
             if n not in ("1", "2", "3") or not takes.get((key, int(n)), {}).get("file"):
                 raise ValueError(f"No such recording {pick!r}")
             choices[key] = int(n)
+        cleanup = stack.enter_context(start_cleanup()) if light else None
         for key, phrase in phrases.items():
             readings = []
             for n in (1, 2, 3):
                 row = takes.get((key, n))
                 if not row or not row.get("file"):
                     continue
-                samples, rate = read_take(archive.read(row["file"]), row)
+                samples, rate = read_take(archive.read(row["file"]), row, cleanup)
                 if samples is None or not 90 < round(len(samples) * 1000 / rate) < 8000:
                     print(f"Retake {row['file']} (silent or outside the game's duration range)")
                     continue

@@ -24,6 +24,7 @@ const fs=require('node:fs');
   assert(count>446);
   await shot('studio');
   await click('session');
+  assert.equal(await page.inputValue('#format'),'compact');
   await page.fill('#actor','Studio QA');
   await page.click('#settings button.solid');
   const record=async()=>{
@@ -52,10 +53,24 @@ const fs=require('node:fs');
   await click('off');
   assert.equal(await text('progress'),'2 / '+count);
   assert.equal(await page.inputValue('#cleanup'),'light');
-  const download=page.waitForEvent('download');
-  await click('export');
-  const zip=path.join(out,'example.zip');
-  await (await download).saveAs(zip);
+  const exportFile=async format=>{
+    const download=page.waitForEvent('download');
+    await click('export');
+    const file=await download;
+    const dest=path.join(out,'example-'+format+'.zip');
+    assert(file.suggestedFilename().endsWith('-'+format+'.zip'));
+    await file.saveAs(dest);
+    assert.match(await text('status'),/ZIP · [\d.]+ (MB|KB)/);
+    return dest;
+  };
+  const zip=await exportFile('compact');
+  const readHashes=()=>page.evaluate(()=>[...clips()].map(([path,c])=>[path,crc32(c.bytes)]).sort());
+  const before=await readHashes();
+  await click('session');
+  await page.selectOption('#format','wav');
+  await page.click('#settings button.solid');
+  const old=await exportFile('wav');
+  assert(fs.statSync(zip).size<fs.statSync(old).size);
   // Plant a retired read in this isolated browser's database. Reopening the
   // script should keep the bytes but leave that read out of the guest count.
   await page.evaluate(async()=>{
@@ -67,6 +82,7 @@ const fs=require('node:fs');
   await page.reload();
   await page.waitForSelector('#record:enabled');
   assert.equal(await text('name'),'Studio QA');
+  assert.equal(await page.inputValue('#format'),'wav');
   assert.equal(await text('progress'),'2 / '+count);
   assert(await page.evaluate(async()=>(await loadFrom('takes','get',[current.uid,'audio/tone.direct.01.wav'])).bytes.length>44));
   await click('gapsOnly');
@@ -77,9 +93,14 @@ const fs=require('node:fs');
   assert.equal(await page.locator('#list .lineRow.done').count(),2);
   await click('session');await click('new');await page.click('#settings button.solid');
   assert.equal(await text('progress'),'0 / '+count);
-  await page.setInputFiles('#upload',zip);
-  await page.waitForSelector('#status:text("Backup opened")');
-  assert.equal(await text('progress'),'2 / '+count);
+  for(const file of [old,zip]){
+    await page.setInputFiles('#upload',file);
+    await page.waitForSelector('#status:text("Backup opened")');
+    assert.equal(await text('progress'),'2 / '+count);
+    assert.equal(await page.inputValue('#cleanup'),'light');
+    assert.equal(await page.inputValue('#format'),'compact');
+    assert.deepEqual(await readHashes(),before);
+  }
   await click('testOrder');
   const missing=page.locator('#orderLines button:not(.has)');
   const reads=await missing.count();
@@ -97,6 +118,6 @@ const fs=require('node:fs');
   await shot('phone');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth===390));
   assert.deepEqual(errors,[]);
-  console.log('Offline studio, fake mic, retake/undo, play, ZIP, legacy database, unrecorded filter, session restore and variants passed.');
+  console.log('Offline studio, fake mic, retake/undo, play, compact + WAV ZIP, legacy database, unrecorded filter, session restore and variants passed.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

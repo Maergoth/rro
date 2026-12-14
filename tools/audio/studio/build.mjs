@@ -70,7 +70,7 @@ for(const [key,[group,guide]] of Object.entries(sections)){
 }
 assert.equal(new Set(rows.map(r=>r.id)).size,fragments.length);
 assert.equal(new Set(rows.map(r=>r.path)).size,rows.length);
-const program=['archive.js','cleanup.js','recorder.js','audition.js'].map(read).join('\n');
+const program=['archive.js','flac.js','cleanup.js','recorder.js','audition.js'].map(read).join('\n');
 const html=read('studio.html').replace('/*LINE_DATA*/',()=>JSON.stringify(rows).replaceAll('<','\\u003c'))
   .replace('/*PROGRAM*/',()=>program);
 const csv = Function(read('archive.js')+'\nreturn scriptCsv;')()(rows);

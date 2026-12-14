@@ -16,7 +16,9 @@ Send the actor the standalone HTML file. Download it and open it in desktop Chro
 
 **Continuing a recording session?** Export a backup before switching versions. Reopen the same file in the same browser profile or choose **Resume ZIP**. Use **Unrecorded** to skip completed prompts. The previous script contributes up to 446 customer takes. The four retired greetings stay in the original backup and never enter a customer voice.
 
-Use **Export ZIP** at breaks and at the end. The ZIP includes the script, a manifest and individually named WAVs. **Resume ZIP** opens a backup as a separate session. Browser storage is local to the actor’s device and profile. No audio uploads automatically. **Light** noise reduction keeps the originals in the ZIP. Choose **Off** for original audio only. After changing the game script, run `node tools/audio/studio/build.mjs` and check the actor cues in the CSV before distributing the next version.
+Use **Export ZIP** at breaks and at the end. The default **Compact** ZIP stores each original once as a lossless FLAC, plus the script and your noise reduction setting. The studio and game importer apply **Light** when selected. For separate cleaned and original WAVs, choose **Session → ZIP format → WAV** with Light on. **Resume ZIP** opens either format in a separate session. You can open an older WAV ZIP and export it again as Compact. No audio uploads automatically.
+
+After changing the game script, run `node tools/audio/studio/build.mjs` and check the actor cues in the CSV before distributing the next version.
 
 [Browse the menu](docs/menu/index.html) · [Plate examples](artwork/review/menu-customizations.png) · [Menu and speech handoff](packages/game-data/menu/IMPLEMENTATION.md)
 

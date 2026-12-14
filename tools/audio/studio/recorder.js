@@ -147,8 +147,8 @@ function save(keys=[]){
   if(!db)return;
   try{
     const tx=db.transaction(['sessions','takes','prefs'],'readwrite');
-    const {uid,actor,cleanup}=current;
-    tx.objectStore('sessions').put({uid,actor,cleanup},uid);
+    const {uid,actor,cleanup,wavExport}=current;
+    tx.objectStore('sessions').put({uid,actor,cleanup,wavExport},uid);
     tx.objectStore('prefs').put(uid,'last');
     const store=tx.objectStore('takes');
     for(const path of keys){
@@ -188,12 +188,18 @@ async function switchTo(uid){
   }
   current=target;history=null;busy=false;meter=[];
   current.cleanup??=true;$('cleanup').value=current.cleanup?'light':'off';
+  $('format').value=current.wavExport?'wav':'compact';formatHint();
   onlyMissing=false;$('filter').value='';$('actor').value=current.actor;
   save();go(Math.max(0,rows.findIndex(r=>!clips().has(r.path))));
 }
 function showSessions(){
   $('sessions').replaceChildren();
   [...sessions.values()].forEach((s,i)=>$('sessions').add(new Option((i+1)+' · '+(s.actor.trim()||'Unnamed voice'),s.uid,false,s===current)));
+}
+function formatHint(){
+  $('formatHint').textContent=current.wavExport?
+    'Larger ZIP. Light includes separate cleaned and original recordings.':
+    'Smaller ZIP. Keeps every original at full quality and saves your noise reduction setting.';
 }
 function disconnect(){
   if(!graph)return;
@@ -344,7 +350,7 @@ $('advance').onchange=()=>$('record').focus({preventScroll:true});
 $('cleanup').onchange=()=>{
   const replay=!!activeAudio;stopPlay();
   current.cleanup=$('cleanup').value==='light';save();draw();
-  say(current.cleanup?'Light cleanup for all reads. The ZIP also keeps your originals.':'Original audio for all reads. No cleanup.');
+  say(current.cleanup?'Light cleanup for all reads. Originals preserved.':'Original audio for all reads. No cleanup.');
   if(replay)play();
   $('record').focus({preventScroll:true});
 };
@@ -357,25 +363,36 @@ $('undo').onclick=()=>{
 $('guide').onclick=()=>{$('help').showModal()};
 $('session').onclick=()=>{showSessions();$('settings').showModal()};
 $('actor').oninput=()=>{current.actor=$('actor').value;save();paintControls();showSessions()};
+$('format').onchange=()=>{current.wavExport=$('format').value==='wav';formatHint();save()};
 $('new').onclick=async()=>{await switchTo(newSession());showSessions();$('actor').focus()};
 $('sessions').onchange=async()=>{await switchTo($('sessions').value);showSessions()};
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>b.closest('dialog').close();
-$('csv').onclick=()=>download(new Blob([scriptCsv(rows)],{type:'text/csv;charset=utf-8'}),'RRO-Voice-Script.csv');
+$('csv').onclick=()=>download(new Blob([scriptCsv(rows,!current.wavExport)],{type:'text/csv;charset=utf-8'}),'RRO-Voice-Script.csv');
+const fileSize=bytes=>bytes<1000000?Math.ceil(bytes/1000)+' KB':(bytes/1000000).toFixed(1)+' MB';
 $('export').onclick=async()=>{
   stopPlay();busy=true;paintControls();
-  const label=current.actor.trim().replace(/[^a-z0-9_-]+/ig,'-').slice(0,40)||'Guest';
+  const actor=current.actor.trim(),label=actor.replace(/[^a-z0-9_-]+/ig,'-').slice(0,40)||'Guest';
+  const count=clips().size,compact=!current.wavExport;
+  const progress=done=>{
+    say((compact?'Compressing':'Preparing')+' audio · '+done+' of '+count);
+    return new Promise(resolve=>setTimeout(resolve,0));
+  };
   try{
-    const cleaned=current.cleanup?new Map():null;
-    if(cleaned)for(const [path,clip] of clips()){
-      if(cleaned.size%10===0){
-        say('Preparing audio · '+cleaned.size+' of '+clips().size);
-        await new Promise(resolve=>setTimeout(resolve,0));
+    let zip;
+    if(compact){
+      zip=await compactZip(rows,actor,clips(),current.cleanup,progress);
+    }else{
+      const cleaned=current.cleanup?new Map():null;
+      if(cleaned)for(const [path,clip] of clips()){
+        if(cleaned.size%10===0)await progress(cleaned.size);
+        cleaned.set(path,processed(clip));
       }
-      cleaned.set(path,processed(clip));
+      zip=sessionZip(rows,actor,clips(),cleaned);
     }
-    download(sessionZip(rows,current.actor.trim(),clips(),cleaned),'RRO-'+label+'-'+clips().size+'-reads.zip');
-    current.dirty=false;say('ZIP prepared with '+clips().size+' of '+rows.length+' reads. Check your downloads before closing.');
-  }catch{say('ZIP could not be prepared. Your takes are still here. Try exporting with noise reduction off.')}
+    download(zip,'RRO-'+label+'-'+count+'-reads-'+(compact?'compact':'wav')+'.zip');
+    current.dirty=false;
+    say((compact?'Compact':'WAV')+' ZIP · '+fileSize(zip.size)+' · '+count+' of '+rows.length+' reads. Check your downloads before closing.');
+  }catch{say('Your takes are still here. Try '+(compact?'WAV':'Compact')+' under Session → ZIP format and export again.')}
   finally{busy=false;paintControls()}
 };
 $('restore').onclick=()=>$('upload').click();
@@ -384,6 +401,7 @@ $('upload').onchange=async()=>{
   busy=true;stopPlay();paintControls();
   try{
     if(file.size>768*1024**2)throw Error('This ZIP exceeds the session size limit.');
+    say('Checking your backup · '+fileSize(file.size));
     const restored=restoreZip(rows,await file.arrayBuffer());
     await switchTo(newSession(restored.actor,restored.clips,restored.cleanup));save([...clips().keys()]);
     say('Backup opened in a new session with '+clips().size+' guest reads.'+

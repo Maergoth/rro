@@ -1,4 +1,4 @@
-// Keep the studio offline. A stored ZIP needs no codec and every clip stays lossless.
+// Compress the audio before packing the ZIP. Both formats work offline.
 const utf8 = new TextEncoder();
 const crcTable = Uint32Array.from({length:256},(_,value)=>{
   for(let bit=0;bit<8;bit++) value = (value>>>1)^((value&1)?0xedb88320:0);
@@ -6,12 +6,14 @@ const crcTable = Uint32Array.from({length:256},(_,value)=>{
 });
 function crc32(bytes) {
   let value=0xffffffff;
-  for(const b of bytes) value=(value>>>8)^crcTable[(value^b)&255];
+  for(let i=0;i<bytes.length;i++) value=(value>>>8)^crcTable[(value^bytes[i])&255];
   return (value^0xffffffff)>>>0;
 }
-function scriptCsv(rows) {
-  const data = [['Line','Role','Section','Before (silent)','Record only this','After (silent)','Version','Direction','Clip ID','WAV file'],
-    ...rows.map((r,i)=>[i+1,r.role,r.group,r.before,r.text,r.after,r.take,r.note,r.id,r.path])];
+// Session keys stay .wav even for a compressed export. Never rename a saved take.
+const flacPath=path=>path.replace(/\.wav$/,'.flac');
+function scriptCsv(rows,compact=true) {
+  const data = [['Line','Role','Section','Before (silent)','Record only this','After (silent)','Version','Direction','Clip ID',compact?'FLAC file':'WAV file'],
+    ...rows.map((r,i)=>[i+1,r.role,r.group,r.before,r.text,r.after,r.take,r.note,r.id,compact?flacPath(r.path):r.path])];
   return '\ufeff'+data.map(fields=>fields.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n';
 }
 function wave(samples, rate) {
@@ -23,17 +25,33 @@ function wave(samples, rate) {
   return bytes;
 }
 function sessionZip(rows,actor,clips,cleaned=null) {
+  return packSession(rows,actor,clips,{light:!!cleaned,cleaned});
+}
+async function compactZip(rows,actor,clips,light,progress) {
+  const compressed=new Map();
+  for(const [path,clip] of clips){
+    if(progress && compressed.size%8===0)await progress(compressed.size);
+    compressed.set(path,encodeFlac(clip.bytes));
+  }
+  if(progress)await progress(compressed.size);
+  return packSession(rows,actor,clips,{light,compressed});
+}
+function packSession(rows,actor,clips,{light,compressed,cleaned}) {
   const date = new Date();
+  const compact=!!compressed;
   const lines=rows.map(({id,text,take,path})=>{
     const clip=clips.get(path);
-    return {id,text,take,file:clip?path:null,durationMs:clip?.ms??0};
+    return {id,text,take,file:clip?(compact?flacPath(path):path):null,durationMs:clip?.ms??0};
   });
-  const manifest = {format:'rro-actor-v1',actor,createdAt:date.toISOString(),noiseReduction:cleaned?'light':'off',lines};
-  const entries = [['manifest.json',utf8.encode(JSON.stringify(manifest,null,2))],['script.csv',utf8.encode(scriptCsv(rows))]];
-  for(const {file} of lines) if(file){
-    const raw=clips.get(file).bytes;
-    entries.push([file,cleaned?cleaned.get(file):raw]);
-    if(cleaned)entries.push([file.replace('audio/','originals/'),raw]);
+  const manifest = {format:compact?'rro-actor-v2':'rro-actor-v1',actor,createdAt:date.toISOString(),noiseReduction:light?'light':'off',lines};
+  const entries = [['manifest.json',utf8.encode(JSON.stringify(manifest,null,2))],['script.csv',utf8.encode(scriptCsv(rows,compact))]];
+  for(const {path} of rows) if(clips.has(path)){
+    const raw=clips.get(path).bytes;
+    if(compact)entries.push([flacPath(path),compressed.get(path)]);
+    else{
+      entries.push([path,cleaned?cleaned.get(path):raw]);
+      if(cleaned)entries.push([path.replace('audio/','originals/'),raw]);
+    }
   }
   const chunks=[],directory=[];
   let offset=0, size=0;
@@ -105,11 +123,14 @@ function restoreZip(rows,buffer) {
   ensure(entry===end && files.size===u16(end+10) && files.has('manifest.json') &&
     files.get('manifest.json').length<=1024*1024 && files.has('script.csv'));
   const manifest=JSON.parse(decode.decode(files.get('manifest.json')));
-  ensure(manifest.format==='rro-actor-v1' && typeof manifest.actor==='string' &&
+  const compact=manifest.format==='rro-actor-v2';
+  ensure((compact || manifest.format==='rro-actor-v1') && typeof manifest.actor==='string' &&
+    (!compact || ['light','off'].includes(manifest.noiseReduction)) &&
     Array.isArray(manifest.lines) && manifest.lines.length<=maxRows);
   const clips=new Map(),seen=new Set();
   const cleanup=manifest.noiseReduction==='light';
-  let skipped=0;
+  const paired=cleanup&&!compact;
+  let skipped=0,totalBytes=0;
   for(const line of manifest.lines){
     ensure(typeof line?.id==='string' && typeof line.text==='string' && Number.isSafeInteger(line.take));
     const path='audio/'+line.id+'.'+String(line.take).padStart(2,'0')+'.wav';
@@ -118,18 +139,24 @@ function restoreZip(rows,buffer) {
       retired.has(line.id) && line.take===1));
     seen.add(path);
     if(line.file===null)continue;
-    ensure(line.file===path && files.has(path));
-    const wav=files.get(cleanup?path.replace('audio/','originals/'):path);
-    ensure(wav && wav.length===files.get(path).length && wav.length>=46);
-    const p=wav.byteOffset,rate=u32(p+24);
-    ensure(u32(p)===0x46464952 && u32(p+4)===wav.length-8 && u32(p+8)===0x45564157 &&
-      u32(p+12)===0x20746d66 && u32(p+16)===16 && u16(p+20)===1 && u16(p+22)===1 &&
-      u32(p+28)===rate*2 && u16(p+32)===2 && u16(p+34)===16 && u32(p+36)===0x61746164 && u32(p+40)===wav.length-44 &&
+    const file=compact?flacPath(path):path;
+    ensure(line.file===file && files.has(file));
+    const wav=compact?decodeFlac(files.get(file)):files.get(paired?path.replace('audio/','originals/'):path);
+    ensure(wav && (!paired || wav.length===files.get(file).length) && wav.length>=46);
+    totalBytes+=wav.length;
+    ensure(totalBytes<=768*1024**2);
+    const data=new DataView(wav.buffer,wav.byteOffset,wav.length);
+    const d=i=>data.getUint32(i,true),w=i=>data.getUint16(i,true),rate=d(24);
+    ensure(d(0)===0x46464952 && d(4)===wav.length-8 && d(8)===0x45564157 &&
+      d(12)===0x20746d66 && d(16)===16 && w(20)===1 && w(22)===1 &&
+      d(28)===rate*2 && w(32)===2 && w(34)===16 && d(36)===0x61746164 && d(40)===wav.length-44 &&
       rate>=8000 && rate<=96000 && wav.length<=44+rate*26 && wav.length%2===0);
     // Retired takes stay in the original ZIP. Never add them to a guest voice.
     if(!row){skipped++;continue}
-    clips.set(path,{bytes:wav.slice(),ms:Math.round((wav.length-44)*500/rate)});
+    const ms=Math.round((wav.length-44)*500/rate);
+    ensure(!compact || line.durationMs===ms);
+    clips.set(path,{bytes:compact?wav:wav.slice(),ms});
   }
-  ensure(clips.size+skipped>0 && files.size===(clips.size+skipped)*(cleanup?2:1)+2);
+  ensure(clips.size+skipped>0 && files.size===(clips.size+skipped)*(paired?2:1)+2);
   return {actor:manifest.actor.slice(0,60),clips,cleanup,skipped};
 }
