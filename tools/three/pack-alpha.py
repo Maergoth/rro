@@ -75,6 +75,7 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
     package_imports(z)
     for item in ("apps/client-godot/main.tscn","apps/client-godot/project.godot","package.json",
                  "tools/three/career.mjs","tools/three/career-check.gd","tools/three/check-graphics.gd",
+                 "tools/three/dining-fixture.mjs","tools/three/check-dining.gd",
                  "tools/three/check-characters.gd",
                  "tools/three/check-render-scale.gd","tools/three/check-lighting.gd","tools/three/expand-region.mjs"):
         z.write(item,base+item)

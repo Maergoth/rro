@@ -291,6 +291,11 @@ export type TimedPacket={
 type Receipt={commandId:string;result?:Record<string,unknown>;error?:{status:number;message:string}};
 
 export class LiveService extends EventEmitter {
+  // Local and hosted careers have the same clocks, movement and dining rules.
+  static career(db:Database,registry:ContentRegistry,tickRate=1,snapshotRate=1){
+    return new LiveService(db,registry,tickRate,snapshotRate,false,true,true);
+  }
+
   // A short-lived call for cover is a suggestion, never a reservation.
   private readonly managerCalls=new Map<string,{id:string;by:string;until:number}>();
   private readonly moveIntents = new Map<string, MoveIntent>();

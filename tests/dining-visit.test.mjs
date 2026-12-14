@@ -11,7 +11,7 @@ import {diningHandoff} from "../dist/server/dining-visit.js";
 const content=loadContent(),region="us-mid-atlantic";
 function table(t){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
-  const db=createDatabase(":memory:",content),live=new LiveService(db,content,1,1,false,true,true);
+  const db=createDatabase(":memory:",content),live=LiveService.career(db,content);
   t.after(()=>{live.stop();db.close()});
   const {account}=signup(db,content,{username:"Diner",displayName:"Diner",email:"visit@example.invalid",password:randomUUID()});
   const [home,venue]=live.listRestaurants(region).filter(r=>r.isNpc);

@@ -42,7 +42,7 @@ async function openAnotherWindow(){
 if(await openAnotherWindow())process.exit(0);
 
 const reg=loadContent(),db=createDatabase(resolve(profile,"career.sqlite"),reg);
-const live=new LiveService(db,reg,1,1,false,true);
+const live=LiveService.career(db,reg);
 const server=createHttpServer(db,reg,live);
 const ws=attachRealtime(server,db,live);
 server.listen(0,"127.0.0.1");

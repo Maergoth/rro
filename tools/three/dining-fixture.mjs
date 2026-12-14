@@ -17,7 +17,7 @@ import { train } from "../../dist/server/training.js";
 import { buyStartingCar } from "../../dist/server/starting-car.js";
 const registry=loadContent();
 const db=createDatabase(":memory:",registry);
-const live=new LiveService(db,registry,10,5,false,true,true);
+const live=LiveService.career(db,registry);
 const http=createHttpServer(db,registry,live),realtime=attachRealtime(http,db,live);
 const scratch=mkdtempSync(join(tmpdir(),"rro-dining-"));
 let pulse;
