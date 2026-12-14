@@ -30,6 +30,8 @@ test("Only the sole carrier can serve the prepared glass. Releasing it returns t
   const [a,b]=read().tasks.filter(t=>t.context.drinkOnly);
   assert.ok(a && b);
   const waiting=()=>read().tasks.find(t=>t.id===a.id);
+  const atTable=partyId=>read().parties.find(p=>p.id===partyId);
+  assert.equal(atTable(a.partyId).servedDrinkId,undefined);
   const tableId=data.parties.find(p=>p.id===a.partyId).tableObjectId;
   const pickup=workStop(data.layout,reg,"tray",a.context,0,tableId);
   const serve=workStop(data.layout,reg,"tray",{...a.context,drinkCarried:true},0,tableId);
@@ -46,6 +48,7 @@ test("Only the sole carrier can serve the prepared glass. Releasing it returns t
   assert.deepEqual(send(left,"floor.pickup",request,key),result);
   assert.equal(waiting().claimedByCharacterId,left.characterId);
   assert.equal(waiting().context.drinkCarried,true);
+  assert.equal(atTable(a.partyId).drinksServed,false);
   assert.equal(waiting().challenge,undefined);
   assert.throws(()=>send(right,"floor.pickup",request),/coworker/);
   assert.throws(()=>send(left,"floor.pickup",{taskId:b.id}),/current tray/);
@@ -60,6 +63,8 @@ test("Only the sole carrier can serve the prepared glass. Releasing it returns t
   assert.ok(challenge.recipe.serving);
   const action=send(right,"task.action",{...request,phase:0,inputs:visualAnswer(waiting().challenge)});
   assert.equal(action.completed,true);
+  assert.equal(atTable(a.partyId).drinksServed,true);
+  assert.equal(atTable(a.partyId).servedDrinkId,a.context.servingDetails?.id??a.context.drinkId);
   assert.equal(waiting(),undefined);
   assert.throws(()=>send(left,"floor.pickup",request),{status:404});
   // A clean replacement must never inherit a discarded drink's food risk.
@@ -68,6 +73,7 @@ test("Only the sole carrier can serve the prepared glass. Releasing it returns t
   live.onImpact(id,left.characterId,{force:1,fall:true},{});
   const remakes=read().tasks.filter(t=>t.context.spilledFrom===b.id);
   assert.equal(remakes.length,1);
+  assert.equal(atTable(b.partyId).servedDrinkId,undefined);
   assert.equal(remakes[0].context.orderCents,0);
   assert.equal(remakes[0].context.drinkId,b.context.drinkId);
   assert.deepEqual(db.prepare("SELECT course FROM exposed_orders WHERE party_id=?").all(b.partyId).map(r=>r.course),["course-1"]);

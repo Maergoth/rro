@@ -1,5 +1,6 @@
 import type {ContentRegistry} from "./content.js";
 import type {Database} from "./types.js";
+import {spend} from "./vitals.js";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -17,8 +18,11 @@ export function startCommute(db: Database, reg: ContentRegistry, shift: string, 
       break;
     }
   }
-  db.prepare(`INSERT INTO shift_commutes (shift_id,character_id,started_at,percent)
+  const clockIn=db.prepare(`INSERT INTO shift_commutes (shift_id,character_id,started_at,percent)
     VALUES(?,?,?,?) ON CONFLICT(shift_id,character_id) DO NOTHING`).run(shift,worker,now,percent);
+  // A bike remains the fallback until the worker buys a car. The unique
+  // commute record also prevents a second charge after reconnecting.
+  if(clockIn.changes && !car)spend(db,shift,worker,now,15,0);
   const row=db.prepare("SELECT started_at,percent FROM shift_commutes WHERE shift_id=? AND character_id=?").get(shift,worker)!;
   const until=Number(row.started_at)+HOUR;
   return row.percent && now<until ? {percent:Number(row.percent),until} : null;

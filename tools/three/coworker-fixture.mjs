@@ -33,7 +33,8 @@ try{
   }
   // Stage the visual transition to a delivery without forcing a diner to buy it.
   const runner=active.dutySlots.find(s=>s.npc&&s.roleId==="server");
-  Object.assign(runner.npc,{activityId:"server-delivery-seat-match",tableObjectId:active.parties[0].tableObjectId});
+  Object.assign(runner.npc,{activityId:"server-delivery-seat-match",tableObjectId:active.parties[0].tableObjectId,
+    tray:{id:"sodas",meal:{},ctx:{drinkOnly:true,npcGlasses:2,drinkId:"soda"}}});
   // Re-evaluate the mocked assignment using the same path solver as live play.
   const paths=new CrewPaths();
   const frame=(snapshot,ms)=>paths.update(shift.id,snapshot.layout,snapshot.dutySlots,snapshot.presences,ms);
@@ -42,18 +43,20 @@ try{
   const file=join(scratch,"staff.json");
   writeFileSync(file,JSON.stringify({prep,active,runner:runner.id}));
   const render=process.argv.includes("--render");
-  const scale=process.argv.includes("--scale"),hud=process.argv.includes("--hud");
+  const scale=process.argv.includes("--scale"),hud=process.argv.includes("--hud"),bar=process.argv.includes("--bar");
+  const interiors=process.argv.includes("--interiors");
   if(render)mkdirSync("run/models",{recursive:true});
   const game=spawnSync(process.env.GODOT||"godot",[
+    ...(process.argv.includes("--verbose")?["--verbose"]:[]),
     ...(render?["--resolution","1600x900","--position","4000,4000","--disable-vsync"]:["--headless"]),
     "--path","apps/client-godot","--log-file",join(scratch,"staff.log"),
-    "--script",hud?"../../tools/three/check-hud.gd":scale?"../../tools/three/check-room-scale.gd":"../../tools/three/check-coworkers.gd","--",file,
+    "--audio-driver","Dummy","--script",interiors?"../../tools/three/check-interiors.gd":bar?"../../tools/three/check-shift-bar.gd":hud?"../../tools/three/check-hud.gd":scale?"../../tools/three/check-room-scale.gd":"../../tools/three/check-coworkers.gd","--",file,
   ],{windowsHide:true,timeout:30000,encoding:"utf8",env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,HOME:scratch,
     XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch}});
   const log=game.stdout+"\n"+game.stderr;
   assert.equal(game.status,0,log.slice(0,1800));
   assert.doesNotMatch(log,/SCRIPT ERROR|ERROR:(?! Failed to read the root certificate store\.)/);
-  assert.match(log,hud?/Verified floor HUD/:scale?/Verified room scale/:/Verified coworkers/);
+  assert.match(log,interiors?/Verified interiors/:bar?/Verified shift bar/:hud?/Verified floor HUD/:scale?/Verified room scale/:/Verified coworkers/);
   console.log(log);
 }finally{
   live.stop();

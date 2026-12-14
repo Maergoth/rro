@@ -317,11 +317,7 @@ func _pedestrians(host) -> void:
 		var walker=host.wardrobe.new()
 		add_child(walker)
 		walker.setup(host.renderer.load_art)
-		var outfit: Dictionary=host.appearance.DEFAULT.duplicate()
-		var dyes: Array=host.appearance.DYES[_rng.randi_range(0,5)]
-		outfit.merge({"top":i%3,"legs":i%2,"casual":true,"apron":2,"towel":false,"tray":false,
-			"broad":i%2==1,"tone":_rng.randi_range(1,12),"hair":_rng.randi_range(0,20),
-			"head":_rng.randi_range(0,19),"primary":dyes[0],"secondary":dyes[1]},true)
+		var outfit: Dictionary=host.appearance.visitor("street-%d/%d"%[_rng.seed,i],i)
 		walker.equip(host.wardrobe.outfit(outfit))
 		walker.style(outfit)
 		walker.scale=Vector3.ONE*host.ACTOR_SCALE

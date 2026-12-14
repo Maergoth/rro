@@ -7,7 +7,7 @@ import {tipReceipts} from "./server-tips.js";
 const labels:Record<Challenge["kind"],string>={
   seat:"Seating",reset:"Reset",order:"Order",tray:"Tray",pour:"Pour",scrub:"Scrub",rack:"Rack",
   trash:"Waste",spill:"Spill",maintenance:"Repair",inspect:"Inspection",prep:"Slicing",sear:"Sear",
-  staff:"Staffing",dispatch:"Dispatch"
+  staff:"Staffing",dispatch:"Dispatch",restock:"Restock"
 };
 
 type Verdict={success:boolean,outcome:string,accuracy?:number,coverage?:number};

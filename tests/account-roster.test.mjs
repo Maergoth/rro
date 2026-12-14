@@ -94,7 +94,7 @@ test("roster checkout is atomic, binds only this session and rejects another acc
   const revision=(await request("bootstrap")).character.draftRevision;
   const item=styleCatalog.find(i=>i.id==="towel");
   const draft={newCharacter:true,revision,training:starter,creator,name:"Sean",finishSetup:true,
-    changes:[{kind:"style",action:"buy",itemId:item.id}],car:{walk:true}};
+    changes:[{kind:"style",action:"buy",itemId:item.id}],car:{bike:true}};
   await request("character/checkout",{...draft,creator:{...creator,hair:90}},400);
   assert.deepEqual(await request("characters"),before);
   await request("character/checkout",draft);
@@ -127,17 +127,22 @@ test("one wallet pays both workers' personal costs monthly, receives wages and s
   const db=createDatabase(":memory:",reg);
   t.after(()=>db.close());
   const {account:first}=signup(db,reg,credentials);
+  money(db,first,500_000);
   const second=addCharacter(db,reg,first,"Casey");
+  money(db,first,500_000);
   db.exec("PRAGMA recursive_triggers=ON");
+  // Both workers have saved wages for a second car and two months of upkeep.
+  const earnings=600_000;
+  db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(earnings,first.characterId);
   const pair=[first,second];
   let cars=0;
-  for(const who of pair){
+  for(const [i,who] of pair.entries()){
     train(db,reg,who.characterId,starter);
-    const car=startingCar(db,reg,who.characterId).choices[0];
+    const car=startingCar(db,reg,who.characterId).choices[i];
     buyStartingCar(db,reg,who.characterId,car);
     cars+=car.priceCents;
   }
-  money(db,first,reg.startingCashCents-cars);
+  money(db,first,reg.startingCashCents+earnings-cars);
   purchaseInventoryItem(db,reg,second,{itemId:"server-click-pen",roleId:"server",quantity:1});
   const initial=db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(second.characterId).cash_cents;
   money(db,first,initial);

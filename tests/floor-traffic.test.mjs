@@ -6,7 +6,7 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {walk} from "../dist/server/movement.js";
-import {condition} from "../dist/server/vitals.js";
+import {condition,spend} from "../dist/server/vitals.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
 
 const reg=loadContent();
@@ -54,6 +54,72 @@ test("walkers stop without injury, can back out and cannot push a standing emplo
   assert.ok(move(180,false,-1).x<r.x-1.8);
 });
 
+test("first-person inspections require a clear reach and never move the worker",t=>{
+  const {live,id,owner,view,place}=traffic(t);
+  const read=()=>live.view(view(),owner.characterId);
+  const kitchen=read().checkSpots.find(s=>s.id==="kitchen");
+  const check=()=>live.handleCommand(owner,{id:randomUUID(),type:"floor.check",shiftId:id,payload:{spotId:"kitchen"}});
+  const position=()=>{
+    const p=view().presences.find(p=>p.characterId===owner.characterId);
+    return [p.x,p.y];
+  };
+  place(owner,1.5,1.5);
+  assert.throws(check,/Move closer/);
+  live.applyMovement(.25);
+  assert.deepEqual(position(),[1.5,1.5]);
+  assert.equal(read().walkingTo,"");
+  assert.equal(read().checkResult,null);
+  for(const type of ["kitchen.start","kitchen.focus","kitchen.turn","kitchen.portion","kitchen.prep"]){
+    assert.throws(()=>live.handleCommand(owner,{id:randomUUID(),type,shiftId:id,payload:{}}),/Walk to/);
+  }
+  place(owner,kitchen.x,kitchen.y);
+  assert.equal(check().checked,"kitchen");
+  assert.equal(read().checkResult.spotId,"kitchen");
+  assert.deepEqual(position(),[kitchen.x,kitchen.y]);
+  const state=view();
+  const dx=kitchen.markerX-kitchen.x,dy=kitchen.markerY-kitchen.y;
+  const wall={x:Math.floor(kitchen.x),y:Math.floor(kitchen.y),openingType:"window",
+    edge:Math.abs(dx)>Math.abs(dy)?(dx>0?"east":"west"):(dy>0?"south":"north")};
+  state.layout.walls=[...state.layout.walls,wall];
+  const worker={position_x:kitchen.x,position_y:kitchen.y,character_id:owner.characterId,service_shift_id:id};
+  assert.throws(()=>live.rounds.go(state,worker,"kitchen"),/Move closer/);
+  wall.openingType="service-door";
+  assert.equal(live.rounds.go(state,worker,"kitchen").checked,"kitchen");
+});
+
+test("speed walking drains 0.6 health per second, with two-minute recovery standing still",t=>{
+  const {db,id,owner,other,place,x,y,move,vitals}=traffic(t);
+  place(other,x+4.4,y);
+  const near=expected=>assert.ok(Math.abs(vitals().physical-expected)<1e-7,
+    "expected "+expected+" health, saw "+vitals().physical);
+  for(let i=1;i<=10;i++){
+    t.mock.timers.tick(1000);
+    move(i*60,true,i%2?1:-1);
+    near(100-i*.6);
+  }
+  spend(db,id,owner.characterId,Date.now(),100,0);
+  near(0);
+  t.mock.timers.tick(60000);
+  near(50);
+  t.mock.timers.tick(60000);
+  near(100);
+});
+
+test("regular walking recovers in five minutes without blocking mental recovery or replaying damage",t=>{
+  const {db,id,owner,other,place,x,y,move,vitals}=traffic(t);
+  place(other,x+4.4,y);
+  const injury=Date.now();
+  spend(db,id,owner.characterId,injury,100,20);
+  for(let i=1;i<=300;i++){
+    t.mock.timers.tick(1000);
+    move(i*60,false,i%2?1:-1);
+    if(i===150)assert.ok(Math.abs(vitals().physical-50)<1e-7);
+  }
+  assert.equal(vitals().physical,100);
+  assert.equal(vitals().mental,100);
+  assert.equal(vitals().at,injury);
+});
+
 test("a running collision spills one carried drink, even for a friend. Replay cannot double charge, spill or hurt",t=>{
   const {db,live,move,id,owner,other,view,vitals,x,y}=traffic(t);
   const party=view().parties[0]?.id??live.createParty(id,"npc",null,1);
@@ -65,8 +131,10 @@ test("a running collision spills one carried drink, even for a friend. Replay ca
   const hit=move(60);
   assert.equal(hit.impact.with,other.characterId);
   assert.equal(hit.impact.fall,true);
+  assert.equal(hit.dropped,"drink");
   assert.ok(hit.x>x+2 && hit.x<x+2.16);
-  assert.equal(view().layout.impacts[0].id,owner.characterId);
+  assert.deepEqual(live.view(view(),other.characterId).layout.impacts,[{id:owner.characterId,
+    fall:true,until:hit.impact.until,x:hit.x,y:hit.y,wet:false,dropped:"drink"}]);
   const injured=vitals();
   assert.ok(injured.physical<88);
   assert.equal(move(60).impact,undefined);
@@ -89,6 +157,19 @@ test("a running collision spills one carried drink, even for a friend. Replay ca
   assert.deepEqual(view().layout.impacts,[]);
 });
 
+test("nearby staff hear a short stumble even if its movement lock ends between snapshots",t=>{
+  const {live,move,view,id,owner,other,place,x,y}=traffic(t);
+  place(other,x+2.18,y);
+  const hit=move(60);
+  assert.equal(hit.impact.fall,false);
+  t.mock.timers.tick(1050);
+  assert.equal(live.motion.recent(id,owner.characterId,Date.now()),undefined);
+  assert.deepEqual(live.view(view(),other.characterId).layout.impacts,[{id:owner.characterId,
+    fall:false,until:hit.impact.until,x:hit.x,y:hit.y,wet:false}]);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(view().layout.impacts,[]);
+});
+
 test("running across an actual puddle can cause a fall without a bystander or another spill",t=>{
   const {move,id,db,other,place,x,y}=traffic(t);
   place(other,x+4.4,y);
@@ -97,6 +178,7 @@ test("running across an actual puddle can cause a fall without a bystander or an
   const hit=move(60);
   assert.equal(hit.impact.with,"floor");
   assert.equal(hit.impact.wet,true);
+  assert.equal(hit.dropped,undefined);
   assert.equal(hit.impact.fall,true);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM incidents WHERE service_shift_id=?").get(id).n,1);
 });

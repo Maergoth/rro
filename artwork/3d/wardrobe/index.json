@@ -502,6 +502,254 @@
     "band_gilt_welcome_r": {
       "meshes": 1,
       "sha256": "c09724fb9af2517aa4bd793f40d8e960c195099d2adfa41eff45f41bf61145d0"
+    },
+    "cut_flannel": {
+      "meshes": 3,
+      "sha256": "da91b26c07cfa82d2377e4857485975cda299bf7244c31c7ca8b419eeaacc323"
+    },
+    "cut_flannel_front": {
+      "meshes": 1,
+      "sha256": "195c06bc7b9920be16301181184ad04f7ae56bbddd9eab2de051fbc77cb5942d"
+    },
+    "cut_indigo": {
+      "meshes": 3,
+      "sha256": "1063674c2418ac2d1713f229ee930a1c8f5236f9a1833342480b914a9c7176d8"
+    },
+    "cut_indigo_front": {
+      "meshes": 1,
+      "sha256": "4e9b42449ccfd6a92a9b9a2addcb8a7f2aad923d58834d0d32b17a55704b090f"
+    },
+    "cut_henley": {
+      "meshes": 3,
+      "sha256": "80f8428ee2cb9761ab921b434e2410f252e8a221745dea44275ae26409512dbc"
+    },
+    "cut_henley_front": {
+      "meshes": 1,
+      "sha256": "d561894121438696e5dd8c113590e1226ca961aee6ecc7bf8c4206fe8de17f38"
+    },
+    "cut_regatta": {
+      "meshes": 3,
+      "sha256": "c84d2e60ee93afae0108774f671665fb62c8ef42b0f605217f3e02b6f6941c28"
+    },
+    "cut_regatta_front": {
+      "meshes": 1,
+      "sha256": "37e754380b024248d57f924da246f40e1c62aca89031605b9d1958e6420045ce"
+    },
+    "cut_bowling": {
+      "meshes": 3,
+      "sha256": "e5507813cd3fea07cc1b71ca408d35ef695311359107855cf74a9e546d298e72"
+    },
+    "cut_bowling_front": {
+      "meshes": 1,
+      "sha256": "f56373a15da79a4a6f62d4d0cd275ab4f34c601fcffaa70bfe0ddfd177fa72c8"
+    },
+    "cut_breton": {
+      "meshes": 3,
+      "sha256": "12f3f12505b246ca9cfa4793ab8a6c42fb432f300de79ee41fd20b6f3f8167ed"
+    },
+    "cut_breton_front": {
+      "meshes": 1,
+      "sha256": "18630d54a665681017a272cb7a75be77739935b05d24a11beeed9071ace20a1b"
+    },
+    "cut_utility": {
+      "meshes": 3,
+      "sha256": "2da8bfae8b825e9d472497a7b54883ea491dd54a0a8d45a2559f414e0132f0ca"
+    },
+    "cut_utility_front": {
+      "meshes": 1,
+      "sha256": "0290e884b36ae0e4f90f7558d2139cf960342727b33d6c54d8e4cd4249e4b337"
+    },
+    "cut_oxblood": {
+      "meshes": 3,
+      "sha256": "d8602fce84cd44d42b7a02e087754d1febee406445a7585e8f94ed6c96f04638"
+    },
+    "cut_oxblood_front": {
+      "meshes": 1,
+      "sha256": "8174e4001dd54589599ee707845dc83e1fb2e64eaa90fc928af273ab48659dae"
+    },
+    "cut_pit": {
+      "meshes": 3,
+      "sha256": "1e601f8da0e02080bde89a4665c2eb9380a9b9d880e4da55d28f62db2327edb0"
+    },
+    "cut_pit_front": {
+      "meshes": 1,
+      "sha256": "ea96c2ae561e4bac04b54541bb571fa709a50b933c7e87689a7a4f0964ba0fe1"
+    },
+    "cut_gingham": {
+      "meshes": 3,
+      "sha256": "eaa6f6ac3d7a3f321571dda01f5ff4b028e8c0e6717f1582fab4247ec98ca4f0"
+    },
+    "cut_gingham_front": {
+      "meshes": 1,
+      "sha256": "237a6275616ae5a01bd580f01a05a798820b66fe6c770044eb2fb5fd386b3cd6"
+    },
+    "cut_varsity": {
+      "meshes": 3,
+      "sha256": "c16e03bfef1d6a6e03cae5d40bbd469d05110ecbf4679d8486542e7924f4dbd7"
+    },
+    "cut_varsity_front": {
+      "meshes": 1,
+      "sha256": "907ffb495991e470449eb09f75dd3dd634321f798394564fb4e45f3876a4379d"
+    },
+    "cut_diner": {
+      "meshes": 3,
+      "sha256": "03eccf10e6acd91a4204e92a6afc0611cb5f26c0aaa6b24ad84af947c706b312"
+    },
+    "cut_diner_front": {
+      "meshes": 1,
+      "sha256": "d409c2e63c9e58ed9e43ff624f794b4926537bfe9f611294ad268d81e44634ac"
+    },
+    "cut_ranch": {
+      "meshes": 3,
+      "sha256": "393575dcaeee8d7f3a539e343024167b584e104c1e28d289d4d705501844e714"
+    },
+    "cut_ranch_front": {
+      "meshes": 1,
+      "sha256": "4984d4893ef2c376374073281111ecc61dd83e09a58ae8c189ac49fd26bbbb28"
+    },
+    "cut_pinstripe": {
+      "meshes": 3,
+      "sha256": "0e6ba0aa5e57e6e4f0cd88d7022599e01342bda7c284dee037e4b35703e18b68"
+    },
+    "cut_pinstripe_front": {
+      "meshes": 1,
+      "sha256": "34ac5ae08d681f7ed2536582ffe73857464ecaa40ad78b19c20724269e0c598b"
+    },
+    "cut_rugby": {
+      "meshes": 3,
+      "sha256": "b6284a014bb415276782d9d14f9dad76f4986b40e4b85dc753c5bf993baab29e"
+    },
+    "cut_rugby_front": {
+      "meshes": 1,
+      "sha256": "0f932fe1f0d9dda16d0183c54114281455d49c17c38b30ccdaa876da2f989445"
+    },
+    "cut_silk": {
+      "meshes": 3,
+      "sha256": "b1cbbedaf5bbabaa786bad1dd17b14dae50e225c3b51560a0c24798f42513d48"
+    },
+    "cut_silk_front": {
+      "meshes": 1,
+      "sha256": "ecbe4097e0b1511e71e4d13dac5e0a19157c7fed2bffb5349b3669663ab72167"
+    },
+    "cut_sand": {
+      "meshes": 2,
+      "sha256": "40e84506ebb7bf50002049f1dcbdc78f2d37906469a6ffbd4019b890e274bb10"
+    },
+    "cut_sand_upper": {
+      "meshes": 2,
+      "sha256": "2a9f8eb9fb4a63ba803e6806e9d63b8450fc7f93d19f52098026d55c6f8f6ab3"
+    },
+    "cut_sand_belt": {
+      "meshes": 1,
+      "sha256": "f218750cef50850514cfe0203f1ec91804e27587c070065b0ff8e35defb76d7e"
+    },
+    "cut_fatigue": {
+      "meshes": 2,
+      "sha256": "9c9402f702a083aa2908a8196b1b59ce6e82cfa7c17db0fd231f452e43f25eff"
+    },
+    "cut_fatigue_upper": {
+      "meshes": 2,
+      "sha256": "e880af1ff33cadf1bc9e9b95216253282a93fb04eed42563dbca6866940a2bbe"
+    },
+    "cut_fatigue_belt": {
+      "meshes": 1,
+      "sha256": "9019d1d6c80a96eba2499bf951d3c9e5a58f65b56ef2fdcc9a43c87130a2e91b"
+    },
+    "cut_jeans": {
+      "meshes": 2,
+      "sha256": "03416c833576e5f5ec332bfc37a9047ff1a4a7f569b8d930609bf2e8161722dc"
+    },
+    "cut_jeans_upper": {
+      "meshes": 2,
+      "sha256": "cee0332bec5a610b2b7bab8d48c7a9a02ce4ebd79121db31b5de27a25ff3fb30"
+    },
+    "cut_jeans_belt": {
+      "meshes": 1,
+      "sha256": "64eb6aed7574eb532dbc15f856525e0f8ff8e5da3c06275fcc3287269f5960f8"
+    },
+    "cut_herringbone": {
+      "meshes": 2,
+      "sha256": "ed80156d941da894d1da42b10392f7e9fd070b87129da5bc03bb8e897f249a18"
+    },
+    "cut_herringbone_upper": {
+      "meshes": 2,
+      "sha256": "04d68f2469b11ebd98e92b9658b70f091e2bcb832617c41ca6fb573bfb6c821a"
+    },
+    "cut_herringbone_belt": {
+      "meshes": 1,
+      "sha256": "f68e1c9f0c0d4c27159513bbcd9a4b7927c0d9443dcc48adc01d60c75bffb6da"
+    },
+    "cut_track": {
+      "meshes": 2,
+      "sha256": "94351895b390d6dc8ae467e03de8a96bb3665f8a2dd9baf15a23261fc3aa7a02"
+    },
+    "cut_track_upper": {
+      "meshes": 2,
+      "sha256": "12c0b4a48b6b70e84f41b2457100fa2812fb1f3376d3008fb59ac5538d27d3d1"
+    },
+    "cut_track_belt": {
+      "meshes": 1,
+      "sha256": "5ea3e5f1de5f04e5de973730644342fa074be68294a7c48c6562cd7b9abef794"
+    },
+    "cut_check": {
+      "meshes": 2,
+      "sha256": "c57322bf49efaabfcbb2f465ff91e6a062aee314c7a8bbf29c9d236170f3235b"
+    },
+    "cut_check_upper": {
+      "meshes": 2,
+      "sha256": "a3617b1ff51a6eed29b396b125c31e30726d8417a254854e5f129ceb7226573f"
+    },
+    "cut_check_belt": {
+      "meshes": 1,
+      "sha256": "01332219d952abf30941994596a6b01a04168948984a42eba5a96305c1b29a2f"
+    },
+    "cut_gala": {
+      "meshes": 2,
+      "sha256": "e6793b1600922bf8b75ce2d55c7c98413f8a8f9f4b1855d969b493f681af116c"
+    },
+    "cut_gala_upper": {
+      "meshes": 2,
+      "sha256": "56169b569fd39e6980c3357b94bb3f8e45aaf4960f50272cc7cc4ff5d37f1bec"
+    },
+    "cut_gala_belt": {
+      "meshes": 1,
+      "sha256": "02d5fb3aaecd9eae73539771f2377abd33986c36bc9ce5f091e8260473cbae5b"
+    },
+    "cut_painter": {
+      "meshes": 2,
+      "sha256": "bc4e52fff28a8f8f6e6eea7da7118bbb9b6d514dfcdb84433f5e490961997732"
+    },
+    "cut_painter_upper": {
+      "meshes": 2,
+      "sha256": "54a7b9d8b2603b3a082cbb5139907f469b89b207f5f14286083645f583e36c1e"
+    },
+    "cut_painter_belt": {
+      "meshes": 1,
+      "sha256": "4b250bc04431f97ca8287682e0f845f1624ebf22476242270adeafa100b98ac3"
+    },
+    "cut_court": {
+      "meshes": 2,
+      "sha256": "61072dcb4215df37c67dda742de87d553058b8d011cf82943f824d42258547b5"
+    },
+    "cut_runner": {
+      "meshes": 2,
+      "sha256": "1ca9dde172085fd92247e6398e4fe2ea5e79ce796f83a24e08a2bcde81de1ec3"
+    },
+    "cut_loafer": {
+      "meshes": 2,
+      "sha256": "5f790cca318a185995900564efbafbdd1f382b65ca045ace49dc5116cc1ba3c5"
+    },
+    "cut_boots": {
+      "meshes": 2,
+      "sha256": "cfaa8e1f90fb098ee9c91a6e1d4e955d8685df57b298baa73ee28d5213fb0262"
+    },
+    "cut_saddle": {
+      "meshes": 2,
+      "sha256": "c724dc3a7e70b3650ea0c32c1f3fdb95484a84a24fb95ced1fbd568dfb9e6b38"
+    },
+    "cut_high": {
+      "meshes": 2,
+      "sha256": "56595df310747b12224b314f3f39f9831447aef75fcf783cbb26a7426fa6d67c"
     }
   },
   "heads": [
@@ -795,5 +1043,129 @@
       "title": "Gilt Welcome Charm",
       "set": "Gilt Welcome"
     }
+  },
+  "tailoring": {
+    "top-1": [
+      "cut_flannel",
+      "cut_flannel_front"
+    ],
+    "top-2": [
+      "cut_indigo",
+      "cut_indigo_front"
+    ],
+    "top-3": [
+      "cut_henley",
+      "cut_henley_front"
+    ],
+    "top-4": [
+      "cut_regatta",
+      "cut_regatta_front"
+    ],
+    "top-5": [
+      "cut_bowling",
+      "cut_bowling_front"
+    ],
+    "top-6": [
+      "cut_breton",
+      "cut_breton_front"
+    ],
+    "top-7": [
+      "cut_utility",
+      "cut_utility_front"
+    ],
+    "top-8": [
+      "cut_oxblood",
+      "cut_oxblood_front"
+    ],
+    "top-9": [
+      "cut_pit",
+      "cut_pit_front"
+    ],
+    "top-10": [
+      "cut_gingham",
+      "cut_gingham_front"
+    ],
+    "top-11": [
+      "cut_varsity",
+      "cut_varsity_front"
+    ],
+    "top-12": [
+      "cut_diner",
+      "cut_diner_front"
+    ],
+    "top-13": [
+      "cut_ranch",
+      "cut_ranch_front"
+    ],
+    "top-14": [
+      "cut_pinstripe",
+      "cut_pinstripe_front"
+    ],
+    "top-15": [
+      "cut_rugby",
+      "cut_rugby_front"
+    ],
+    "top-16": [
+      "cut_silk",
+      "cut_silk_front"
+    ],
+    "legs-1": [
+      "cut_sand",
+      "cut_sand_upper",
+      "cut_sand_belt"
+    ],
+    "legs-2": [
+      "cut_fatigue",
+      "cut_fatigue_upper",
+      "cut_fatigue_belt"
+    ],
+    "legs-3": [
+      "cut_jeans",
+      "cut_jeans_upper",
+      "cut_jeans_belt"
+    ],
+    "legs-4": [
+      "cut_herringbone",
+      "cut_herringbone_upper",
+      "cut_herringbone_belt"
+    ],
+    "legs-5": [
+      "cut_track",
+      "cut_track_upper",
+      "cut_track_belt"
+    ],
+    "legs-6": [
+      "cut_check",
+      "cut_check_upper",
+      "cut_check_belt"
+    ],
+    "legs-7": [
+      "cut_gala",
+      "cut_gala_upper",
+      "cut_gala_belt"
+    ],
+    "legs-8": [
+      "cut_painter",
+      "cut_painter_upper",
+      "cut_painter_belt"
+    ],
+    "shoes-1": [
+      "cut_court"
+    ],
+    "shoes-2": [
+      "cut_runner"
+    ],
+    "shoes-3": [
+      "cut_loafer"
+    ],
+    "shoes-4": [
+      "cut_boots"
+    ],
+    "shoes-5": [
+      "cut_saddle"
+    ],
+    "shoes-6": [
+      "cut_high"
+    ]
   }
 }

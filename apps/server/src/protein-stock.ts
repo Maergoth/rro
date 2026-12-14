@@ -5,6 +5,7 @@ import {forecast,audience} from "./menu-demand.js";
 import {PREP_MS,seatingNow} from "./shift-prep.js";
 import type {ContentRegistry} from "./content.js";
 import {expirePrep,pantry,produce,storeIngredient,meatDates,pullIngredients} from "./pantry.js";
+import {shelf} from "./freshness.js";
 import { ApiError, type Database } from "./types.js";
 
 const cuts = [
@@ -49,17 +50,17 @@ function receipt(row:OrderRow){
 // Only ready portions arrive sorted by thickness. Whole packages go to
 // separate storage and never count toward a menu promise until prepped.
 function unpack(db:Database,house:string,orderId:string|null,items:OrderLine[],arrived=Date.now()){
-  const insert=db.prepare(`INSERT INTO protein_lots(restaurant_id,order_id,protein,thickness,portions,unit_cents)
+  const insert=db.prepare(`INSERT INTO protein_lots(restaurant_id,order_id,protein,thickness,portions,unit_cents,expires_at)
+    VALUES(?,?,?,?,?,?,?)`);
+  const store=db.prepare(`INSERT INTO protein_whole_lots(restaurant_id,order_id,protein,units,whole_cents,expires_at)
     VALUES(?,?,?,?,?,?)`);
-  const store=db.prepare(`INSERT INTO protein_whole_lots(restaurant_id,order_id,protein,units,whole_cents)
-    VALUES(?,?,?,?,?)`);
   for(const {protein,ingredient,portions,whole,unitCents} of items){
     if(ingredient!==undefined){
       storeIngredient(db,house,orderId,produce.find(i=>i.ingredient===ingredient)!,whole??0,portions??0,arrived);
       continue;
     }
     if(whole!==undefined){
-      if(whole>0)store.run(house,orderId,protein,whole,unitCents);
+      if(whole>0)store.run(house,orderId,protein,whole,unitCents,shelf(protein).discardAt(arrived,true));
       continue;
     }
     const counts=new Map<number,number>();
@@ -68,7 +69,7 @@ function unpack(db:Database,house:string,orderId:string|null,items:OrderLine[],a
       const thickness=index<guaranteed?bins[index]!:distribution[randomInt(distribution.length)]!;
       counts.set(thickness,(counts.get(thickness)??0)+1);
     }
-    for(const [thickness,count] of counts)insert.run(house,orderId,protein,thickness,count,unitCents);
+    for(const [thickness,count] of counts)insert.run(house,orderId,protein,thickness,count,unitCents,shelf(protein).discardAt(arrived));
   }
 }
 
@@ -102,7 +103,7 @@ export function receive(db:Database,house:string,now:number){
       unpack(db,house,null,cuts.map(({protein})=>{
         const remaining=stock.reduce((sum,row)=>sum+(row.protein===protein?row.portions:0),0);
         return {protein,portions:Math.max(0,npcCapacity[protein]-remaining),unitCents:0};
-      }));
+      }),now);
     }
     // Existing saves may already have today's ready delivery. Add only the
     // new packages in that case so upgrading never refills spent cuts.
@@ -123,7 +124,7 @@ export function receive(db:Database,house:string,now:number){
       unpack(db,house,null,cuts.map(({protein})=>{
         const remaining=stock.find(row=>row.protein===protein)?.units??0;
         return {protein,whole:Math.max(0,npcWhole[protein]-remaining),unitCents:0};
-      }));
+      }),now);
     }
     const deliveries=db.prepare(`SELECT id,items_json,due_at FROM protein_orders
       WHERE restaurant_id=? AND delivered_at IS NULL AND due_at<=? ORDER BY due_at,rowid`).all(house,now);
@@ -164,13 +165,13 @@ export function takeWhole(db:Database,house:string,protein:Protein){
   if(!cut)throw new ApiError(400,"Choose a whole cut to prepare.");
   return transaction(db,()=>{
     receive(db,house,Date.now());
-    const lot=db.prepare(`SELECT id,order_id,units,whole_cents FROM protein_whole_lots
-      WHERE restaurant_id=? AND protein=? ORDER BY id LIMIT 1`).get(house,protein);
+    const lot=db.prepare(`SELECT id,order_id,units,whole_cents,expires_at FROM protein_whole_lots
+      WHERE restaurant_id=? AND protein=? ORDER BY expires_at,id LIMIT 1`).get(house,protein);
     if(!lot)throw new ApiError(409,"No whole packages of this cut remain. Check Kitchen stock.");
     if(lot.units===1)db.prepare("DELETE FROM protein_whole_lots WHERE id=?").run(lot.id!);
     else db.prepare("UPDATE protein_whole_lots SET units=units-1 WHERE id=?").run(lot.id!);
     return {protein,orderId:String(lot.order_id??""),wholeCents:Number(lot.whole_cents),
-      unitCents:lot.order_id?cut.unitCents:0};
+      expiresAt:lot.expires_at==null?null:Number(lot.expires_at),unitCents:lot.order_id?cut.unitCents:0};
   });
 }
 
@@ -402,13 +403,15 @@ export function consumeProtein(db:Database,restaurantId:string,protein:Protein,t
   if(!cuts.some(cut=>cut.protein===protein) || (thickness!==undefined && !bins.includes(thickness)))
     throw new ApiError(400,"Choose an available cut and thickness.");
   return transaction(db,()=>{
-    receive(db,restaurantId,Date.now());
-    const lot=db.prepare(`SELECT id,thickness,portions,unit_cents FROM protein_lots
+    const now=Date.now();
+    receive(db,restaurantId,now);
+    const lot=db.prepare(`SELECT id,thickness,portions,unit_cents,expires_at,reserved FROM protein_lots
       WHERE restaurant_id=? AND protein=? AND (? IS NULL OR thickness=?)
       ORDER BY expires_at IS NULL,expires_at,ABS(thickness),id LIMIT 1`).get(restaurantId,protein,thickness??null,thickness??null);
     if(!lot)throw new ApiError(409,"Out of stock. Choose another thickness or order more protein.");
     if(lot.portions===1)db.prepare("DELETE FROM protein_lots WHERE id=?").run(lot.id!);
     else db.prepare("UPDATE protein_lots SET portions=portions-1 WHERE id=?").run(lot.id!);
-    return {protein,thickness:Number(lot.thickness),portions:1,costCents:Number(lot.unit_cents)};
+    const quality=lot.reserved?0:shelf(protein).quality(lot.expires_at==null?null:Number(lot.expires_at),now);
+    return {protein,thickness:Number(lot.thickness),portions:1,costCents:Number(lot.unit_cents),quality};
   });
 }

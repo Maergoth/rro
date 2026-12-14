@@ -10,6 +10,7 @@ const MODEL_ROOT := "res://runtime3d/data/"
 const LIBRARY := "res://runtime3d/library.gd"
 const BusTub=preload("res://scripts/bus_tub.gd")
 const Facilities=preload("res://scripts/restroom.gd")
+var washroom:=Facilities.new()
 const GuestView=preload("res://scripts/guest_view.gd")
 var library
 var renderer
@@ -42,6 +43,9 @@ var placed: Dictionary = {}
 var actors: Dictionary = {}
 var guest_view
 var diners:=preload("res://scripts/live_diners.gd").new()
+var chatter:=preload("res://scripts/table_chatter.gd").new()
+var foley:=preload("res://scripts/room_foley.gd").new()
+var interiors:=preload("res://scripts/room_interiors.gd").new()
 var coworkers:=preload("res://scripts/live_coworkers.gd").new()
 var alerts: Dictionary = {}
 var events:=preload("res://scripts/floor_events.gd").new()
@@ -59,9 +63,18 @@ var overhead: Array[OmniLight3D] = []
 var overview_background: Color
 var eye_view:=false
 
+func _update_eye_fixtures() -> void:
+	if is_instance_valid(interiors.high):interiors.high.visible=eye_view
+	for span in walls:
+		var wall:Node3D=span[0]
+		if eye_view:wall.visible=true
+		if wall.has_meta("cut_height"):
+			wall.scale.y=float(wall.get_meta("cut_height"))*(WALL_HEIGHT/.98 if eye_view else 1.)
+
 func eye_level(on:bool) -> void:
 	if eye_view==on:return
 	eye_view=on
+	_update_eye_fixtures()
 	if on:
 		overview_background=lens.environment.background_color
 		lens.environment.background_color=Color("b5dfed")
@@ -78,6 +91,7 @@ func _ready() -> void:
 	cutaway.albedo_color=Color(1,1,1,.18)
 	cutaway.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
 	viewport_3d.own_world_3d=true
+	viewport_3d.audio_listener_enable_3d=true
 	mount(viewport_3d)
 	viewport_3d.add_child(room)
 	room.add_child(dressing)
@@ -210,7 +224,7 @@ func _see_through() -> void:
 	for frame in passages:
 		var dot: float=frame.normal.dot(back)
 		var blocked:=false
-		if absf(dot)>.01 and not (is_instance_valid(guest_view) and guest_view.seated and guest_view.at_table):
+		if absf(dot)>.01 and not eye_view:
 			for worker in team:
 				var delta: Vector3=worker.actor.to_global(Vector3.UP*1.7)-frame.at
 				var depth: float=-delta.dot(frame.normal)/dot
@@ -277,14 +291,18 @@ func stage(layout: Dictionary) -> void:
 				var part:=mounted_art(model,socket.sku,Vector3.UP*float(socket.height))
 				part.name="Tabletop"
 		if obj.get("state","operational") not in ["placed","operational"]:badge(model,"Repair",library.index[key].max[2]+.21,Color("#ffcc6e"))
-	Facilities.place(self,layout)
+	washroom.place(self,layout)
+	if playable:
+		interiors.build(self,layout)
+		_update_eye_fixtures()
 	place_lights(layout)
 	refresh_camera()
 
 func refresh_camera() -> void:
 	if not is_inside_tree() or (map_size==Vector2.ZERO and site_width==0.):return
-	if is_instance_valid(guest_view) and guest_view.at_table and guest_view.seated:
-		guest_view.camera()
+	if eye_view:
+		# The player's eye or the guest's chair owns this lens, even on resize.
+		if is_instance_valid(guest_view):guest_view.camera()
 		return
 	var w:=maxf(size.x,1)
 	var h:=maxf(size.y,1)
@@ -333,6 +351,7 @@ func on_floor(pixel: Vector2) -> Vector3:
 	return origin-dir*origin.y/dir.y
 
 func camera_input(event: InputEvent) -> bool:
+	if eye_view:return false
 	if event is InputEventMouseButton:
 		if event.button_index==MOUSE_BUTTON_MIDDLE:
 			is_panning=event.pressed
@@ -351,6 +370,7 @@ func camera_input(event: InputEvent) -> bool:
 	return false
 
 func key_input(code: int) -> void:
+	if eye_view:return
 	if code==KEY_Q:angle-=PI/2
 	elif code==KEY_E:angle+=PI/2
 	elif code==KEY_HOME:
@@ -504,6 +524,8 @@ func update_snapshot(data: Dictionary) -> void:
 		if edge=="north" or edge=="west":angle=-PI*.75
 	load_supplies()
 	stage(data.layout)
+	if playable:interiors.service(data)
+	washroom.restock_state(data)
 	set_frontage(data.get("restaurant",{}).get("frontage",{}),data.layout.get("parking",[]),data.layout.get("outside",[]),data.layout.get("lot",{}))
 	diners.sync(self,data)
 	events.sync(self,data)
@@ -566,6 +588,7 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():return
 	elapsed+=delta
 	diners.animate(self,delta)
+	if playable:chatter.update(self,delta)
 	if is_instance_valid(guest_view):guest_view.hide_floor_markers()
 	coworkers.animate(self,delta)
 	for entry in actors.values():
@@ -589,6 +612,7 @@ func _process(delta: float) -> void:
 		if entry.has("tub"):BusTub.pose(entry,ACTOR_SCALE)
 		elif entry.has("serving"):serving_trays.pose(self,entry)
 		if entry.has("stumble"):_stumble(entry)
+	washroom.animate(self,delta)
 	_see_through()
 
 func _stumble(entry: Dictionary) -> void:

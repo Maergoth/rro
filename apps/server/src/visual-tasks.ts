@@ -15,7 +15,7 @@ const games = {
   dishwasher: ["scrub", "rack", "trash", "spill", "maintenance"],
   cook: ["prep", "sear"],
   chef: ["inspect", "prep"],
-  "host-busser": ["reset", "seat"],
+  "host-busser": ["reset", "seat", "restock"],
   manager: ["dispatch", "staff"],
 } as const;
 type Role = keyof typeof games;
@@ -37,6 +37,7 @@ type Ticket = { id: string; party_id?:string|null; activity_id: string; owner_ro
 export function challengeKind(task: Pick<Ticket, "owner_role_id" | "activity_id">): Kind {
   const role = task.owner_role_id;
   const activity = task.activity_id.slice(role.length + 1);
+  if(role==="host-busser" && activity==="restroom-entry-standard")return "restock";
   if (role === "dishwasher") {
     if (activity === "scrape-waste") return "trash";
     if (activity === "breakage-containment") return "spill";
@@ -58,7 +59,7 @@ export function phaseCount(task:Ticket,context:Record<string,unknown>){
   if(context.conversation)return context.pairedSides?3:["starter","dessert","refill"].includes(String(context.part))?1:2;
   if(kind==="inspect" && (context.extra || context.tomato))return Math.max(1,task.phase_index+1);
   if(kind==="inspect" && context.omitTomato && recipeItem(context.menuId,context.board as Board)?.family==="Burger")return Math.max(2,task.phase_index+1);
-  if(context.surface)return Math.max(1,task.phase_index+1);
+  if(context.surface || kind==="restock")return Math.max(1,task.phase_index+1);
   if(kind==="seat" && context.seating)return Math.max(1,task.phase_index+1);
   if(kind==="reset" && turnoverTicket(task,context))return 1;
   if(context.cleanup==="dishes"){
@@ -538,6 +539,12 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   const hash = createHash("sha256").update("activity-v1/" + task.id).digest();
   const seed = (hash.readUInt32LE(0) + phase * 7919) % 1_000_000;
   let variant = (hash[4]! + phase) % 3;
+  if(kind==="restock"){
+    const first=(hash[5]!+phase)%3,step=1+hash[6]!%2;
+    const sequence=[first,(first+step)%3,(first+step*2)%3];
+    return {kind:"restock",seed,variant,target:first,sequence,tolerance:0,timeLimitMs:0,
+      assist:"Drag each refill into its matching dispenser."};
+  }
   if(kind==="rack" && (context.cleanup==="dishes" || context.practice)){
     // Fix the contents at intake. A handoff never rerolls the dishes.
     const count=Math.min(3,Number(context.rackPieces??(context.practice?3:2)));
@@ -727,7 +734,7 @@ export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number
   const hold = kind === "pour" || kind === "sear";
   const withTurn=kind==="sear" && Array.isArray(inputs) && inputs.length===2;
   const length = withTurn ? 2 : sequence.length || 1;
-  const sorting=kind==="rack" || kind==="trash";
+  const sorting=kind==="rack" || kind==="trash" || kind==="restock";
   const limit = hold ? 5000 : sequence.length && !sorting ? 4 : kind==="order" && challenge.recipe?.options ? challenge.recipe.options.length-1:2;
   if (!Array.isArray(inputs) || inputs.length !== length ||
       [...inputs].some(value => !Number.isInteger(value) || value < 0 || value > limit)) {
@@ -760,6 +767,10 @@ export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number
     } else outcome = part ? `${part.label} · On target` : "On target";
   } else if (sequence.length) {
     const errors = sequence.filter((index, i) => inputs[i] !== index).length;
+    if(kind==="restock"){
+      if(errors)throw new ApiError(409,"Match the soap, paper and towels to their dispensers.");
+      return {success:true,modifier:8,softened:false,outcome:"Dispensers refilled"};
+    }
     if (errors) {
       penalty = 24 + Math.round(30 * errors / length);
       outcome = `${length - errors} of ${length} ${sorting?"sorted correctly":"in order"}`;

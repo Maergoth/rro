@@ -28,7 +28,8 @@ export function suggestCover(s:Snapshot,id:string){
     else if(c.cleanup && s.cleanup.penalty>0){rank=7;reason="Relieve the kitchen backlog";}
     else if(c.surface){
       const mark=s.sanitation?.stations.find(r=>r.key===c.surface);
-      if(!mark || (me.roleId!=="dishwasher" && !busy && age<12000))continue;
+      const restroomHost=me.roleId==="host-busser" && c.surface.startsWith("restroom");
+      if(!mark || (me.roleId!=="dishwasher" && !restroomHost && !busy && age<12000))continue;
       rank=mark.loss>=4?6:1;
       reason=c.surface.startsWith("chairs:")?"Guests may notice crumbs":mark.loss>=4?"Inspection risk":mark.mess;
     }else if(t.activityId==="server-delivery-seat-match" && (busy || age>=8000)){

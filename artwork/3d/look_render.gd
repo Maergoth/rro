@@ -33,6 +33,10 @@ func load_art(path: String, idx: int) -> Node3D:
 				paint.set_shader_parameter("portrait",true)
 				paint.set_shader_parameter("ink_map",base.albedo_texture)
 			paint.set_shader_parameter("pigment",base.albedo_color)
+			var textile:=base.resource_name
+			if textile.begins_with("cut_") and not textile.ends_with("_e"):
+				var denim:=textile.begins_with("cut_indigo_") or textile.begins_with("cut_jeans_")
+				paint.set_shader_parameter("weave",.14 if denim else .05)
 			paint.set_shader_parameter("use_vertex",base.vertex_color_use_as_albedo)
 			paint.set_shader_parameter("look",idx)
 			paint.set_shader_parameter("flat_pigment",base.resource_name in ["stripe","towel","cheek","stroke","crease","fold","iris","eye","glint","nose","lock","shine","ear","liplight","gold","lips","pleat"])
@@ -52,6 +56,7 @@ uniform bool use_vertex;
 uniform bool supply;
 uniform int look;
 uniform bool flat_pigment;
+uniform float weave=0.;
 uniform bool crop;
 uniform vec2 window_x = vec2(0.0,1.0);
 uniform vec2 window_y = vec2(0.0,1.0);
@@ -68,6 +73,15 @@ void fragment(){
 	if(SCREEN_UV.y < window_y.x || SCREEN_UV.y > window_y.y){discard;}
 	if(crop && int(floor(SCREEN_UV.x*3.0))!=look){discard;}
 	vec3 rgb=pigment.rgb;
+	if(weave>0.){
+		// The diagonal twill follows the rest UVs and fades below two pixels.
+		vec2 loom=UV*vec2(225.,295.);
+		float thread=loom.x+loom.y;
+		float detail=1.-smoothstep(.17,.51,fwidth(thread));
+		float fleck=fract(sin(dot(floor(loom*1.83),vec2(51.41,13.7)))*2287.17)-.5;
+		float grain=1.-smoothstep(.23,.62,max(fwidth(loom.x),fwidth(loom.y)));
+		rgb*=1.+weave*(detail*.48*sin(thread*6.28318)+grain*fleck);
+	}
 	float flat_color=flat_pigment?1.:0.;
 	if(portrait){
 		vec2 a=dFdx(UV)*.26;

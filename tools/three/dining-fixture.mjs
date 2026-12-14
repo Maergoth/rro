@@ -31,7 +31,7 @@ try{
       starter: true, points: 1, strengths: ["intellect", "intellect", "luck", "intellect", "intellect"],
       skills: ["chef-expo-1"],
     });
-    buyStartingCar(db, registry, id, {walk:true});
+    buyStartingCar(db, registry, id, {bike:true});
     db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(id);
     const venue=live.listRestaurants("us-mid-atlantic").find(r=>r.isNpc);
     db.prepare("UPDATE characters SET home_region_id=? WHERE id=?").run("us-mid-atlantic",id);

@@ -61,12 +61,15 @@ test("five friends choose builds before purchase, cover different seats together
   const originals=["manager","server","chef","dishwasher","cook"];
   const init=await Promise.all(group.map(async(_,i)=>{
     const payload=await api(i,"bootstrap");
-    assert.equal(payload.character.cashCents,1000000);
+    assert.equal(payload.character.cashCents,500_000);
     await api(i,"character/set-region",{regionId});
     const build=await api(i,"character/train",starter(originals[i]));
-    const {sku,priceCents:price}=payload.character.firstCars[i%2];
-    const driver=await api(i,"character/starting-car",{sku});
-    assert.equal(driver.cashCents,1000000-price);
+    // The founder bikes to save the down payment. The crew try both starter cars.
+    const car=i===0 ? null : payload.character.firstCars[i%2];
+    const price=car?.priceCents??0;
+    const driver=await api(i,"character/starting-car",car?{sku:car.sku}:{bike:true});
+    assert.equal(driver.cashCents,reg.startingCashCents-price);
+    if(car)assert.ok(driver.cashCents>=0 && driver.cashCents<=100_000);
     return {...build,price};
   }));
   assert.equal(new Set(init.map(r=>r.classLabel)).size,5);
@@ -91,7 +94,7 @@ test("five friends choose builds before purchase, cover different seats together
     const player=(await api(i,"bootstrap")).character;
     assert.equal(player.training.classLabel,init[i].classLabel);
     wallets.push(player.cashCents);
-    assert.equal(player.cashCents,1000000-init[i].price-(i===0?Math.ceil(inn.priceCents/5):0));
+    assert.equal(player.cashCents,reg.startingCashCents-init[i].price-(i===0?Math.ceil(inn.priceCents/5):0));
     if(i===2)await api(i,"shifts/"+shift.id+"/join",{kind:"employee",roleId:"chef"},"POST",409);
     const joined=await api(i,"shifts/"+shift.id+"/join",{kind:"employee",roleId:roles[i]});
     assert.equal(joined.roleId,roles[i]);

@@ -61,6 +61,22 @@ func run() -> void:
 	assert(not store.buttons.has("cook-fish-turner") and not store.controls.has("Pocket"))
 	await shot("shop")
 	for item in store.state.catalog:assert(store.Art.texture(item.id)!=null)
+	for id in ["opal-cuff","timer"]:
+		store.buttons[id].pressed.emit()
+		var key: String="opal_cuff" if id=="opal-cuff" else "pocket_watch"
+		assert(store.preview==id and store.edit.look[key] and not store.base.get(key,false))
+		assert(store.edit.bodies[0].jewelry[key].visible)
+		await shot(key)
+	store.buttons["charm"].pressed.emit()
+	assert(store.edit.bodies[0].active.has("bracelet"))
+	assert(not store.edit.bodies[0].jewelry.opal_cuff.visible and not store.edit.bodies[0].jewelry.pocket_watch.visible)
+	for id in ["earring-single","earring-pair"]:
+		store.buttons[id].pressed.emit()
+		var jewelry: Dictionary=store.edit.bodies[0].jewelry
+		assert(jewelry.hoop.visible==(id=="earring-single"))
+		assert(store.edit.bodies[0].active.has("earrings")==(id=="earring-pair"))
+		if id=="earring-pair":assert(jewelry.garnets.visible)
+		await shot(id)
 	var duty: String=store.shop.role
 	store.controls.roles.item_selected.emit(store.shop.stock.roleSlots.keys().find("server")+1)
 	assert(store.buttons.has("server-click-pen") and not store.buttons.has("manager-morale-candy-tin"))
@@ -74,6 +90,9 @@ func run() -> void:
 	store.controls.stats.item_selected.emit(5)
 	assert(store.buttons.has("star-belt") and not store.buttons.has("earring-pair"))
 	store.controls.Shirt.pressed.emit()
+	assert(store.buttons.has("top-5") and store.buttons.has("top-11") and not store.buttons.has("top-2"))
+	await shot("tailoring")
+	store.controls.Grooming.pressed.emit()
 	assert(store.buttons.is_empty() and not store.active_item)
 	store.controls.Belt.pressed.emit()
 	assert(store.buttons.size()==1)

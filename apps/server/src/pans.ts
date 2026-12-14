@@ -70,6 +70,7 @@ export function takeCut(db:Database,restaurant:string,context:Record<string,unkn
   context.thicknessPct=portion.thickness;
   context.proteinUsed=protein;
   context.proteinCostCents=portion.costCents;
+  context.freshness=Math.min(Number(context.freshness??100),portion.quality);
 }
 
 export function startPan(db:Database, registry:ContentRegistry, shift:string, worker:string, payload:Record<string,unknown>, inputAt=Date.now()) {

@@ -1,9 +1,58 @@
 import type { Database } from "./types.js";
 import type {ServingDetails} from "./table-conversation.js";
-import { courseDish, drinks } from "./menu.js";
-import {recipeItem} from "./menu-board.js";
+import { courseDish, drinks, sides } from "./menu.js";
+import {customize,recipeItem} from "./menu-board.js";
 import {courseItem} from "./meal-sequence.js";
 import { lampCurve, recipeTime } from "./plate-timing.js";
+
+type ServedDish=ServingDetails | {menuId:string;side:string;omitTomato?:true};
+
+// The introductory meal serves the whole table in a single challenge.
+// Later trays, replacements and extra orders serve only the listed covers.
+export function servedCovers(c:Record<string,unknown>,size:number){
+  return c.dinnerTray || c.recook || c.reorderStage || Number(c.course)>1 ||
+    (size>=5 && (c.tomato || c.extra)) ? Number(c.quantity??1) : size;
+}
+
+// Rebuild only the physical contents on occupied tables, newest first.
+// A stored old bill or the next course being ordered must never replace
+// the dish in front of a diner. Never send the original seat plan.
+export function servedMeals(db:Database,shiftId:string){
+  const tables=new Map<string,(ServedDish|null)[]>();
+  const rows=db.prepare(`SELECT p.id,p.size,p.unbussed_covers,s.context_json
+    FROM parties p JOIN service_tasks s ON s.party_id=p.id
+    WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.unbussed_covers>0
+      AND p.party_kind='npc' AND s.activity_id='server-delivery-seat-match' AND s.state='completed'
+    ORDER BY s.completed_at DESC,s.rowid DESC`).all(shiftId);
+  for(const row of rows){
+    const party=String(row.id),size=Number(row.size);
+    const seats=tables.get(party)??Array<ServedDish|null>(size).fill(null);
+    const capacity=Math.min(Number(row.unbussed_covers),size)-seats.filter(Boolean).length;
+    if(capacity<=0)continue;
+    const c=JSON.parse(String(row.context_json));
+    if(c.sentBack || c.spilled)tables.set(party,seats);
+    if(c.drinkOnly || c.guestChallenge || c.spilled || c.sentBack || c.practice)continue;
+    const detail=c.servingDetails as ServingDetails|undefined;
+    const recipe=courseDish(c.menuId,c.course,c.tomato);
+    const menuId=c.extra??(c.tomato || (recipe && !recipe.protein)?"tomato":c.menuId);
+    if(!menuId && !detail)continue;
+    const quantity=Math.min(capacity,servedCovers(c,size));
+    for(let i=0;i<quantity;i++){
+      const target=i<Number(c.quantity??1)?Number(c.seatPlan?.targets?.[i])-1:-1;
+      const index=target>=0 && target<size && !seats[target]?target:seats.indexOf(null);
+      const side=i===1 && c.secondSide?c.secondSide:c.orderSide??recipe?.side??"";
+      if(detail){
+        const {course,slot,id,temperature,modifiers,sideSlot,sideModifiers}=detail;
+        const other=i===1 && c.secondSide && c.secondSide!==c.orderSide
+          ? sides.find(s=>customize(s,c.board).label===c.secondSide):undefined;
+        seats[index]={course,slot,id,temperature,modifiers,sideSlot:other?.id??sideSlot,
+          side:other?recipeItem(other.id,c.board)?.id??other.id:detail.side,sideModifiers:other?[]:sideModifiers};
+      }else seats[index]={menuId,side:c.extra || menuId==="tomato"?"":side,...(c.omitTomato?{omitTomato:true}:{})};
+    }
+    tables.set(party,seats);
+  }
+  return tables;
+}
 
 // One row per active course. A partial double may show a waiting plate but
 // never exposes an actionable plating ticket before both pans have finished.

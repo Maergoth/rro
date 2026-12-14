@@ -1,5 +1,5 @@
 import {createHash} from "node:crypto";
-import {guestCadence} from "./guest-cadence.js";
+import {guestCadence,guestVoice} from "./guest-cadence.js";
 import {orderLine} from "./guest-order.js";
 import {ApiError,type Database} from "./types.js";
 import type {planVisit} from "./meal-sequence.js";
@@ -216,13 +216,14 @@ export function talk(task:Task,c:Context){
   const add=extras?.length===1 && extras[0]===detail && !/^no |on the side$/i.test(detail);
   const spoken=hello?"":orderLine({part,item,detail,other:choices[(answer+1)%choices.length]!,
     group:(person.diners?.length??1)>1,style:guest.tone,seed:hash,...(add?{singleExtra:detail}:{})});
-  const voice=person.speakers?.[index]??"m1";
+  const stockVoice=person.speakers?.[index]??"m1";
+  const voice=guestVoice(task.party_id,index,person.diners?.length??1,stockVoice);
   const {readMs,pauseMs,phraseGaps,punchlineEndMs}=guestCadence(spoken,voice,task.party_id??person.table,index);
   const seen=!hello && c.voiceReplay===true;
   const laughAtMs=punchlineEndMs && !seen?punchlineEndMs+100:0;
   const conversation={part,choices,ids,artIds,modifiers,prompt,clue:hello?guest.hints[person.hint]!:"",
     tone:person.tone===undefined?"":voices[person.tone]!.tone,reaction,table:person.table,
-    ...(speaker?{speaker,diners:person.diners}:{}),voice,pauseMs,phraseGaps:seen?[]:phraseGaps,
+    ...(speaker?{speaker,diners:person.diners}:{}),voice,...(voice==="local"?{stockVoice}:{}),pauseMs,phraseGaps:seen?[]:phraseGaps,
     line:seen?"":spoken,readMs,laughAtMs,laughWindowMs:1200,seen};
   return {conversation,answer,modifier};
 }
@@ -333,7 +334,7 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown){
     c.guestVoice=person;
     c.conversation=true;
   }
-  if(person.diners && person.positions && (person.diners.length>1 || choice)){
+  if(person.diners && person.positions && (person.diners.length>1 || choice || c.drinkOnly)){
     if(activity==="server-seat-order" && !["starter","dessert","refill"].includes(String(c.part)) && c.quantity===2)
       c.pairedSides=true;
     if(activity==="server-beverage-discovery" && person.plan)c.deliverGlass=true;

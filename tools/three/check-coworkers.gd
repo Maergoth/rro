@@ -38,7 +38,8 @@ func run() -> void:
 	var initial: Vector3=runner.actor.position
 	var actor=runner.actor
 	room.update_snapshot(data.active)
-	assert(runner.actor==actor and runner.style.tray and runner.station==data.active.parties[0].tableObjectId)
+	assert(runner.actor==actor and runner.has("serving") and runner.station==data.active.parties[0].tableObjectId)
+	assert(runner.serving.get_child_count()==2 and runner.serving.get_child(0).drink=="soda")
 	var target: Dictionary=data.active.layout.crewPositions.filter(func(p):return p.id==data.runner)[0]
 	assert(runner.goal.is_equal_approx(Vector3(target.x,0,target.y)*.5))
 	assert(runner.path.size()>1 and runner.actor.position==initial)
@@ -47,6 +48,11 @@ func run() -> void:
 	room.angle=PI*.25
 	room.refresh_camera()
 	await capture("career-npc-service.png")
+	var tray=runner.serving
+	for slot in data.active.dutySlots:
+		if slot.id==data.runner:slot.npc.erase("tray")
+	room.update_snapshot(data.active)
+	assert(not runner.has("serving") and not is_instance_valid(tray))
 	for slot in data.active.dutySlots:
 		if slot.id==data.runner:slot.staffing="player"
 	room.update_snapshot(data.active)

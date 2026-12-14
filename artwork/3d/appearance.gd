@@ -15,7 +15,62 @@ const DEFAULT:= {"head":0,"hair":0,"tone":5,"hair_primary":"221f25","hair_second
 	"beard":0,
 	"primary":"315746","secondary":"f4e7d6","top":0,"apron":0,"legs":0,"shoes":0,"earrings":true,"towel":true,"tray":true}
 # The Studio comparison grid has 21 base cuts. Career includes the three extra cuts.
-const LIMITS:={"head":20,"hair":21,"tone":14,"top":3,"apron":3,"legs":3,"shoes":2,"beard":5}
+const LIMITS:={"head":20,"hair":21,"tone":14,"top":17,"apron":3,"legs":9,"shoes":7,"beard":5}
+
+# District portraits and on-shift bodies must use the same face and uniform.
+# Preserve the original employee's identity even if the manager reassigns them.
+static func employee(identity:String,role:String) -> Dictionary:
+	var key:=absi(identity.hash())
+	var look:=account({})
+	look.head=key%20
+	look.hair=(key>>5)%21
+	look.tone=(key>>10)%14
+	look.hair_primary=HAIR[(key>>14)%8]
+	look.hair_secondary=Color(look.hair_primary).lightened(.16).to_html(false)
+	var pair: Array=DYES[(key>>18)%DYES.size()]
+	look.primary=pair[0]
+	look.secondary=pair[1]
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=("staff/"+identity).sha256_text().left(14).hex_to_int()
+	look.broad=rng.randf()<.48
+	if look.head>=10 and rng.randf()<.48:look.beard=rng.randi_range(1,4)
+	look.casual=false
+	look.towel=role in ["chef","cook","dishwasher"]
+	if look.towel:
+		look.apron=0
+		look.top=2 if role=="dishwasher" else 1
+		look.legs=[0,2,3,6][rng.randi_range(0,3)]
+		look.shoes=[0,2,4][rng.randi_range(0,2)]
+	else:
+		look.apron=1 if role=="server" else 2
+		look.top=[0,5,10,12,14][rng.randi_range(0,4)] if role in ["server","host-busser"] else [0,8,14,16][rng.randi_range(0,3)]
+		look.legs=[0,1,4,7][rng.randi_range(0,3)]
+		look.shoes=[0,3,5][rng.randi_range(0,2)]
+		look.earrings=rng.randf()<.27
+		if look.apron==2:look.belt="leather-belt"
+	return look
+
+# Each guest keeps their look through the queue, seating, reconnect and exit.
+# Use a party-wide permutation so even adjacent seats have different outfits.
+static func visitor(identity:String,seat:int) -> Dictionary:
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=("wardrobe/"+identity).sha256_text().left(14).hex_to_int()
+	var seed_bytes:=identity.get_slice("/",0).sha256_buffer()
+	var look:=DEFAULT.duplicate()
+	look.merge({"casual":true,"apron":2,"tray":false,"towel":false,
+		"broad":rng.randf()<.49,"earrings":rng.randf()<.31,
+		"tone":rng.randi_range(0,SKIN.size()-1),"head":(seed_bytes[0]+7*seat)%LIMITS.head,
+		"top":1+(seed_bytes[1]+(2*(seed_bytes[2]%8)+1)*seat)%(LIMITS.top-1),
+		"legs":(seed_bytes[3]+5*seat)%LIMITS.legs,"shoes":(seed_bytes[4]+3*seat)%LIMITS.shoes,
+		"hair":(seed_bytes[5]+11*seat)%HAIR_LABELS.size()},true)
+	if look.head>=10 and rng.randf()<.53:look.beard=rng.randi_range(1,4)
+	look.hair_primary=HAIR[rng.randi_range(0,HAIR.size()-1)]
+	look.hair_secondary=Color(look.hair_primary).lightened(rng.randf_range(.05,.24)).to_html(false)
+	if rng.randf()<.14:look.hair_secondary=Color.from_hsv(rng.randf(),.56,.77).to_html(false)
+	var hue:float=fposmod(seed_bytes[6]/256.+.382*seat,1.)
+	look.primary=Color.from_hsv(hue,rng.randf_range(.34,.77),rng.randf_range(.39,.89)).to_html(false)
+	look.secondary=Color.from_hsv(fposmod(hue+.41,1.),.42,.87).to_html(false)
+	return look
 
 static func valid(data: Variant) -> bool:
 	if not data is Dictionary:return false
@@ -80,10 +135,11 @@ static func apply_accessories(look: Dictionary, ids: Array) -> void:
 	look.belt_towel=look.towel
 	look.belt=""
 	look.opal_cuff="opal-cuff" in ids
+	look.pocket_watch="timer" in ids
 	look.wearables=[]
 	for item in ids:
 		if item in ["canvas-belt","leather-belt","star-belt"]:look.belt=item
-		var module: String={"socks":"socks","compression-socks":"compression_socks","timer":"pocket_timer","charm":"bracelet","opal-cuff":"bracelet","pocket-notebook":"memo","puzzle-book":"crosswords"}.get(item,"")
+		var module: String={"socks":"socks","compression-socks":"compression_socks","charm":"bracelet","pocket-notebook":"memo","puzzle-book":"crosswords"}.get(item,"")
 		if module!="":look.wearables.append(module)
 
 static func palette(look: Dictionary) -> Dictionary:
@@ -116,9 +172,11 @@ static func palette(look: Dictionary) -> Dictionary:
 static func pigment(id: String, material: String, original: Color, dyes: Dictionary) -> Color:
 	if id=="tray":return original
 	if id=="tee" and material=="navy":return dyes.chalk.lerp(dyes.navy,.5)
-	if id in ["overshirt","overshirt_front"]:
-		if material=="fold":return dyes.linen.darkened(.23)
-		if material=="gold":return dyes.navy
+	# Keep the fabric and hardware recognizable under every personal palette.
+	if material.begins_with("cut_"):
+		if material.ends_with("_d"):return original.lerp(dyes.linen,.14)
+		if material.ends_with("_c"):return original.lerp(dyes.navy,.13)
+		return original
 	if id=="trainers" and material=="chalk":return dyes.lace
 	if id=="chef" and material=="chalk":return dyes.linen.lightened(.13)
 	return dyes.get(material,original)

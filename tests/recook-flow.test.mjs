@@ -211,6 +211,20 @@ function settle(play){
   play("host-busser-reset-sequence");
 }
 
+test("a week-old patty affects the guest's meal even with perfect service and no lamp delay",t=>{
+  const {db,party,play,fire}=kitchen(t);
+  db.prepare("UPDATE protein_lots SET expires_at=? WHERE protein='patty'").run(Date.now()+2*86400000);
+  openTable(play);
+  fire();
+  const pans=db.prepare("SELECT context_json FROM service_tasks WHERE party_id=? AND activity_id=?").all(party,heat);
+  assert.deepEqual(pans.map(p=>JSON.parse(p.context_json).freshness),[85,85]);
+  play(inspect);
+  const served=play(serve);
+  assert.equal(served.lampLoss,0);
+  assert.ok(served.freshnessLoss>=10 && served.freshnessLoss<=15);
+  assert.ok(db.prepare("SELECT 1 FROM review_evidence WHERE party_id=? AND dimension='food' AND fact LIKE '%Aging ingredients%' AND delta<0").get(party));
+});
+
 test("ordinary and demanding guests keep good burgers after 17s, with a lamp deduction and no stock churn",t=>{
   const {db,live,party,stock,reviews,pass,tasks,play,fire}=kitchen(t);
   db.prepare("UPDATE guest_standards SET standards=CASE seat WHEN 1 THEN 50 ELSE 92 END WHERE party_id=?").run(party);

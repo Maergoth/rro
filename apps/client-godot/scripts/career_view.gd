@@ -234,12 +234,16 @@ func choose(entry: Dictionary) -> void:
 	globe.region_id=entry.id
 	globe.queue_redraw()
 
-	if is_instance_valid(details):
-		remove_child(details)
-		details.queue_free()
-	details=Control.new()
-	details.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	UI.place(self,details,Rect2(927,265,573,470))
+	# A clock refresh can arrive while the district map or another sheet is
+	# open. Preserve this layer's draw and mouse order across every refresh.
+	if not is_instance_valid(details):
+		details=Control.new()
+		details.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		UI.place(self,details,Rect2(927,265,573,470))
+	else:
+		for child in details.get_children():
+			details.remove_child(child)
+			child.queue_free()
 	UI.flag(details,nation.id,6,14,39)
 	label(details,Rect2(61,1,300,53),nation.name,25,BLUE,790)
 	for col in [["Region",22,220],["Traffic",240,89],["Expenses",330,99],["For sale",430,94]]:
@@ -607,6 +611,8 @@ func show_recap(record: Dictionary) -> void:
 		var progress: Dictionary=record.get("progress",{})
 		if progress.is_empty() and offers:progress=offers.back()
 		if offers and progress.get("basis")=="tips" and int(offers.back().tables)>int(progress.get("tables",0)):progress=offers.back()
+		if progress.get("wagesCents",0)>0:
+			rows.append(["Shift wages",money(progress.wagesCents)])
 		if progress.get("tables",0)>0:
 			var tables:=int(progress.tables)
 			rows.append(["Tips from %d table%s"%[tables,"" if tables==1 else "s"],money(progress.tipCents)])

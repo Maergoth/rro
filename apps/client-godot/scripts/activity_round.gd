@@ -17,7 +17,7 @@ const TITLES={
 	"seat":"Find a table","reset":"Clear the table","order":"Take the order","tray":"Load the tray",
 	"pour":"Make a drink","scrub":"Wash the dishes","rack":"Wash and sort","prep":"Prep the order",
 	"sear":"Work the grill","inspect":"Plate the order","staff":"Lineup drill","dispatch":"Direct the rush",
-	"spill":"Mop a spill","maintenance":"Maintenance","trash":"Sort the trash"
+	"spill":"Mop a spill","maintenance":"Maintenance","trash":"Sort the trash","restock":"Refill dispensers"
 }
 var game
 var task_id: String
@@ -46,6 +46,7 @@ var finished:=false
 var received:=false
 var pending_inputs: Dictionary={}
 var claim_pending:=""
+var seating_version:=-1
 var focused_ticket: Dictionary={}
 var order_title: Label
 var table_clock: Label
@@ -64,7 +65,7 @@ static func make_station(kind: String) -> Control:
 	elif kind in ["inspect","tray"]:file="pass_station"
 	elif kind=="pour":file="service_games"
 	elif kind in ["prep","sear","rack"]:file="kitchen_games"
-	elif kind in ["trash","maintenance"]:file="cleanup_games"
+	elif kind in ["trash","maintenance","restock"]:file="cleanup_games"
 	return load("res://scripts/"+file+".gd").new()
 
 static func is_conversation(task: Dictionary) -> bool:
@@ -204,6 +205,12 @@ func _claim(task: Dictionary) -> void:
 	command=game.realtime.send_command("task.claim",game.current_shift_id,request)
 	claim_pending=command
 	last_seen=task
+	# Seating options can change while this click is in flight. Don't play
+	# the guest's line or accept menu placements before we own this party.
+	if task.context.get("seating"):
+		help.text="Checking available tables…"
+		risk.hide()
+		return
 	if not is_conversation(task) and task.get("steps") and task.steps[int(task.phaseIndex)]:
 		show_local_step(int(task.phaseIndex))
 		update_burners()
@@ -387,6 +394,8 @@ func style_risk() -> void:
 
 func snapshot(tasks: Array) -> void:
 	if finished:return
+	var version:=int(game.latest_snapshot.get("version",0))
+	if version<seating_version:return
 	if is_instance_valid(workspace) and workspace.has_method("set_orders"):workspace.set_orders(game.latest_snapshot.get("pass",[]),task_id,int(game.latest_snapshot.get("serverTime",0)))
 	watch_other_tickets(tasks)
 	sync_grill()
@@ -407,6 +416,7 @@ func snapshot(tasks: Array) -> void:
 				last_seen.context=task.context
 			return
 		if task.claimedByCharacterId==game.bootstrap.character.id and task.get("challenge"):
+			if task.challenge.has("seating"):seating_version=version
 			received=true
 			last_seen=task
 			if task.challenge.get("timeLimitMs",0)>0:
@@ -417,7 +427,7 @@ func snapshot(tasks: Array) -> void:
 			if _other_food():_browse_grill()
 			else:close()
 		return
-	if not waiting:
+	if not waiting and not claim_pending:
 		game.show_status("This ticket is no longer available.")
 		if _other_food():_browse_grill()
 		else:close()
@@ -586,7 +596,11 @@ func display_step() -> void:
 		var seat:=maxi(1,int(challenge.conversation.get("speaker",{}).get("seat",1)))
 		workspace.guest_style=preload("res://scripts/guest_reaction.gd").guest_style(game,str(last_seen.get("partyId","")),seat)
 	var pan_wash: bool=challenge.kind=="scrub" and not challenge.has("washLoad") and last_seen.context.get("cleanup")=="dishes" and game.latest_snapshot.get("cleanup",{}).get("pans",0)>phase
-	if challenge.has("balance") and last_seen.phaseCount>1:workspace.load_action="Carry to table"
+	if challenge.has("balance") and last_seen.phaseCount>1 and last_seen.get("partyId"):
+		workspace.load_action="Carry to table"
+		workspace.load_seats=last_seen.context.get("loadSeats",[])
+		if is_instance_valid(game.current_task_panel):
+			workspace.load_table=game.current_task_panel.table_names.get(last_seen.partyId,"Table")
 	workspace.setup(challenge.merged({"panWash":true}) if pan_wash else challenge,phase)
 	if workspace.has_method("set_orders"):workspace.set_orders(game.latest_snapshot.get("pass",[]),task_id,int(game.latest_snapshot.get("serverTime",0)))
 	if challenge.kind=="sear":sync_grill()
@@ -672,6 +686,14 @@ func reject_input(id: String) -> void:
 func acknowledge(id: String, data: Dictionary) -> void:
 	if id==claim_pending:
 		claim_pending=""
+		if not finished and data.get("claimed") and data.get("challenge",{}).has("seating"):
+			seating_version=maxi(seating_version,int(data.get("claimVersion",0)))
+			if not received:
+				last_seen=last_seen.duplicate()
+				last_seen.challenge=data.challenge
+				last_seen.phaseIndex=data.phaseIndex
+				received=true
+				display_step()
 		if is_instance_valid(grill_queue):sync_grill()
 	var queued:=pending_inputs.has(id)
 	pending_inputs.erase(id)

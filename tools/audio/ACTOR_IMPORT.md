@@ -41,6 +41,22 @@ Keep the actor’s original ZIP outside source control, for example in `run/voic
 
    Alternatively, use **Load voices** in an existing Menu Book. A bank named `m1.bank` through `m3.bank` or `f1.bank` through `f3.bank` temporarily replaces that slot. A different filename such as `guest.bank` adds **Yours**. Reload to undo these changes.
 
-3. After approval, a developer can assign the reviewed bank to a cast slot in `apps/client-godot/assets/sound/guests/`. Run `node tools/menu/generate.mjs --portable` after changing a voice to refresh server timing, captions and the demo. Verify with `py -3.12 tools/audio/guest_voices.py --verify`. Running the synthetic voice generator without `--verify` rewrites all six banks.
+3. To listen privately during local Career, close all local game windows and copy the reviewed bank to the ignored path below. Launch the game normally. A running host loads its cast only at startup.
+
+   ```powershell
+   Copy-Item -LiteralPath run/voice/review/m1.bank -Destination run/voice/local-guest.bank
+   ```
+
+   Clock in as Server. The guest ordering the first drink at each NPC table uses this voice and keeps it through the meal. Other diners use the installed cast. Server order practice also uses the recording. The desktop host measures speech from the bank and keeps timed words, pauses and laugh cues aligned. Remote worlds, automated Career fixtures and public builds keep their original cast. Rename the local bank and relaunch to turn it off. Missing or incompatible banks automatically fall back to the installed voices.
+
+   Optional verification after building the server, with `GODOT` set to your Godot executable, checks all the recordings and a timed order with audio muted.
+
+   ```powershell
+   $env:RRO_LOCAL_GUEST_BANK = (Resolve-Path run/voice/local-guest.bank).Path
+   node --test tests/local-guest.test.mjs
+   Remove-Item Env:RRO_LOCAL_GUEST_BANK
+   ```
+
+4. Only after approval for distribution, a developer can assign the reviewed bank to a cast slot in `apps/client-godot/assets/sound/guests/`. Run `node tools/menu/generate.mjs --portable` after changing a voice to refresh server timing, captions and the demo. Verify with `py -3.12 tools/audio/guest_voices.py --verify`. Running the synthetic voice generator without `--verify` rewrites all six banks.
 
 Run `py -3.12 tools/audio/test_import_actor.py` for a synthetic round trip with no actor files.

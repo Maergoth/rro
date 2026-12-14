@@ -283,12 +283,16 @@ test("optional prebus transfers only finished settings, rewards once, and never 
   const plate=()=>live.createTask(shiftId,"chef-plate-inspection",id,null,{course:2,menuId:"house"},50);
   plate();
   const {board,act}=claim(null,PREBUS);
+  const wages=()=>db.prepare("SELECT TOTAL(wage_cents) AS pay FROM shift_work WHERE shift_id=?").get(shiftId).pay;
+  const beforePay=wages();
   assert.equal(board.turnover.covers,3);
   assert.equal(board.sequence.length,4);
   assert.throws(()=>act(board.sequence.slice(1)),{status:400});
+  assert.equal(wages(),beforePay);
   db.prepare("UPDATE parties SET unbussed_covers=unbussed_covers+1 WHERE id=?").run(id);
   const ack=act();
   assert.equal(ack.bussed,6);
+  assert.ok(wages()>beforePay,"a completed clearing trip earns pay");
   const next=view();
   assert.equal(next.parties[0].platesOnTable,1);
   assert.equal(next.parties[0].servicePhase,phase);

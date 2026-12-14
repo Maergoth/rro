@@ -57,6 +57,14 @@ func run() -> void:
 	while not is_instance_valid(screen.guest_orders) or not screen.realtime.authenticated:await process_frame
 	var panel=screen.guest_orders
 	await create_timer(1.2).timeout
+	var room=screen.current_floor
+	if room.guest_view.key_input(KEY_V) or not room.guest_view.seated:
+		fail("Guest should stay at their seat")
+		return
+	room.iso.refresh_camera()
+	if room.iso.lens.projection!=Camera3D.PROJECTION_PERSPECTIVE or room.guest_view.actor.visible:
+		fail("Expected a first-person view of the table")
+		return
 	await capture("dining-drinks.png")
 	await push("Dish_soda")
 	await push("PlaceOrder")

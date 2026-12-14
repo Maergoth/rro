@@ -30,7 +30,7 @@ try{
   const id=account.characterId;
   train(db,reg,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
     skills:["cook-fundamental-1"]});
-  buyStartingCar(db,reg,id,{walk:true});
+  buyStartingCar(db,reg,id,{bike:true});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(id);
   db.prepare("INSERT INTO career_paths VALUES(?,?)").run(id,"solo");
   const house=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();
@@ -79,7 +79,7 @@ try{
   const read=()=>db.prepare("SELECT i.quantity,c.cash_cents cash FROM character_inventory i JOIN characters c ON i.character_id=c.id WHERE c.id=? AND i.item_id=?").get(id,first.id);
   const before=read();
   assert.equal(before.quantity,2);
-  assert.equal(before.cash,1_000_000-second.priceCents);
+  assert.equal(before.cash,reg.startingCashCents-second.priceCents);
   settleAuctions(db,reg,midnight(day+1));
   settleAuctions(db,reg,midnight(day+1)+1);
   assert.deepEqual({...read()},{quantity:3,cash:before.cash-bid.bid});

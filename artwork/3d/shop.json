@@ -1,12 +1,14 @@
 {
-  "startingCashCents": 1000000,
+  "startingCashCents": 500000,
   "roleSlots": {
     "manager": [
+      "manager-operations",
       "manager-reference",
       "manager-attire"
     ],
     "owner": [
       "owner-portfolio",
+      "owner-tech",
       "owner-attire"
     ],
     "server": [
@@ -14,18 +16,22 @@
       "server-attire"
     ],
     "dishwasher": [
+      "dish-wash",
       "dish-protective",
       "dish-utility"
     ],
     "chef": [
+      "chef-blade",
       "chef-attire",
       "chef-reference"
     ],
     "cook": [
+      "cook-station",
       "cook-attire",
       "cook-utility"
     ],
     "host-busser": [
+      "host-desk",
       "host-attire",
       "host-utility"
     ]
@@ -33,6 +39,11 @@
   "items": [
     {
       "id": "economy-nonslip-shoes",
+      "preferredRoleIds": [
+        "cook",
+        "dishwasher",
+        "server"
+      ],
       "name": "Economy Nonslip Shoes",
       "description": "Dependable rubber-soled shoes that favor grip over all-night comfort.",
       "iconId": "role-equipment.shared.economy-nonslip-shoes",
@@ -102,6 +113,11 @@
     },
     {
       "id": "compression-service-shoes",
+      "preferredRoleIds": [
+        "dishwasher",
+        "cook",
+        "host-busser"
+      ],
       "name": "Compression Service Shoes",
       "description": "Premium supportive shoes built for long doubles, though the knit uppers take extra care to clean.",
       "iconId": "role-equipment.shared.compression-service-shoes",
@@ -172,6 +188,11 @@
     },
     {
       "id": "manager-morale-candy-tin",
+      "preferredRoleIds": [
+        "manager",
+        "host-busser",
+        "owner"
+      ],
       "name": "Morale Candy Tin",
       "description": "Individually wrapped citrus candies for a small crew reset during a hard service.",
       "iconId": "role-equipment.manager.morale-candy-tin",
@@ -181,7 +202,13 @@
       "priceCents": 650,
       "stackLimit": 40,
       "allowedRoleIds": [
-        "manager"
+        "manager",
+        "owner",
+        "server",
+        "dishwasher",
+        "chef",
+        "cook",
+        "host-busser"
       ],
       "requiredRoleLevel": 1,
       "equipSlots": [],
@@ -202,12 +229,35 @@
       "roleStats": {
         "manager": {
           "charisma": 8
+        },
+        "owner": {
+          "charisma": 8
+        },
+        "server": {
+          "charisma": 8
+        },
+        "dishwasher": {
+          "charisma": 8
+        },
+        "chef": {
+          "charisma": 8
+        },
+        "cook": {
+          "charisma": 8
+        },
+        "host-busser": {
+          "charisma": 8
         }
       },
       "monthlyCents": 13
     },
     {
       "id": "owner-tasting-notebook",
+      "preferredRoleIds": [
+        "chef",
+        "owner",
+        "manager"
+      ],
       "name": "Pocket Notebook",
       "description": "A slim notebook for reminders and ideas worth saving between shifts.",
       "iconId": "role-equipment.owner.concept-tasting-notebook",
@@ -277,6 +327,11 @@
     },
     {
       "id": "server-click-pen",
+      "preferredRoleIds": [
+        "server",
+        "host-busser",
+        "manager"
+      ],
       "name": "Balanced Service Pen",
       "description": "A quick-drying, weighted click pen that stays legible through a wet dinner rush.",
       "iconId": "role-equipment.server.balanced-service-pen",
@@ -286,11 +341,23 @@
       "priceCents": 900,
       "stackLimit": 1,
       "allowedRoleIds": [
-        "server"
+        "server",
+        "manager",
+        "owner",
+        "dishwasher",
+        "chef",
+        "cook",
+        "host-busser"
       ],
       "requiredRoleLevel": 1,
       "equipSlots": [
-        "server-order"
+        "server-order",
+        "manager-operations",
+        "owner-tech",
+        "dish-wash",
+        "chef-blade",
+        "cook-station",
+        "host-desk"
       ],
       "modifiers": {
         "orderEntrySpeed": 4,
@@ -310,12 +377,35 @@
       "roleStats": {
         "server": {
           "intellect": 8
+        },
+        "manager": {
+          "intellect": 8
+        },
+        "owner": {
+          "intellect": 8
+        },
+        "dishwasher": {
+          "intellect": 8
+        },
+        "chef": {
+          "intellect": 8
+        },
+        "cook": {
+          "intellect": 8
+        },
+        "host-busser": {
+          "intellect": 8
         }
       },
       "monthlyCents": 18
     },
     {
       "id": "server-palate-mints",
+      "preferredRoleIds": [
+        "host-busser",
+        "server",
+        "manager"
+      ],
       "name": "Unscented Palate Mints",
       "description": "Mild mints for a quick refresh between tasks.",
       "iconId": "role-equipment.server.unscented-palate-mints",

@@ -268,8 +268,8 @@ O257 | Personal garage | Zenith track special | 4.69 | $108000 | +10% XP | First
 O258 | Personal garage | Switchback rally hatch | 4.08 | $22500 | +8% XP | First hour | $67.00/month | drive | personal
 O259 | Personal garage | Nightshift street coupe | 4.37 | $19000 | +9% XP | First hour | $77.50/month | drive | personal
 O260 | Personal garage | Comet electric fastback | 4.72 | $11500 | +9% XP | First hour | $101.50/month | drive | personal
-O261 | Personal garage | Puddlejumper city car | 3.26 | $3250 | +3% XP | First hour | $437.50/month | drive | personal
-O262 | Personal garage | Boardwalk surf wagon | 4.83 | $4950 | +6% XP | First hour | $281.50/month | drive | personal
+O261 | Personal garage | Puddlejumper city car | 3.26 | $4500 | +3% XP | First hour | $437.50/month | drive | personal
+O262 | Personal garage | Boardwalk surf wagon | 4.83 | $5500 | +6% XP | First hour | $281.50/month | drive | personal
 O263 | Personal garage | Highpass trail SUV | 4.52 | $7500 | +8% XP | First hour | $179.00/month | drive | personal
 O264 | Personal garage | Stardust finned cruiser | 5.19 | $9300 | +8% XP | First hour | $129.50/month | drive | personal
 

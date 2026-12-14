@@ -61,7 +61,7 @@ try {
   const me=account.characterId;
   train(db,reg,me,{starter:true,points:1,skills:["dishwasher-chemistry-1"],
     strengths:["stamina","stamina","stamina","dexterity","dexterity"]});
-  buyStartingCar(db,reg,me,{walk:true});
+  buyStartingCar(db,reg,me,{bike:true});
   const restaurant="rr-bellwether";
   db.prepare(`INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at)
     SELECT ?,?,id,region_id,'dishwasher',? FROM restaurants WHERE id=?`).run(randomUUID(),me,start,restaurant);

@@ -120,6 +120,14 @@ func run() -> void:
 	strip.expanded=true
 	strip.refresh(data)
 	assert(strip.plan.visible and not strip.seating.visible)
+	data.shift.manualClose=true
+	data.balance.merge({"wagesCents":390,"npcWagesCents":812})
+	strip.refresh(data)
+	assert(not strip.plan.stop.visible and strip.plan.figures["Crew pay"].text=="$3.90")
+	assert(strip.plan.figures["NPC pay"].text=="$8.12")
+	data.shift.manualClose=false
+	strip.refresh(data)
+	assert(strip.plan.stop.visible and not strip.plan.figures["Crew pay"].get_parent().visible)
 	for minutes in [0,2,5]:
 		assert(strip.plan.options[minutes].text=="%d min"%(30+minutes) and strip.plan.options[minutes].disabled)
 	data.shift.merge({"lastSeatingMinutes":2,"seatingLocked":false},true)

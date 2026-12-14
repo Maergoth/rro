@@ -51,7 +51,9 @@ test("car XP starts on the worker's first clock-in, carries fractions and expire
   select();
   t.mock.timers.tick(HOUR+1000); // The NPC restaurant has been open longer than an hour.
   const receipt={percent:8,until:Date.now()+HOUR};
-  assert.deepEqual(join().carXp,receipt);
+  const arrival=join();
+  assert.deepEqual(arrival.carXp,receipt);
+  assert.equal(arrival.snapshot.vitals.physical,100);
   db.prepare("UPDATE characters SET xp=995 WHERE id=?").run(id);
   const first=complete();
   assert.equal(first.duty,Math.floor(first.base/10));
@@ -72,11 +74,17 @@ test("car XP starts on the worker's first clock-in, carries fractions and expire
   assert.equal(complete().bonus,0);
 });
 
-test("no selected car means no bonus, even if the worker gets a car and rejoins later",t=>{
+test("biking costs 15 physical health once, with no XP bonus even after switching to a car mid-shift",t=>{
   const {join,select,complete}=setup(t);
-  assert.equal(join().carXp,null);
+  const arrival=join();
+  assert.equal(arrival.carXp,null);
+  assert.equal(arrival.snapshot.vitals.physical,85);
+  assert.equal(arrival.snapshot.vitals.mental,100);
+  assert.equal(join().snapshot.vitals.physical,85);
   select();
-  assert.equal(join().carXp,null);
+  const rejoin=join();
+  assert.equal(rejoin.carXp,null);
+  assert.equal(rejoin.snapshot.vitals.physical,85);
   assert.equal(complete().bonus,0);
 });
 

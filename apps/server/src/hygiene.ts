@@ -1,5 +1,6 @@
 import type {ContentRegistry} from "./content.js";
 import {near} from "./floor-work.js";
+import {outOfSoap} from "./sanitation.js";
 import {ApiError,type Database} from "./types.js";
 
 // Game pacing. A worker staying on dishes can finish the whole backlog
@@ -19,7 +20,8 @@ export function hands(db:Database,shift:string,worker:string,at:number){
   const row=db.prepare("SELECT * FROM shift_hygiene WHERE shift_id=? AND worker=?").get(shift,worker);
   const until=Number(row?.washing_until??0);
   const washed=until>0 && at>=until;
-  const cleanAt=washed?until:Number(row?.clean_at??at);
+  // A prep wash keeps the full clean interval from opening.
+  const cleanAt=Math.max(washed?until:0,Number(row?.clean_at??at));
   const reason=(!washed && String(row?.reason??"")) || (at-cleanAt>=CLEAN_MS?"Time since last wash":"");
   return {dirty:!!reason,reason,washingUntil:until>at?until:0};
 }
@@ -48,14 +50,18 @@ export function washHands(db:Database,reg:ContentRegistry,worker:any,layout:any,
   if(!pit && !(basin && near(worker,{...basin,reach:2.5,label:"Restroom"},layout)))
     throw new ApiError(409,"Walk to the dish station or restroom sink.");
   const status=hands(db,shift,id,at);
-  if(!status.dirty)throw new ApiError(409,"Your hands are clean.");
   if(status.washingUntil)return status;
+  if(!pit && outOfSoap(db,String(db.prepare("SELECT restaurant_id FROM service_shifts WHERE id=?").get(shift)?.restaurant_id)))
+    throw new ApiError(409,"No soap. Refill the dispensers or use the dish station.");
   if(db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND state='claimed' AND claimed_by_character_id=?
     AND (json_extract(context_json,'$.panAt') IS NULL OR json_extract(context_json,'$.panAttended')=1)`).get(shift,id))
     throw new ApiError(409,"Finish or release your ticket first.");
   if(db.prepare("SELECT 1 FROM floor_tools WHERE shift_id=? AND worker=?").get(shift,id))
     throw new ApiError(409,"Return your cleaning tool first.");
-  db.prepare("UPDATE shift_hygiene SET washing_until=? WHERE shift_id=? AND worker=?").run(at+WASH_MS,shift,id);
+  // Preserve the last completed wash if a preventive rinse is interrupted.
+  db.prepare(`UPDATE shift_hygiene SET clean_at=MAX(clean_at,washing_until),
+    reason=CASE WHEN washing_until>0 THEN '' ELSE reason END,
+    washing_until=? WHERE shift_id=? AND worker=?`).run(at+WASH_MS,shift,id);
   return {...status,washingUntil:at+WASH_MS};
 }
 

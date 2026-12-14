@@ -3,9 +3,13 @@ import {ApiError,type Database} from "./types.js";
 import {recipeItem,type Board} from "./menu-board.js";
 
 type Seat={id:string,roleId:string,slotIndex:number,staffing:string};
-type Assignment={id:string;activityId:string;tableObjectId:string|null;until:number};
+type Station={x:number;y:number;reach:number};
+type WorkRoute={stop:string;spot?:Station;applianceId?:string;arrived?:number;waiting?:number;workMs?:number;
+  pickup?:string;returning?:boolean;tray?:{id:string;meal:Details;ctx:Details}};
+type Pan={applianceId:string;turning:boolean};
+type Assignment={id:string;activityId:string;tableObjectId:string|null;until:number;route?:WorkRoute};
 export type Worker=Assistant & {slot:string;roleId:string;homeRoleId:string};
-type Candidate={id:string;party_id:string|null;activity_id:string;updated_at:number;due_at:number;priority:number;context_json:string;phase_index?:number};
+type Candidate={id:string;party_id:string|null;activity_id:string;created_at:number;updated_at:number;due_at:number;priority:number;context_json:string;phase_index?:number};
 
 // The same worker can juggle heat and prep, but cannot simultaneously
 // complete an entire backlog of fresh tickets on consecutive ticks.
@@ -17,6 +21,33 @@ export function coworkerQuality(level:number,modifier:number,pressure:number,lat
 }
 
 type Details=Record<string,unknown>;
+const delivery="server-delivery-seat-match";
+function serverRoute(task:Candidate,c:Details,table:string,guests:number):WorkRoute{
+  if(task.activity_id==="server-beverage-discovery")return {stop:"service-station"};
+  if(task.activity_id!==delivery)return {stop:table};
+  const pickup=c.drinkOnly?"service-station":"pass";
+  const {drinkId,drinkOnly,includeDrink,menuId,quantity,tomato,extra,servingDetails,omitTomato}=c;
+  // Only the visible contents of a loaded tray travel to clients. Seat
+  // targets, conversation cues, and scoring rules remain on the ticket.
+  return {stop:pickup,pickup,tray:{id:task.id,
+    meal:{menuId,quantity,tomato,extra,side:c.orderSide},
+    ctx:{drinkId,drinkOnly,includeDrink,servingDetails,omitTomato,npcGlasses:drinkOnly?guests:1}}};
+}
+
+function workRoute(task:Candidate,c:Details,table:string|null,guests:number,spot?:Station|string):WorkRoute|undefined{
+  if(c.guestChallenge || c.practice)return;
+  if(typeof spot==="string")return {stop:spot,applianceId:spot};
+  if(spot)return {stop:task.id,spot:{x:spot.x,y:spot.y,reach:spot.reach}};
+  switch(task.activity_id){
+    case "cook-knife-prep":return {stop:"prep"};
+    case "cook-heat-control":return {stop:"range"};
+    case "chef-plate-inspection":return {stop:"pass"};
+    case "host-busser-arrival-dialogue":return {stop:"host-stand"};
+    case "host-busser-prebus-circuit":
+    case "host-busser-reset-sequence":return table?{stop:table}:undefined;
+  }
+  if(table && task.activity_id.startsWith("server-"))return serverRoute(task,c,table,guests);
+}
 // Seconds for one skilled NPC. Frozen menu substitutions travel with the
 // order. A latte and iced tea use different equipment even at the same bar.
 const bar:Record<string,number>={
@@ -31,7 +62,7 @@ const cold:Record<string,number>={
   waffle:125,churros:125,"bread-pudding":75,
 };
 
-// Only first-person dining runs on this clock. The station remains available
+// Every seated table on a walking shift uses this clock. The station remains available
 // to a human player until the NPC actually finishes. A partial handoff only
 // needs the remaining pours/assembly. The burner already has a physical clock.
 export function visitWorkMs(activity:string,c:Details,phase=0,walkCells=12):number|undefined{
@@ -64,6 +95,7 @@ export function visitWorkMs(activity:string,c:Details,phase=0,walkCells=12):numb
     case "server-two-bite-check":return 14_000;
     case "server-dessert-check-read":return 20_000;
     case "server-split-payment":return Number(c.partySize)>4?45_000:30_000;
+    case "host-busser-prebus-circuit":return 8_000+3_000*Number((c.turnover as Details)?.covers??1);
     case "host-busser-reset-sequence":return 38_000;
   }
 }
@@ -75,19 +107,50 @@ export function visitWindow(activity:string,c:Details,normal:number){
   return ms===undefined?normal:Math.max(normal,workTime(ms,1)+25_000);
 }
 
+// A manager can run a hot plate or answer a queue, not become a third
+// permanent server. Give a person more time than an unattended section.
+const reliefDelay:Record<string,[number,number]>={
+  "server-delivery-seat-match":[15,25],
+  "server-beverage-discovery":[25,40],
+  "server-seat-order":[30,45],
+  "server-contextual-greeting":[60,60],
+  "server-two-bite-check":[35,50],
+  "server-dessert-check-read":[35,50],
+  "server-split-payment":[40,55],
+  "host-busser-arrival-dialogue":[45,60],
+  "host-busser-reset-sequence":[45,60],
+  "chef-plate-inspection":[35,50],
+  "cook-knife-prep":[45,60],
+  "dishwasher-breakage-containment":[35,60],
+  "dishwasher-soil-treatment":[60,90],
+  "dishwasher-rack-geometry":[60,90],
+  "dishwasher-scrape-waste":[60,90],
+};
+export function needsRelief(task:Candidate,now:number,staffed:boolean){
+  const delay=reliefDelay[task.activity_id];
+  if(!delay || now-Math.max(task.created_at,task.updated_at)<1000*delay[staffed?1:0])return false;
+  const c=JSON.parse(task.context_json);
+  return !(c.practice || c.surface || c.guestChallenge || c.reorderStage==="call");
+}
+
 export class Coworkers{
   private crews=new Map<string,Map<string,Assistant>>();
   private assignments=new Map<string,Map<string,Assignment>>();
+  private blocked=new Map<string,Map<string,number>>();
+  private watches=new Map<string,Map<string,Pan>>();
   constructor(private db:Database){}
   close(shift:string){
     this.crews.delete(shift);
     this.assignments.delete(shift);
+    this.blocked.delete(shift);
+    this.watches.delete(shift);
   }
   roster(shift:string,house:string,slots:Seat[]){
     if(!this.crews.has(shift)){
       const venue=this.db.prepare("SELECT id,is_npc,concept,build_width,build_height FROM restaurants WHERE id=?").get(house);
       this.crews.set(shift,substitutes(venue as Parameters<typeof substitutes>[0],slots));
       this.assignments.set(shift,new Map());
+      this.blocked.set(shift,new Map());
     }
     const roster=this.crews.get(shift)!;
     const workers:Worker[]=[];
@@ -108,12 +171,13 @@ export class Coworkers{
     const cooking=new Set(this.db.prepare(`SELECT json_extract(context_json,'$.npcSlot') AS slot FROM service_tasks
       WHERE service_shift_id=? AND state='claimed' AND json_extract(context_json,'$.npcPan')=1`).all(shift).map(r=>r.slot));
     return this.roster(shift,house,slots).filter(p=>p.homeRoleId!=="manager")
-      .map(p=>({...p,busy:cooking.has(p.slot)}));
+      .map(p=>({...p,busy:cooking.has(p.slot) || this.loaded(shift,p.slot),carrying:this.loaded(shift,p.slot)}));
   }
   assign(shift:string,house:string,slot:string,roleId:string){
     const person=this.floor(shift,house).find(p=>p.slot===slot);
     if(!person)throw new ApiError(409,"Choose an NPC on this shift.");
     if(!["server","chef","cook","host-busser","dishwasher"].includes(roleId))throw new ApiError(400,"Choose a floor job.");
+    if(this.loaded(shift,slot))throw new ApiError(409,"Wait for them to put down the tray.");
     if(person.busy)throw new ApiError(409,"They have food on the grill.");
     if(person.roleId===roleId)throw new ApiError(409,"They are already covering that role.");
     this.db.prepare("UPDATE duty_slots SET cover_role=? WHERE service_shift_id=? AND id=? AND staffing='npc'")
@@ -123,32 +187,111 @@ export class Coworkers{
   }
   display(shift:string,person:Worker){
     const job=this.assignments.get(shift)?.get(person.slot);
-    return {name:person.name,level:person.level,roleId:person.roleId,activityId:job?.activityId??null,tableObjectId:job?.tableObjectId??null};
+    const route=job?.route;
+    const hot=this.watches.get(shift)?.get(person.slot);
+    if(hot && (hot.turning || !job))return {name:person.name,level:person.level,roleId:person.roleId,
+      activityId:hot.turning?"cook-heat-control":null,tableObjectId:null,applianceId:hot.applianceId};
+    return {name:person.name,level:person.level,roleId:person.roleId,activityId:job?.activityId??null,tableObjectId:job?.tableObjectId??null,
+      ...(route?.applianceId?{applianceId:route.applianceId}:{}),
+      ...(route?.spot?{workSpot:route.spot,stop:route.stop}:route?.returning?{returnTo:route.stop}:{}),
+      ...(route?.pickup?{pickup:route.pickup}:route?.tray?{tray:route.tray}:{})};
   }
-  // A suggested job is soft. A player can take it up to the tick of completion.
+  watch(shift:string,pans:Map<string,Pan>){this.watches.set(shift,pans)}
+  tending(shift:string,slot:string){return !!this.watches.get(shift)?.has(slot)}
+  loaded(shift:string,slot:string){
+    const route=this.assignments.get(shift)?.get(slot)?.route;
+    return !!route?.tray && !route.pickup;
+  }
+  working(shift:string,slot:string){
+    return this.assignments.get(shift)?.get(slot)?.id;
+  }
+  carrying(shift:string,id:string){
+    for(const job of this.assignments.get(shift)?.values()??[])
+      if(job.id===id && job.route?.tray && !job.route.pickup)return true;
+    return false;
+  }
+  takeOver(shift:string,task:string){
+    const team=this.assignments.get(shift);
+    if(team)for(const [slot,work] of team)if(work.id===task)team.delete(slot);
+  }
+  // A suggested job is soft until a server physically takes the tray.
   // Higher skill notices impending deadlines and pickups earlier.
-  plan<T extends Candidate>(shift:string,person:Worker,available:T[],now:number,base:(t:T)=>number){
+  plan<T extends Candidate>(shift:string,person:Worker,available:T[],now:number,base:(t:T)=>number,at?:(stop:string)=>boolean,
+    station?:(t:T,c:Details)=>Station|string|undefined){
     const team=this.assignments.get(shift)!;
+    const blocked=this.blocked.get(shift)!;
+    for(const [key,until] of blocked)if(now>=until)blocked.delete(key);
     const current=team.get(person.slot);
     const held=available.find(t=>t.id===current?.id);
     if(current && held && held.updated_at<=now && current.until>=held.updated_at){
+      const route=current.route;
+      if(route && at){
+        if(route.applianceId){
+          // Another cook may have started the last free burner on this
+          // appliance in the time it took us to walk to it.
+          const free=station?.(held,{});
+          if(typeof free==="string" && free!==route.applianceId){
+            route.stop=route.applianceId=free;
+            delete route.arrived;
+            delete route.waiting;
+          }
+        }
+        if(!at(route.stop)){
+          // Yielding to someone at the station pauses the work. It must
+          // neither finish from the corridor nor erase a half-made drink.
+          if(route.arrived!=null)route.workMs=Math.max(0,(route.workMs??0)-(now-route.arrived));
+          delete route.arrived;
+          route.waiting??=now;
+          if(now-route.waiting<40_000)return;
+          // Never hold a worker and a table indefinitely behind a blocked
+          // doorway. Walk a loaded tray back before releasing the ticket.
+          if(route.tray && !route.pickup && !route.returning){
+            route.stop=route.tray.ctx.drinkOnly?"service-station":"pass";
+            route.returning=true;
+            delete route.waiting;
+            return;
+          }
+          blocked.set(held.id,now+20_000);
+          team.delete(person.slot);
+          return;
+        }
+        delete route.waiting;
+        route.arrived??=now;
+        if(now-route.arrived<Math.max(2000,route.workMs??0))return;
+        if(route.returning){
+          blocked.set(held.id,now+20_000);
+          team.delete(person.slot);
+          return;
+        }
+        if(route.pickup){
+          route.stop=current.tableObjectId!;
+          delete route.pickup;
+          delete route.arrived;
+          route.workMs=workTime(route.tray?.meal.quantity===2?7000:4000,person.level);
+          return;
+        }
+      }
       if(now<current.until)return;
       team.delete(person.slot);
       return held;
     }
     team.delete(person.slot);
-    const candidates=available.filter(t=>![...team.values()].some(a=>a.id===t.id));
+    const candidates=available.filter(t=>!blocked.has(t.id) && ![...team.values()].some(a=>a.id===t.id));
+    // A pending order eventually outranks a *new* high-priority order.
+    // Deliveries outrank another pour while the cooked plate cools.
     const urgency=(t:T)=>t.priority+Math.min(50,Math.max(0,(5*person.level-(t.due_at-now)/1000)*2))
-      +(t.activity_id==="server-delivery-seat-match"?person.level*5:0);
+      +Math.max(0,now-(t.created_at??t.updated_at)-45_000)/1500
+      +(t.activity_id===delivery?25+person.level*5:0);
     const pick=candidates.sort((a,b)=>urgency(b)-urgency(a)||a.due_at-b.due_at)[0];
     if(!pick)return;
     const context=JSON.parse(pick.context_json);
     // Never advertise an unseen reorder through the location of a helper.
-    const table=pick.party_id && context.reorderStage!=="call"
-      ? this.db.prepare(`SELECT pt.object_id,v.party_id AS visit FROM party_tables pt
-          LEFT JOIN dining_visits v ON v.party_id=pt.party_id WHERE pt.party_id=?`).get(pick.party_id):null;
+    const party=pick.party_id??context.prebus?.party;
+    const table=party && context.reorderStage!=="call"
+      ? this.db.prepare(`SELECT pt.object_id,p.size,v.party_id AS visit FROM party_tables pt JOIN parties p ON p.id=pt.party_id
+          LEFT JOIN dining_visits v ON v.party_id=pt.party_id WHERE pt.party_id=?`).get(party):null;
     let walkCells:number|undefined;
-    if(table?.visit && pick.activity_id==="server-delivery-seat-match"){
+    if(table?.visit && !at && pick.activity_id==="server-delivery-seat-match"){
       const distance=this.db.prepare(`SELECT abs(COALESCE(s.x,t.grid_x)-o.grid_x)+abs(COALESCE(s.y,t.grid_y)-o.grid_y) AS cells
         FROM object_instances t JOIN object_instances o ON t.restaurant_id=o.restaurant_id
         LEFT JOIN active_table_slides s ON s.object_id=t.id
@@ -156,10 +299,17 @@ export class Coworkers{
         .get(table.object_id!,context.drinkOnly?"service-station":"pass");
       if(distance)walkCells=Number(distance.cells);
     }
-    const visitMs=table?.visit?visitWorkMs(pick.activity_id,context,pick.phase_index,walkCells):undefined;
-    team.set(person.slot,{id:pick.id,activityId:pick.activity_id,tableObjectId:table?String(table.object_id):null,
+    const visitMs=at || table?.visit || ["host-busser-arrival-dialogue","server-split-payment"].includes(pick.activity_id)
+      ?visitWorkMs(pick.activity_id,context,pick.phase_index,walkCells):undefined;
+    const tableObjectId=table?String(table.object_id):null;
+    const route=at?workRoute(pick,context,tableObjectId,Number(table?.size??1),station?.(pick,context)):undefined;
+    const duration=workTime(visitMs??base(pick),person.level);
+    // The live floor measures actual travel. Only the pickup and set-down
+    // clocks belong on a moving tray, never a second estimate of the walk.
+    if(route)route.workMs=route.pickup?workTime(context.drinkOnly?3000:6000,person.level):duration;
+    team.set(person.slot,{id:pick.id,activityId:pick.activity_id,tableObjectId,...(route?{route}:{}),
       // The first input interval has already passed before the worker can
       // act. Count it once, even when the last simulation tick ran late.
-      until:Math.max(now-1000,pick.updated_at)+workTime(visitMs??base(pick),person.level)});
+      until:Math.max(now-1000,pick.updated_at)+(route?0:duration)});
   }
 }

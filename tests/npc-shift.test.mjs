@@ -102,9 +102,32 @@ test("coworkers have consistent skill, work visibly, hand off to players and res
   step(1000);
   const host=read().dutySlots.find(s=>s.roleId==="host-busser" && s.npc.activityId);
   assert.ok(host.npc.tableObjectId);
-  for(let i=0;i<8;i++)step(1000);
+  for(let i=0;i<Math.ceil(workTime(22_000,host.npc.level)/1000);i++)step(1000);
   const data=db.prepare("SELECT history_json FROM service_tasks WHERE owner_role_id='host-busser' AND state='completed'").get();
   const history=JSON.parse(data.history_json);
   assert.ok(history.length && history.every(s=>s.npc && s.npcLevel===host.npc.level && s.score<=92));
   assert.equal(read().dutySlots.find(s=>s.id===host.id).npc.name,host.npc.name);
+});
+
+test("a host handoff stays with the player across NPC ticks until explicitly released",t=>{
+  const {live,account,venue,step}=world(t);
+  const {id}=live.openShift(venue.id,account);
+  live.join(account,id,{kind:"employee",roleId:"server"});
+  for(let i=0;i<6;i++){step(50000);live.heartbeat(account,id);}
+  const read=()=>live.view(live.snapshot(id),account.characterId);
+  const arrival=read().tasks.find(job=>job.activityId==="host-busser-arrival-dialogue");
+  const task=()=>read().tasks.find(job=>job.id===arrival.id);
+  const send=type=>live.handleCommand(account,{id:randomUUID(),shiftId:id,type,payload:{taskId:arrival.id,visual:true}});
+  for(let i=0;i<9;i++)step(1000);
+  assert.equal(task().state,"open");
+  const claim=send("task.claim");
+  assert.equal(claim.claimVersion,read().version);
+  assert.deepEqual(claim.challenge.seating,task().challenge.seating);
+  assert.ok(!read().dutySlots.some(slot=>slot.npc?.activityId===arrival.activityId));
+  for(let i=0;i<35;i++)step(1000);
+  assert.equal(task().claimedByCharacterId,account.characterId);
+  send("task.release");
+  assert.equal(task().state,"open");
+  for(let i=0;i<36;i++)step(1000);
+  assert.equal(task(),undefined);
 });

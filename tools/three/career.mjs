@@ -11,9 +11,12 @@ import {desktopSession,logout} from "../../dist/server/auth.js";
 import {createHttpServer} from "../../dist/server/http-server.js";
 import {LiveService} from "../../dist/server/live-service.js";
 import {attachRealtime} from "../../dist/server/realtime.js";
+import {registerLocalGuest} from "../../dist/server/guest-cadence.js";
 
 const flags=process.argv.slice(2),test=flags.includes("--test");
 const graphics=test && flags.includes("--graphics");
+// Never inherit an actor path into remote worlds or disposable test games.
+delete process.env.RRO_LOCAL_GUEST_BANK;
 // A configured group uses the same Career client and signs in on its shared server.
 if(!test && existsSync("world.cfg")){
   const url=new URL(readFileSync("world.cfg","utf8").trim());
@@ -41,6 +44,11 @@ async function openAnotherWindow(){
 }
 if(await openAnotherWindow())process.exit(0);
 
+const bank=resolve("run/voice/local-guest.bank");
+if(!test && existsSync(bank)){
+  if(registerLocalGuest(bank))process.env.RRO_LOCAL_GUEST_BANK=bank;
+  else console.warn("Local guest bank is incomplete or outdated. Using the six installed voices.");
+}
 const reg=loadContent(),db=createDatabase(resolve(profile,"career.sqlite"),reg);
 const live=LiveService.career(db,reg);
 const server=createHttpServer(db,reg,live);

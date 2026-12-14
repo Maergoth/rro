@@ -8,23 +8,87 @@ import {foundRestaurant} from "../dist/server/layout-service.js";
 import {addCovers} from "../dist/server/cleanup.js";
 import {CLEAN_MS,WASH_MS,illnessComplaint,dirtyHands,handleFood,servedExposure,washHands} from "../dist/server/hygiene.js";
 import {ServiceAfterPrep} from "./serving.mjs";
+import {LiveService} from "../dist/server/live-service.js";
 import {visualAnswer} from "./visual-inputs.mjs";
+import {applyPaidCleaning,outOfSoap,useRestroom} from "../dist/server/sanitation.js";
 
 const registry=loadContent();
-function fixture(t){
+function fixture(t,Service=ServiceAfterPrep,roleId="dishwasher"){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,2,3,16)});
-  const db=createDatabase(":memory:",registry),live=new ServiceAfterPrep(db,registry,10,5,false,true,true);
+  const db=createDatabase(":memory:",registry),live=new Service(db,registry,10,5,false,true,true);
   t.after(()=>{live.stop();db.close()});
   const {account}=signup(db,registry,{username:"Playtest",email:"qa@example.invalid",displayName:"Playtest",password:randomUUID()});
   const house=foundRestaurant(db,registry,account,{name:"Test Kitchen",regionId:"us-mid-atlantic",finance:true}).id;
   const id=live.openShift(house,account).id,worker=account.characterId;
-  const join=()=>live.join(account,id,{kind:"employee",roleId:"dishwasher"}).snapshot;
+  const join=()=>live.join(account,id,{kind:"employee",roleId}).snapshot;
   const first=join(),read=()=>live.view(live.snapshot(id),worker);
   const pit=first.layout.objects.find(o=>o.definitionId==="dish-machine");
   const place=({x,y})=>db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE service_shift_id=? AND character_id=?").run(x,y,id,worker);
   const send=(type,payload={},key=randomUUID())=>live.handleCommand(account,{type,id:key,shiftId:id,payload});
   return {db,live,house,id,worker,read,join,send,place,pit:{x:pit.x-.5,y:pit.y+.5},sink:first.layout.restroom.sink};
 }
+
+for(const role of ["host-busser","server","dishwasher"]) test(role+" can refill and clean the restroom without getting a free hand wash",t=>{
+  const {db,live,id,house,read,send,place,sink,pit}=fixture(t,ServiceAfterPrep,role);
+  const visit=n=>useRestroom(db,house,live.offerWipe(id),n);
+  const work=()=>read().tasks.filter(t=>String(t.context.surface).startsWith("restroom"));
+  visit(11);
+  assert.equal(work().length,0);
+  visit(1);
+  assert.deepEqual(work().map(row=>row.challengeKind),["restock"]);
+  assert.ok(!outOfSoap(db,house));
+  visit(12);
+  assert.ok(outOfSoap(db,house));
+  assert.equal(work().length,2);
+  const refill=work().find(row=>row.challengeKind==="restock");
+  const wipe=work().find(row=>row.context.surface==="restroom");
+  assert.equal(refill.ownerRoleId,"host-busser");
+  assert.equal(wipe.ownerRoleId,"dishwasher");
+  place(pit);
+  assert.throws(()=>send("task.claim",{taskId:refill.id,visual:true}),/restroom/);
+  place({x:sink.x-1.5,y:sink.y});
+  assert.throws(()=>send("hygiene.wash"),/soap/);
+  const play=taskId=>{
+    send("task.claim",{taskId,visual:true});
+    const challenge=work().find(t=>t.id===taskId).challenge;
+    if(challenge.kind==="restock"){
+      assert.throws(()=>send("task.action",{taskId,phase:0,inputs:[0,0,0]}),/soap/);
+      assert.ok(outOfSoap(db,house));
+    }
+    assert.ok(send("task.action",{taskId,phase:0,inputs:visualAnswer(challenge)}).completed);
+  };
+  play(wipe.id);
+  assert.equal(read().hygiene.reason,"Restroom cleanup");
+  assert.ok(outOfSoap(db,house));
+  applyPaidCleaning(db,house,100);
+  assert.ok(outOfSoap(db,house),"the nightly cleaning bill cannot refill consumables");
+  play(refill.id);
+  assert.equal(work().length,0);
+  assert.ok(!outOfSoap(db,house));
+  assert.ok(read().hygiene.dirty);
+  send("hygiene.wash");
+  t.mock.timers.tick(WASH_MS);
+  assert.ok(!read().hygiene.dirty);
+});
+
+test("a preventive wash works during opening prep without shortening the clean interval",t=>{
+  const {read,place,send,pit,live}=fixture(t,LiveService);
+  const opening=read().shift.prepUntil;
+  assert.ok(opening>Date.now()+WASH_MS);
+  assert.equal(read().hygiene.dirty,false);
+  place(pit);
+  const wash=send("hygiene.wash");
+  assert.equal(wash.washingUntil,Date.now()+WASH_MS);
+  assert.equal(read().hygiene.washingUntil,wash.washingUntil);
+  t.mock.timers.tick(WASH_MS);
+  assert.equal(read().hygiene.washingUntil,0);
+  t.mock.timers.tick(opening-Date.now());
+  live.advancePrep(opening);
+  t.mock.timers.tick(CLEAN_MS-1);
+  assert.equal(read().hygiene.dirty,false);
+  t.mock.timers.tick(1);
+  assert.equal(read().hygiene.dirty,true);
+});
 
 test("A real dish load dirties hands. Wash at either sink, never through a wall or during other work",t=>{
   const {db,live,id,worker,read,send,place,pit,sink,join}=fixture(t);
@@ -62,7 +126,9 @@ test("A real dish load dirties hands. Wash at either sink, never through a wall 
   assert.equal(read().hygiene.dirty,true);
   t.mock.timers.tick(1);
   assert.equal(read().hygiene.dirty,false);
-  assert.throws(()=>send("hygiene.wash"),/clean/);
+  assert.equal(send("hygiene.wash").washingUntil,Date.now()+WASH_MS);
+  send("move",{x:-1,y:0});
+  assert.equal(read().hygiene.dirty,false);
   t.mock.timers.tick(CLEAN_MS);
   assert.equal(read().hygiene.reason,"Time since last wash");
   place(pit);send("hygiene.wash");

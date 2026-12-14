@@ -2,6 +2,61 @@ extends SceneTree
 var room:=preload("res://scripts/restaurant_floor.gd").new()
 var hud:=preload("res://scripts/floor_hud.gd").new()
 var current_role_id:="manager"
+var realtime
+var current_shift_id:="test"
+var attempted:=""
+var dialog_open:=false
+var clock_offset:=0
+func floor_dialog_open() -> bool:return dialog_open
+func send_command(action:String,_shift:String,_body:Dictionary) -> void:
+	# No acknowledgement. Even a rejected command must give control back.
+	attempted=action
+func key(code:Key) -> void:
+	var event:=InputEventKey.new()
+	event.keycode=code
+	event.pressed=true
+	hud._input(event)
+
+func approach(place:Dictionary) -> void:
+	# Pick a walkable aisle square in reach, with no partition in the way.
+	for cell in room.iso.coworkers.cells:
+		room.motion.position=Vector2(cell)+Vector2(.5,.5)
+		if hud._in_reach(place):return
+	assert(false,"Could not reach "+str(place.title))
+func check_look(active:bool) -> void:
+	await process_frame
+	await process_frame
+	assert(hud.looking==active)
+	if DisplayServer.get_name()!="headless":
+		assert((Input.mouse_mode==Input.MOUSE_MODE_CAPTURED)==active)
+	var old:=room.look_yaw
+	var turn:=InputEventMouseMotion.new()
+	turn.relative=Vector2(30,0)
+	hud._input(turn)
+	assert((old!=room.look_yaw)==active)
+
+func check_doorway() -> void:
+	assert(not room.iso.passages.is_empty())
+	var door:Dictionary=room.iso.passages.front()
+	var previous:=room.motion.position
+	var entrance:Vector3=door.at+door.normal*.72
+	room.motion.position=Vector2(entrance.x,entrance.z)*2.
+	room.look_yaw=atan2(door.normal.x,door.normal.z)
+	room.look_pitch=0.
+	var click:=InputEventMouseButton.new()
+	click.button_index=MOUSE_BUTTON_LEFT
+	click.pressed=true
+	for i in 4:
+		await process_frame
+		var before:=room.iso.lens.transform
+		hud._input(click)
+		room.iso.refresh_camera()
+		room.iso._see_through()
+		assert(room.iso.lens.transform.is_equal_approx(before))
+		assert(not door.faded)
+		assert(not is_instance_valid(hud.picker))
+	room.motion.position=previous
+	room.look_pitch=-.20
 func _initialize() -> void:
 	run.call_deferred()
 func show_guest_care() -> void:
@@ -25,16 +80,74 @@ func run() -> void:
 	room.enable_visits(room.local_id)
 	room.floor_hud=hud
 	room.add_child(hud)
+	realtime=self
+	hud.shift_strip=Control.new()
+	root.add_child(hud.shift_strip)
+	hud.shift_strip.hide()
+	hud.shift_toggle=Button.new()
+	root.add_child(hud.shift_toggle)
+	hud.shift_toggle.pressed.connect(func():hud.shift_strip.visible=not hud.shift_strip.visible)
 	hud.setup(self,room,panel)
 	assert(not panel.visible)
+	await check_look(true)
+	assert(room.first_person and room.iso.lens.projection==Camera3D.PROJECTION_PERSPECTIVE)
+	key(KEY_V)
+	room.iso.refresh_camera()
+	assert(room.first_person and room.iso.lens.projection==Camera3D.PROJECTION_PERSPECTIVE)
 	assert(hud.events.size()>=4)
+	assert(not preload("res://scripts/sound.gd").EFFECTS.has("step"))
+	await check_doorway()
+	var stand:=hud.events.filter(func(e):return e.key=="host-stand")
+	assert(not stand.is_empty())
+	var seated:=data.duplicate(true)
+	seated.hostStand={"rotation":[{"id":"server","name":"Ada","turns":1}],
+		"tables":[{"tableLabel":"T7","serverId":"server","serverName":"Ada","greeterId":null,"greetedBy":null}]}
+	hud.refresh(seated)
+	approach(stand.front())
+	hud._select(stand.front())
+	assert(hud.picker.find_children("*","Label",true,false).any(func(label):return label.text=="T7   ·   Ada   ·   Waiting"))
+	var welcomed:=seated.duplicate(true)
+	welcomed.hostStand.tables[0].greeterId="helper"
+	welcomed.hostStand.tables[0].greetedBy="Cole"
+	hud.refresh(welcomed)
+	assert(hud.picker.find_children("*","Label",true,false).any(func(label):return label.text=="T7   ·   Ada   ·   Cole"))
+	key(KEY_ESCAPE)
+	hud.refresh(data)
+	await check_look(true)
 	await capture("career-floor")
 	var jobs:=hud.events.filter(func(e):return not e.jobs.is_empty())
 	assert(not jobs.is_empty())
+	approach(jobs[0])
 	hud._select(jobs[0])
 	assert(is_instance_valid(hud.picker))
-	hud._close_picker()
-	hud.toggle_camera()
+	await check_look(false)
+	key(KEY_ESCAPE)
+	assert(not is_instance_valid(hud.picker) and not hud.shift_strip.visible)
+	await check_look(true)
+	key(KEY_ESCAPE)
+	assert(hud.shift_strip.visible)
+	await check_look(false)
+	key(KEY_ESCAPE)
+	await check_look(true)
+	var sinks:=hud.events.filter(func(e):return e.key=="dish-machine")
+	approach(sinks[0])
+	hud._select(sinks[0])
+	await check_look(false)
+	hud._wash_hands()
+	assert(attempted=="hygiene.wash")
+	await check_look(true)
+	dialog_open=true
+	await check_look(false)
+	dialog_open=false
+	await check_look(true)
+	room.visits_blocked=true
+	await check_look(false)
+	room.visits_blocked=false
+	await check_look(true)
+	hud._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await check_look(false)
+	hud._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	await check_look(true)
 	var dest:Vector3=room.iso.map_size.x*.5*Vector3.RIGHT+room.iso.map_size.y*.5*Vector3.BACK
 	var point:=Vector3(room.motion.position.x*.5,0,room.motion.position.y*.5)
 	var offset:=dest-point
@@ -42,10 +155,6 @@ func run() -> void:
 	assert(room.first_person)
 	assert(not room.iso.actors[room.local_id].actor.visible)
 	await capture("career-first-person")
-	hud.toggle_camera()
-	assert(room.iso.actors[room.local_id].actor.visible)
-	assert(room.iso.lens.projection==Camera3D.PROJECTION_ORTHOGONAL)
-	hud.toggle_tickets()
-	assert(panel.visible)
-	print("Verified floor HUD")
+	assert(not panel.visible)
+	print("Verified floor HUD, first-person lock, doorway clicks, silent movement, Escape, menu, rejected wash, dialogs and focus changes")
 	quit()

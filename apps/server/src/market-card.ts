@@ -40,10 +40,10 @@ export function propertyCards(db:Database,reg:ContentRegistry,region:string,dema
   for(const row of db.prepare(`SELECT r.id,r.concept,r.build_width,r.build_height,r.is_npc,
       m.mains_json,m.drinks_json,m.pricing,m.board_json,
       (SELECT SUM(portions*unit_cents) FROM protein_lots WHERE restaurant_id=r.id AND (expires_at IS NULL OR expires_at>?)) AS meats,
-      (SELECT SUM(units*whole_cents) FROM protein_whole_lots WHERE restaurant_id=r.id) AS cuts,
+      (SELECT SUM(units*whole_cents) FROM protein_whole_lots WHERE restaurant_id=r.id AND (expires_at IS NULL OR expires_at>?)) AS cuts,
       (SELECT SUM(quantity*unit_cents) FROM ingredient_lots WHERE restaurant_id=r.id AND (expires_at IS NULL OR expires_at>?)) AS produce
     FROM restaurants r LEFT JOIN restaurant_menus m ON m.restaurant_id=r.id
-    WHERE r.region_id=? AND r.status='active'`).all(now,now,region)){
+    WHERE r.region_id=? AND r.status='active'`).all(now,now,now,region)){
     const id=String(row.id),w=Number(row.build_width),h=Number(row.build_height);
     let cents=w*h*buildRate+(values.get(id)??0)+Number(row.meats)+Number(row.cuts)+Number(row.produce);
     if(row.is_npc&&!furnished.has(id)&&w&&h){

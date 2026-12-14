@@ -9,6 +9,7 @@ export interface CheckSpot extends Point {
   kind: "table" | "kitchen";
   markerX: number;
   markerY: number;
+  reach?: number;
   tableObjectId?: string;
 }
 
@@ -83,7 +84,7 @@ type Layout = {
   walls: (Point & { edge: string; openingType: string })[];
   objects: (Point & { id?: string; definitionId: string; rotation: number; state?:string; wear?:number })[];
 };
-type Anchor = { markerX: number; markerY: number; approaches: number[]; tableObjectId?: string };
+type Anchor = { markerX: number; markerY: number; approaches: number[]; reach:number; tableObjectId?: string };
 type Table = Anchor & { seats: number };
 
 // Admissions and floor visits must agree on which table can actually be served.
@@ -180,8 +181,9 @@ function floorAccess(layout: Snapshot["layout"], furnitureById: ReadonlyMap<stri
     approaches.sort((a, b) => distance(a) - distance(b));
     if (!working) continue;
     if (dining && door && entrance<0) continue;
-    if (dining) tables.push({ markerX, markerY, approaches, ...(id?{tableObjectId:id}:{}), seats:def.stats.seats! });
-    else stations.push({ markerX, markerY, approaches, rank: def.burners ? 0 : def.id.includes("prep") ? 1 : 2 });
+    const reach=Math.max(w,h)/2+1.85;
+    if (dining) tables.push({ markerX, markerY, approaches, reach, ...(id?{tableObjectId:id}:{}), seats:def.stats.seats! });
+    else stations.push({ markerX, markerY, approaches, reach, rank: def.burners ? 0 : def.id.includes("prep") ? 1 : 2 });
   }
   stations.sort((a, b) => a.rank - b.rank);
   tables.sort((a,b)=>a.markerY-b.markerY || a.markerX-b.markerX);
@@ -248,6 +250,7 @@ export function checkSpots(
     const { x, y } = center(n, width);
     occupied.add(n);
     spots.push({ id, label, kind, x, y, markerX: marker?.markerX ?? x, markerY: marker?.markerY ?? y,
+      ...(state.layout.walkToWork?{reach:marker?.reach??1.25}:{}),
       ...(marker?.tableObjectId?{tableObjectId:marker.tableObjectId}:{}) });
   };
   // A kitchen check still works in an unfurnished kitchen.

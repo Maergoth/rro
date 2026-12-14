@@ -8,11 +8,11 @@ const WHITE:=Color("fff8e9")
 const STATIONS:={"range":"Grill","prep":"Prep counter","host-stand":"Host stand","pass":"Pass","service-station":"Drinks","dish-machine":"Dish pit"}
 var game
 var room
-var panel: Control
 var equipment:=preload("res://scripts/floor_equipment.gd").new()
-var bar: HBoxContainer
-var tickets: Button
-var camera: Button
+var shift_toggle:Button
+var shift_strip:Control
+var looking:=false
+var app_active:=true
 var info: Label
 var picker: Panel
 var sheet: Control
@@ -21,61 +21,33 @@ var events: Array=[]
 var focus: Dictionary={}
 var flash:=0.
 var look_speed:=.0026
-var sweep:=0.
-var highlights: Array[Vector2]=[]
 
 func setup(host,view,queue: Control) -> void:
 	game=host
 	room=view
-	panel=queue
 	mouse_filter=MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	panel.hide()
-	bar=HBoxContainer.new()
-	bar.add_theme_constant_override("separation",6)
-	add_child(bar)
-	camera=_action("V   First person",toggle_camera)
-	_action("C   Character",_sheet.bind("duty_character"))
-	_action("N   Notes",_sheet.bind("server_notepad"))
-	if game.current_role_id=="manager":_action("Manage floor",game.show_guest_care)
-	tickets=_action("Tab   Tickets",toggle_tickets)
+	# The legacy panel still holds task state used by the station games.
+	queue.hide()
 	info=UI.text(self,Rect2(),"",17,WHITE,720,HORIZONTAL_ALIGNMENT_CENTER)
 	info.mouse_filter=MOUSE_FILTER_IGNORE
 	info.add_theme_stylebox_override("normal",UI.box(Color("102b39ea"),Color("71b7ac"),18))
 	resized.connect(_layout)
 	refresh(room.snapshot)
+	_enter_first_person()
 	_layout.call_deferred()
 
 func _layout() -> void:
-	if not is_instance_valid(bar):return
-	bar.reset_size()
-	bar.position=Vector2(maxf(8,size.x-bar.size.x-14),12)
+	if not is_instance_valid(info):return
 	room.status_3d.visible=false
 	info.size=Vector2(minf(480,size.x-30),38)
 	info.position=Vector2((size.x-info.size.x)/2,size.y-115)
-
-func _action(title:String,cb:Callable) -> Button:
-	var b:=Button.new()
-	bar.add_child(b)
-	b.text="  "+title+"  "
-	b.focus_mode=FOCUS_NONE
-	b.custom_minimum_size.y=39
-	b.add_theme_font_override("font",UI.font(730))
-	b.add_theme_font_size_override("font_size",16)
-	UI.skin(b,INK,Color("418084"),SEA,19)
-	b.pressed.connect(cb)
-	return b
-
-func toggle_tickets() -> void:
-	_close_picker()
-	_unlock()
-	panel.visible=not panel.visible
-	tickets.text="  Hide tickets  " if panel.visible else "  Tab   Tickets  "
 
 func _sheet(file:String) -> void:
 	if is_instance_valid(sheet):return
 	var path:="res://scripts/"+file+".gd"
 	if not ResourceLoader.exists(path):return
+	_close_shift_menu()
 	_unlock()
 	_close_picker()
 	sheet=load(path).new()
@@ -103,11 +75,13 @@ func refresh(s:Dictionary) -> void:
 		var point:Vector3=room.iso.placed[obj.id].position
 		point.y=.75 if party else .91
 		var title:String=party.get("tableLabel",STATIONS.get(key,"Table"))
-		var event:={"key":key,"title":title,"point":point,"party":party.get("id",""),"jobs":[]}
+		var def:Dictionary=room.furniture_definition(obj.definitionId) if room.has_method("furniture_definition") else {}
+		var reach:=1.85+maxf(float(def.get("width",1)),float(def.get("height",1)))*.5
+		var event:={"key":key,"title":title,"point":point,"party":party.get("id",""),"jobs":[],"reach":reach}
 		for t in s.get("tasks",[]):
 			if not _available(t):continue
 			var station:=_station(t)
-			if t.context.get("cleanup")=="spills" or t.context.get("surface")=="restroom" or (t.context.get("cleanup")=="maintenance" and not t.context.get("damageReport") and s.layout.get("restroom")):continue
+			if t.context.get("cleanup")=="spills" or station=="restroom":continue
 			if key=="table":
 				if station!="table" or t.get("partyId",t.context.get("prebus",{}).get("party"))!=party.id and t.context.get("prebus",{}).get("party")!=party.id:continue
 			elif key!=station:continue
@@ -116,12 +90,12 @@ func refresh(s:Dictionary) -> void:
 		events.append(event)
 	# Some small venues share work surfaces. Keep otherwise orphaned
 	# tickets at the nearest relevant station without revealing hidden calls.
+	var restroom_jobs: Array=[]
 	for t in s.get("tasks",[]):
 		if seen.has(t.id) or not _available(t):continue
 		if t.context.get("cleanup")=="spills":continue
-		if s.layout.get("restroom") and (t.context.get("surface")=="restroom" or (t.context.get("cleanup")=="maintenance" and not t.context.get("damageReport"))):
-			var r:Dictionary=s.layout.restroom.sink
-			events.append({"key":"restroom","title":"Restroom","party":"","point":Vector3(r.x,1.4,r.y)*.5,"jobs":[t]})
+		if _station(t)=="restroom":
+			restroom_jobs.append(t)
 			continue
 		var nearest:Dictionary={}
 		for place in events:
@@ -131,14 +105,33 @@ func refresh(s:Dictionary) -> void:
 				nearest=place
 				break
 		if nearest:nearest.jobs.append(t)
-	if s.layout.get("restroom") and not events.any(func(e):return e.key=="restroom"):
+	if s.layout.get("restroom"):
 		var point:Dictionary=s.layout.restroom.sink
-		events.append({"key":"restroom","title":"Restroom sink","point":Vector3(point.x,1.4,point.y)*.5,"jobs":[],"party":""})
+		events.append({"key":"restroom","title":"Restroom","point":Vector3(point.x,1.4,point.y)*.5,"jobs":restroom_jobs,"party":""})
 	if s.layout.get("janitorDock"):
 		events.append({"key":"tools","title":"Cleaning station","point":equipment.dock+Vector3.UP*.73,"jobs":[],"party":""})
 	if is_instance_valid(picker) and picker.has_meta("ids"):
 		var ids:Array=picker.get_meta("ids")
-		if not ids.is_empty() and not s.get("tasks",[]).any(func(t):return ids.has(t.id) and _available(t)):_close_picker()
+		if picker.get_meta("host_stand",false):
+			# Refresh arrivals in place, even when the last party is seated.
+			# Never swap a button under a held click.
+			for place in events:
+				if place.key!="host-stand":continue
+				var changed:bool=ids!=place.jobs.map(func(t):return t.id) or picker.get_meta("rotation",{})!=s.get("hostStand",{})
+				if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and changed:
+					_select(place)
+				break
+		elif picker.has_meta("grill"):
+			var prior:Dictionary=picker.get_meta("grill")
+			var current:=_grill_signature()
+			if prior!=current and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+				for place in events:
+					if place.key=="range":
+						_select(place)
+						break
+		elif not ids.is_empty() and not s.get("tasks",[]).any(func(t):return ids.has(t.id) and _available(t)):
+			_close_picker()
+			game.show_status("This ticket was picked up or completed.")
 	queue_redraw()
 
 func _available(t:Dictionary) -> bool:
@@ -147,6 +140,7 @@ func _available(t:Dictionary) -> bool:
 func _station(t:Dictionary) -> String:
 	var ctx:Dictionary=t.context
 	var surface:String=ctx.get("surface","")
+	if data.get("layout",{}).get("restroom") and (surface in ["restroom","restroom-supplies"] or (ctx.get("cleanup")=="maintenance" and not ctx.get("damageReport"))):return "restroom"
 	if surface:
 		return {"floor":"host-stand","drinks":"service-station","host":"host-stand","grill":"range","pass":"pass","sink":"dish-machine","prep":"prep"}.get(surface,"dish-machine")
 	match t.challengeKind:
@@ -165,6 +159,8 @@ func _drink_pickup(t:Dictionary) -> bool:
 	return data.layout.get("walkToWork",false) and t.context.get("drinkOnly",false) and not t.context.get("drinkCarried",false)
 
 func _select(place:Dictionary) -> void:
+	if place.has("point") and not _in_reach(place):return
+	_close_shift_menu()
 	_close_picker()
 	_unlock()
 	var jobs:Array=place.jobs
@@ -174,14 +170,28 @@ func _select(place:Dictionary) -> void:
 	var sink:bool=place.key in ["dish-machine","restroom"]
 	var extras:=int(sink)+int(drop)+int(place.key=="prep")+int(jobs.any(func(t):return t.has("rackSteps")))
 	var amount:=3 if place.key=="tools" else jobs.size()+extras
-	var height:=float(76+mini(5,amount)*52+(52 if spot else 0))
+	if place.get("details"):amount+=1
+	var grill:bool=place.key=="range"
+	if grill:amount+=1+data.get("kitchen",{}).get("burners",[]).size()
+	var work=game.get("current_task_panel")
+	if is_instance_valid(work):
+		for t in jobs:
+			amount+=work.available_perks(t).size()
+			if _can_call(t):amount+=1
+	var height:=float(76+clampi(amount,1,5)*52+(52 if spot else 0))
+	var stand:Dictionary=data.get("hostStand",{}) if place.key=="host-stand" else {}
+	if stand:
+		height=minf(maxf(224.,size.y-92.),height+93+mini(5,stand.tables.size())*43)
 	picker=Panel.new()
 	picker.add_theme_stylebox_override("panel",UI.box(Color("102b39fa"),Color("7dc9bf"),24,2))
-	var where:=Vector2(size.x*.5,size.y*.5) if room.first_person else get_local_mouse_position()
+	var where:=size*.5
 	where.x=clampf(where.x-190,12,size.x-390)
 	where.y=clampf(where.y-45,56,size.y-height-15)
 	UI.place(self,picker,Rect2(where,Vector2(378,height)))
 	picker.set_meta("ids",jobs.map(func(t):return t.id))
+	picker.set_meta("host_stand",place.key=="host-stand")
+	if grill:picker.set_meta("grill",_grill_signature())
+	if stand:picker.set_meta("rotation",stand)
 	UI.text(picker,Rect2(20,8,290,46),place.title,23,GOLD,820)
 	UI.skin(UI.button(picker,Rect2(319,10,44,42),"×",_close_picker,25),INK,INK,SEA,19)
 	var scroll:=ScrollContainer.new()
@@ -190,6 +200,8 @@ func _select(place:Dictionary) -> void:
 	var rows:=VBoxContainer.new()
 	rows.add_theme_constant_override("separation",6)
 	scroll.add_child(rows)
+	if grill:_grill_status(rows)
+	if place.get("details"):_host_line(rows,place.details,WHITE)
 	if place.key=="tools":
 		var mine=equipment.held.find_key(room.local_id)
 		for tool in equipment.TOOLS:
@@ -211,12 +223,75 @@ func _select(place:Dictionary) -> void:
 		elif t.challengeKind=="tray":label="Serve food" if t.phaseIndex else "Load tray"
 		elif t.challengeKind=="sear":label="Check pan" if t.context.get("panActive") else "Start cooking"
 		for p in data.parties:
-			if t.partyId==p.id and place.key!="table":label=str(p.tableLabel)+"   ·   "+label
+			if t.partyId==p.id and place.key!="table":
+				label="Seat party of %d"%int(p.size) if t.context.get("seating") else str(p.tableLabel)+"   ·   "+label
 		if t.phaseIndex>0 and t.challengeKind!="tray":label="Resume "+label.to_lower()
+		if grill and t.challengeKind=="sear" and is_instance_valid(work):
+			label+="   ·   "+work.order_label(t.context)
 		_choice(rows,label,_start.bind(t.id),true)
 		if t.get("rackSteps"):_choice(rows,"Wash a rack",_rack.bind(t),false)
-	if not jobs and not spot and not extras:
-		UI.text(picker,Rect2(20,42,340,28),"Nothing waiting",15,WHITE,560)
+		# Retain active abilities and manager cover at their actual station.
+		if is_instance_valid(work):
+			for perk in work.available_perks(t):
+				_choice(rows,"%s  ×%d"%[perk.label,work.uses[perk.id]],_ability.bind(t.id,perk.id),false)
+			if _can_call(t):
+				var called:bool=work.called_ticket==t.id
+				_choice(rows,"Cancel help request" if called else "Call for help",_help.bind(t.id,called),false)
+	if stand:
+		_host_book(rows,stand)
+	elif not jobs and not spot and not extras and not place.get("details"):
+		UI.text(picker,Rect2(20,60,340,38),"No guests waiting" if place.key=="host-stand" else "Nothing waiting",17,WHITE,560)
+
+func _can_call(task:Dictionary) -> bool:
+	return game.current_role_id=="manager" and not task.get("claimedByCharacterId") and data.shift.state=="open"
+
+func _grill_signature() -> Dictionary:
+	var jobs:=[]
+	for t in data.get("tasks",[]):
+		if _station(t)=="range":jobs.append([t.id,t.get("claimedByCharacterId"),t.get("phaseIndex")])
+	return {"jobs":jobs,"kitchen":data.get("kitchen",{})}
+
+func _grill_status(rows:VBoxContainer) -> void:
+	var line:Dictionary=data.get("kitchen",{})
+	var capacity:=int(line.get("capacity",0))
+	var available:=int(line.get("available",0))
+	_host_line(rows,"%d of %d burners free"%[available,capacity] if capacity else "No working burners",WHITE if available else GOLD)
+	for slot in line.get("burners",[]):
+		var who:String="You" if slot.workerId==room.local_id else slot.workerName
+		_host_line(rows,"Burner %d   ·   %s"%[slot.slot,who],Color("8de2d2"))
+
+func _ability(id:String,perk:String) -> void:
+	_close_picker()
+	game.current_task_panel.perk_requested.emit(id,perk)
+
+func _help(id:String,called:bool) -> void:
+	_close_picker()
+	game.current_task_panel.cover_requested.emit(id,called)
+
+func _host_line(rows:VBoxContainer,value:String,color:Color,font_size:=16) -> void:
+	var line:=Label.new()
+	line.custom_minimum_size=Vector2(330,27)
+	line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	line.text=value
+	line.add_theme_font_override("font",UI.font(680))
+	line.add_theme_font_size_override("font_size",font_size)
+	line.add_theme_color_override("font_color",color)
+	rows.add_child(line)
+
+func _host_book(rows:VBoxContainer,stand:Dictionary) -> void:
+	var turns:=PackedStringArray()
+	for server in stand.rotation:
+		var who:String="You" if server.id==room.local_id else server.name
+		turns.append("%s (%d)"%[who,int(server.turns)])
+	_host_line(rows,"Next   "+ " › ".join(turns) if turns else "No servers on duty",GOLD,17)
+	if not stand.tables:
+		_host_line(rows,"No tables seated",WHITE)
+		return
+	_host_line(rows,"Table    /    Assigned    /    Greeted by",Color("8de2d2"),15)
+	for table in stand.tables:
+		var assigned:String="You" if table.serverId==room.local_id else str(table.serverName) if table.serverId else "Unassigned"
+		var greet:String="You" if table.greeterId==room.local_id else str(table.greetedBy) if table.greeterId else "Waiting"
+		_host_line(rows,"%s   ·   %s   ·   %s"%[table.tableLabel,assigned,greet],WHITE if table.greeterId else GOLD)
 
 func _choice(rows:VBoxContainer,label:String,cb:Callable,active:bool) -> void:
 	var b:=Button.new()
@@ -246,6 +321,31 @@ func _prep() -> void:
 	_close_picker()
 	game.open_portions()
 
+# Map positions are half-metre cells. Match floor-work.near on the server,
+# including walls stored on either side of an edge and opaque windows.
+func _reachable(target:Vector2,reach:float) -> bool:
+	var origin:Vector2=room.motion.position
+	var offset:=target-origin
+	if offset.length()>reach:return false
+	for wall in data.layout.get("walls",[]):
+		if wall.openingType in ["door","service-door","arch"]:continue
+		var vertical:bool=wall.edge in ["west","east"]
+		var distance:=offset.x if vertical else offset.y
+		if is_zero_approx(distance):continue
+		var edge:=float(wall.x if vertical else wall.y)+float(wall.edge in ["east","south"])
+		var t:float=(edge-(origin.x if vertical else origin.y))/distance
+		if t<=0. or t>=1.:continue
+		var along:float=origin.y+offset.y*t-wall.y if vertical else origin.x+offset.x*t-wall.x
+		if along>=0. and along<=1.:return false
+	return true
+
+func _in_reach(place:Dictionary) -> bool:
+	var p:Vector3=place.point
+	return _reachable(Vector2(p.x,p.z)*2.,float(place.get("reach",2.55 if place.key=="tools" else 2.5)))
+
+func station_in_reach(key:String) -> bool:
+	return events.any(func(place):return place.key==key and _in_reach(place))
+
 func _rack(task:Dictionary) -> void:
 	_close_picker()
 	game.current_task_panel.start_rack(task)
@@ -260,15 +360,18 @@ func can_start(t:Dictionary) -> bool:
 		game.show_status("Get the mop bucket from the cleaning station.")
 		return false
 	var stop=t.get("stop")
-	if stop and room.motion.position.distance_to(Vector2(stop.x,stop.y))>float(stop.reach)+.04:
+	if stop and not _reachable(Vector2(stop.x,stop.y),float(stop.reach)):
 		game.show_status("Walk to "+str(stop.label)+".")
 		return false
 	return true
 
 func _check(id:String) -> void:
 	_close_picker()
-	if room.first_person:game.realtime.send_command("floor.check",game.current_shift_id,{"spotId":id})
-	else:room.request_visit(id)
+	if not room.can_visit() or not room.visits.badges.has(id):
+		game.show_status("Checks are available during service.")
+		return
+	room.request_visit(id)
+	game.show_status("Checking grill…" if id=="kitchen" else "Checking table…")
 
 func _start(id:String) -> void:
 	_close_picker()
@@ -278,11 +381,26 @@ func _start(id:String) -> void:
 			return
 	game.show_status("That job is already covered.")
 
-func open_ticket(id:String) -> bool:
+func open_ticket(id:String,inspected:=false) -> bool:
 	for t in data.tasks:
-		if t.id==id and _available(t):
-			_select({"jobs":[t],"title":STATIONS.get(_station(t),"Floor"),"key":"prop","party":""})
-			return true
+		if t.id!=id:continue
+		var key:=_station(t)
+		var title:String=STATIONS.get(key,"Floor")
+		var details:=""
+		if inspected and t.ownerRoleId in ["cook","chef"]:
+			if is_instance_valid(game.current_task_panel) and (t.context.get("mealLabel") or t.context.get("menuId")):
+				details=game.current_task_panel.order_label(t.context)
+			var stamp:String=t.context.get("checkedTime","")
+			if stamp:details+=("   ·   " if details else "")+stamp+" at check"
+		if not _available(t):
+			var owner:="Another worker"
+			for person in data.get("presences",[]):
+				if person.characterId==t.claimedByCharacterId:owner=person.name
+			for slot in data.get("kitchen",{}).get("burners",[]):
+				if slot.taskId==t.id:owner="%s on burner %d"%[slot.workerName,slot.slot]
+			details+=("\n" if details else "")+"In progress   ·   "+owner
+		_select({"jobs":[t] if _available(t) else [],"title":title,"key":"ticket","party":"","details":details})
+		return true
 	return false
 
 func _close_picker() -> void:
@@ -291,66 +409,49 @@ func _close_picker() -> void:
 		picker.queue_free()
 		picker=null
 
-func pick_world(at:Vector2) -> bool:
-	if is_instance_valid(picker):
-		_close_picker()
-		return true
-	if room.first_person:
-		_capture()
-		return true
-	var place:=_near(at)
-	if not place:return false
-	_select(place)
-	return true
-
-func _near(at:Vector2) -> Dictionary:
+func _near() -> Dictionary:
 	var selected:Dictionary={}
 	var lens:Camera3D=room.iso.lens
-	var limit:=48.
-	var eye:bool=room.first_person
-	if eye:limit=.58
+	var limit:=.58
 	for place in events:
 		var point:Vector3=place.point
-		var d:=0.
-		if eye:
-			var ray:=point-lens.position
-			var depth:float=ray.dot(-lens.basis.z)
-			if depth<0 or depth>2.25:continue
-			d=ray.cross(lens.basis.z).length()+depth*.035
-		else:d=room.iso.project_to_floor(point).distance_to(at)
-		if d<limit:
+		var ray:=point-lens.position
+		var depth:float=ray.dot(-lens.basis.z)
+		if depth<0 or depth>2.25:continue
+		var d:=ray.cross(lens.basis.z).length()+depth*.035
+		if d<limit and _in_reach(place):
 			limit=d
 			selected=place
 	return selected
 
-func input_blocked() -> bool:
-	var editor:=get_viewport().gui_get_focus_owner()
-	return is_instance_valid(picker) or is_instance_valid(sheet) or editor is LineEdit or editor is TextEdit
+func _menu_open() -> bool:
+	return is_instance_valid(shift_strip) and shift_strip.visible
 
-func toggle_camera() -> void:
-	if not is_instance_valid(room.iso):return
-	_close_picker()
-	room.first_person=not room.first_person
-	room.iso.eye_level(room.first_person)
-	equipment.perspective(room.iso,room.first_person)
-	var lens:Camera3D=room.iso.lens
-	room.visits.visible=not room.first_person
-	if room.first_person:
-		room.look_yaw=room.iso.angle
-		room.look_pitch=-.20
-		camera.text="  V   Isometric  "
-		_capture()
-		_eye()
-	else:
-		_unlock()
-		camera.text="  V   First person  "
-		lens.projection=Camera3D.PROJECTION_ORTHOGONAL
-		lens.keep_aspect=Camera3D.KEEP_WIDTH
-		lens.near=.05
-		if room.iso.actors.has(room.local_id):room.iso.actors[room.local_id].actor.show()
-		room.iso.refresh_camera()
-		highlights=[]
-	_layout()
+func _close_shift_menu() -> void:
+	if _menu_open():shift_toggle.pressed.emit()
+
+func _dialog_open() -> bool:
+	if not app_active or not is_visible_in_tree() or room.visits_blocked or not room.is_processing():return true
+	if is_instance_valid(sheet) or (game.has_method("floor_dialog_open") and game.floor_dialog_open()):return true
+	var editor:=get_viewport().gui_get_focus_owner()
+	return (editor is LineEdit or editor is TextEdit) and editor.is_visible_in_tree()
+
+func input_blocked() -> bool:
+	return is_instance_valid(picker) or _menu_open() or _dialog_open() or _reviewing()
+
+func _reviewing() -> bool:
+	var note=game.get("visit_note")
+	return is_instance_valid(note) and note.visible and note.reading.has("taskId")
+
+func _enter_first_person() -> void:
+	room.first_person=true
+	room.iso.eye_level(true)
+	equipment.perspective(room.iso,true)
+	var toward:Vector2=room.iso.map_size*.5-room.motion.position*.5
+	room.look_yaw=atan2(-toward.x,-toward.y)
+	room.look_pitch=-.20
+	_eye()
+	if not input_blocked():_capture()
 
 func _eye() -> void:
 	var view=room.iso
@@ -368,42 +469,63 @@ func _eye() -> void:
 	view.renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*view.sunlight.basis.z)
 
 func _capture() -> void:
-	if room.first_person and not room.visits_blocked:Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+	looking=true
+	if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
 
 func _unlock() -> void:
+	looking=false
 	if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 
 func _exit_tree() -> void:
 	_unlock()
 
 func _notification(what:int) -> void:
-	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:_unlock()
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		app_active=false
+		_unlock()
+	elif what==NOTIFICATION_APPLICATION_FOCUS_IN:app_active=true
 
 func _input(event:InputEvent) -> void:
-	if not is_instance_valid(room) or room.visits_blocked or not room.is_processing() or not is_visible_in_tree():return
-	if is_instance_valid(picker) and event is InputEventKey and event.keycode==KEY_ESCAPE:
-		_close_picker()
+	if not is_instance_valid(room) or _dialog_open():return
+	if event is InputEventKey and event.keycode==KEY_ESCAPE and event.pressed and not event.echo:
+		if is_instance_valid(picker):_close_picker()
+		elif _reviewing():game.visit_note.dismiss()
+		elif is_instance_valid(shift_toggle):
+			_unlock()
+			shift_toggle.pressed.emit()
 		get_viewport().set_input_as_handled()
 		return
-	if input_blocked():return
-	var captured:bool=Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and room.first_person
-	if captured and event is InputEventMouseMotion:
+	if _reviewing():
+		var note=game.visit_note
+		if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and not note.get_global_rect().has_point(event.position):
+			note.dismiss()
+			get_viewport().set_input_as_handled()
+		elif event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_E,KEY_F]:
+			if note.action.visible:note.respond()
+			else:
+				note.dismiss()
+				_check("kitchen")
+			get_viewport().set_input_as_handled()
+		return
+	if is_instance_valid(picker):
+		if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and not picker.get_global_rect().has_point(event.position):
+			_close_picker()
+			get_viewport().set_input_as_handled()
+		return
+	if _menu_open() or not looking:return
+	if event is InputEventMouseMotion:
 		room.look_yaw-=event.relative.x*look_speed
 		room.look_pitch=clampf(room.look_pitch-event.relative.y*look_speed,-1.35,1.23)
-	elif captured and event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+	elif event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
 		_interact()
+	elif event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:
+		var id:String=room.player_at(size*.5)
+		if id:room.player_selected.emit(id,get_global_transform()*(size*.5))
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
-			KEY_V:toggle_camera()
 			KEY_C:_sheet("duty_character")
 			KEY_N:_sheet("server_notepad")
-			KEY_TAB:toggle_tickets()
-			KEY_ESCAPE:
-				if not captured:return
-				_unlock()
-			KEY_E,KEY_F:
-				if not captured:return
-				_interact()
+			KEY_E,KEY_F:_interact()
 			_:return
 	else:return
 	get_viewport().set_input_as_handled()
@@ -414,31 +536,34 @@ func _interact() -> void:
 
 func _process(delta:float) -> void:
 	if not is_instance_valid(room) or not is_instance_valid(room.iso):return
-	var blocked:bool=room.visits_blocked or not room.is_processing() or input_blocked()
+	# Reconcile from the visible UI every frame. Rejection, timeout, dismissal
+	# and success all return control without waiting for another floor click.
+	if app_active and _dialog_open():_close_shift_menu()
+	var blocked:=input_blocked()
 	equipment.update(room.iso)
 	if blocked:_unlock()
-	if room.first_person:_eye()
+	else:_capture()
+	_eye()
 	room.status_3d.hide()
 	focus={}
 	info.hide()
 	if not blocked:
-		focus=_near(get_local_mouse_position())
-		if room.first_person:
-			var lens:Camera3D=room.iso.lens
-			for key in room.iso.events.targets:
-				var obj:Node3D=room.iso.events.props.get(key)
-				if not is_instance_valid(obj):continue
-				var ray:=obj.position-lens.position
-				if ray.length()<2.4 and ray.dot(-lens.basis.z)>0. and ray.cross(lens.basis.z).length()<.26:
-					focus={"id":room.iso.events.targets[key],"title":"Inspect","jobs":[]}
-					break
-		if room.first_person or focus:
-			var hint:="Click to look   ·   V   Isometric"
-			if not room.first_person or Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
-				hint=""
-				if focus:hint=("E   " if room.first_person else "")+str(focus.title)+("   •" if focus.jobs.size() else "")
-			info.text=hint
-			info.visible=not hint.is_empty()
+		focus=_near()
+		var lens:Camera3D=room.iso.lens
+		for key in room.iso.events.targets:
+			var obj:Node3D=room.iso.events.props.get(key)
+			if not is_instance_valid(obj):continue
+			var ray:=obj.position-lens.position
+			if ray.length()<2.4 and ray.dot(-lens.basis.z)>0. and ray.cross(lens.basis.z).length()<.26 and _reachable(Vector2(obj.position.x,obj.position.z)*2.,4.5):
+				var stop:Dictionary={}
+				for ticket in data.tasks:
+					if ticket.id==room.iso.events.targets[key] and ticket.get("stop"):stop=ticket.stop
+				if stop and not _reachable(Vector2(stop.x,stop.y),float(stop.reach)):continue
+				focus={"id":room.iso.events.targets[key],"title":"Inspect","jobs":[]}
+				break
+		if focus:
+			info.text="E   "+str(focus.title)+("   •" if focus.jobs.size() else "")
+			info.show()
 	var hygiene:Dictionary=data.get("hygiene",{})
 	if not blocked and hygiene:
 		var live=game.get("realtime")
@@ -451,21 +576,13 @@ func _process(delta:float) -> void:
 			info.text="Wash hands"
 			info.show()
 	flash=maxf(0.,flash-delta)
-	sweep+=delta
 	queue_redraw()
 
 func _draw() -> void:
 	if not is_instance_valid(room) or data.is_empty():return
-	if room.first_person and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
+	if looking:
 		draw_circle(size*.5,5,INK)
 		draw_circle(size*.5,3,GOLD if focus else WHITE)
-	elif not room.first_person and not is_instance_valid(picker):
-		for place in events:
-			if place.jobs.is_empty() or place.key=="table":continue
-			var point:Vector2=room.iso.project_to_floor(place.point+Vector3.UP*.25)
-			if point.y<70 or point.y>size.y-100:continue
-			draw_circle(point,9,INK)
-			draw_circle(point,4.+sin(sweep*4.),GOLD)
 	var health:Dictionary=data.get("vitals",{})
 	if health.is_empty():return
 	_orb(Vector2(91,size.y-80),"Physical Health",room.motion.energy,health.physicalCost,Color("f44750"),Color("762339"))
@@ -489,8 +606,13 @@ func _orb(p:Vector2,label:String,value:float,cost:float,light:Color,deep:Color) 
 	var n:=str(ceili(value))
 	draw_string_outline(f,p+Vector2(-40,10),n,HORIZONTAL_ALIGNMENT_CENTER,80,26,5,INK)
 	draw_string(f,p+Vector2(-40,10),n,HORIZONTAL_ALIGNMENT_CENTER,80,26,WHITE)
-	draw_style_box(UI.box(INK,Color("4e7380"),13),Rect2(p+Vector2(-76,38),Vector2(152,29)))
-	draw_string(UI.font(710),p+Vector2(-76,58),label,HORIZONTAL_ALIGNMENT_CENTER,152,15,WHITE)
+	if _orb_hovered(p):
+		draw_style_box(UI.box(INK,Color("4e7380"),13),Rect2(p+Vector2(-76,38),Vector2(152,29)))
+		draw_string(UI.font(710),p+Vector2(-76,58),label,HORIZONTAL_ALIGNMENT_CENTER,152,15,WHITE)
 	if flash>0 and cost>=1:
 		draw_string_outline(f,p+Vector2(-45,-62),"−%d"%roundi(cost),HORIZONTAL_ALIGNMENT_CENTER,90,19,4,INK)
 		draw_string(f,p+Vector2(-45,-62),"−%d"%roundi(cost),HORIZONTAL_ALIGNMENT_CENTER,90,19,GOLD)
+
+func _orb_hovered(center:Vector2) -> bool:
+	return _menu_open() and app_active and not looking and Input.mouse_mode==Input.MOUSE_MODE_VISIBLE \
+		and center.distance_squared_to(get_local_mouse_position())<=52.*52.

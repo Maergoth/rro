@@ -1,0 +1,175 @@
+extends VBoxContainer
+## One overlay for employee service. Opening a drawer must never resize
+## the first-person viewport, move the reticle, or reset the camera.
+const UI=preload("res://scripts/atlas_ui.gd")
+const NAVY:=Color("0a2332f7")
+const SEA:=Color("224855")
+const MINT:=Color("9de8ce")
+const GOLD:=Color("ffd080")
+const PAPER:=Color("fff7e5")
+var game
+var row:=HBoxContainer.new()
+var actions:=HFlowContainer.new()
+var flyout:=PanelContainer.new()
+var drawer:=VBoxContainer.new()
+var toggle:=Button.new()
+var arrow:Control
+var clock:=Label.new()
+var phase:=Label.new()
+var regional:=Label.new()
+var notice:=Label.new()
+var title:Label
+var last_second:=-1
+
+func setup(host,restaurant:String) -> void:
+	game=host
+	name="ShiftBar"
+	mouse_filter=MOUSE_FILTER_IGNORE
+	set_anchors_and_offsets_preset(PRESET_TOP_WIDE)
+	add_theme_constant_override("separation",0)
+	var panel:=PanelContainer.new()
+	var skin:=UI.box(NAVY)
+	skin.border_color=Color("59898e")
+	skin.border_width_bottom=1
+	skin.content_margin_left=18
+	skin.content_margin_right=14
+	skin.content_margin_top=7
+	skin.content_margin_bottom=7
+	panel.add_theme_stylebox_override("panel",skin)
+	add_child(panel)
+	row.add_theme_constant_override("separation",10)
+	panel.add_child(row)
+	var glyph:=UI.mark(row,game.current_role_id,0,0,26,GOLD)
+	glyph.custom_minimum_size=Vector2(26,26)
+	glyph.size_flags_vertical=SIZE_SHRINK_CENTER
+	title=UI.text(row,Rect2(),restaurant,19,PAPER,720,HORIZONTAL_ALIGNMENT_LEFT,true)
+	title.size_flags_horizontal=SIZE_EXPAND_FILL
+	_label(clock,"Clock",17,PAPER)
+	_label(phase,"DoorState",15,GOLD)
+	_label(regional,"RegionalClock",15,MINT)
+	toggle.name="ShiftMenu"
+	toggle.text="Shift"
+	toggle.pressed.connect(_toggle)
+	row.add_child(toggle)
+	_style_button(toggle,"Esc")
+	arrow=UI.mark(toggle,"right",0,0,16,PAPER)
+	arrow.set_anchors_and_offsets_preset(PRESET_CENTER_RIGHT,PRESET_MODE_KEEP_SIZE)
+	arrow.position.x-=9
+	arrow.pivot_offset=Vector2(8,8)
+	arrow.rotation=PI*.5
+	var backing:=UI.box(Color("0d2e40fa"))
+	backing.set_content_margin_all(12)
+	flyout.add_theme_stylebox_override("panel",backing)
+	add_child(flyout)
+	flyout.add_child(drawer)
+	drawer.add_child(actions)
+	actions.name="ServiceStrip"
+	actions.add_theme_constant_override("h_separation",8)
+	actions.add_theme_constant_override("v_separation",8)
+	actions.hide()
+	flyout.hide()
+	add_child(notice)
+	notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	notice.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	notice.mouse_filter=MOUSE_FILTER_IGNORE
+	notice.custom_minimum_size.y=32
+	notice.clip_text=true
+	notice.add_theme_color_override("font_color",GOLD)
+	notice.add_theme_stylebox_override("normal",UI.box(Color("102b39eb")))
+	notice.hide()
+	refresh()
+
+func _label(label:Label,key:String,pt:int,color:Color) -> void:
+	row.add_child(label)
+	label.name=key
+	label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_override("font",UI.font(730))
+	label.add_theme_font_size_override("font_size",pt)
+	label.add_theme_color_override("font_color",color)
+
+func _style_button(button:Button,shortcut:="") -> void:
+	var primary:=button==toggle
+	button.mouse_default_cursor_shape=CURSOR_POINTING_HAND
+	button.focus_mode=FOCUS_NONE
+	button.custom_minimum_size.y=34
+	button.add_theme_font_override("font",UI.font(720))
+	button.add_theme_font_size_override("font_size",15)
+	UI.skin(button,Color("10736e") if primary else SEA,Color("5aa99c") if primary else Color("365e69"),Color("197c78"),12)
+	var width:=36 if primary else 22
+	if shortcut:
+		var cap:=UI.text(button,Rect2(0,0,width,23),shortcut,12,MINT if primary else PAPER,780,HORIZONTAL_ALIGNMENT_CENTER)
+		cap.set_anchors_and_offsets_preset(PRESET_CENTER_LEFT,PRESET_MODE_KEEP_SIZE)
+		cap.position.x=8
+		cap.add_theme_stylebox_override("normal",UI.box(Color("092738"),Color("72b5a8") if primary else Color("557382"),6))
+	for state in ["normal","disabled","hover","pressed"]:
+		var style:=button.get_theme_stylebox(state)
+		style.content_margin_left=15+width if shortcut else 13
+		style.content_margin_right=29 if primary else 13
+	button.add_theme_color_override("font_pressed_color",PAPER)
+
+func finish(hud,people:Button) -> void:
+	if is_instance_valid(hud):
+		for pair in [["Character","duty_character","C"],["Notes","server_notepad","N"]]:
+			var button:=Button.new()
+			button.text=pair[0]
+			button.pressed.connect(hud._sheet.bind(pair[1]))
+			row.add_child(button)
+			_style_button(button,pair[2])
+	if game.current_role_id=="manager":
+		var manage:=Button.new()
+		manage.text="Manage floor"
+		manage.pressed.connect(game.show_guest_care)
+		actions.add_child(manage)
+		actions.move_child(manage,0)
+	for action in actions.get_children():
+		if action is Button:
+			_style_button(action)
+			action.pressed.connect(close)
+	_style_button(people)
+	people.pressed.connect(close)
+	row.move_child(people,-1)
+	row.move_child(toggle,-1)
+
+func _toggle() -> void:
+	if actions.visible:close()
+	else:
+		flyout.show()
+		actions.show()
+		arrow.rotation=-PI*.5
+
+func close() -> void:
+	if is_instance_valid(game.prep_strip) and game.prep_strip.asking:game.prep_strip._cancel()
+	actions.hide()
+	flyout.hide()
+	arrow.rotation=PI*.5
+
+func _process(_delta:float) -> void:
+	if not is_instance_valid(game.current_floor):return
+	var second:=floori(Time.get_ticks_msec()/1000.)
+	if last_second!=second:
+		last_second=second
+		refresh()
+
+func refresh() -> void:
+	var shift:Dictionary=game.latest_snapshot.shift
+	clock.text=game.duty_clock()
+	var now:=Time.get_ticks_msec()+int(game.realtime.clock_offset) if game.realtime.authenticated else int(game.latest_snapshot.get("serverTime",0))
+	var until:=int(shift.prepUntil) if shift.get("prepUntil") else 0
+	var left:=maxi(0,ceili((until-now)*.001))
+	var message:="Open"
+	if shift.get("state")=="closing":message="Closing"
+	elif shift.get("closedTraining"):message="Training"
+	elif shift.get("doorLocked"):message="Door locked"
+	elif left:message="Doors in %d:%02d"%[floori(left/60.),left%60]
+	elif shift.get("seatingLocked"):message="Last seating"
+	elif shift.get("seatingLimit",8)==0:message="Seating paused"
+	if phase.text==message:return
+	phase.text=message
+	phase.add_theme_color_override("font_color",MINT if message=="Open" else GOLD)
+	var style:=UI.box(Color("124940") if message=="Open" else Color("504233"),Color.TRANSPARENT,14)
+	style.content_margin_left=12
+	style.content_margin_right=12
+	phase.size_flags_vertical=SIZE_SHRINK_CENTER
+	phase.custom_minimum_size.y=28
+	phase.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	phase.add_theme_stylebox_override("normal",style)

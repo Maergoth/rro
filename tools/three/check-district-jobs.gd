@@ -43,7 +43,7 @@ func get_json(route:String,reply:Callable) -> void:
 
 func post_json(route:String,data:Dictionary,reply:Callable) -> void:
 	if route=="/v1/restaurants/npc1/visit":
-		assert(data=={"partySize":2})
+		assert(data=={"partySize":1})
 		visits+=1
 		if unavailable:
 			venue.liveShift={"id":"prep"}
@@ -69,6 +69,24 @@ func run() -> void:
 	host.game=self
 	root.add_child(host)
 	host.set_process(false)
+	# Reproduce a local-time refresh with the venue already open.
+	host.globe=WorldGlobe.new()
+	host.add_child(host.globe)
+	host.pick=Button.new()
+	host.add_child(host.pick)
+	var coast:={"id":"us","name":"Gulf Coast","demand":82,"costIndex":71,"sites":[]}
+	host.nation={"id":"us","name":"United States","regions":[coast]}
+	host.choose(coast)
+	var original:=host.details
+	var pane:=host.overlay()
+	for i in 3:
+		host.choose(coast)
+		assert(host.details==original and original.get_index()<pane.get_index())
+		assert(host.region_rows.size()==1)
+	host.dismiss()
+	host.globe.hide()
+	host.details.hide()
+	host.pick.hide()
 	UI.block(host,Rect2(0,0,610,860),Color("b0dfef"))
 	UI.place(host,board,Rect2(-975,-20,1600,900))
 	board.set_process(false)

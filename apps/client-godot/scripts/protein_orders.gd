@@ -129,15 +129,15 @@ func _tab(choice: String) -> void:
 		"ready":
 			middle.text = "PORTIONS BY THICKNESS"
 			heading.text = "ORDER PORTIONS"
-			hint.text = "Sealed cuts keep. Order 5 of a cut for all five thicknesses."
+			hint.text = "Best in 7 days. Order 5 for all five thicknesses."
 		"whole":
 			middle.text = "STOCK  /  SAVINGS"
 			heading.text = "ORDER WHOLE CUTS"
-			hint.text = "Hand-cut portions last 90 min.\nSealed portions keep."
+			hint.text = "Best in 14 days whole.\nSliced meat ages twice as fast."
 		"ingredients":
 			middle.text = "BULK PACK  ·  3–5 PORTIONS"
 			heading.text = "PREPPED  ·  PER PORTION"
-			hint.text = "Packs keep until sliced. Tray timers start on delivery."
+			hint.text = "Packs age half as fast as trays. Quality drops quickly after the best days."
 	if data.is_empty():hint.text = "Checking the walk-in…"
 	if stale:hint.text = "Stock unavailable. Refresh to reconnect."
 
@@ -373,9 +373,9 @@ func _show_stock(result: Dictionary) -> void:
 				bulk_due += int(lot.get("whole",0))
 				tray_due += int(lot.get("portions",0))
 		bulk.rate.text = _money(bulk.price)+"   ·   "+("%d due"%bulk_due if bulk_due else "Save up to 20%")
-		tray.rate.text = _money(tray.price)+"   ·   %d min"%item.lifeMinutes+("   ·   %d due"%tray_due if tray_due else "")
+		tray.rate.text = _money(tray.price)+"   ·   %dd"%item.qualityDays+("   ·   %d due"%tray_due if tray_due else "")
 		bulk.rate.tooltip_text = "Slice one pack into 3–%d portions. Accurate cuts save %s per pack."%[bulk.yield_count,_money(bulk.saving)]
-		tray.rate.tooltip_text = "Prepped trays skip slicing. Use within %d minutes of delivery."%item.lifeMinutes
+		tray.rate.tooltip_text = "Prepped trays skip slicing. Best in the first %d days."%item.qualityDays
 		for rate in [bulk.rate,tray.rate]:rate.mouse_filter = Control.MOUSE_FILTER_PASS
 	for bin in data.get("pantry",[]):
 		var tray: Dictionary = trays[bin.ingredient]
@@ -401,24 +401,27 @@ func _refresh_freshness() -> bool:
 	var expired := false
 	for bin in data.get("pantry",[])+data.get("meatDates",[]):
 		var is_meat: bool = bin.has("protein")
-		var color := MID
-		var caption := ""
 		var wasted := int(bin.wasted)
 		var waste := "%d wasted"%wasted if wasted else ""
-		if bin.get("expiresAt")!=null:
-			var seconds := maxi(0,ceili((int(bin.expiresAt)-epoch-Time.get_ticks_msec())/1000.))
-			expired = expired or seconds==0
-			var expiry := "%d expire%s in %d:%02d"%[bin.expiring,"s" if int(bin.expiring)==1 else "",floori(seconds/60.),seconds%60]
-			caption = expiry if seconds else "Checking freshness…"
-			if seconds and wasted:caption += "  ·  "+waste
-			color = SEA if seconds>300 else CORAL
-		elif wasted:
-			caption = waste
-			color = CORAL
-		elif not is_meat:
-			caption = "Slice a pack to use" if int(bin.whole) else "Out of stock"
 		var lines := [rows[bin.protein],whole_rows[bin.protein]] if is_meat else [trays[bin.ingredient]]
 		for line in lines:
+			var whole:bool=line==lines[1] if is_meat else bin.get("wholeExpiresAt")!=null and (bin.get("expiresAt")==null or bin.wholeExpiresAt<bin.expiresAt)
+			var end=bin.get("wholeExpiresAt" if whole else "expiresAt")
+			var color := MID
+			var caption := ""
+			if end!=null:
+				var minutes:=ceili((int(end)-epoch-Time.get_ticks_msec())/60000.)
+				expired=expired or minutes<=0
+				var count:=int(bin.wholeExpiring if whole else bin.expiring)
+				caption=preload("res://scripts/freshness_clock.gd").expiry(count,minutes)
+				if whole and not is_meat:caption="Packs · "+caption
+				if minutes>0 and wasted:caption+="  ·  "+waste
+				color=CORAL if preload("res://scripts/freshness_clock.gd").fading(bin,minutes,whole) else SEA
+			elif wasted:
+				caption=waste
+				color=CORAL
+			elif not is_meat:
+				caption="Out of stock"
 			if is_meat:line.available.position.y = 9 if caption.is_empty() else -2
 			var label: Label = line.freshness
 			label.text = caption

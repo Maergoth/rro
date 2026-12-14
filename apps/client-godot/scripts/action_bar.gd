@@ -88,6 +88,8 @@ func receipt(id: String,result: Dictionary) -> void:
 
 func rejected(_id: String,message: String) -> void:
 	if RroRealtimeClient.claim_race(_id,message):
+		fraction=1.
+		hide_at=Time.get_ticks_msec()+1600
 		caption("Ticket picked up by the crew" if message!="Available task not found." else "Ticket already cleared")
 		return
 	if message in ["A coworker already owns this task.","A coworker owns this task."]:

@@ -220,7 +220,7 @@ export interface CommandEnvelope {
 
 export interface Snapshot {
   visit?:Record<string,unknown>;
-  balance?:{covers:number;salesCents:number;costCents:number;loanCents:number;cashCents:number;cashAfterCents:number;prepaidCents:number;recoveryCents:number;serviceCents:number;baseCleaningCents:number;cleaningCents:number};
+  balance?:{covers:number;salesCents:number;costCents:number;loanCents:number;cashCents:number;cashAfterCents:number;prepaidCents:number;recoveryCents:number;serviceCents:number;baseCleaningCents:number;cleaningCents:number;wagesCents:number;npcWagesCents:number};
   social?:ReturnType<typeof import("./social.js").privateInbox>;
   pass?:ReturnType<typeof import("./service-pass.js").servicePass>;
   scorecard?:ReturnType<typeof import("./work-assessment.js").scorecard>;
@@ -257,6 +257,7 @@ export interface Snapshot {
   restaurant: Record<string, unknown>;
   layout: Record<string, unknown>;
   dutySlots: Array<Record<string, unknown>>;
+  hostStand?: ReturnType<typeof import("./host-rotation.js").hostStand>;
   presences: Array<Record<string, unknown>>;
   trainingTables: Array<{tableLabel:string;tableObjectId:string;characterId:string;displayName:string}>;
   parties: Array<Record<string, unknown>>;

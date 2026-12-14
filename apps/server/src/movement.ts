@@ -1,6 +1,6 @@
 import type {ContentRegistry} from "./content.js";
 import {ApiError,type Database} from "./types.js";
-import {condition,spend} from "./vitals.js";
+import {condition,settleVitals,STANDING_RECOVERY,WALKING_RECOVERY,FAST_DRAIN} from "./vitals.js";
 
 // A frame is 1/60 s in both movement.gd and here. The client sends durations
 // and input vectors only. World coordinates and solids always come from the host.
@@ -8,7 +8,8 @@ export const INPUT_HZ=60;
 const MAX_FRAMES=75;
 const WALL:Record<string,number>={north:1,east:2,south:4,west:8};
 export type Body={id:string,x:number,y:number};
-export type Impact={with:string,fall:boolean,force:number,until:number,wet:boolean};
+export type Impact={with:string,fall:boolean,force:number,until:number,wet:boolean,
+  x:number,y:number,heardUntil:number,dropped?:"tray"|"drink"};
 export interface Collision {
   people?:Body[];
   width:number; height:number; speed:number; cells:number[]; boxes:number[][];
@@ -101,6 +102,14 @@ export class Movement {
     const hit=this.progress.get(shift+":"+id)?.hit;
     return hit && hit.until>now?hit:undefined;
   }
+  // An 800 ms stumble can end before the next one-second snapshot. Keep
+  // the event audible through that snapshot without lengthening the stun.
+  audible(shift:string,id:string,now:number){
+    const hit=this.progress.get(shift+":"+id)?.hit;
+    if(!hit || Math.max(hit.until,hit.heardUntil)<=now)return;
+    const {fall,until,x,y,wet,dropped}=hit;
+    return {id,fall,until,x,y,wet,...(dropped?{dropped}:{})};
+  }
   apply(p:any,house:string,payload:Record<string,unknown>,inputAt=Date.now(),people?:Body[]) {
     const {runs,seq}=payload;
     const key=p.service_shift_id+":"+p.character_id;
@@ -129,15 +138,19 @@ export class Movement {
     const worker=p.kind==="employee";
     const puddles=people && worker?this.db.prepare("SELECT position_x AS x,position_y AS y FROM incidents WHERE service_shift_id=? AND incident_type='spill' AND state='active'").all(p.service_shift_id):[];
     let momentum=at-prev.at>1600?0:prev.momentum,hit:Impact|undefined;
-    const v=worker?condition(this.db,p.service_shift_id,p.character_id,at):null;
+    // The packet ends at "at". Only the gap preceding the accepted frames
+    // was spent standing. A delayed packet cannot recover the same time twice.
+    const start=at-Math.min(count,Math.floor(credit))*1000/INPUT_HZ;
+    const v=worker?condition(this.db,p.service_shift_id,p.character_id,at,start):null;
     const base=map.speed*(v?.speed??1);
-    let cost=0;
+    let cost=0,energy=v?.physical??100,frame=0;
     for(const [dx,dy,n,fast] of runs) {
       const take=Math.min(n,Math.floor(credit));
       credit-=take;
       for(let i=0;i<take;i++){
+        const end=start+(++frame)*1000/INPUT_HZ;
         if(hit || (prev.hit?.until??0)>at)continue;
-        const quick=v && fast && v.physical-cost>=.1;
+        const quick=v && fast && energy>=.1;
         map.speed=base*(quick?1.55:1);
         const next=walk(map,x,y,dx,dy,1);
         const travel=Math.hypot(next.x-x,next.y-y);
@@ -150,17 +163,27 @@ export class Movement {
           const force=Math.min(1,momentum/2)*Math.max(0,approach)+(wet?.76:0)+(nearWall?.16:0);
           if((wet || body) && force>=.52 && momentum>.52 && (prev.hit?.until??-5000)+3000<at){
             const fall=force>=.92 || wet;
-            hit={with:body?.id??"floor",force,wet,fall,until:at+(fall?2100:800)};
+            hit={with:body?.id??"floor",force,wet,fall,x,y,until:at+(fall?2100:800),heardUntil:now+1800};
             momentum=0;
             break;
           }
-          cost+=travel*6/map.speed;
           momentum=travel>0?Math.min(2,momentum+travel):0;
         }else momentum=0;
+        if(quick && travel>0){
+          const drain=travel*FAST_DRAIN/map.speed;
+          cost+=drain;
+          energy-=drain;
+        }else if(v && energy<100){
+          const seconds=Math.min(1/INPUT_HZ,Math.max(0,end-v.bodyAt)/1000);
+          energy=Math.min(100,energy+seconds*(travel>0?WALKING_RECOVERY:STANDING_RECOVERY));
+        }
         ({x,y}=next);
       }
     }
-    if(cost>0 || hit)spend(this.db,p.service_shift_id,p.character_id,at,cost+(hit?(hit.fall?12:4):0),hit?3:0);
+    if(v){
+      const injury=hit?(hit.fall?12:4):0;
+      settleVitals(this.db,p.service_shift_id,p.character_id,at,v,energy-injury,cost+injury,hit?3:0);
+    }
     const [dx,dy]=runs.at(-1);
     this.db.prepare("UPDATE shift_presences SET position_x=?,position_y=?,direction_x=?,direction_y=?,last_seen_at=? WHERE service_shift_id=? AND character_id=? AND left_at IS NULL")
       .run(x,y,dx,dy,now,p.service_shift_id,p.character_id);

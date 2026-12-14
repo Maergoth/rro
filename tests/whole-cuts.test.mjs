@@ -8,7 +8,8 @@ import {orderTotals} from "../dist/server/guest-experience.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {setMenu} from "../dist/server/menu.js";
 import {portionCuts} from "../dist/server/protein-prep.js";
-import {availableMains,orderProteins,prepForCourse,proteinStock,takeWhole} from "../dist/server/protein-stock.js";
+import {availableMains,consumeProtein,orderProteins,prepForCourse,proteinStock,takeWhole} from "../dist/server/protein-stock.js";
+import {shelf} from "../dist/server/freshness.js";
 import {batchChallenge} from "../dist/server/visual-tasks.js";
 import {visualAnswer} from "./visual-inputs.mjs";
 import {PREP_MS} from "../dist/server/shift-prep.js";
@@ -333,24 +334,25 @@ for(const full of [true,false])test(`${full?"full":"partial"} prep covers only t
 });
 
 const minute=60_000;
+const day=1440*minute;
 const tray=(ingredient,portions=1)=>({ingredient,portions});
 const pack=(ingredient,whole=1)=>({ingredient,whole});
 const find=(snapshot,id="tomato")=>snapshot.pantry.find(item=>item.ingredient===id);
 
-test("mixed deliveries age from arrival even while offline, only prepped goods expire and waste never debits twice",t=>{
+test("mixed deliveries age from scheduled arrival even offline, bulk lasts longer and waste never debits twice",t=>{
   const {stock,buy}=kitchen(t);
   for(const items of [[tray("tomato"),tray("tomato")],[pack("basil",100),ready("steak")],
     [pack("olive")],[{...pack("cheese"),protein:"patty"}],[{...pack("basil"),portions:1}]])
     assert.throws(()=>buy(cart(items)),{status:400});
   const opening=buy(cart([pack("onion"),tray("basil",3),ready("patty")]));
   assert.equal(opening.receipt.totalCents,120+45+125);
-  assert.equal(find(opening,"basil").expiresAt,Date.now()+20*minute);
+  assert.equal(find(opening,"basil").expiresAt,Date.now()+4*day);
   assert.equal(find(opening,"onion").expiresAt,null);
   const next=cart([tray("cheese",3),pack("cheese"),whole("patty")],"rush");
   const second=buy(next);
   assert.equal(second.receipt.totalCents,135+180+500+3500);
   assert.equal(find(second,"cheese").whole,0);
-  t.mock.timers.tick(120*minute);
+  t.mock.timers.tick(12*day+60*minute);
   for(const data of [stock(),buy(next),stock()]){
     assert.equal(data.treasuryCents,second.treasuryCents);
     assert.equal(find(data,"cheese").whole,1);
@@ -358,8 +360,38 @@ test("mixed deliveries age from arrival even while offline, only prepped goods e
     assert.equal(find(data,"cheese").wastedCents,135);
     assert.equal(find(data,"basil").wastedCents,45);
     assert.equal(find(data,"onion").whole,1);
-    assert.equal(portions(data.stock,"patty"),1);
+    assert.equal(portions(data.stock,"patty"),0);
   }
+  t.mock.timers.tick(12*day);
+  const gone=stock();
+  assert.equal(gone.treasuryCents,second.treasuryCents);
+  assert.equal(find(gone,"cheese").whole,0);
+  assert.equal(find(gone,"cheese").wastedCents,315);
+  assert.equal(find(gone,"onion").wastedCents,120);
+  assert.equal(units(gone,"patty"),0);
+});
+
+test("stock loses 10–20% in its first window, then drops rapidly. Slicing preserves age",t=>{
+  const {buy,stock,open,cook,live,db,house}=kitchen(t);
+  for(const [item,days,loss] of [["steak",7,15],["tomato",5,15],["basil",3,20],["onion",7,12],["cheese",10,10]]){
+    const curve=shelf(item),end=curve.discardAt(0);
+    assert.equal(curve.quality(end,0),100);
+    assert.equal(curve.quality(end,days*day),100-loss);
+    assert.ok(curve.quality(end,days*day+day)<=45);
+    assert.equal(curve.quality(end,end),0);
+  }
+  buy(cart([whole("steak"),ready("patty",3),tray("cheese",2)]));
+  t.mock.timers.tick(7*day);
+  const {shiftId,slice}=open();
+  assert.equal(consumeProtein(db,house.id,"patty").quality,85);
+  const cuts=live.handleCommand(cook,slice("steak"));
+  assert.equal(cuts.expiresAt,Date.now()+5.5*day);
+  assert.equal(consumeProtein(db,house.id,"steak").quality,93);
+  assert.deepEqual(prepForCourse(db,shiftId,"tasting",1,2,false).ingredientQuality,[93,93]);
+  t.mock.timers.tick(day);
+  assert.equal(consumeProtein(db,house.id,"patty").quality,43);
+  t.mock.timers.tick(day);
+  assert.equal(portions(stock().stock,"patty"),0);
 });
 
 test("batch accuracy determines usable yield and waste, oldest portions go first and a retry never consumes more",t=>{
@@ -388,7 +420,7 @@ test("batch accuracy determines usable yield and waste, oldest portions go first
   assert.equal(find(stock()).expiring,2);
   assert.deepEqual(prepForCourse(db,shiftId,"house",1,1),{preparedUsed:1,prepNeeds:[],ingredientCredits:[25]});
   assert.equal(find(stock()).expiring,1);
-  t.mock.timers.tick(29*minute);
+  t.mock.timers.tick(6*day-minute);
   assert.equal(find(stock()).portions,12);
   assert.equal(find(stock()).wastedCents,85);
   t.mock.timers.tick(minute);
@@ -406,8 +438,9 @@ test("expired hand cuts protect only existing commitments until service ends",t=
   live.handleCommand(cook,slice("steak"));
   const {partyId}=live.join(guest,shiftId,{kind:"guest",partySize:1});
   const {quantity}=db.prepare("SELECT quantity FROM party_orders WHERE party_id=?").get(partyId);
-  db.prepare("UPDATE service_shifts SET closes_at=? WHERE id=?").run(Date.now()+91*minute,shiftId);
-  t.mock.timers.tick(90*minute);
+  const expiry=stock().meatDates.find(r=>r.protein==="steak").expiresAt;
+  db.prepare("UPDATE service_shifts SET closes_at=? WHERE id=?").run(expiry+minute,shiftId);
+  t.mock.timers.tick(expiry-Date.now());
   assert.equal(available("special"),0);
   assert.equal(portions(stock().stock,"steak"),quantity);
   assert.equal(stock().meatDates.find(r=>r.protein==="steak").wasted,5-quantity);

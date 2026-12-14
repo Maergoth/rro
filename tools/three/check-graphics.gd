@@ -145,7 +145,7 @@ func run() -> void:
 	var panel = title.settings
 	await shot("display")
 	var sound=game.sound
-	if sound.library.size()!=25 or sound.current!="awning" or not sound.decks[sound.active].playing:
+	if sound.library.size()!=sound.MUSIC.size()+sound.EFFECTS.size() or sound.library.has("step") or sound.current!="awning" or not sound.decks[sound.active].playing:
 		push_error("The audio library and title music must load on launch")
 		quit(1)
 		return

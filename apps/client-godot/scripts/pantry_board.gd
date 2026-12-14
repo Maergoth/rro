@@ -104,11 +104,10 @@ func update_clock() -> void:
 		wasted+=int(entry.wasted)
 		var life: Label=tiles[key].get_node("Life")
 		var remaining:=ceili((float(entry.expiresAt)-offset-Time.get_ticks_msec())/60000.) if entry.get("expiresAt") else 0
-		life.text="%d min after prep"%entry.lifeMinutes
+		life.text="Best in %d days"%entry.qualityDays
 		if entry.expiring>0:
-			life.text="%d expire in %d min"%[entry.expiring,remaining] if remaining>0 else "Checking freshness…"
-			if entry.expiring==1 and remaining>0:life.text="1 expires in %d min"%remaining
-		life.add_theme_color_override("font_color",RED if entry.expiring and remaining<=5 else MID)
+			life.text=preload("res://scripts/freshness_clock.gd").expiry(entry.expiring,remaining)
+		life.add_theme_color_override("font_color",RED if preload("res://scripts/freshness_clock.gd").fading(entry,remaining) else MID)
 	details.text=("Used in   "+MEALS[selected]+"       ·       " if selected else "")+"Total trimmed or expired   %d"%wasted
 
 func render() -> void:
@@ -134,7 +133,7 @@ func render() -> void:
 	elif receipt:
 		progress.text="%d%% quality"%receipt.quality
 		result.text="%d %s portions ready   ·   %d trimmed"%[receipt.portions,selected,receipt.trim]
-		hint.text="Use within %d min.    "%lots[selected].lifeMinutes+preload("res://scripts/work_scores.gd").reward(receipt)
+		hint.text=preload("res://scripts/work_scores.gd").reward(receipt)
 		if receipt.get("edition"):hint.text+="   ·   Gear +%d quality"%receipt.edition
 		if receipt.growth.rankUp:hint.text+="   ·   +1 skill point"
 	elif pending:
@@ -144,7 +143,7 @@ func render() -> void:
 	else:
 		progress.text="Swipe %d of 3"%mini(3,board.cuts.size()+1)
 		result.text=problem if problem else "Swipe between the dots on each %s guide."%selected
-		hint.text="85%% quality yields 5 portions. Use within %d min or lose the leftovers."%lots[selected].lifeMinutes
+		hint.text="85% quality yields 5 portions. Sliced ingredients age twice as fast."
 
 func submit(points: Array) -> void:
 	if not selected or pending:return

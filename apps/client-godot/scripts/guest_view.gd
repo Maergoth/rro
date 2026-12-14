@@ -1,14 +1,11 @@
 extends Control
 ## A guest uses the furniture's actual chair and the same dishes as the runner.
 ## Lock the chair for the visit. A server crossing the room must not move the camera.
-const UI:=preload("res://scripts/atlas_ui.gd")
 const REST:=-.335
 var room
 var view
 var actor
 var seated:=false
-var at_table:=true
-var switch: Button
 var chair: Dictionary={}
 var aim:=Transform3D.IDENTITY
 var yaw:=0.
@@ -16,7 +13,6 @@ var pitch:=REST
 var setting:=Node3D.new()
 var plate:=MeshInstance3D.new()
 var glass:=MeshInstance3D.new()
-var ceiling:=MeshInstance3D.new()
 var glove:=MeshInstance3D.new()
 var handoff:Dictionary={}
 var delivered:={"drink":-1,"food":-1}
@@ -27,24 +23,13 @@ func setup(floor_view) -> void:
 	view.guest_view=self
 	mouse_filter=MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	switch=UI.button(self,Rect2(0,0,162,42),"",toggle,17)
-	switch.set_anchors_preset(PRESET_BOTTOM_LEFT)
-	switch.offset_left=16.
-	switch.offset_right=178.
-	switch.offset_top=-58.
-	switch.offset_bottom=-16.
-	switch.focus_mode=FOCUS_NONE
-	UI.skin(switch,Color("102b39f0"),Color("7ed6c4"),Color("17615e"),21)
 	view.room.add_child(setting)
-	view.room.add_child(ceiling)
-	ceiling.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	ceiling.hide()
 	setting.add_child(plate)
 	setting.add_child(glass)
 	setting.add_child(glove)
 	glove.hide()
 	setting.hide()
-	switch.hide()
+	view.is_panning=false
 	refresh(room.snapshot)
 
 static func _chair(view,table: String, booking: Dictionary) -> Dictionary:
@@ -130,8 +115,8 @@ func _leave() -> void:
 	chair={}
 	seated=false
 	setting.hide()
-	switch.hide()
-	_overhead()
+	yaw=0.
+	pitch=REST
 
 func refresh(data: Dictionary) -> void:
 	room.status_3d.hide()
@@ -142,8 +127,8 @@ func refresh(data: Dictionary) -> void:
 	var next:Dictionary=view.actors.get(room.local_id,{}).get("seat",{}) if visit else {}
 	if seated and not is_same(chair,next):_leave()
 	if next.is_empty():
-		if visit and view.actors.has(room.local_id):
-			view.actors[room.local_id].actor.visible=visit.stage not in ["closed","paid"]
+		if view.actors.has(room.local_id):view.actors[room.local_id].actor.hide()
+		camera()
 		return
 	chair=next
 	actor=chair.actor
@@ -156,9 +141,7 @@ func refresh(data: Dictionary) -> void:
 			room.movement_input.emit(Vector2.ZERO)
 		yaw=0.
 		pitch=REST
-		switch.show()
 		setting.show()
-		_view()
 	setting.transform=aim
 	# An order appears only on delivery. A new order leaves the old course
 	# in place until a replacement actually arrives.
@@ -183,13 +166,13 @@ func refresh(data: Dictionary) -> void:
 		glass.mesh=view.serving_trays._glass(drink.id,drink.get("modifiers",[]),drink.get("temperature",""))
 	# Reconnecting to a half-eaten meal or replaying the same snapshot
 	# never summons a second hand. Bring a new drink from the free side.
-	if not returning and at_table and absf(yaw)<.48:
+	if not returning and absf(yaw)<.48:
 		if arrivals.food>delivered.food:_deliver(plate,-glass_side)
 		elif arrivals.drink>delivered.drink:_deliver(glass,glass_side)
 	delivered=arrivals
 	chair.meal=plate.visible
-	if is_instance_valid(actor):actor.visible=not at_table
-	if at_table:camera()
+	if is_instance_valid(actor):actor.hide()
+	camera()
 
 func _glove(drink:bool) -> ArrayMesh:
 	# Fitted white service glove and cuff. Its origin is the point of
@@ -254,47 +237,6 @@ func hide_floor_markers() -> void:
 		view.diners.inspector.sign.hide()
 		view.diners.inspector.stem.hide()
 
-func _overhead() -> void:
-	_finish_handoff()
-	view.eye_level(false)
-	ceiling.hide()
-	view.lens.projection=Camera3D.PROJECTION_ORTHOGONAL
-	view.lens.keep_aspect=Camera3D.KEEP_WIDTH
-	view.lens.near=.05
-	view.refresh_camera()
-
-func _ceiling() -> void:
-	# A non-shadowing ceiling closes the cutaway above eye level without
-	# darkening the room or hiding the floor in the overhead view.
-	var half:Vector2=view.map_size*.5
-	var art:=preload("res://scripts/service_props.gd").new()
-	art._start()
-	art._part("box",Vector3(half.x,.026,half.y),Vector3(half.x+.04,.03,half.y+.04),"ebd7af")
-	for i in range(1,ceili(half.x)):
-		art._part("box",Vector3(2.*i,-.028,half.y),Vector3(.053,.031,half.y),"925436")
-	for lamp in view.overhead:
-		var p:=Vector3(lamp.position.x,-.043,lamp.position.z)
-		art._part("disk",p,Vector3(.18,.024,.18),"b57a38")
-		art._part("disk",p+Vector3.DOWN*.026,Vector3(.156,.009,.156),"ffedbc")
-	ceiling.mesh=art._finish("ceiling")
-	ceiling.position=Vector3.UP*view.WALL_HEIGHT
-
-func _view() -> void:
-	if is_instance_valid(actor):actor.visible=not at_table
-	switch.text="V    Isometric" if at_table else "V    Table view"
-	switch.tooltip_text="Drag to look around. Home centers your view." if at_table else "Return to your seat."
-	view.is_panning=false
-	if at_table:
-		if not ceiling.mesh:_ceiling()
-		ceiling.show()
-		camera()
-	else:_overhead()
-
-func toggle() -> void:
-	if not seated or room.visits_blocked:return
-	at_table=not at_table
-	_view()
-
 func camera() -> void:
 	var lens:Camera3D=view.lens
 	view.eye_level(true)
@@ -302,8 +244,15 @@ func camera() -> void:
 	lens.keep_aspect=Camera3D.KEEP_HEIGHT
 	lens.fov=72.
 	lens.near=.035
-	lens.position=aim*Vector3(0,1.16,-.045)
-	lens.rotation=Vector3(pitch,atan2(-aim.basis.z.x,-aim.basis.z.z)+yaw,0.)
+	if seated:
+		lens.position=aim*Vector3(0,1.16,-.045)
+		lens.rotation=Vector3(pitch,atan2(-aim.basis.z.x,-aim.basis.z.z)+yaw,0.)
+	else:
+		# Look into the restaurant from the guest's position while waiting.
+		var point:Vector2=room.motion.position*.5
+		var toward:Vector2=view.map_size*.5-point
+		lens.position=Vector3(point.x,1.31,point.y)
+		lens.rotation=Vector3(pitch,atan2(-toward.x,-toward.y)+yaw,0.)
 	for segment in view.walls:segment[0].visible=true
 	view.renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*view.sunlight.basis.z)
 
@@ -314,11 +263,6 @@ func _turn(x:float,y:float) -> void:
 	camera()
 
 func key_input(code:int) -> bool:
-	if not seated:return false
-	if code==KEY_V:
-		toggle()
-		return true
-	if not at_table:return false
 	match code:
 		KEY_Q:_turn(.24,0)
 		KEY_E:_turn(-.24,0)
@@ -330,7 +274,6 @@ func key_input(code:int) -> bool:
 	return true
 
 func look_input(event:InputEvent) -> bool:
-	if not seated or not at_table:return false
 	if event is InputEventMouseMotion and event.button_mask&(MOUSE_BUTTON_MASK_LEFT|MOUSE_BUTTON_MASK_MIDDLE):
 		_turn(-event.relative.x*.004,-event.relative.y*.004)
 		return true

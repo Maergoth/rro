@@ -45,7 +45,7 @@ export function rewardProgress(db:Database,shift:string,worker:string,at=Date.no
   // exact time on the clock so crossing an hour never halves the score.
   // Grace grants eligibility only. The wallet always keeps the full tip.
   const scoredTipCents=Math.floor(tipCents*HOUR/Math.max(HOUR,elapsed));
-  return {hours,tables,tipCents,quality,basis:serving?"tips":"quality",
+  return {hours,tables,tipCents,wagesCents:Number(row?.wage_cents??0),quality,basis:serving?"tips":"quality",
     ...(serving?{scoredTipCents}:{}),
     ...gradeChances(serving?scoredTipCents/TIP_CENTS_PER_POINT:quality)};
 }

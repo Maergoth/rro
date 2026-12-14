@@ -42,7 +42,9 @@ function fixture(t,{empty=false}={}){
     const bill=()=>inspectionCleaning(db,shift.id,10000);
     return {id,owner,shift,draw,card,visit,soil,wipe,bill};
   }
-  const start=()=>t.mock.timers.tick(PREP_MS+1000);
+  // The opening pair is admitted at 5:00, the trio at 5:10. Leave
+  // another ten seconds before a new walk-in can claim a table.
+  const start=()=>t.mock.timers.tick(PREP_MS+21000);
   return {db,live,market,open,start};
 }
 

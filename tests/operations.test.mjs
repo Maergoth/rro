@@ -33,7 +33,7 @@ test("appearance survives login, rejects unowned items and never changes the sta
   assert.equal(accepted.status,200);
   const saved=await accepted.json();
   assert.deepEqual(saved.appearance.creator,look);
-  assert.equal(saved.cashCents,1000000);
+  assert.equal(saved.cashCents,500_000);
   for (const bad of [{head:20},{hair:-1},{tone:99},{hair_secondary:"0"},{tray:true},{size:1.16},{cashCents:12345},{broad:1},{top:.5},{earrings:true},{towel:true}])
     assert.equal((await patch({...look,...bad})).status,400);
   for (const paid of [{top:1},{top:2},{legs:1},{shoes:1}])
@@ -42,7 +42,7 @@ test("appearance survives login, rejects unowned items and never changes the sta
   assert.equal((await call("character/inventory/purchase","POST",item)).status,409);
   assert.equal((await call("character/inventory/equip","POST",item)).status,409);
   const before=await (await call("bootstrap")).json();
-  assert.equal(before.character.cashCents,1000000);
+  assert.equal(before.character.cashCents,saved.cashCents);
   assert.deepEqual(before.character.appearance.creator,look);
   assert.deepEqual(before.inventory.ownedItems,[]);
   const training=await call("character/train","POST",{
@@ -54,9 +54,10 @@ test("appearance survives login, rejects unowned items and never changes the sta
   const {sku,priceCents}=before.character.firstCars[0];
   const car=await call("character/starting-car","POST",{sku});
   assert.equal(car.status,200);
-  assert.equal((await car.json()).cashCents,1000000-priceCents);
+  assert.equal(priceCents,400_000);
+  assert.equal((await car.json()).cashCents,100_000);
   const receipt=await(await call("character/inventory/purchase","POST",item)).json();
-  assert.equal(receipt.cashCents,1000000-priceCents-receipt.totalCostCents);
+  assert.equal(receipt.cashCents,100_000-receipt.totalCostCents);
   assert.equal((await call("character/inventory/equip","POST",item)).status,200);
   const login=await(await call("auth/login","POST",{login:"bistro",password:"test123456"})).json();
   const loaded=await(await call("bootstrap","GET",undefined,login.sessionToken)).json();
@@ -195,8 +196,8 @@ test("personal car XP is independent of parking and restaurant fleet operations"
   reject(()=>buy(sku),400);
   reject(()=>go("buy","",driver,"catering-van-00"),400);
   reject(()=>go("buy")); // A new character can't afford this car.
-  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(7_000_000,driver.characterId);
-  assert.equal(go("buy").cash,500000);
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(7_100_000,driver.characterId);
+  assert.equal(go("buy").cash,600_000);
   reject(()=>go("buy"));
   for(const action of ["park","home","send","collect"])reject(()=>go(action),400);
   assert.equal(frontage(db,r.id).driver0,undefined);

@@ -309,8 +309,8 @@ hyper/drive 4.69 108000 Zenith track special
 rally/drive 4.08 22500 Switchback rally hatch
 tuner/drive 4.37 19000 Nightshift street coupe
 comet/drive 4.72 11500 Comet electric fastback
-mini/drive 3.26 3250 Puddlejumper city car
-woody/drive 4.83 4950 Boardwalk surf wagon
+mini/drive 3.26 4500 Puddlejumper city car
+woody/drive 4.83 5500 Boardwalk surf wagon
 trail/drive 4.52 7500 Highpass trail SUV
 tailfin/drive 5.19 9300 Stardust finned cruiser
 `);

@@ -34,11 +34,14 @@ function fixture(t,file=false) {
   const info=()=>personalUpkeep(db,reg,id);
   const cash=()=>db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(id).cash_cents;
   const count=()=>db.prepare("SELECT COUNT(*) n FROM personal_statements WHERE character_id=?").get(id).n;
-  assert.equal(cash(),1_000_000);
+  assert.equal(cash(),500_000);
   assert.deepEqual(info(),{period:worldDate().period,totalCents:0,items:[],last:null});
   train(db,reg,id,starter,"test61");
   buyStartingCar(db,reg,id,car);
+  assert.equal(cash(),0);
   assert.equal(info().totalCents,wagonRate);
+  // These later-career cases cover multiple cars, ownership and months of bills.
+  db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(750_000,id);
   return {db,account,id,cash,info,count,
     reopen:()=>{db.close();db=createDatabase(path,reg);return db;},
     at:stamp=>{t.mock.timers.setTime(Date.parse(stamp));catchUp(db,reg);}};
@@ -139,11 +142,11 @@ test("a legacy save starts in the migration month and relaunch cannot repeat a c
   assert.deepEqual(info().last,receipt);
   assert.equal(cash(),before-2*wagonRate);
   startOver(resumed,reg,id,{generation:1,confirm:"START OVER"});
-  assert.equal(cash(),1_000_000);
+  assert.equal(cash(),reg.startingCashCents);
   assert.deepEqual(info(),{period:worldDate().period,totalCents:0,items:[],last:null});
   at("2027-07-01T17:00:00Z");
   assert.equal(info().last.paidCents,0);
-  assert.equal(cash(),1_000_000);
+  assert.equal(cash(),reg.startingCashCents);
 });
 
 test("capped personal upkeep does not debit the owner's treasury or count as business failure",t=>{
@@ -183,7 +186,7 @@ test("employee solvency uses the post-upkeep balance, and a failed close rolls b
   assert.equal(careerStatus(db,id).streak,1);
 });
 
-test("walking is free and an unresolved transport choice reserves no cash",t=>{
+test("a used bike is free and an unresolved transport choice reserves no cash",t=>{
   const {db,id,cash,info,at}=fixture(t);
   startOver(db,reg,id,{generation:1,confirm:"START OVER"});
   db.prepare("INSERT INTO style_items(character_id,item_id,price_cents) VALUES(?,'towel',0)").run(id);
@@ -192,7 +195,7 @@ test("walking is free and an unresolved transport choice reserves no cash",t=>{
   at("2027-02-01T05:00:00Z");
   assert.equal(info().last.paidCents,60);
   assert.equal(cash(),179950);
-  buyStartingCar(db,reg,id,{walk:true});
+  buyStartingCar(db,reg,id,{bike:true});
   assert.equal(cash(),179950);
   assert.equal(info().totalCents,60);
 });

@@ -126,12 +126,12 @@ func run() -> void:
 	assert(shop.data.pantry.size()==4 and shop.packs.onion.count.text=="0" and shop.trays.tomato.count.text=="0")
 	assert(shop.trays.tomato.available.text.contains("2 packs") and shop.trays.tomato.available.text.contains("8 ready"))
 	assert(shop.trays.basil.freshness.text.contains("3 expire in"))
-	assert(shop.trays.cheese.rate.text.contains("60 min"))
+	assert(shop.trays.cheese.rate.text.contains("10d"))
 	var old_epoch:int=shop.epoch
-	shop.epoch+=16*60000
+	shop.epoch+=3*86400000
 	assert(not shop._refresh_freshness())
 	assert(shop.trays.basil.freshness.get_theme_color("font_color")==shop.CORAL)
-	shop.epoch+=4*60000
+	shop.epoch+=86400000
 	assert(shop._refresh_freshness())
 	shop.epoch=old_epoch
 	assert(not shop._refresh_freshness())
@@ -212,9 +212,9 @@ func run() -> void:
 		func(lot):return lot.protein=="patty" and lot.units==1),"hand-cut patties"):return
 	shop.refresh.pressed.emit()
 	if not await ready_for(func():return not shop.loading,"refresh hand-cut expiry"):return
-	assert(shop.rows.patty.freshness.text.contains("5 expire in"))
-	assert(shop.rows.patty.freshness.text==shop.whole_rows.patty.freshness.text)
-	assert(shop.rows.steak.freshness.text.is_empty())
+	assert(shop.rows.patty.freshness.text.contains("expire in 9d"))
+	assert(shop.whole_rows.patty.freshness.text.contains("1 expires in 18d"))
+	assert(shop.rows.steak.freshness.text.contains("25 expire in"))
 	await shot("tracking")
 	shop.whole_tab.pressed.emit()
 	await shot("whole-tracking")

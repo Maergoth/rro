@@ -3,6 +3,19 @@
 export const STAFF_QUALITY=80;
 export const LIVE_HOUR_CENTS=31_000;
 export const STAFF_SHARE=.75;
+export const STAFF_HOUR_CENTS=Math.round(LIVE_HOUR_CENTS*STAFF_SHARE);
+
+// A live shift replaces its standard staffing allowance with actual payroll.
+// Sum elapsed relief time across the shift before rounding to cents.
+export function reliefPay(hours:number,slots:number,staffedMs:number,enabled:boolean){
+  if(!enabled || slots<=0)return 0;
+  return Math.round(STAFF_HOUR_CENTS*Math.max(0,hours-staffedMs/(slots*3_600_000)));
+}
+
+export function workPay(score:number,rush:boolean){
+  const regular=150+Math.round(score*3);
+  return rush?Math.round(regular*1.10):regular;
+}
 
 export function supplyPressureFor(resources:Record<string,number>) {
   return Math.max(0,100-((resources.produce??50)+(resources.labor??50)+(resources.fuel??50))/3);
@@ -13,7 +26,7 @@ export function ingredientCost(menu:number,costIndex:number,supplyPressure:numbe
 }
 
 export function operatingResult(input:{
-  covers:number; hours:number; liveService?:boolean; demand:number; costIndex:number;
+  covers:number; hours:number; liveService?:boolean; separatePayroll?:boolean; demand:number; costIndex:number;
   supplyPressure:number; quality:number; revenueBonus:number;
 }) {
   const {covers,hours,demand,costIndex,supplyPressure,quality,revenueBonus}=input;
@@ -31,7 +44,7 @@ export function operatingResult(input:{
   const waste=5*(STAFF_QUALITY-quality);
   // A staffed hour now turns about 8 parties, or 20–25 covers. An
   // unattended calendar day still estimates a complete day of trading.
-  const baseCost=input.liveService?LIVE_HOUR_CENTS:62_000;
+  const baseCost=input.separatePayroll?LIVE_HOUR_CENTS-STAFF_HOUR_CENTS:input.liveService?LIVE_HOUR_CENTS:62_000;
   const operatingCost=Math.round(baseCost*hours+covers*(supplies+waste)+overflow*.55*regularCheck);
   return {revenue,operatingCost};
 }

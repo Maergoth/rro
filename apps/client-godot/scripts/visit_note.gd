@@ -142,7 +142,7 @@ func show_pans(sample: Dictionary) -> void:
 			UI.text(card,Rect2(0,23,0,24),pan.message,15,tint,690,CENTER).name="Reading"
 			var turn:=UI.button(card,Rect2(8,50,128,38),"Turn now",turn_pan.bind(pan),16)
 			UI.skin(turn,Color("167163"),UI.MINT,Color("218979"),19)
-			var grill:=UI.button(card,Rect2(8,50,128,38),"Open grill",game.reopen_grill.bind(pan.taskId,int(pan.phase)),15)
+			var grill:=UI.button(card,Rect2(8,50,128,38),"Open grill",open_pan.bind(pan.taskId,int(pan.phase)),15)
 			grill.tooltip_text="Return to this pan to adjust it or switch to another order."
 			UI.skin(grill,Color("1a5574"),Color("7dcbe6"),Color("286483"),19)
 			grill_buttons[pan.taskId]=grill
@@ -179,6 +179,7 @@ func update_state(snapshot: Dictionary) -> void:
 		hide()
 		return
 	var sample: Dictionary=snapshot.get("checkResult") if snapshot.get("checkResult") else {}
+	if sample.get("id")==dismissed:sample={}
 	var messages:=Round.pan_messages(snapshot,game.bootstrap.character.id)
 	show_pans(sample if sample.get("pans") else {})
 	# Suppress a duplicate only when its card is on this page. Cues for
@@ -198,7 +199,11 @@ func update_state(snapshot: Dictionary) -> void:
 		var age:=maxi(0,floori((snapshot.serverTime-sample.at)/1000.))
 		caption.text="Your pans" if cards else sample.message
 		if cards.size()>PAGE_SIZE:caption.text+="   %d/%d"%[page+1,ceili(float(cards.size())/PAGE_SIZE)]
-		if sample.spotId=="kitchen":caption.text+="   ·   "+("Just checked" if age==0 else "%ds ago"%age)
+		if sample.spotId=="kitchen":
+			if not cards and snapshot.has("kitchen"):
+				var k:Dictionary=snapshot.kitchen
+				caption.text+="\n%d of %d burners free"%[k.available,k.capacity]
+			else:caption.text+="   ·   "+("Just checked" if age==0 else "%ds ago"%age)
 		if cards:caption.text+="   ·   F to check again"
 		action.visible=not cards and sample.has("taskId")
 		action.text="View ticket"
@@ -210,7 +215,7 @@ func update_state(snapshot: Dictionary) -> void:
 			caption.text=messages[0]
 			alert.hide()
 		action.text="Visit kitchen"
-		action.visible=has_pan
+		action.visible=has_pan and not is_instance_valid(game.current_floor.floor_hud)
 		action.disabled=snapshot.get("walkingTo","")=="kitchen"
 	else:
 		hide()
@@ -218,13 +223,24 @@ func update_state(snapshot: Dictionary) -> void:
 	show()
 	arrange()
 
+func dismiss() -> void:
+	dismissed=reading.get("id","")
+	hide()
+
+func open_pan(task:String,phase:int) -> void:
+	dismiss()
+	game.reopen_grill(task,phase)
+
 func respond() -> void:
 	if reading.is_empty() or game.current_floor.visits_blocked:return
 	if reading.get("cue"):
 		game.current_floor.request_visit("kitchen")
 		return
-	dismissed=reading.id
-	hide()
+	dismiss()
+	if is_instance_valid(game.current_floor.floor_hud):
+		if not game.current_floor.floor_hud.open_ticket(reading.taskId,true):
+			game.show_status("This ticket was already handled.")
+		return
 	for ticket in game.latest_snapshot.tasks:
 		if ticket.id==reading.taskId:
 			var panel=game.current_task_panel

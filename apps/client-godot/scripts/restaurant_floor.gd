@@ -127,7 +127,7 @@ func refresh_visits() -> void:
 	if is_instance_valid(visits):visits.place_badges()
 
 func can_visit() -> bool:
-	return not build_mode and not visits_blocked and is_processing() and is_instance_valid(visits) and visits.is_visible_in_tree()
+	return not build_mode and not visits_blocked and is_processing() and is_instance_valid(visits) and (first_person or visits.is_visible_in_tree())
 
 func request_visit(spot_id: String) -> void:
 	if not can_visit() or not visits.badges.has(spot_id):return
@@ -137,6 +137,7 @@ func request_visit(spot_id: String) -> void:
 
 func refresh_3d() -> void:
 	iso.update_snapshot(snapshot)
+	iso.foley.sync(iso,snapshot,local_id)
 	if is_instance_valid(guest_view):
 		guest_view.refresh(snapshot)
 		return
@@ -179,7 +180,7 @@ func toggle_iso() -> bool:
 	return iso.visible
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if visits_blocked:return
+	if visits_blocked or first_person:return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F and can_visit():
 		visits.check_nearby()
 		get_viewport().set_input_as_handled()
@@ -288,6 +289,7 @@ func player_at(pixel: Vector2) -> String:
 			if not iso.actors.has(id):continue
 			var body: Node3D=iso.actors[id].actor
 			if not body.visible or iso.lens.is_position_behind(body.global_position):continue
+			if first_person and is_instance_valid(floor_hud) and not floor_hud._reachable(Vector2(person.x,person.y),4.5):continue
 			var foot:=iso.project_to_floor(body.global_position)
 			var head:=iso.project_to_floor(body.to_global(Vector3.UP*1.76))
 			var label:=iso.project_to_floor(body.to_global(Vector3.UP*2.04))
@@ -305,6 +307,7 @@ func player_at(pixel: Vector2) -> String:
 	return nearest
 
 func _gui_input(event: InputEvent) -> void:
+	if first_person:return
 	if is_instance_valid(guest_view) and not visits_blocked and guest_view.look_input(event):
 		accept_event()
 		return
@@ -327,9 +330,6 @@ func _gui_input(event: InputEvent) -> void:
 				event_selected.emit(ticket)
 				accept_event()
 				return
-		if is_instance_valid(floor_hud) and floor_hud.pick_world(event.position):
-			accept_event()
-			return
 		if visits.pick_marker(event.position):
 			accept_event()
 			return

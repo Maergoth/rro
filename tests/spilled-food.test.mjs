@@ -105,6 +105,7 @@ function floor(t){
       const payload={seq:60,runs:[[1,0,60,true]]};
       const first=send("move",payload);
       assert.ok(first.impact.wet && first.impact.fall);
+      assert.equal(first.dropped,"tray");
       assert.equal(send("move",payload).impact,undefined);
       t.mock.timers.tick(2200);
       return;
@@ -115,10 +116,62 @@ function floor(t){
   const stock=()=>availableMains(db,house,id,true).get("house");
   const bill=()=>checkCents(db,party);
   // Start with an accepted food ticket. Rehearsal and untimed shortcuts are off.
+  const wageStart=db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(worker).cash_cents;
   play("host-busser-arrival-dialogue");
   db.prepare("UPDATE service_tasks SET state='expired' WHERE party_id=? AND state='open'").run(party);
-  return {db,id,house,party,view,live,task,row,ctx,cook,carry,at,act,hit,slip,pass,stock,bill};
+  return {db,id,house,party,view,live,task,row,ctx,cook,carry,at,act,hit,slip,pass,stock,bill,claim,account,wageStart};
 }
+
+test("leaving stations vacant removes relief pay without cancelling wages for work done",t=>{
+  const {db,house,view}=floor(t);
+  db.prepare("UPDATE restaurants SET npc_staff=0 WHERE id=?").run(house);
+  t.mock.timers.tick(90*60000);
+  const {balance,rewardProgress}=view();
+  assert.equal(balance.npcWagesCents,0);
+  assert.ok(balance.wagesCents>0);
+  assert.equal(balance.wagesCents,rewardProgress.wagesCents);
+});
+
+test("a worker covering arrivals earns exactly the wages posted to the restaurant, once",t=>{
+  const {db,id,house,view,live,account,wageStart}=floor(t);
+  const earned=db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(account.characterId).cash_cents-wageStart;
+  assert.ok(earned>0);
+  assert.equal(view().rewardProgress.wagesCents,earned);
+  t.mock.timers.tick(1800000);
+  live.join(account,id,{kind:"employee",roleId:"cook"});
+  t.mock.timers.tick(1800000);
+  const balance=view().balance;
+  assert.equal(balance.wagesCents,earned);
+  assert.equal(balance.npcWagesCents,20667,"8 of 9 positions covered for one hour across a role switch");
+  assert.equal(view().rewardProgress.wagesCents,earned);
+  live.closeShift(id);
+  live.closeShift(id);
+  const rows=db.prepare("SELECT category, amount_cents cost FROM ledger_entries WHERE reference_id=? AND category LIKE '%-wages' ORDER BY category").all(id);
+  assert.deepEqual(rows.map(r=>[r.category,r.cost]),[["npc-wages",-20667],["staff-wages",-earned]]);
+  assert.equal(db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(house).treasury_cents,balance.cashAfterCents);
+});
+
+test("a single diner needs a handoff, even when the order has no saved dialogue",t=>{
+  const {db,id,party,view,live,task,row,ctx,at,act,claim}=floor(t);
+  db.prepare("UPDATE parties SET size=1 WHERE id=?").run(party);
+  db.prepare("UPDATE party_orders SET quantity=1, guest_voice=NULL WHERE party_id=?").run(party);
+  live.createTask(id,serve,party,null,{menuId:"house",course:1,quantity:1},100);
+  const tray=claim(serve);
+  assert.deepEqual(task(serve).context.loadSeats,[1]);
+  assert.equal(task(serve).stop.label,"the pass");
+  assert.equal(act(tray,0).completed,false);
+  assert.equal(task(serve).stop.label,"the table");
+  assert.equal(task(serve).context.loadSeats,undefined);
+  assert.deepEqual(task(serve).context.seatPlan.targets,[]);
+  assert.deepEqual(ctx(tray).seatPlan.targets,[1]);
+  assert.deepEqual(task(serve).challenge.sequence,[]);
+  assert.throws(()=>act(tray,1),/Walk to the table/);
+  assert.equal(view().parties.find(p=>p.id===party).platesOnTable,0);
+  assert.equal(row(tray).state,"claimed");
+  at(task(serve));
+  assert.equal(act(tray,1).completed,true);
+  assert.equal(view().parties.find(p=>p.id===party).platesOnTable,1);
+});
 
 test("dropping a loaded tray sends two actual plates to dish and refires once against the same deadline and seats",t=>{
   const {db,party,view,live,task,row,ctx,cook,carry,at,act,hit,slip,pass,stock,bill}=floor(t);

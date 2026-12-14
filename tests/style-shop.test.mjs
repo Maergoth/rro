@@ -15,7 +15,7 @@ const look={head:13,hair:23,tone:6,broad:true,beard:2,primary:"985512",secondary
   hair_primary:"4b2818",hair_secondary:"66330a",top:0,apron:2,legs:0,shoes:0,earrings:false,towel:false};
 const starter={starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
   skills:["cook-fundamental-1"]};
-const car={walk:true};
+const car={bike:true};
 
 async function fixture(t) {
   const db=createDatabase(":memory:",registry);
@@ -119,11 +119,14 @@ test("casual clothing bonuses follow the worn outfit and never occupy carry spac
   await request("character/train",starter);
   const buyer=await request("character/starting-car",car);
   const clothes=buyer.styleShop.catalog.filter(item=>item.kind==="clothes");
-  assert.deepEqual(clothes.map(item=>item.label),["Casual overshirt","Spill-resistant denim","Chinos","Stretch cargo pants","Court shoes"]);
+  assert.deepEqual(["top","legs","shoes"].map(field=>clothes.filter(item=>item.field===field).length),[16,8,6]);
+  assert.equal(new Set(clothes.map(it=>it.label)).size,clothes.length);
   const scores=()=>[accessoryScore(db,id,true,true),accessoryScore(db,id,true,false),
     accessoryScore(db,id,false,true),accessoryScore(db,id,false,false)];
   for(const item of clothes) {
-    assert.match(item.effect,/^(Helps |\+8 Charisma rating|\+12 Stamina rating)/);
+    assert.equal(item.id,item.field+"-"+item.value);
+    assert.ok(item.effect.toLowerCase().includes("+"+item.rating.value+" "+item.rating.stat+" rating"));
+    assert.ok(item.priceCents>0 && item.monthlyCents>0);
     await shop("buy",item.id);
   }
   assert.deepEqual(scores(),[0,0,0,0]);
@@ -140,6 +143,11 @@ test("casual clothing bonuses follow the worn outfit and never occupy carry spac
   assert.deepEqual(full.styleShop.carried,[]);
   assert.equal((await shop("equip","legs-2")).appearance.creator.legs,2);
   assert.equal(styleRatings(db,id).stamina,12);
+  for (const item of clothes) {
+    const account=await shop("equip",item.id);
+    assert.equal(account.appearance.creator[item.field],item.value);
+    assert.ok(styleRatings(db,id)[item.rating.stat]>=item.rating.value);
+  }
   await patch({...look,shoes:1});
   assert.deepEqual(scores(),[0,0,1,1]);
   await patch(look);
@@ -300,7 +308,8 @@ test("a shift shows clothing and accessories and scores both only while active",
 test("an old saved outfit keeps its unlocks and accessories with no debit or repeat grant",async t=>{
   const {db,id,read,request,shop}=await fixture(t);
   const legacy={...look,hair:19,apron:1,top:2,towel:true,earrings:true};
-  db.prepare("UPDATE characters SET creator_json=? WHERE id=?").run(JSON.stringify(legacy),id);
+  // Existing accounts retain the original grant even after the starting budget changes.
+  db.prepare("UPDATE characters SET creator_json=?,cash_cents=1000000 WHERE id=?").run(JSON.stringify(legacy),id);
   db.prepare("DELETE FROM application_meta WHERE key='style_shop_v1'").run();
   transaction(db,()=>migrateStyles(db));
   const after=await read();

@@ -25,7 +25,7 @@ try{
   const id=account.characterId;
   train(db,reg,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
     skills:["cook-fundamental-1"]});
-  buyStartingCar(db,reg,id,{walk:true});
+  buyStartingCar(db,reg,id,{bike:true});
   db.prepare("UPDATE style_profiles SET pending=? WHERE character_id=?").run(Number(starter),id);
   if(!starter){
     db.prepare("INSERT INTO career_paths VALUES(?,?)").run(id,"solo");
@@ -47,7 +47,7 @@ try{
   for(const stream of [game.stdout,game.stderr])stream.on("data",chunk=>{output+=chunk;process.stdout.write(chunk)});
   const [code]=await once(game,"close");
   assert.equal(code,0);
-  assert.doesNotMatch(output,/ERROR|WARNING/);
+  assert.doesNotMatch(output,/SCRIPT ERROR|ERROR:(?! Failed to read the root certificate store\.)|WARNING/);
   assert.match(output,/Loadout verified/);
   const rows=db.prepare("SELECT item_id,slot,x,y FROM style_items WHERE character_id=?").all(id);
   const belt=rows.find(row=>row.item_id==="canvas-belt"),fancy=rows.find(row=>row.item_id==="star-belt");

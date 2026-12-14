@@ -23,7 +23,7 @@
     "playerFailureDays": 9
   },
   "player": {
-    "startingCashCents": 1000000,
+    "startingCashCents": 500000,
     "startingSkillPoints": 5,
     "walkCellsPerSecond": 2,
     "attributeStrengthRange": [72, 86],

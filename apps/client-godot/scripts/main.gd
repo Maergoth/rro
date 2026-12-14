@@ -53,6 +53,9 @@ var shift_start_cash := 0
 var shift_start_xp := 0
 var car_xp: Dictionary={}
 var shift_label: Label
+const ShiftBar=preload("res://scripts/shift_bar.gd")
+var shift_bar:ShiftBar
+var crew_board:AcceptDialog
 var door_control:Button
 var close_control:Button
 var recap: Dictionary={}
@@ -72,7 +75,7 @@ func _ready() -> void:
 	api.request_failed.connect(func(msg: String) -> void: show_status(msg); log_debug("[API] " + msg))
 	realtime = RroRealtimeClient.new()
 	realtime.command_rejected.connect(func(_id: String,_message: String):
-		if not RroRealtimeClient.claim_race(_id,_message):sound.play_effect("miss"))
+		if not RroRealtimeClient.claim_race(_id,_message) and _message!="Regain your footing first.":sound.play_effect("miss"))
 	add_child(realtime)
 	realtime.snapshot_received.connect(on_realtime_snapshot)
 	realtime.command_acknowledged.connect(on_command_ack)
@@ -253,6 +256,8 @@ func clear_screen() -> void:
 	status_label = null
 	staff_hub = null
 	current_floor = null
+	shift_bar=null
+	crew_board=null
 	social=null
 	current_task_panel = null
 	prep_strip = null
@@ -443,11 +448,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			activity_window.return_ticket()
 			get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.pressed and not event.echo and timed_shift and is_instance_valid(current_task_panel) and event.keycode==KEY_TAB:
-		if is_instance_valid(current_floor) and is_instance_valid(current_floor.floor_hud):current_floor.floor_hud.toggle_tickets()
-		else:current_task_panel.play_key(event.keycode)
-		get_viewport().set_input_as_handled()
-		return
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		if is_instance_valid(prep_strip) and prep_strip.asking:
 			prep_strip._cancel()
@@ -517,9 +517,9 @@ func crew_button(restaurant_id: String) -> Button:
 	var button:=Button.new()
 	button.text="Crew & guests"
 	button.pressed.connect(func():
-		var board:=preload("res://scripts/crew_board.gd").new()
-		add_child(board)
-		board.open_board(api,restaurant_id))
+		crew_board=preload("res://scripts/crew_board.gd").new()
+		add_child(crew_board)
+		crew_board.open_board(api,restaurant_id))
 	return button
 
 func clock_in_to_job(employment: Dictionary) -> void:
@@ -643,6 +643,9 @@ var training_button: Button
 func open_portions() -> void:
 	if not is_instance_valid(current_floor) or current_floor.visits_blocked or not portion_button.visible:return
 	if latest_snapshot.shift.state!="open" or latest_snapshot.shift.get("closedTraining",false):return
+	if is_instance_valid(current_floor.floor_hud) and not current_floor.floor_hud.station_in_reach("prep"):
+		show_status("Walk to the prep counter.")
+		return
 	send_movement(Vector2.ZERO)
 	current_floor.visits_blocked=true
 	portion_board=preload("res://scripts/portion_board.gd").new()
@@ -677,47 +680,61 @@ func refresh_service_clock() -> void:
 	var service: Dictionary=shift.get("service",{})
 	local_service.visible=not service.is_empty() and shift.get("state")!="closing" and not shift.get("closedTraining",false)
 	if not local_service.visible:return
-	local_service.text=ServiceClock.headline(service)+"       "
+	local_service.text=ServiceClock.headline(service)
 	local_service.tooltip_text=""
 	local_service.add_theme_color_override("font_color",Color("ffcc79") if service.rush else Color("a4e7d7"))
 
+func floor_dialog_open() -> bool:
+	# These can open between snapshots, before visits_blocked is refreshed.
+	return is_instance_valid(staff_hub) or is_instance_valid(activity_window) or is_instance_valid(menu_window) \
+		or is_instance_valid(care_window) or is_instance_valid(portion_board) or (is_instance_valid(social) and social.mode!="") \
+		or (is_instance_valid(crew_board) and crew_board.visible) or (is_instance_valid(sanitation_button) and is_instance_valid(sanitation_button.card))
+
 func show_shift() -> void:
 	sound.music("service")
-	sound.play_effect("door")
+	sound.play_effect("door_leaf")
 	var title := str(latest_snapshot.get("restaurant", {}).get("name", "Live restaurant"))
-	var root := make_shell(title)
-	local_service=Label.new()
-	local_service.name="RegionalClock"
-	local_service.mouse_filter=Control.MOUSE_FILTER_STOP
-	var top: Container=wallet_label.get_parent()
-	top.add_child(local_service)
-	top.move_child(local_service,wallet_label.get_index())
+	var compact:=timed_shift and presence_kind=="employee"
+	var root:VBoxContainer
+	var top:Container
+	var strip:Container
+	if compact:
+		clear_screen()
+		shift_bar=ShiftBar.new()
+		add_child(shift_bar)
+		shift_bar.setup(self,title)
+		root=shift_bar.drawer
+		top=shift_bar.row
+		strip=shift_bar.actions
+		shift_label=shift_bar.clock
+		status_label=shift_bar.notice
+		local_service=shift_bar.regional
+		wallet_label=null
+	else:
+		root=make_shell(title)
+		local_service=Label.new()
+		local_service.name="RegionalClock"
+		local_service.mouse_filter=Control.MOUSE_FILTER_STOP
+		top=wallet_label.get_parent()
+		top.add_child(local_service)
+		top.move_child(local_service,wallet_label.get_index())
+		strip=HBoxContainer.new()
+		strip.name="ServiceStrip"
+		root.add_child(strip)
+		shift_label=Label.new()
+		shift_label.name="Clock"
+		shift_label.text=duty_clock()
+		shift_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		shift_label.add_theme_color_override("font_color",Color("80cdb1"))
+		shift_label.clip_text=true
+		shift_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		strip.add_child(shift_label)
 	refresh_service_clock()
 	var action_bar:=preload("res://scripts/action_bar.gd").new()
 	add_child(action_bar)
 	action_bar.setup(realtime)
 	var dining:=presence_kind=="guest" and latest_snapshot.has("visit")
-	var compact:=timed_shift and presence_kind=="employee"
-	var strip:Container
-	if compact:strip=HFlowContainer.new()
-	else:strip=HBoxContainer.new()
-	strip.name="ServiceStrip"
-	root.add_child(strip)
 	if compact:
-		wallet_label.hide()
-		status_label.hide()
-		top.get_child(1).hide()
-		root.get_child(2).hide()
-		top.move_child(local_service,0)
-		strip.hide()
-		var actions:=Button.new()
-		actions.text="Shift  ▾"
-		actions.name="ShiftMenu"
-		top.add_child(actions)
-		actions.pressed.connect(func():
-			strip.visible=not strip.visible
-			actions.text="Shift  ▴" if strip.visible else "Shift  ▾")
-		strip.add_theme_constant_override("h_separation",6)
 		door_control=Button.new()
 		door_control.name="ShiftDoor"
 		door_control.pressed.connect(func():
@@ -730,13 +747,6 @@ func show_shift() -> void:
 			realtime.send_command("shift.close",current_shift_id,{}))
 		strip.add_child(close_control)
 		refresh_door()
-	var state := Label.new(); state.name="Clock"; state.text = duty_clock(); state.size_flags_horizontal = Control.SIZE_EXPAND_FILL; state.add_theme_color_override("font_color", Color("80cdb1")); strip.add_child(state)
-	shift_label=state
-	if compact:
-		state.reparent(top)
-		top.move_child(state,0)
-	state.clip_text=true
-	state.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	if presence_kind=="employee" and (current_role_id in ["chef","manager"] or latest_snapshot.restaurant.ownerCharacterId==bootstrap.character.id):
 		var menu:=Button.new()
 		menu.text="Edit menu"
@@ -781,14 +791,8 @@ func show_shift() -> void:
 			staff_button.pressed.connect(open_staff.bind(label=="Training"))
 			strip.add_child(staff_button)
 		strip.add_child(crew_button(current_restaurant_id))
-		if compact:
-			for control in strip.get_children():
-				if control is Button:
-					control.pressed.connect(func():
-						strip.hide()
-						top.get_node("ShiftMenu").text="Shift  ▾")
 	var leave := Button.new(); leave.text = "Clock out" if presence_kind=="employee" else "Leave"; leave.pressed.connect(request_leave_shift)
-	if compact or dining:top.add_child(leave)
+	if dining:top.add_child(leave)
 	else:strip.add_child(leave)
 	if dining:
 		strip.hide()
@@ -802,7 +806,14 @@ func show_shift() -> void:
 		prep_strip=preload("res://scripts/prep_strip.gd").new()
 		root.add_child(prep_strip)
 		prep_strip.setup(self,latest_snapshot)
-	var split := HSplitContainer.new(); split.size_flags_vertical = Control.SIZE_EXPAND_FILL; root.add_child(split)
+	var split:=HSplitContainer.new()
+	if compact:
+		add_child(split)
+		move_child(split,shift_bar.get_index())
+		split.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	else:
+		split.size_flags_vertical=Control.SIZE_EXPAND_FILL
+		root.add_child(split)
 	current_floor = RestaurantFloor.new()
 	current_floor.local_id=str(bootstrap.character.id)
 	current_floor.custom_minimum_size = Vector2(600, 480)
@@ -847,6 +858,8 @@ func show_shift() -> void:
 			var hud=preload("res://scripts/floor_hud.gd").new()
 			current_floor.floor_hud=hud
 			current_floor.add_child(hud)
+			hud.shift_toggle=top.get_node("ShiftMenu")
+			hud.shift_strip=strip
 			hud.setup(self,current_floor,panel)
 		var clock_layer:=CanvasLayer.new()
 		clock_layer.layer=3
@@ -866,6 +879,7 @@ func show_shift() -> void:
 	social=preload("res://scripts/social_panel.gd").new()
 	add_child(social)
 	social.setup(self,top)
+	if compact:shift_bar.finish(current_floor.floor_hud,social.people)
 	current_floor.player_selected.connect(social.player_menu)
 
 
@@ -887,6 +901,7 @@ func shift_clock() -> String:
 	var now:int=Time.get_ticks_msec()+realtime.clock_offset if realtime.authenticated else int(latest_snapshot.get("serverTime",0))
 	var elapsed:=maxi(0,floori((now-int(shift.get("openedAt",now)))/1000.0))
 	var clock:="%02d:%02d:%02d"%[floori(elapsed/3600.),floori(elapsed/60.)%60,elapsed%60]
+	if is_instance_valid(shift_bar):return clock
 	if shift.get("state")=="closing":return clock+"    ·    Closing"
 	if shift.get("doorLocked"):return clock+"    ·    Door locked"
 	return clock
@@ -897,9 +912,7 @@ func send_movement(direction: Vector2) -> void:
 	var motion=current_floor.motion
 	if motion.pending.size()>=180:return
 	if direction==Vector2.ZERO and current_floor.last_sent_direction==Vector2.ZERO:return
-	var before: Vector2=motion.position
 	motion.sample(direction,presence_kind=="employee" and Input.is_key_pressed(KEY_SHIFT))
-	sound.footsteps(before.distance_to(motion.position))
 	realtime.queue_motion(current_shift_id,direction,motion.sequence,motion.fast)
 	if direction==Vector2.ZERO:current_floor.last_sent_direction=Vector2.ZERO
 
@@ -918,7 +931,8 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 		staff_hub.finish_close()
 	if presence_kind=="employee":sound.warnings(snapshot,bootstrap.character.id)
 	if is_instance_valid(shift_label):
-		shift_label.text=duty_clock()
+		if is_instance_valid(shift_bar):shift_bar.refresh()
+		else:shift_label.text=duty_clock()
 		refresh_door()
 		refresh_service_clock()
 		if snapshot.shift.state=="closing":
@@ -941,10 +955,9 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	if is_instance_valid(guest_orders):guest_orders.refresh()
 
 func on_command_ack(command_id: String, result: Dictionary) -> void:
-	if result.get("released") or result.has("walkingTo"):show_status("")
-	if result.has("equipment"):sound.play_effect("complete")
+	if result.get("released") or result.has("walkingTo") or result.has("checked"):show_status("")
+	sound.receipt(result)
 	if result.has("impact"):
-		sound.play_effect("splash" if str(result.get("message","")).contains("spill") else "miss")
 		if is_instance_valid(current_floor):
 			current_floor.down_until=maxi(current_floor.down_until,int(result.impact.until)-int(realtime.clock_offset))
 	if result.get("drinkCarried") and is_instance_valid(current_task_panel):
@@ -978,7 +991,8 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 		if not current_task_panel.selected_task.is_empty():current_task_panel.select_task(current_task_panel.selected_task)
 	if result.has("score"):
 		var score := int(result.get("score", 0))
-		if result.has("guestMistake"):sound.play_effect("miss")
+		if result.get("traySpilled"):pass # Tray crash already played on the receipt.
+		elif result.has("guestMistake"):sound.play_effect("miss")
 		elif result.get("growth",{}).get("rankUp"):sound.play_effect("rank")
 		elif score<55:sound.play_effect("miss")
 		elif result.get("completed"):sound.play_effect("complete")

@@ -508,6 +508,15 @@ func equipment() -> void:
 	var item:=active_item
 	var tile: Panel=guide.box(layer,Rect2(449,186,404,485),ICE,30)
 	if not equipped(item):preview_item(item)
+	if item.kind=="accessory":
+		match item.slot:
+			"ears","nose":
+				guide.target=.94
+				edit.angle=-.78 if item.id=="earring-single" else .37 if item.slot=="ears" else .12
+			"bracelet":edit.angle=.76 if item.id=="opal-cuff" else 1.22
+			"timer","notebook":edit.angle=-.4
+			"book","belt":edit.angle=.1
+			"towel":edit.angle=.55
 	item_mark(tile,item,Rect2(125,9,154,154))
 	Gear._line(tile,Rect2(12,164,379,38),item_name(item),21,Gear.tint(item) if item.has("rarity") else INK,820,CENTER)
 	text(tile,Rect2(13,207,377,31),slot_for(item)+"   ·   "+roles_for(item),16,MUTED,700,CENTER)
@@ -549,9 +558,6 @@ func preview_item(item: Dictionary) -> void:
 		var ids: Array=state.equipped.filter(func(key):return catalog[key].slot!=item.slot)
 		ids.append(item.id)
 		edit.Look.apply_accessories(edit.look,ids)
-		if item.slot in ["ears","nose"]:
-			guide.target=.94
-			edit.angle=.49 if item.id=="earring-single" else -.25
 	else:
 		kit.append(item.id)
 	edit.dress(kit)

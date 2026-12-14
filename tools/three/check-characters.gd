@@ -2,6 +2,7 @@ extends SceneTree
 ## Drive a disposable local account through the same screens and HTTP routes as Play.
 const NAMES:=["Elena Vargas","Jonah Park","Maya Reed"]
 const DUTIES:=["cook","server","chef"]
+const STARTING_CASH:=500_000
 var game
 var spent:=0
 var cars: Array[Dictionary]=[]
@@ -36,7 +37,7 @@ func roster_count(count: int) -> bool:
 	reply={}
 	game.api.get_json("/v1/characters",func(ok: bool,data: Dictionary,_status: int):reply=data if ok else {"error":true})
 	if not await wait_for(func():return not reply.is_empty(),"private roster"):return false
-	if reply.get("error") or reply.characters.size()!=count or reply.cashCents!=1000000-spent:return fail("Unexpected shared wallet or duplicate character")
+	if reply.get("error") or reply.characters.size()!=count or reply.cashCents!=STARTING_CASH-spent:return fail("Unexpected shared wallet or duplicate character")
 	for i in saved.size():
 		var person: Dictionary=reply.characters[i]
 		if person.id!=ids[i] or person.name!=NAMES[i] or person.roleId!=DUTIES[i] or person.appearance!=saved[i]:return fail("Earlier character changed")
@@ -69,7 +70,7 @@ func check_garage(i: int) -> bool:
 	var garage: Array=game.bootstrap.character.personalUpkeep.items.filter(func(item):return item.kind=="vehicle")
 	var car:=cars[i]
 	if car.is_empty():
-		if not garage.is_empty():return fail("Walking added a vehicle charge")
+		if not garage.is_empty():return fail("A used bike added a vehicle charge")
 	elif garage.size()!=1 or garage.front().id!=car.sku or garage.front().monthlyCents!=car.monthlyCents:
 		return fail("Wrong vehicle or monthly cost for "+NAMES[i])
 	return true
@@ -80,7 +81,7 @@ func create(i: int) -> bool:
 	if not await wait_for(func():return is_instance_valid(game.current_editor),"new appearance"):return false
 	var editor=game.current_editor
 	var guide=editor.guide
-	if editor.session.character.cashCents!=1000000-spent:return fail("New character got a fresh wallet")
+	if editor.session.character.cashCents!=STARTING_CASH-spent:return fail("New character got a fresh wallet")
 	if i>0 and (editor.session.character.name!="" or editor.session.character.styleShop.owned or editor.session.character.appearance.creator):return fail("New character inherited items or appearance")
 	editor.choose([1,13,4][i],"head")
 	editor.choose([8,16,3][i],"hair")
@@ -111,14 +112,15 @@ func create(i: int) -> bool:
 	train.save.pressed.emit()
 	if not await wait_for(func():return is_instance_valid(game.car_picker),"commute"):return false
 	var choice=game.car_picker
-	if choice.wallet!=1000000-spent:return fail("Commute didn't use shared cash")
+	if choice.wallet!=STARTING_CASH-spent:return fail("Commute didn't use shared cash")
 	var debit:=0
-	if i==1:
+	if i>0:
+		if not choice.buy.disabled or choice.choices.any(func(row):return row.priceCents<=choice.wallet):return fail("A second car should exceed the shared wallet")
 		cars.append({})
-		choice.walk.pressed.emit()
+		choice.bike.pressed.emit()
 	else:
-		var ix: int=choice.choices.find_custom(func(row):return (cars.is_empty() or row.sku!=cars.front().sku) and row.priceCents<=choice.wallet)
-		if ix<0:return fail("No eligible alternative at the dealer")
+		var ix: int=choice.choices.find_custom(func(row):return row.priceCents==400_000)
+		if ix<0:return fail("No entry-level car at the dealer")
 		var car: Dictionary=choice.choices[ix]
 		cars.append(car)
 		debit=int(car.priceCents)
@@ -126,7 +128,7 @@ func create(i: int) -> bool:
 		choice.buy.pressed.emit()
 	if not await wait_for(func():return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout),"loadout"):return false
 	var store=game.current_editor.guide.loadout
-	if int(store.shop.wallet.cashCents)!=1000000-spent-debit:return fail("Draft commute cost incorrect")
+	if int(store.shop.wallet.cashCents)!=STARTING_CASH-spent-debit:return fail("Draft commute cost incorrect")
 	if i==0:
 		if store.section!="gear" or store.controls.has("auction"):return fail("Starting shop must open without auction bids")
 		store.controls.Jewelry.pressed.emit()
@@ -138,7 +140,7 @@ func create(i: int) -> bool:
 		if not await wait_for(func():return not store.busy,"wear accessory"):return false
 		if not "earring-pair" in store.state.equipped:return fail("First character failed to equip an accessory")
 		if store.state.carried:return fail("Earrings used a Misc slot")
-		debit=1000000-store.shop.wallet.cashCents
+		debit=STARTING_CASH-store.shop.wallet.cashCents
 	if not await roster_count(maxi(1,i)):return false
 	if i==0 and reply.characters[0].appearance.creator:return fail("Saved before checkout")
 	store.controls.continue_button.pressed.emit()
@@ -182,7 +184,7 @@ func run() -> void:
 	if not await roster_count(3):return
 	if not check_garage(0):return
 	var first: Dictionary=game.bootstrap.character
-	if first.id!=ids[0] or reply.selectedId!=ids[0] or first.appearance!=saved[0] or first.cashCents!=1000000-spent or not "earring-pair" in first.styleShop.equipped:
+	if first.id!=ids[0] or reply.selectedId!=ids[0] or first.appearance!=saved[0] or first.cashCents!=STARTING_CASH-spent or not "earring-pair" in first.styleShop.equipped:
 		fail("First character lost their original gear or wallet after switching")
 		return
 	if not await open_list():return
@@ -199,5 +201,5 @@ func run() -> void:
 	if not await roster_count(3):return
 	game.free()
 	await create_timer(.15).timeout
-	print("Roster passed: three characters, two different cars, walking, private gear, wallet, checkout, switching and discard.")
+	print("Roster passed: three characters, one car, two bikes, private gear, wallet, checkout, switching and discard.")
 	quit(int(failed))

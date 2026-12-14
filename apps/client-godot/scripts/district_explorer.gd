@@ -227,7 +227,7 @@ func show_staff(offset: int) -> void:
 		row.custom_minimum_size=Vector2(485,65)
 		members.add_child(row)
 		if worker.npc and ResourceLoader.exists("res://runtime3d/appearance.gd"):
-			portrait(row,worker.name)
+			portrait(row,worker.name,worker.roleId)
 		else:ui.mark(row,2,4,54,worker.roleId,LIME,INK)
 		ui.label(row,Rect2(71,3,191,54),worker.name,18,INK,740)
 		ui.label(row,Rect2(264,3,130,54),ROLES.get(worker.roleId,"Staff"),17,SEA,700)
@@ -237,17 +237,9 @@ func show_staff(offset: int) -> void:
 		UI.block(row,Rect2(70,62,414,1),Color("d6e7ed"))
 	if venue.staff.is_empty():ui.label(sidebar,Rect2(33,407+offset,494,54),"No employees yet.",19,MID,640)
 
-func portrait(row: Control, worker: String) -> void:
-	# The face follows the generated employee when the list order changes.
-	var seed_value:=absi((str(venue.id)+worker).hash())
+func portrait(row: Control, worker: String,role: String) -> void:
 	var look=load("res://runtime3d/appearance.gd")
-	var avatar: Dictionary=look.account({})
-	avatar.head=seed_value%20
-	avatar.hair=(seed_value>>5)%21
-	avatar.tone=(seed_value>>10)%14
-	avatar.hair_primary=look.HAIR[(seed_value>>14)%8]
-	avatar.hair_secondary=Color(avatar.hair_primary).lightened(.16).to_html(false)
-	avatar.primary=look.DYES[(seed_value>>18)%6][0]
+	var avatar: Dictionary=look.employee(str(venue.id)+worker,role)
 	ui.panel(row,Rect2(1,1,59,59),PALE,19)
 	var face:=Face.new()
 	UI.place(row,face,Rect2(3,3,55,55))

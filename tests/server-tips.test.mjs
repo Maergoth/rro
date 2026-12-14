@@ -57,14 +57,17 @@ function setup(t,hours=1) {
 
 const step=(who,score=80,at=Date.now())=>({characterId:who.characterId,dutyRoleId:"server",score,at});
 
-test("Host hints spread fresh tables across free Servers and never override an earlier claim",t=>{
-  const {live,shift,a,b,table,ticket}=setup(t);
-  ticket(table(),[step(a)]);
+test("the host rotation persists through claim races and only the actual greeting consumes a turn",t=>{
+  const {db,live,shift,a,b,table}=setup(t);
+  const board=(worker=a,server=live)=>server.view(server.snapshot(shift),worker.characterId).hostStand;
   const arrival=()=>{
     const id=table();
     live.advanceParty(id,"host-busser-arrival-dialogue");
     return id;
   };
+  assert.deepEqual(board().tables,[]);
+  assert.equal(live.view(live.snapshot(shift),"outsider").hostStand,undefined);
+  const opening=arrival();
   const first=arrival();
   const hint=(party,worker=a)=>live.view(live.snapshot(shift),worker.characterId).tasks
     .find(t=>t.partyId===party && t.activityId==="server-contextual-greeting");
@@ -85,9 +88,43 @@ test("Host hints spread fresh tables across free Servers and never override an e
   assert.equal(suggested.error.status,409);
   assert.equal(earlier.result.claimed,true);
   assert.equal(hint(first,b).context.suggestedServerId,undefined);
-  assert.equal(hint(second,b).context.suggestedServerId,b.characterId);
+  assert.equal(hint(second,b).context.suggestedServerId,a.characterId);
+  const owners=[a.characterId,b.characterId,a.characterId];
+  assert.deepEqual(board().tables.map(r=>r.partyId),[opening,first,second]);
+  assert.deepEqual(board().tables.map(r=>r.serverId),owners);
+  assert.ok(board().tables.every(r=>r.greetedBy===null));
+  const tone=live.snapshot(shift).tasks.find(t=>t.id===job.id).challenge;
+  const greet={id:randomUUID(),shiftId:shift,type:"task.action",payload:{taskId:job.id,phase:0,inputs:tone.sequence}};
+  const accepted=live.handleCommand(a,greet);
+  assert.deepEqual(live.handleCommand(a,greet),accepted);
+  const stand=board(b);
+  assert.deepEqual(stand.tables.map(r=>r.serverId),owners);
+  assert.deepEqual(stand.tables.map(r=>r.greetedBy),[null,"Maya",null]);
+  assert.deepEqual(stand.rotation.map(r=>[r.name,r.turns]),[["John",0],["Maya",3]]);
+  const resumed=new LiveService(db,registry,1,1,false,true);
+  assert.deepEqual(board(a,resumed),stand);
+  resumed.stop();
+  const next=arrival();
+  assert.equal(hint(next).context.suggestedServerId,b.characterId);
   live.leave(b,shift,false);
-  assert.equal(hint(second).context.suggestedServerId,undefined);
+  assert.ok(board().tables.every(row=>row.serverId!==b.characterId));
+});
+
+test("NPC servers occupy real turns and greet under their own name",t=>{
+  const {live,shift,a,b,table}=setup(t);
+  live.leave(b,shift,false);
+  const board=()=>live.view(live.snapshot(shift),a.characterId).hostStand;
+  const npc=board().rotation.find(r=>r.npc);
+  assert.ok(npc);
+  for(let i=0;i<2;i++)live.advanceParty(table(),"host-busser-arrival-dialogue");
+  const assigned=board().tables.find(r=>r.serverId===npc.id);
+  assert.ok(assigned);
+  t.mock.timers.tick(16_000);
+  live.simulateNpc(shift,Date.now());
+  t.mock.timers.tick(35_000);
+  live.simulateNpc(shift,Date.now());
+  assert.equal(board().tables.find(t=>t.partyId===assigned.partyId).greetedBy,npc.name);
+  assert.equal(board().tables.find(t=>t.serverId===a.characterId).greetedBy,null);
 });
 
 test("the first click wins the greeting, the server doing most steps keeps the tip after handoff and disconnect",t=>{

@@ -23,6 +23,11 @@ for(const name of [...surfaces.map(s=>s.id),"timber","clay","plaster","glazed","
   if(!fs.existsSync(target)||sha(target)!==sha(source))fs.copyFileSync(source,target);
 }
 const wardrobe = JSON.parse(fs.readFileSync(path.join(from,"wardrobe/index.json"),"utf8"));
+for(const [sku,parts] of Object.entries(wardrobe.tailoring)){
+  assert.match(sku,/^(top|legs|shoes)-\d+$/);
+  assert(parts.every(k=>k in wardrobe.parts),sku);
+  fs.copyFileSync(path.join(from,"wardrobe","style-"+sku+".webp"),path.join(dest,"data","style-"+sku+".bin"));
+}
 fs.writeFileSync(path.join(dest,"data/editions.json"),JSON.stringify({editions:wardrobe.editions}));
 for(const id of Object.keys(wardrobe.editions)){
   const icon=path.join(from,"wardrobe",id+".webp");
@@ -52,7 +57,7 @@ for(const item of supply.items) {
   if(!fs.existsSync(target)||sha(target)!==item.sha256)fs.copyFileSync(source,target);
 }
 fs.copyFileSync(path.join(from,"operations/index.json"),path.join(dest,"data/supply.json"));
-for (const name of ["supplier","wardrobe","appearance","look_render","atelier","outfit_gear","dye_wheel","fitting","shop"]) {
+for (const name of ["supplier","wardrobe","appearance","finery","look_render","atelier","outfit_gear","dye_wheel","fitting","shop"]) {
   const script=fs.readFileSync(path.join(from,name+".gd"),"utf8")
     .replaceAll(/res:\/\/([a-z_]+\.gd)/g,"res://runtime3d/$1")
     .replaceAll("res://operations/index.json","res://runtime3d/data/supply.json")

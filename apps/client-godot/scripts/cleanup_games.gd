@@ -4,6 +4,8 @@ const BIN_LABELS := ["Food scraps","Cans & bottles","General waste"]
 const BIN_PAINT := [Color("268762"), Color("327cac"), Color("585274")]
 const WASTE := [["Apple core","Banana peel","Carrot tops"],["Soda can","Glass bottle","Soup can"],["Broken mug","Snack wrapper","Used glove"]]
 const PARTS := ["Drive gear","Pump impeller","Mesh filter"]
+const REFILLS := ["Soap cartridge","Towel stack","Paper roll"]
+const DISPENSERS := ["Hand soap","Paper towels","Toilet paper"]
 const AMBER := Color("ffb84d")
 const Sorter=preload("res://scripts/drag_sort.gd")
 const SOCKET:=Vector2(280,267)
@@ -20,6 +22,8 @@ var angle:=0.
 var rotating:=false
 var last_angle:=0.
 var cursor_part:=0
+var wrong_slot:=-1
+var wrong_until:=0.
 
 func setup(challenge: Dictionary, phase: int) -> void:
 	super.setup(challenge,phase)
@@ -28,14 +32,15 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	installed=-1
 	rotating=false
 	cursor_part=0
+	wrong_slot=-1
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(challenge.seed) + phase*31
 	_order.clear()
 	_mess = rng.randi_range(0,2)
 	var direction := 1 if rng.randi_range(0,1) else -1
 	match _kind:
-		"trash":
-			instruction = "Drag each item into its bin. Drop when the lid opens."
+		"trash","restock":
+			instruction = "Drag each item into its bin. Drop when the lid opens." if _kind=="trash" else "Fit each refill into its dispenser."
 			sorting.setup(challenge.sequence if challenge.sequence else [challenge.target],65,Rect2(57,157,242,205),302)
 			for i in 3:
 				var bin := posmod(_mess + direction*(i-_target),3)
@@ -49,10 +54,17 @@ func setup(challenge: Dictionary, phase: int) -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if _done:return
-	if _kind=="trash":
+	if _kind in ["trash","restock"]:
+		var held:int=sorting.dragging
 		if sorting.handle(event):
 			accept_event()
 			if sorting.loaded:
+				if _kind=="restock" and held>=0 and sorting.drops[held]!=sorting.items[held]:
+					wrong_slot=sorting.drops[held]
+					wrong_until=_time+.5
+					sorting.drops[held]=-1
+					sorting.next=sorting.drops.find(-1)
+					return
 				get_tree().call_group("rro_audio","play_effect","bin")
 				if sorting.next<0:
 					_inputs.assign(sorting.drops)
@@ -131,6 +143,55 @@ func _draw() -> void:
 	match _kind:
 		"trash":_trash()
 		"maintenance":_repair()
+		"restock":_restock()
+
+func _refill(item:int,p:Vector2) -> void:
+	draw_set_transform(p,0)
+	match item:
+		0:
+			_round(Rect2(-33,-34,66,67),Color("5bbdc1"),10,INK)
+			_round(Rect2(-14,-41,28,12),SEA,4,INK)
+			_round(Rect2(-25,-18,50,37),PAPER,4)
+			_oval(Vector2(-6,4),9,10,SEA)
+			_oval(Vector2(7,-6),5,5,SEA)
+		1:
+			for i in 5:
+				_round(Rect2(-61,14-i*10,122,15),PAPER if i%2==0 else ICE,6,INK)
+			_round(Rect2(-10,-28,20,59),Color("d68b44"),2)
+		2:
+			_round(Rect2(-37,-26,74,59),PAPER,12,INK)
+			_oval(Vector2(0,-24),38,13,INK)
+			_oval(Vector2(0,-24),36,11,PAPER)
+			_oval(Vector2(0,-24),13,6,Color("b87b48"))
+			_round(Rect2(-14,-10,61,41),ICE,4,INK)
+	draw_set_transform(Vector2.ZERO,0)
+
+func _restock() -> void:
+	_round(Rect2(0,0,960,460),Color("daedee"),24)
+	for i in 3:
+		var source:Vector2=sorting.source(i)
+		var card:=Rect2(source.x-144,7,288,132)
+		var item:int=_order[sorting.items[i]]
+		_round(card,PAPER,24,SEA if has_focus() and sorting.next==i else Color.TRANSPARENT,3)
+		if sorting.drops[i]!=-1:
+			_label("Fitted",card.position.x,80,288,20,SEA)
+		elif sorting.dragging!=i:
+			_refill(item,source+Vector2(0,-8))
+			_label(REFILLS[item],card.position.x,122,288,20)
+		var slot:Rect2=sorting.slots[i]
+		var center:=slot.get_center()
+		var loaded:=sorting.drops.has(i)
+		var rim:=Color("d7523a") if i==wrong_slot and _time<wrong_until else MINT if sorting.over==i or loaded else INK
+		_round(slot,SEA,26,rim,5)
+		_round(Rect2(center-Vector2(91,78),Vector2(182,130)),INK,13)
+		if loaded:_refill(_order[i],center-Vector2(0,13))
+		else:
+			draw_arc(center-Vector2(0,13),33,0,TAU,32,Color("8ab1ba"),3,true)
+			_label("+",center.x-32,center.y-1,64,36,ICE)
+		_round(Rect2(center+Vector2(-63,67),Vector2(126,12)),INK,6)
+		_label(DISPENSERS[_order[i]],slot.position.x,407,slot.size.x,23)
+	if sorting.dragging>=0:
+		_refill(_order[sorting.items[sorting.dragging]],sorting.point)
 
 func _trash() -> void:
 	_round(Rect2(0,0,960,460),Color("ddf1ed"),26)

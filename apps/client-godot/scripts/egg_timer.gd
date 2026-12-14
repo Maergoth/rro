@@ -91,7 +91,9 @@ func _gui_input(event: InputEvent) -> void:
 			send("timer.set" if wound else "timer.clear",{"grip":grip,"seconds":seconds})
 		accept_event()
 	elif event is InputEventMouseMotion and began>=0:
-		seconds=wind(from_y-event.position.y)
+		var next:=wind(from_y-event.position.y)
+		if next!=seconds:game.sound.play_effect("wind")
+		seconds=next
 		accept_event()
 
 func _process(_dt: float) -> void:
@@ -107,7 +109,7 @@ func _process(_dt: float) -> void:
 			if epoch>next_due+5000:alarm={}
 			elif ringing!=alarm.grip:
 				ringing=alarm.grip
-				game.sound.play_effect("alert")
+				game.sound.play_effect("timer")
 		elif next_due==0 and epoch-int(alarm.windingAt)>30000:alarm={}
 	idle=not alarm and began<0
 	var grill: bool=is_instance_valid(game.activity_window) and is_instance_valid(game.activity_window.workspace) and game.activity_window.workspace.has_method("sync_grill") and game.activity_window.workspace._game.get("kind")=="sear"

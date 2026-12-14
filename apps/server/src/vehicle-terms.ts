@@ -5,6 +5,8 @@ import type {Database} from "./types.js";
 // Preserve existing purchases when upgrading a garage that computed its
 // monthly bill from the old list price. A starter's signed quote takes priority.
 export function migrateVehicleTerms(db:Database,reg:ContentRegistry) {
+  // A used bike replaces the old free commute. Leave balances and cars alone.
+  db.exec("UPDATE starting_car_offers SET sku='bike' WHERE sku='walk'");
   // Retire legacy personal trips in the same transaction as the credits.
   // Existing drivers keep their promised pay even if a trip was still running.
   for(const trip of db.prepare("SELECT * FROM personal_trips").all()){

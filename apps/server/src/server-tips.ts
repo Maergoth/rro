@@ -48,25 +48,13 @@ export function labelServerTickets(db:Database,frame:Snapshot,view:Snapshot) {
     const lead=leads.get(String(task.partyId));
     task.context={...task.context as object,assignedServerId:lead?.workerId??null,serverName:lead?.name??null};
   }
-  // A Host recommendation is distinct from tip credit. Only suggest open
-  // greetings, and use visible work so no unsensed call changes the hint.
-  const arrivals=tickets.filter(t=>t.activityId==="server-contextual-greeting" && t.state==="open"
-    && !t.claimedByCharacterId && !leads.has(String(t.partyId)) && !(t.context as any).guestChallenge);
-  if(!arrivals.length)return;
-  const servers=view.presences.filter(p=>p.kind==="employee" && p.roleId==="server"
-    && !view.trainingTables.some(t=>t.characterId===p.characterId));
-  if(servers.length<2)return;
-  const available=servers.filter(p=>!view.tasks.some(t=>t.claimedByCharacterId===p.characterId))
-    .map(p=>({id:String(p.characterId),name:String(p.name),
-      tables:[...leads.values()].filter(l=>l.workerId===p.characterId).length}))
-    .sort((a,b)=>a.tables-b.tables || a.id.localeCompare(b.id));
-  for(const task of arrivals){
-    if(!available.length)break;
-    const tied=available.filter(p=>p.tables===available[0]!.tables).length;
-    // Alternate ties by arrival time. A later frame alone never changes it.
-    const index=Math.floor(Number(task.createdAt)/1000)%tied;
-    const pick=available.splice(index,1)[0]!;
-    task.context={...task.context as object,suggestedServerId:pick.id,suggestedName:pick.name};
+  // The host's seating assignment stays separate from the tip leader.
+  for(const task of tickets){
+    if(task.activityId!=="server-contextual-greeting" || task.state!=="open" ||
+      task.claimedByCharacterId || (task.context as any).guestChallenge)continue;
+    const seat=view.hostStand?.tables.find(t=>t.partyId===task.partyId);
+    if(seat?.serverId && !seat.greeterId)
+      task.context={...task.context as object,suggestedServerId:seat.serverId,suggestedName:seat.serverName};
   }
 }
 
@@ -109,6 +97,12 @@ export function checkCents(db:Database,partyId:string) {
   return Math.round(Number(party.size)*(1700+11*Number(party.demand)+Number(party.priceChange))+Number(party.extras));
 }
 
+export function gratuity(check:number,service:number,food:number,friendly=false){
+  const experience=.75*service+.25*food;
+  const percent=friendly?30:Math.max(0,Math.min(20,Math.round((experience-1)*5)));
+  return {percent,amount:Math.round(check*percent/100)};
+}
+
 export function payServerTip(db:Database,partyId:string) {
   const worker=leadServers(db,[partyId]).get(partyId)?.workerId;
   if(!worker)return;
@@ -121,9 +115,7 @@ export function payServerTip(db:Database,partyId:string) {
     WHERE p.id=? AND p.state='departed' AND p.departed_at IS NOT NULL`).get(partyId);
   if(!party)return;
   const check=checkCents(db,partyId);
-  const experience=.75*Number(party.service)+.25*Number(party.food??party.service);
-  const percent=party.friendly?30:Math.max(0,Math.min(20,Math.round((experience-1)*5)));
-  const amount=Math.round(check*percent/100);
+  const {percent,amount}=gratuity(check,Number(party.service),Number(party.food??party.service),!!party.friendly);
   // The party is the idempotency key. Guest tips are separate from house
   // sales and from any amount the guest spent to increase the difficulty.
   transaction(db,()=>{

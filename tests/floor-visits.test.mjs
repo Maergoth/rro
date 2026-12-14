@@ -184,7 +184,7 @@ test("parties reserve matching real tables, pause at capacity and release the sa
   const db=createDatabase(":memory:",registry),live=new ServiceAfterPrep(db,registry,10,5);
   t.after(()=>{live.stop();db.close()});
   const owner=signup(db,registry,{username:"diningroom",displayName:"Host",email:"host@example.invalid",password:"Restaurant123!"}).account;
-  const id=foundRestaurant(db,registry,owner,{name:"Eight Tables",regionId:"us-mid-atlantic"}).id;
+  const id=foundRestaurant(db,registry,owner,{name:"Eight Tables",regionId:"us-mid-atlantic",finance:true}).id;
   const shift=live.openShift(id,owner).id;
   const snapshot=()=>live.snapshot(shift);
   const seat=(size,kind="npc")=>live.createParty(shift,kind,null,size);

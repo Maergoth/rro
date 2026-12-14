@@ -49,7 +49,7 @@ export function handleTool(db:Database,worker:any,layout:any,tool:unknown,operat
 // A 0.5 m grid. Use actual furniture, including tables moved for a party.
 export function workStop(layout:any,reg:ContentRegistry,kind:string,context:any,phase:number,tableId?:string):Stop|undefined{
   if(context.worldPosition)return {...context.worldPosition,label:"the spill",reach:2.35};
-  if((context.surface==="restroom" || context.cleanup==="maintenance" && !context.damageReport) && layout.restroom)
+  if((context.surface==="restroom" || context.surface==="restroom-supplies" || context.cleanup==="maintenance" && !context.damageReport) && layout.restroom)
     return {...layout.restroom.sink,label:"the restroom",reach:2.5};
   const surface=String(context.surface??"");
   const food=kind==="tray" && !context.drinkOnly && phase===0;
@@ -81,8 +81,10 @@ export function requireWorkPosition(db:Database,reg:ContentRegistry,worker:any,l
   const table=task.party_id??context.prebus?.party;
   const tableId=table?db.prepare("SELECT object_id FROM party_tables WHERE party_id=?").get(table)?.object_id:undefined;
   const stop=workStop(layout,reg,kind,context,task.phase_index,tableId?String(tableId):undefined);
-  if(allStations && kind==="tray" && context.drinkOnly && !stop)
-    throw new ApiError(409,context.drinkCarried?"The table is no longer available.":"No drinks station is available.");
+  if(allStations && kind==="tray" && !stop && !context.practice && !context.guestChallenge){
+    if(context.drinkOnly && !context.drinkCarried)throw new ApiError(409,"No drinks station is available.");
+    throw new ApiError(409,task.phase_index>0 || context.drinkOnly?"The table is no longer available.":"No pass is available.");
+  }
   if(stop && !near(worker,stop,layout))throw new ApiError(409,"Walk to "+stop.label+".");
   return held;
 }

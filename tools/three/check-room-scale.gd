@@ -90,6 +90,10 @@ func run() -> void:
 	player.directionY=1
 	player.equippedItemIds=["server-click-pen"]
 	for party in data.parties:
+		# The opening fixture is still waiting at the stand. Move this
+		# scale check to dinner before measuring seated diners and props.
+		party.state="dining"
+		party.servicePhase="server-two-bite-check"
 		party.platesOnTable=party.size
 		party.drinksServed=true
 	view.update_snapshot(data)

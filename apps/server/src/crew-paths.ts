@@ -1,19 +1,21 @@
 import {servicePositions,type Collision} from "./movement.js";
+import {near} from "./floor-work.js";
 
 type Point={x:number,y:number};
 type CrewPosition=Point & {id:string};
 type Slot={id:string,roleId:string,slotIndex:number,staffing:string,
-  npc?:{roleId?:string,activityId?:string|null,tableObjectId?:string|null}|null};
+  npc?:{roleId?:string,activityId?:string|null,tableObjectId?:string|null,pickup?:string,returnTo?:string,
+    workSpot?:Point & {reach:number},stop?:string,applianceId?:string}|null};
 type ObjectSite=Point & {id:string,definitionId:string,rotation:number};
-type Floor={objects?:ObjectSite[],tableSlides?:unknown,collision?:Collision,entrance?:Partial<Point>};
+type Floor={objects?:ObjectSite[],tableSlides?:unknown,collision?:Collision,entrance?:Partial<Point>,walls?:unknown};
 type Node=Point & {edges:number[]};
-type State={key:string,graph:Map<number,Node>,entry:number,cells:Map<string,number>,lastStep:number};
+type State={key:string,graph:Map<number,Node>,entry:number,cells:Map<string,number>,stops:Map<string,string>,lastStep:number};
 const jobs:Record<string,string>={
   "cook-knife-prep":"prep","cook-heat-control":"range","chef-plate-inspection":"pass",
   "server-beverage-discovery":"service-station","host-busser-arrival-dialogue":"host-stand",
 };
 const homes:Record<string,string[]>={
-  "host-busser":["host-stand","dining"],server:["service-station","dining"],manager:["dining"],
+  "host-busser":["host-stand","dining"],server:["service-station","pass"],manager:["dining"],
   dishwasher:["dish-machine"],chef:["pass"],cook:["range","prep"],
 };
 const tables=new Set(["table-two","table-four","booth","banquette"]);
@@ -48,32 +50,37 @@ function aisles(map:Collision,entry:Partial<Point>){
 }
 
 function station(slot:Slot,objects:ObjectSite[],map:Collision){
+  if(slot.npc?.workSpot && slot.npc.stop)return {...slot.npc.workSpot,dx:0,dy:0,stop:slot.npc.stop};
   const role=slot.npc?.roleId??slot.roleId;
-  const job=jobs[slot.npc?.activityId??""];
+  const job=slot.npc?.returnTo??slot.npc?.pickup??jobs[slot.npc?.activityId??""];
   const table=!job && ["host-busser","server","manager"].includes(role) && slot.npc?.tableObjectId;
   const bases=homes[role]??["host-stand"];
   const type=job??bases[slot.slotIndex%bases.length];
   const choices=objects.filter(o=>type==="dining"?tables.has(o.definitionId):o.definitionId===type);
-  const index=type==="dining" && role==="server"?choices.length-1:
-    type==="dining" && role==="host-busser"?Math.floor(choices.length/2):slot.slotIndex;
-  const item=(table && objects.find(o=>o.id===table)) || choices[index%choices.length];
-  if(!item)return {x:map.width/2,y:map.height/2,dx:0,dy:0};
+  const index=type==="dining" && role==="host-busser"?Math.floor(choices.length/2):slot.slotIndex;
+  const item=(slot.npc?.applianceId && objects.find(o=>o.id===slot.npc?.applianceId)) ||
+    (table && objects.find(o=>o.id===table)) || choices[index%choices.length] ||
+    (role==="server" && objects.find(o=>["service-station","pass"].includes(o.definitionId)));
+  const stop=slot.npc?.applianceId||table||type||"";
+  if(!item)return {x:map.width/2,y:map.height/2,dx:0,dy:0,stop:"",reach:0};
   // Object coordinates are the upper left. The collision box includes equal
   // padding around each side and follows rotated and temporarily slid tables.
   const box=map.boxes.find(b=>Math.abs(b[0]!+.2-item.x)<.001 && Math.abs(b[1]!+.2-item.y)<.001);
   const angle=(item.rotation??0)*Math.PI/180;
   const face=["cook","chef","dishwasher"].includes(role);
   return {x:box?(box[0]!+box[2]!)/2:item.x+.5,y:box?(box[1]!+box[3]!)/2:item.y+.5,
-    dx:face?-Math.sin(angle):0,dy:face?Math.cos(angle):0};
+    dx:face?-Math.sin(angle):0,dy:face?Math.cos(angle):0,stop,
+    reach:box?Math.max(box[2]!-box[0]!,box[3]!-box[1]!)/2+1.4:2};
 }
 
-function advance(state:State,slot:Slot,target:ReturnType<typeof station>,occupied:Set<number>,clearance:Map<number,number>){
+function advance(state:State,slot:Slot,target:ReturnType<typeof station>,occupied:Set<number>,clearance:Map<number,number>,layout:Floor){
   const {graph,cells,entry}=state;
+  state.stops.delete(slot.id);
   const start=cells.get(slot.id);
   if(start!==undefined)occupied.delete(start);
   const via=new Map<number,number>();
   if(start!==undefined)via.set(start,start);
-  let best=-1,cost=Infinity;
+  let best=-1,cost=Infinity,canReach=false;
   // Initial placement can use any connected free square. Once in the room a
   // worker must walk one cardinal edge at a time, including while yielding.
   for(const i of start===undefined?graph.keys():via.keys()){
@@ -81,19 +88,30 @@ function advance(state:State,slot:Slot,target:ReturnType<typeof station>,occupie
     const d=clearance.get(i)??Infinity;
     if(occupied.has(i) || (d<.9**2 && i!==start))continue;
     const behind=(p.x-target.x)*target.dx+(p.y-target.y)*target.dy<0;
-    const value=gap(p,target)+(behind?5:0)+(i===entry?18:0)+(d<1.4**2?2000*(2-d):0);
-    if(value<cost){best=i;cost=value}
+    const distance=gap(p,target);
+    const inRange=distance<=target.reach**2;
+    const blocked=inRange && layout.walls &&
+      !near({position_x:p.x,position_y:p.y},{...target,label:target.stop},layout);
+    // A free side of the counter is better than a tile outside working
+    // range on the preferred side. A nearby person still has right of way.
+    const value=distance+(!inRange || blocked?1000:0)+(behind?5:0)+(i===entry?18:0)+(d<1.4**2?2000*(2-d):0);
+    if(value<cost){best=i;cost=value;canReach=inRange && !blocked}
     if(start!==undefined)for(const j of p.edges)if(!via.has(j))via.set(j,i);
   }
   if(best<0)return;
+  const destination=best;
   if(start!==undefined)while(via.get(best)!==start)best=via.get(best)!;
   occupied.add(best);
   cells.set(slot.id,best);
+  // A blocked aisle can make the nearest reachable cell several rooms
+  // away. Do not advance a pickup or a handoff from that location.
+  if(best===destination && canReach)state.stops.set(slot.id,target.stop);
 }
 
 export class CrewPaths{
   private readonly shifts=new Map<string,State>();
   clear(shift:string){this.shifts.delete(shift)}
+  at(shift:string,slot:string,stop:string){return this.shifts.get(shift)?.stops.get(slot)===stop}
   get(shift:string):CrewPosition[]{
     const state=this.shifts.get(shift);
     if(!state)return [];
@@ -112,10 +130,10 @@ export class CrewPaths{
       const {graph,start}=aisles(map,layout.entrance??{});
       const cells=new Map(state?.cells);
       for(const [id,i] of cells)if(!graph.has(i))cells.delete(id);
-      state={key,graph,entry:start,cells,lastStep:now};
+      state={key,graph,entry:start,cells,stops:new Map(),lastStep:now};
       this.shifts.set(shift,state);
     }
-    for(const id of state.cells.keys())if(!roster.some(s=>s.id===id))state.cells.delete(id);
+    for(const id of state.cells.keys())if(!roster.some(s=>s.id===id)){state.cells.delete(id);state.stops.delete(id)}
     const ms=1000/Math.max(.5,Math.min(3,map.speed||2));
     const steps=Math.floor((now-state.lastStep)/ms);
     if(steps<1 && roster.length===state.cells.size)return this.get(shift);
@@ -144,7 +162,7 @@ export class CrewPaths{
     for(let n=0;n<Math.max(1,Math.min(3,steps));n++){
       for(const [i,slot] of roster.entries()){
         if(steps<1 && state.cells.has(slot.id))continue;
-        advance(state,slot,targets[i]!,occupied,clearance);
+        advance(state,slot,targets[i]!,occupied,clearance,layout);
       }
     }
     return this.get(shift);

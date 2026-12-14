@@ -55,7 +55,7 @@ func leave_setup() -> void:
 
 func appearance(look: Dictionary) -> Dictionary:
 	var data:=look.duplicate()
-	for key in ["tray","nose_ring","single_earring","belt_towel","belt","opal_cuff","casual","wearables","work_shoes","work_shirt"]:data.erase(key)
+	for key in ["tray","nose_ring","single_earring","belt_towel","belt","opal_cuff","pocket_watch","casual","wearables","work_shoes","work_shirt"]:data.erase(key)
 	data.earrings=false
 	data.towel=false
 	return data
@@ -82,8 +82,8 @@ func select_skills(view) -> void:
 
 func choose_car(car: Dictionary) -> void:
 	if submitting or order.has("car"):return
-	if car.get("walk",false):
-		order.car={"walk":true}
+	if car.get("bike",false):
+		order.car={"bike":true}
 	else:
 		if car.priceCents>wallet.cashCents:return
 		order.car={"sku":car.sku}

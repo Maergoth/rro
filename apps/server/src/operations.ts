@@ -120,7 +120,7 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
       if(crew){
         // Actual revenue and expenses were posted on shift settlement.
         const totals=db.prepare(`SELECT COALESCE(SUM(CASE WHEN l.category='shift-revenue' THEN l.amount_cents ELSE 0 END),0) income,
-          COALESCE(SUM(CASE WHEN l.category IN ('shift-costs','service-recovery','order-supplies','closing-facility','closing-labor','closing-relief','furniture-cleaning','furniture-repair-reserve','loan-payment') THEN -l.amount_cents ELSE 0 END),0) costs,
+          COALESCE(SUM(CASE WHEN l.category IN ('shift-costs','staff-wages','npc-wages','service-recovery','order-supplies','closing-facility','closing-labor','closing-relief','furniture-cleaning','furniture-repair-reserve','loan-payment') THEN -l.amount_cents ELSE 0 END),0) costs,
           COALESCE(SUM(CASE WHEN l.category IN ('property-upkeep','display-upkeep','furniture-upkeep') THEN -l.amount_cents ELSE 0 END),0) passive
           FROM ledger_entries l JOIN service_shifts s ON s.id=l.reference_id
           WHERE s.restaurant_id=? AND s.closed_at>? AND s.closed_at<=? AND l.reference_type='shift'`).get(id,start,end)!;

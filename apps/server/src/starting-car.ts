@@ -6,8 +6,8 @@ import {ApiError,type Database} from "./types.js";
 // The introductory discount affects only the purchase price. Condition and
 // monthly maintenance come from the same variant as in the regular garage.
 const offers=[
-  {sku:"puddlejumper-city-car-00",priceCents:280_000},
-  {sku:"boardwalk-surf-wagon-00",priceCents:425_000},
+  {sku:"puddlejumper-city-car-00",priceCents:400_000},
+  {sku:"boardwalk-surf-wagon-00",priceCents:500_000},
   {sku:"highpass-trail-suv-00",priceCents:640_000},
   {sku:"stardust-finned-cruiser-00",priceCents:800_000},
   {sku:"comet-electric-fastback-00",priceCents:970_000},
@@ -37,7 +37,7 @@ export function pendingCar(db:Database,id:string):boolean {
 }
 
 export function requireStartingCar(db:Database,id:string):void {
-  if(pendingCar(db,id))throw new ApiError(409,"Choose a car or walk to work before continuing.");
+  if(pendingCar(db,id))throw new ApiError(409,"Choose a car or a bike before continuing.");
 }
 
 export function previewNewCars(reg:ContentRegistry,cash:number,seed:string) {
@@ -50,9 +50,10 @@ export function previewNewCars(reg:ContentRegistry,cash:number,seed:string) {
   };
   // Two old daily drivers, two midrange choices and two aspirational models.
   // On a depleted wallet, include every affordable model up to two.
-  draw(2,o=>o.priceCents<=Math.min(cash,450_000));
-  draw(2-selected.size,o=>o.priceCents<=450_000);
-  draw(2,o=>o.priceCents>450_000 && o.priceCents<=1_000_000);
+  const budget=reg.startingCashCents;
+  draw(2,o=>o.priceCents<=Math.min(cash,budget));
+  draw(2-selected.size,o=>o.priceCents<=budget);
+  draw(2,o=>o.priceCents>budget && o.priceCents<=1_000_000);
   draw(2,o=>o.priceCents>1_000_000);
   return Array.from(selected).sort((a,b)=>a.priceCents-b.priceCents).map(({sku,priceCents})=>{
     for(const item of reg.supplies){
@@ -76,17 +77,18 @@ export function startingCar(db:Database,reg:ContentRegistry,id:string) {
   const pending=pendingCar(db,id);
   if (!pending) return {pending,choices:[]};
   const terms=db.prepare("SELECT seed,balance_cents FROM starting_car_terms WHERE character_id=?").get(id);
-  return {pending,choices:previewNewCars(reg,Number(terms?.balance_cents??1_000_000),String(terms?.seed??firstSeed(db,id)))};
+  return {pending,choices:previewNewCars(reg,Number(terms?.balance_cents??reg.startingCashCents),String(terms?.seed??firstSeed(db,id)))};
 }
 
 export function buyStartingCar(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>) {
   return transaction(db,()=>{
     const offer=startingCar(db,reg,id);
     if(!offer.pending)throw new ApiError(409,"No first car offer is available.");
-    if(body.walk===true){
-      if(body.sku!==undefined)throw new ApiError(400,"Choose either a vehicle or walking.");
-      db.prepare("UPDATE starting_car_offers SET sku='walk',price_cents=0 WHERE character_id=?").run(id);
-      return {walk:true};
+    if(body.walk!==undefined)throw new ApiError(400,"Choose a car or a bike.");
+    if(body.bike===true){
+      if(body.sku!==undefined)throw new ApiError(400,"Choose either a car or a bike.");
+      db.prepare("UPDATE starting_car_offers SET sku='bike',price_cents=0 WHERE character_id=?").run(id);
+      return {bike:true};
     }
     const car=offer.choices.find(c=>c.sku===body.sku);
     if(!car)throw new ApiError(400,"Choose a car from the starter lineup.");

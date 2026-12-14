@@ -2,7 +2,7 @@ extends RefCounted
 ## Real shifts follow the host's aisle positions. Older replays and previews
 ## without those positions still choose a nearby working spot locally.
 const STATIONS:={
-	"host-busser":["host-stand","dining"],"server":["service-station","dining"],
+	"host-busser":["host-stand","dining"],"server":["service-station","pass"],
 	"manager":["dining"],"dishwasher":["dish-machine"],
 	"chef":["pass"],"cook":["range","prep"]
 }
@@ -33,38 +33,26 @@ func _build(view,layout: Dictionary) -> void:
 	cells.erase(door)
 
 func _target(view,slot: Dictionary) -> String:
+	if slot.npc.has("applianceId") and view.placed.has(slot.npc.applianceId):return str(slot.npc.applianceId)
 	var role: String=slot.npc.get("roleId",slot.roleId)
 	var job: String=slot.npc.activityId if slot.npc.get("activityId") else ""
 	var table: String=slot.npc.tableObjectId if slot.npc.get("tableObjectId") else ""
 	var home: Array=STATIONS.get(role,["host-stand"])
 	var index:=int(slot.slotIndex)
-	if table and view.placed.has(table) and role in ["server","host-busser","manager"] and not JOBS.has(job):
+	if table and view.placed.has(table) and role in ["server","host-busser","manager"] and not JOBS.has(job) and not slot.npc.has("pickup") and not slot.npc.has("returnTo"):
 		return table
-	var kind: String=JOBS.get(job,home[index%home.size()])
+	var kind: String=slot.npc.get("returnTo",slot.npc.get("pickup",JOBS.get(job,home[index%home.size()])))
 	var choices: Array=stations.get(kind,[])
+	if not choices and role=="server":choices=stations.get("pass" if kind=="service-station" else "service-station",[])
 	if kind=="dining":
 		# Cover separate sections during prep and between assignments.
-		if role=="server":index=choices.size()-1
 		if role=="host-busser":index=floori(choices.size()*.5)
 	return str(choices[index%choices.size()]) if choices else ""
 
 func _make(view,identity: String,role: String,location: Vector3) -> Dictionary:
 	# Match the employee portrait in District Explorer, including both dyes.
 	var seed_value:=absi(identity.hash())
-	var style: Dictionary=view.appearance.account({})
-	style.head=seed_value%20
-	style.hair=(seed_value>>5)%21
-	style.tone=(seed_value>>10)%14
-	style.hair_primary=view.appearance.HAIR[(seed_value>>14)%8]
-	style.hair_secondary=Color(style.hair_primary).lightened(.16).to_html(false)
-	var pair: Array=view.appearance.DYES[(seed_value>>18)%6]
-	style.primary=pair[0]
-	style.secondary=pair[1]
-	style.casual=false
-	style.earrings=false
-	style.towel=role in ["chef","cook","dishwasher"]
-	style.top=1 if role in ["chef","cook"] else 2 if role=="dishwasher" else 0
-	style.apron=0 if style.towel else 1 if role=="server" else 2
+	var style: Dictionary=view.appearance.employee(identity,role)
 	var actor=view.wardrobe.new()
 	view.room.add_child(actor)
 	actor.setup(view.renderer.load_art)
@@ -155,8 +143,9 @@ func sync(view,data: Dictionary) -> void:
 			crew[key].actor.free()
 			crew.erase(key)
 		var fresh:=not crew.has(key)
-		if fresh:crew[key]=_make(view,identity,role,place)
+		if fresh:crew[key]=_make(view,identity,slot.npc.get("homeRoleId",slot.roleId),place)
 		var g: Dictionary=crew[key]
+		g.role=role
 		_route(view,layout,g,place)
 		if reported and not g.goal.is_equal_approx(place):
 			# A moved table can invalidate the old aisle. Re-anchor at the
@@ -168,14 +157,11 @@ func sync(view,data: Dictionary) -> void:
 		g.active=slot.npc.get("activityId")!=null
 		g.tag.text="%s  ·  %s %d"%[slot.npc.name,role.capitalize(),slot.npc.level]
 		var aim: Vector3=(view.placed[station].position if station else view.focus)-g.goal
+		if slot.npc.has("workSpot"):
+			aim=Vector3(slot.npc.workSpot.x,0,slot.npc.workSpot.y)*.5-g.goal
 		g.yaw=atan2(aim.x,aim.z)
 		if fresh:g.actor.rotation.y=g.yaw
-		var carrying: bool=slot.npc.get("activityId") in ["server-delivery-seat-match","server-beverage-discovery"]
-		if carrying!=g.style.tray:
-			g.style.tray=carrying
-			g.actor.equip(view.wardrobe.outfit(g.style))
-			g.actor.style(g.style)
-			view.renderer.contours.clear()
+		view.serving_trays.sync(view,g,slot.npc.get("tray",{}))
 	for key in crew.keys():
 		if not seen.has(key):
 			crew[key].actor.free()
@@ -203,10 +189,11 @@ func animate(view,delta: float) -> void:
 		actor.rotation.y=lerp_angle(actor.rotation.y,facing,1.-exp(-delta*14.))
 		var breath:=sin(float(g.clock)*2.3)
 		if g.weight>0.:actor.pose(1,g.stride*TAU,g.weight,breath)
-		elif g.active and g.role in ["chef","cook","dishwasher","server"]:actor.pose(2,g.clock*3.1,1.,breath)
+		elif g.active and g.role in ["chef","cook","dishwasher","server","manager"]:actor.pose(2,g.clock*3.1,1.,breath)
 		else:
 			actor.pose(0,0.,0.,breath)
 			actor.react("nod" if g.active else "turn",fmod(g.clock,3.1 if g.active else 7.7))
+		if g.has("serving"):view.serving_trays.pose(view,g)
 		g.tag.visible=false
 		var point: Vector2=view.project_to_floor(actor.to_global(Vector3.UP*1.5))
 		var distance:=point.distance_to(cursor)

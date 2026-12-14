@@ -19,6 +19,7 @@ var stage: String
 var picked:=0
 var page:=0
 var table_options:Array=[]
+var placing_menus:=false
 const Diner=preload("res://scripts/serving_diner.gd")
 const ACCENTS=["3d85ce","c95a42","298770","9858b6","ca8b21","44606f"]
 
@@ -31,6 +32,8 @@ func setup(challenge: Dictionary,phase: int) -> void:
 	set_process_input(false)
 	mouse_default_cursor_shape=CURSOR_POINTING_HAND
 	var seed_value:=int(challenge.get("seed",0))
+	var party:Dictionary=challenge.get("seating",challenge.get("service",{}))
+	set_meta("party_size",int(party.get("guests",1)))
 	if challenge.has("seating"):
 		stage="arrival"
 		service=challenge.seating.duplicate(true)
@@ -94,6 +97,8 @@ func setup(challenge: Dictionary,phase: int) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if _done:return
 	if stage=="arrival":
+		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+			placing_menus=event.pressed and event.position.x>=305
 		if event is InputEventMouseButton and event.pressed and event.position.x<305 and table_options:
 			if event.button_index==MOUSE_BUTTON_LEFT:
 				for i in mini(4,table_options.size()-page):
@@ -106,7 +111,7 @@ func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
 			_place_menu(event.position,event.position)
 			accept_event()
-		elif event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_LEFT:
+		elif placing_menus and event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_LEFT:
 			_place_menu(event.position-event.relative,event.position)
 			accept_event()
 		return

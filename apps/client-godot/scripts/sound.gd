@@ -4,8 +4,15 @@ const FILE := "user://sound.cfg"
 const ROOT := "res://assets/sound/"
 const MUSIC := ["awning","blueprint","service"]
 const EFFECTS := ["tap","back","page","select","credit","complete","miss","door","alert","rank",
-	"chop","build","ceramic","glass","step","paper","sponge","splash","sizzle","pour","wrench","bin"]
-const LEVEL := {"tap":.32,"step":.38,"alert":.68,"back":.58,"select":.57,"page":.58,"sizzle":.88}
+	"chop","build","ceramic","glass","paper","sponge","splash","sizzle","pour","wrench","bin",
+	"bump","fall","slip","tray_drop","drink_drop","plate_load","glass_load","rack_slide",
+	"bucket","tool","handwash","door_leaf","chair","deadbolt","timer","wind","panel_slide","ticket_print"]
+const LEVEL := {"tap":.32,"alert":.68,"back":.58,"select":.57,"page":.58,"sizzle":.82,
+	"fall":1.32,"slip":1.25,"bump":.99,"drink_drop":.96,"tray_drop":1.02,"rack_slide":.83,
+	"handwash":.54,"bucket":.93,"wind":.25,"timer":.47,"sponge":.72,"splash":.68}
+const COOLDOWN := {"alert":600,"wind":100,"tap":50,"chop":50,"sponge":128,"splash":140,"ceramic":55,
+	"handwash":4500,"chair":1600,"door_leaf":1800,"panel_slide":1000,"deadbolt":500,"timer":1500,"sizzle":450,
+	"plate_load":390,"glass_load":390,"rack_slide":550,"fall":900,"slip":900,"bump":520,"ticket_print":1350}
 var settings := {"music":43,"effects":72,"muted":false}
 var library := {}
 var decks: Array[AudioStreamPlayer]=[]
@@ -16,9 +23,11 @@ var voice := 0
 var current := ""
 var mix := 0.
 var gain := 0.
-var steps := 0.
 var last_warning := ""
 var rng := RandomNumberGenerator.new()
+var room_sources:Array[AudioStreamPlayer3D]=[]
+var duck:=1.
+var last_impact:=0
 
 func _ready() -> void:
 	add_to_group("rro_audio")
@@ -58,8 +67,7 @@ func save_settings() -> void:
 
 func set_mix(key: String,value: Variant) -> void:
 	settings[key]=bool(value) if key=="muted" else clampi(int(value),0,100)
-	for player in voices:
-		if player.playing:player.volume_db=level("effects",player.get_meta("amount",1.))
+	_update_effects()
 	save_settings()
 
 func level(key: String,amount: float) -> float:
@@ -77,43 +85,112 @@ func music(key: String) -> void:
 	last_warning=""
 
 func _process(delta: float) -> void:
+	var talking:=is_instance_valid(get_tree().get_first_node_in_group("guest_dialogue"))
+	duck=move_toward(duck,.28 if talking else 1.,delta*(7. if talking else 1.5))
+	_update_effects()
 	if current.is_empty():return
 	mix=minf(mix+delta*1.16,1.)
 	var busy:=is_instance_valid(get_parent().activity_window)
 	gain=move_toward(gain,.245 if busy else .47,delta*1.1)
-	decks[active].volume_db=level("music",gain*mix)
+	decks[active].volume_db=level("music",gain*mix*duck)
 	var old:=decks[1-active]
 	if old.playing:
-		old.volume_db=level("music",gain*(1.-mix))
+		old.volume_db=level("music",gain*(1.-mix)*duck)
 		if mix>=1.:old.stop()
 
-func play_effect(key: String) -> void:
-	if settings.muted or not settings.effects or not library.has(key):return
+func _update_effects() -> void:
+	for player in voices:
+		if player.playing:player.volume_db=level("effects",player.get_meta("amount",1.)*duck)
+	for i in range(room_sources.size()-1,-1,-1):
+		var player:=room_sources[i]
+		if not is_instance_valid(player) or not player.is_inside_tree():
+			room_sources.remove_at(i)
+			continue
+		var ear:=player.get_viewport().get_camera_3d()
+		var distance:=ear.global_position.distance_squared_to(player.global_position) if ear else 0.
+		player.volume_db=level("effects",player.get_meta("amount")*duck/(1.+.11*distance))
+
+func _allow(key:String,room:=false) -> bool:
+	if settings.muted or not settings.effects or not library.has(key):return false
 	var now:=Time.get_ticks_msec()
 	# A creator choice can also call celebrate() on release. Keep one click.
-	if key=="select" and now-last_fx.get("tap",-1000)<150:return
-	var interval:=265 if key=="step" else 600 if key=="alert" else 50 if key in ["tap","chop","sponge","ceramic"] else 115
-	if now-last_fx.get(key,-1000)<interval:return
-	last_fx[key]=now
+	if key=="select" and now-last_fx.get("tap",-1000)<150:return false
+	var id:="room/"+key if room else key
+	var interval:int=COOLDOWN.get(key,115)
+	if now-last_fx.get(id,-10000)<(maxi(550,interval) if room else interval):return false
+	last_fx[id]=now
+	return true
+
+func spatial(key:String,room:Node3D,point:Vector3,amount:float) -> void:
+	var urgent:=key in ["fall","slip","bump","tray_drop","drink_drop"]
+	if room_sources.size()>=6 and not urgent:return
+	if not _allow(key,true):return
+	if room_sources.size()>=6:
+		# A nearby crash may interrupt ordinary room sounds, never a guest
+		# voice. Keep the body and dropped-object sounds on separate sources.
+		var oldest:=0
+		for i in room_sources.size():
+			if not is_instance_valid(room_sources[i]) or not room_sources[i].get_meta("urgent",false):
+				oldest=i
+				break
+		var old:=room_sources[oldest]
+		room_sources.remove_at(oldest)
+		if is_instance_valid(old):
+			old.stop()
+			old.queue_free()
+	var player:=AudioStreamPlayer3D.new()
+	player.stream=library[key]
+	player.pitch_scale=rng.randf_range(.93,1.07)
+	# Use a bounded rolloff so a very close source cannot undo the slider.
+	player.attenuation_model=AudioStreamPlayer3D.ATTENUATION_DISABLED
+	player.panning_strength=.77
+	player.max_db=-9.
+	player.set_meta("amount",amount)
+	player.set_meta("urgent",urgent)
+	room.add_child(player)
+	player.position=point
+	player.finished.connect(player.queue_free)
+	room_sources.append(player)
+	_update_effects()
+	player.play()
+
+func play_effect(key: String) -> void:
+	if not _allow(key):return
 	var player:=voices[voice]
 	voice=(voice+1)%voices.size()
 	player.stream=library[key]
-	player.pitch_scale=rng.randf_range(.942,1.05) if key in ["step","chop","sponge","ceramic","paper","wrench","bin","build","splash","glass"] else 1.
+	player.pitch_scale=rng.randf_range(.942,1.05) if key in ["chop","sponge","ceramic","paper","wrench","bin","build","splash","glass","rack_slide","glass_load","plate_load","wind","bucket","tool","fall","slip","bump","tray_drop","drink_drop"] else 1.
 	var amount: float=LEVEL.get(key,1.)*.47
 	player.set_meta("amount",amount)
-	player.volume_db=level("effects",amount)
+	player.volume_db=level("effects",amount*duck)
 	player.play()
+
+static func impact_sound(hit:Dictionary) -> String:
+	return "slip" if hit.get("wet") else "fall" if hit.get("fall") else "bump"
+
+static func drop_sound(result:Dictionary) -> String:
+	return "drink_drop" if result.get("dropped")=="drink" else "tray_drop" if result.get("dropped")=="tray" else ""
+
+func receipt(result:Dictionary) -> void:
+	# A movement acknowledgement may be replayed after reconnect. Only
+	# one body impact and one dropped object belong to the same fall.
+	if result.has("impact"):
+		var hit:Dictionary=result.impact
+		if int(hit.until)<=last_impact:return
+		last_impact=int(hit.until)
+		play_effect(impact_sound(hit))
+		var drop:=drop_sound(result)
+		if drop:play_effect(drop)
+	elif result.get("traySpilled"):play_effect("tray_drop")
+	elif result.has("equipment"):play_effect("bucket" if result.equipment=="mop" else "tool")
+	elif result.get("washingUntil",0)>0:play_effect("handwash")
+	elif result.get("pieces",0)>0:play_effect("rack_slide")
+	elif result.get("drinkCarried"):play_effect("glass_load")
+	elif result.has("doorLocked") and not result.has("state"):play_effect("deadbolt")
 
 func end_pour() -> void:
 	for player in voices:
 		if player.playing and player.stream==library.get("pour"):player.stop()
-
-func footsteps(distance: float) -> void:
-	if distance<=0 or distance>1:return
-	steps+=distance
-	if steps>.98:
-		steps=0.
-		play_effect("step")
 
 func warnings(snapshot: Dictionary,id: String) -> void:
 	var names:=PackedStringArray()

@@ -231,7 +231,7 @@ func refresh_list(items:Dictionary) -> void:
 			1:
 				nodes[1].text=row.name
 				nodes[2].text="Lv %d"%row.level
-				nodes[3].text=ROLES.get(row.roleId,row.roleId)+("   ·   On grill" if row.busy else "   ·   Can move")
+				nodes[3].text=ROLES.get(row.roleId,row.roleId)+("   ·   Serving" if row.get("carrying",false) else "   ·   On grill" if row.busy else "   ·   Can move")
 			2:
 				nodes[1].text=row.label
 				nodes[2].text="−%d"%row.loss if row.get("loss",0) else ""
@@ -304,7 +304,8 @@ func staff(jobs:Dictionary) -> void:
 	UI.mark(pane,current.roleId,5,5,72,SEA)
 	UI.text(pane,Rect2(95,0,640,44),current.name,27,INK,820)
 	UI.text(pane,Rect2(95,44,650,40),"Level %d    ·    Working as %s    ·    Home job is %s"%[current.level,ROLES[current.roleId],ROLES[current.homeRoleId]],17,MID,680)
-	note(Rect2(2,104,747,54),"This cook needs to finish a pan before changing stations." if current.busy else "Move this coworker for the shift. Away from their home job they work one level lower, with a minimum of level 1.",RUST if current.busy else MID)
+	var wait_message:="Wait for this worker to put down the tray." if current.get("carrying",false) else "This cook needs to finish a pan before changing stations."
+	note(Rect2(2,104,747,54),wait_message if current.busy else "Move this coworker for the shift. Away from their home job they work one level lower, with a minimum of level 1.",RUST if current.busy else MID)
 	var targets:=["server","chef","cook","host-busser","dishwasher"]
 	if not targets.has(current.homeRoleId):targets.append(current.homeRoleId)
 	for i in targets.size():

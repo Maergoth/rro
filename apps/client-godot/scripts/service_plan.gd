@@ -8,11 +8,12 @@ signal schedule(minutes: int)
 var figures:={}
 var options:={}
 var staff_button
+var stop:=VBoxContainer.new()
 
 func _ready() -> void:
 	name="ServicePlan"
 	add_theme_constant_override("separation",10)
-	for key in ["Paid guests","Sales","Service costs","Shift result","Est. closing cash"]:
+	for key in ["Paid guests","Sales","Crew pay","NPC pay","Service costs","Shift result","Est. closing cash"]:
 		var stack:=VBoxContainer.new()
 		stack.add_theme_constant_override("separation",0)
 		stack.mouse_filter=MOUSE_FILTER_STOP
@@ -20,7 +21,6 @@ func _ready() -> void:
 		add_child(stack)
 		UI.text(stack,Rect2(),key,14,Color("bbd8e4"),610)
 		figures[key]=UI.text(stack,Rect2(),"",18,Color.WHITE,780)
-	var stop:=VBoxContainer.new()
 	stop.add_theme_constant_override("separation",0)
 	add_child(stop)
 	UI.text(stop,Rect2(),"Stop seating before close",14,GOLD,680,HORIZONTAL_ALIGNMENT_CENTER)
@@ -48,7 +48,12 @@ func _amount(key: String,value: String,tip: String,color:=Color.WHITE) -> void:
 	figures[key].get_parent().tooltip_text=tip
 	figures[key].add_theme_color_override("font_color",color)
 
-func refresh(balance: Dictionary,minutes: int,paused: bool,busy: bool,lead:=0,locked:=false) -> void:
+func refresh(balance: Dictionary,minutes: int,paused: bool,busy: bool,lead:=0,locked:=false,manual:=false) -> void:
+	stop.visible=not manual
+	for key in ["Crew pay","NPC pay"]:figures[key].get_parent().visible=manual
+	if manual:
+		_amount("Crew pay",_money(balance.get("wagesCents",0)),"Pay earned by players. Tips come from guests.")
+		_amount("NPC pay",_money(balance.get("npcWagesCents",0)),"NPCs cover unfilled positions while staffing is on.")
 	var result:=int(balance.serviceCents)
 	_amount("Paid guests",str(int(balance.covers)),"Only finished tables count. Tables still waiting at closing time leave without paying.")
 	_amount("Sales",_money(balance.salesCents),"Estimated receipts for finished tables at the crew’s current quality.")
@@ -61,7 +66,7 @@ func refresh(balance: Dictionary,minutes: int,paused: bool,busy: bool,lead:=0,lo
 	var care:=int(balance.get("recoveryCents",0))
 	if care>0:cleaning+="\nGuest care   "+_money(care)+" already paid at the table."
 	_amount("Service costs",_money(balance.costCents+balance.prepaidCents+care),
-		"Includes the full shift’s operating costs and %s in ingredients already paid for."%_money(balance.prepaidCents)+cleaning)
+		"Includes payroll and %s in ingredients already paid for."%_money(balance.prepaidCents)+cleaning)
 	_amount("Shift result",_money(result),
 		"Sales less service costs, before loan payments. Profit goes to the restaurant. Your shift tasks earn XP for the work you do.",
 		MINT if result>0 else GOLD)

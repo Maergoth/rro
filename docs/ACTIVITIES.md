@@ -44,6 +44,8 @@ The [pass](../artwork/review/career-pass-progress.png) shows ready count, oldest
 
 **Carry one tray.** In live walking shifts, send `floor.pickup {taskId}` at the service station for a `drinkOnly` ticket. Check the carrier and `context.drinkCarried`, walk to the table and claim the seat activity there. For food, balancing the plates advances the ticket to the carrying phase. The [tray](../artwork/review/career-tray-carry.png) stays with one worker. Releasing a drink returns pickup to the station. A hard fall discards a spilled drink and sends a remake to Drinks. For spilled food, send dishes to the pit, replate cold courses and recook mains only from available stock. A shortage hurts the review. Charge the original order only once.
 
+**Restroom upkeep.** Guest traffic consumes supplies and soils the sink independently. The Host / Busser refill opens at 12 uses. At 24 the dispensers are empty, inspectors can flag them and staff must refill or wash at the dish station. Fit all three refills at the sink. A separate Dishwasher task appears at 16 uses to scrub the basin. Cover either job from any role. The closing cleaning bill leaves supplies unchanged.
+
 **Wash between jobs.** Watch `hygiene.dirty` and `reason`. Dirty cleanup or 20 minutes since clock-in or the last wash creates a reminder. Keep washing plates if needed. Before touching food, return the tool, finish or release the current task and walk to the dish station or restroom sink. Send `hygiene.wash {}` and stay there for five seconds until `washingUntil` passes. Movement or disconnect cancels the wash. No score, XP or cash is awarded. An exposed delivery has a 12% chance to produce one illness complaint worth −24 food review points. Resolve once per delivered tray and cap the complaint at one per party. Discarded drinks and returned plates cannot trigger it.
 
 ### Set the menu
@@ -146,7 +148,7 @@ A player restaurant starts with an empty drawer. Open **Kitchen stock** from Car
 | Butter-basted steak | `steak` | $3.50 | Strip loin · $14 | 200 | 3 |
 | Onion steak duo | `medallion` | $5.50 | Tenderloin · $22 | 100 | 2 |
 
-**Delivery.** The restaurant’s first successful purchase arrives immediately with free shipping. Later deliveries take 24 real hours with Standard for free, four hours with Express for $15 or one hour with Rush for $35. Pay from the restaurant treasury at checkout. Deliveries continue while the crew is away. The first stock read at or after the deadline adds the shipment once. Sealed meat, whole cuts and raw packs keep indefinitely. Prepared stock ages in real time. NPC restaurants start stocked and top up to the targets above and four raw packs of each ingredient on their first stock read each UTC day. No player restaurant receives that refill.
+**Delivery.** The restaurant’s first successful purchase arrives immediately with free shipping. Later deliveries take 24 real hours with Standard for free, four hours with Express for $15 or one hour with Rush for $35. Pay from the restaurant treasury at checkout. Deliveries continue while the crew is away. The first stock read at or after the deadline adds the shipment once. All stock ages from scheduled arrival, including whole cuts and raw packs. NPC restaurants start stocked and top up to the targets above and four raw packs of each ingredient on their first stock read each UTC day. No player restaurant receives that refill.
 
 **Inspect.** Send authenticated `GET /v1/restaurants/{id}/proteins`. Read `eligible`, `firstOrder`, `catalog`, `shipping`, `stock`, `wholeStock`, `meatDates`, `ingredients`, `pantry`, `pending`, `treasuryCents` and `serverTime`. Only eligible buyers receive the treasury balance and pending orders. Prices are in cents and times are Unix milliseconds. Each catalog entry gives `protein`, `menuId`, `label`, `unitCents`, `standardSeconds` for medium, `wholeLabel`, `wholeCents` and `yieldCount`. Each delivery option gives `id`, `hours` and `feeCents`.
 
@@ -178,16 +180,16 @@ A player restaurant starts with an empty drawer. Open **Kitchen stock** from Car
 
 Open **Prep ahead → Ingredients** during prep or service. Any clocked-in employee can slice packs after leaving Training. A guest, an employee in a closed training session or a crew in cleanup cannot spend stock. The [board](../artwork/review/career-portion-ingredients.png) uses the same art and swipe coordinates as a live prep ticket.
 
-| Ingredient | Bulk pack | Ready portion | Life after slicing or ready delivery |
+| Ingredient | Bulk pack | Ready portion | Quality window · discarded at |
 | --- | ---: | ---: | ---: |
-| Tomato | $1.00 | $0.25 | 30 min |
-| Basil | $0.60 | $0.15 | 20 min |
-| Onion | $1.20 | $0.30 | 45 min |
-| Cheese | $1.80 | $0.45 | 60 min |
+| Tomato | $1.00 | $0.25 | 5 days · day 6 |
+| Basil | $0.60 | $0.15 | 3 days · day 4 |
+| Onion | $1.20 | $0.30 | 7 days · day 9 |
+| Cheese | $1.80 | $0.45 | 10 days · day 12 |
 
 **Slice.** Read the employee snapshot’s `pantry` row. When `whole > 0`, its `board` gives three guides. Send `kitchen.prep` with a unique `runId` of up to 100 characters, `ingredient` and 99 packed `inputs` for three strokes of 33 equally spaced path samples. Grade accuracy as `round(precision × coverage / 100)`. Coverage below 75 or accuracy below 40 returns 400 with the pack intact. On success, consume one pack. Final quality of 85+ yields five portions, 65–84 yields four and lower passing scores yield three. Record unused pieces as trim. The [receipt](../artwork/review/career-portion-prepared.png) includes `accuracy`, `quality`, `portions`, `trim`, `expiresAt` and [XP](#matching-duty-xp). Retrying the same run returns the saved result. A second worker competing for the last pack gets 409.
 
-**Rotate stock.** A raw pack has no expiry. The timer starts at slicing or the scheduled arrival of a prepped tray, even offline. Read `whole`, `portions`, earliest `expiresAt`, `expiring` quantity and cumulative `wasted` from each pantry row. Use first-expiring stock first, then lot ID. At expiry discard leftovers and record the loss once. Trim and spoilage are already paid at checkout. Do not debit them again.
+**Rotate stock.** These are game balance settings only. Count real days from scheduled delivery, even offline. Through the quality window, basil loses 20%, tomato 15%, onion 12%, cheese 10%. Afterward quality drops to zero by discard. Whole packs age at half speed. Slicing halves remaining time and preserves current quality. Read `whole`, `portions`, earliest `expiresAt`, `expiring` quantity and cumulative `wasted` from each pantry row. Use first-expiring stock first, then lot ID. At expiry discard leftovers and record the loss once. Trim and spoilage are already paid at checkout. Do not debit them again.
 
 **Fill a ticket.** When a course or reorder reaches the kitchen, [allocate](../apps/server/src/pantry.ts) one prepared serving of each required ingredient per plate. Record `preparedUsed` and the credit on each plate before anyone claims it. A full match goes straight to grill. A shortfall creates one board containing only ingredient types still needed in `prepNeeds`. Regular made-to-order supplies cover missing pieces. For two butter-basted steaks with two prepared tomatoes and one basil, use all three portions, credit $0.40 to the first plate and $0.25 to the second, and show only basil on the board. Returning the ticket never deducts stock again.
 
@@ -209,7 +211,7 @@ During prep or open service, any clocked-in employee can choose **Prep ahead →
 
 **Result.** Consume one package, add five pieces to `proteinDrawer` and award 10 XP to `cook/mise` in one transaction. Return `runId`, `protein`, `thicknesses`, `accuracy` and `growth`. The [result](../artwork/review/career-portion-result.png) for this example is `[-12,12,0,6,-6]` at 90% accuracy. At medium, the [five steaks](../artwork/review/career-portion-drawer.png) take 422.4, 537.6, 480, 508.8 and 451.2 seconds respectively. To score alignment, average the absolute distance from the guide using the same 1, 2, 1 weights, then round `100 × (1 − mean distance / 90)`. Every completed batch yields five pieces and [character XP](#matching-duty-xp).
 
-**Use by.** Hand-cut pieces expire 90 minutes after slicing. If the kitchen would run short on an existing order, reserve just enough pieces to cover that shortfall until service ends. Sealed purchased portions keep. Read the first expiry, quantity due and waste for each protein in `meatDates`. Within the requested thickness, use the earliest expiry first, then sealed stock. The worker still chooses the thickness.
+**Use by.** In the game, ready meat falls from 100% to 85% quality in seven days and to zero by day nine. Whole cuts age at half speed. Existing promises can reserve the minimum shortfall without restoring quality. Each plate takes the lowest freshness of its garnishes at prep and its protein at first heat. This scales the guest’s food quality at handoff and can affect reviews and returns. Cook execution and XP remain separate. Read the first expiry, quantity due and waste for each protein in `meatDates`. Within the requested thickness, use the earliest expiry first. The worker still chooses the thickness.
 
 **Contention.** The first valid submission takes the last package. Reject the second worker’s attempt with 409. A matching retry by the same employee in the same shift with the same run ID and protein returns the original receipt without stock or XP changes. Invalid cuts return 400 before consumption.
 
@@ -399,7 +401,8 @@ All 78 activity IDs use the role prefix, a hyphen and the suffix below. For exam
 | cook | prep | product-rotation, mise-plan, knife-prep, batch-scaling, station-setup, allergy-lane, plating-assembly, clean-as-you-go, equipment-anomaly, station-handoff |
 | cook | sear | heat-control, doneness-read, pickup-sync |
 | host-busser | seat | reservation-graph, wait-forecast, arrival-dialogue, seating-graph, escort-handoff, table-combine, room-scan |
-| host-busser | reset | prebus-circuit, stack-balance, reset-sequence, spill-containment, restroom-entry-standard, closing-room |
+| host-busser | reset | prebus-circuit, stack-balance, reset-sequence, spill-containment, closing-room |
+| host-busser | restock | restroom-entry-standard |
 
 ## Cleanup and operating costs
 

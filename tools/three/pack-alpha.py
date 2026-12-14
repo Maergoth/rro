@@ -128,13 +128,16 @@ Luck can halve the penalty for a mistake in practice or on shift.
 A different path clears both allocations. The same path keeps your choices.
 Buying or financing the restaurant gives you ownership of that site.
 Only the titleholder can borrow or build. Any profession can own a restaurant.
-Compare six cars by price, Upkeep and first-hour XP. Walking is free.
+Compare six cars by price, Upkeep and first-hour XP. The $4,000 car leaves
+$1,000 for gear and bills. The $5,000 wagon costs less to maintain.
+The free used bike keeps your cash for a down payment. You start each
+shift with 15 less Physical Health and get no car XP bonus.
 Each shift locks in your selected car's XP bonus at first clock-in.
 Shop shows all roles. Filter by slot, stat or role. Buy puts an item in
 Inventory. Choose Equip or Unequip there. Misc uses a 4 by 3 grid.
 Click the cash and Upkeep total to check monthly costs before buying.
 Choose Create character to save the draft, even if you buy nothing.
-All characters spend from one account wallet, initially $10,000. Each has
+All characters spend from one account wallet, initially $5,000. Each has
 their own skills, equipment, cars and job. Leaving setup discards its changes.
 Create or join a crew, or continue solo. Pick a home on the globe.
 Gray countries are unavailable. Drag to rotate, scroll to zoom and
@@ -199,17 +202,19 @@ Each set has a shirt with a pocket pen, shoes and an emblem. The owner or
 manager buys the matching tool in Closet. Borrow it to complete a pair.
 Right-click another player or open People to examine their outfit, rotate
 an item, send a private message or mute them. Chats end with the shift.
-Click a ticket or use Tab to preview it. Start takes the job. The Host
-can suggest a Server. Either Server can take the greeting. When your
-queue is empty, look for a cover offer or check another station.
-Use Shift to lock the door before closing the store. Let the current tables
+Aim at a table or station and click or press E to see the work there.
+The host stand shows assignments and greetings separately. Covering
+another server's greeting uses your turn in the rotation.
+Press Esc to open Shift and free the mouse. Close it to return to mouse look.
+Use Shift's door control before closing the store. Let the current tables
 finish first. The clock shows elapsed time. Labor continues until clock-out.
 Move with WASD. Hold Shift to walk faster at a physical cost. Take care near
 wet floors and corners. A collision can drop a drink or send food back to
-the kitchen. V changes perspective. Use E to interact, C for your character,
-N for notes and Tab for optional tickets. Carry used dishes to the sink.
+the kitchen. Use C for your character and N for notes. Carry used dishes
+to the sink.
 To clean a spill take the mop bucket from the dock and return it afterward.
-Wash hands at the sink before switching from dirty work to food handling.
+Wash hands at the dish pit or restroom sink during prep or service.
+Stay in place for five seconds to finish.
 Perform a scored step for a guaranteed shop discount. Each full hour adds a
 chance to buy purple or orange gear. Every other hourly roll offers a blue
 item at 25% off. Servers get one point per $1 in tips for the first hour.
@@ -246,8 +251,8 @@ Each guest orders one dish at a time. Try extra toppings or ask for them on
 the side. Burgers arrive open with the sauced half facing up.
 AI guest voices are prerecorded. Play needs no online voice service.
 The meal runs on the crew's real clock. Go back to Drinks for a refill.
-Look around by dragging. Press Home to reset and V for the overhead view.
-Click a table or Kitchen to walk over, or use WASD and press F nearby.
+Look around from your seat by dragging. Press Home to reset.
+As staff, walk to the table or grill and press E to check it.
 An in-person check can answer a call you missed. It leaves the ticket open.
 Owners and chefs can open Kitchen stock from Career or Edit menu. Mix
 Ready portions with Whole cuts in one order. The first arrives immediately.
@@ -256,11 +261,12 @@ hour for $35. Five ready portions of one type cover all five thicknesses.
 Whole cuts save 20%. Before opening or during service, any employee can
 choose Prep ahead, then Portion meat. Follow the guides from left to right,
 swiping all the way across each. The fourth swipe stocks five portions and
-earns 10 Mise en Place XP. Hand-cut meat lasts 90 minutes.
+earns 10 Mise en Place XP. Ready meat loses 15% quality in a week.
 Under Ingredients, three swipes make 3 to 5 portions per pack. Five saves
 20% over ready trays. Four breaks even. The kitchen uses the oldest first
-and skips slicing for stocked ingredients. Unopened packs keep. Prepared
-basil lasts 20 minutes, tomato 30, onion 45 and cheese 60, even offline.
+and skips slicing for stocked ingredients. Whole packs age half as fast.
+In-game quality drops faster after 3 days for basil, 5 for tomatoes,
+7 for onions and 10 for cheese. Delivery starts the clock, even offline.
 Choose a pile in the protein drawer before Start grilling. Each shows the
 thickness and count. Starting a pan takes one portion. Read the requested
 finish and standard time. Thicker cuts take longer and thinner ones cook faster.
@@ -306,10 +312,13 @@ https://github.com/nodejs/node/blob/{version}/LICENSE
 """)
 with zipfile.ZipFile(dest) as archive:
     assert archive.testzip() is None
-    for name in ["menu/illustrations","menu/layouts"]+[
+    for name in ["menu/illustrations","menu/layouts","sound/guests/murmurs"]+[
         f"sound/guests/{voice}" for voice in ("m1","m2","m3","f1","f2","f3")]:
         assert base+"apps/client-godot/assets/"+name+".bank" in archive.namelist()
-    assert sum(s.endswith(".ogg") for s in archive.namelist())==25
+    library = Path("apps/client-godot/scripts/sound.gd").read_text(encoding="utf8")
+    names = re.findall(r'"([a-z_]+)"', library[library.index("const MUSIC"):library.index("const LEVEL")])
+    for name in names:
+        assert base+"apps/client-godot/assets/sound/"+name+".ogg" in archive.namelist()
     assert sum("/data/relief-" in s and s.endswith(".bin") for s in archive.namelist())==18
     for feature in ["dining-visit","visit-menu","shift-loot","character-checkout","movement","commute-xp","world-shop","server-tips",
                     "sanitation","support","guest-standards","social","pantry","duty-xp","gear-stats","protein-stock","protein-prep","portions","rested-xp","practice-grill","egg-timer","shift-prep"]:

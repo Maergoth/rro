@@ -8,7 +8,8 @@ const surfaces={
   pass:{name:"Kitchen pass",mess:"Sauce splashes",limit:30},
   drinks:{name:"Drink station",mess:"Sticky rings",limit:24},
   floor:{name:"Dining floor",mess:"Footprints",limit:76},
-  restroom:{name:"Restroom sink",mess:"Splashes",limit:48},
+  restroom:{name:"Restroom sink",mess:"Splashes",limit:16},
+  "restroom-supplies":{name:"Restroom supplies",mess:"Low supplies",limit:12},
   grill:{name:"Grill",mess:"Grease",limit:24},
   sink:{name:"Dish station",mess:"Residue",limit:14},
   host:{name:"Host stand",mess:"Fingerprints",limit:42},
@@ -23,6 +24,18 @@ const area=(key:Station,label="")=>key.startsWith("chairs:")
   ? {name:label+" chairs",mess:"Crumbs",limit:14}
   : surfaces[key as keyof typeof surfaces];
 const loss=(key:Station,uses:number)=>Math.min(3,Math.floor(uses/area(key).limit))*2;
+
+// The wall cabinet carries two rounds of supplies. Refill once it drops
+// to the reserve. Ignoring the warning can leave the sink without soap.
+export function outOfSoap(db:Database,house:string){
+  return !!db.prepare("SELECT 1 FROM station_soil WHERE restaurant_id=? AND station='restroom-supplies' AND uses>=?")
+    .get(house,2*surfaces["restroom-supplies"].limit);
+}
+
+export function useRestroom(db:Database,house:string,offer:Offer,visits:number){
+  useStation(db,house,"restroom",offer,visits);
+  useStation(db,house,"restroom-supplies",offer,visits);
+}
 
 export function inUse(db:Database,id:string,station:unknown){
   if(typeof station!=="string" || !station.startsWith("chairs:"))return false;
@@ -77,6 +90,7 @@ export function applyPaidCleaning(db:Database,house:string,chargedCents:number){
   const update=db.prepare("UPDATE station_soil SET uses=? WHERE restaurant_id=? AND station=?");
   let recovered=0;
   for(const r of soil){
+    if(r.station==="restroom-supplies")continue;
     // SQLite keeps nonintegral values as REAL in this non-strict table.
     // Retain a fifth even for tiny loads. At six decimal places repeated
     // cleaning can still reach zero, without a permanent one-use floor.
@@ -92,7 +106,7 @@ export function applyPaidCleaning(db:Database,house:string,chargedCents:number){
 export function walkAreas(db:Database,house:string,id:string){
   const soil=new Map(rows(db,house).map(r=>[r.station,r]));
   const active=new Map(db.prepare(`SELECT id,json_extract(context_json,'$.surface') surface FROM service_tasks
-    WHERE service_shift_id=? AND state IN ('open','claimed') AND activity_id='dishwasher-clean-inspection'`)
+    WHERE service_shift_id=? AND state IN ('open','claimed') AND json_extract(context_json,'$.surface') IS NOT NULL`)
     .all(id).map(t=>[t.surface,String(t.id)]));
   const all=new Set<Station>([...Object.keys(surfaces) as Station[],...soil.keys()]);
   return Array.from(all,station=>{
@@ -105,7 +119,8 @@ export function walkAreas(db:Database,house:string,id:string){
 export function sanitationState(db:Database,house:string,id:string){
   const stations=rows(db,house).map(r=>{
     const {name,mess}=area(r.station,r.label);
-    return {key:r.station,name,mess,loss:loss(r.station,r.uses)};
+    const amount=loss(r.station,r.uses);
+    return {key:r.station,name,mess:r.station==="restroom-supplies" && amount>=4?"Out of soap":mess,loss:amount};
   }).filter(s=>s.loss>0).sort((a,b)=>b.loss-a.loss);
   return {stations,visit:report(db,id)??null};
 }

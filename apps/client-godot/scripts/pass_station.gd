@@ -17,6 +17,8 @@ var grab:=Vector2.ZERO
 var carry:Button
 var blocked:=""
 var load_action:="Serve"
+var load_table:=""
+var load_seats:Array=[]
 const PassStatus=preload("res://scripts/pass_status.gd")
 const SidePlate=preload("res://scripts/side_plate.gd")
 var clock_offset:=0
@@ -45,7 +47,7 @@ func setup(challenge: Dictionary,phase: int) -> void:
 		hub=Vector2(balance.center[0],balance.center[1])
 		instruction="Drag items onto the tray. Move them until the weight dot turns green." if food.size()>1 else "Drag the plate to the center. Adjust it until the weight dot turns green."
 		carry=UI.button(self,Rect2(751,371,178,54),"Serve",_serve,21)
-		carry.tooltip_text="Serve the current arrangement. Reposition items first to prevent spills."
+		carry.tooltip_text="Lift the tray and take it to "+load_table+"." if load_table else "Lift the balanced tray."
 		_update_carry()
 	elif food[0].kind=="tray":instruction="Balance the loaded tray by dragging it onto the center mark."
 	elif food.size()>1:instruction=name_on_plate+"   ·   Drag each "+part+" to its numbered spot."
@@ -194,7 +196,7 @@ func _tray_board() -> void:
 	var complete:=items.size()==food.size()
 	var tone:=Color("7df7ae") if level else Color("ffae55") if not complete else Color("ff8051")
 	var guidance:Color=SEA if level else RED
-	_text(Rect2(11,60,328,35),"On the pass    ·    %d / %d loaded"%[items.size(),food.size()],18,INK)
+	_text(Rect2(11,60,328,35),("%s    ·    %d / %d loaded"%[load_table if load_table else "On the pass",items.size(),food.size()]),18,INK)
 	for i in food.size():
 		var r:=_load_card(i)
 		var p:=source_at(i)
@@ -207,10 +209,17 @@ func _tray_board() -> void:
 		elif source!=i:
 			_part(food[i],p,.36 if food.size()==3 and food[i].kind=="plate" else .46 if food[i].kind=="plate" else .87)
 		var label:String=Recipe.plate_name(ticket) if food[i].kind=="plate" else food[i].label
-		_text(Rect2(140,p.y-39,192,27),label,16,INK)
+		if label.length()>22:
+			var caption:=Rect2(130,p.y-42,205,31)
+			var pt:=clampi(floori(200.0/_bold.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x*16.),11,16)
+			_text(caption,label,pt,INK)
+		else:_text(Rect2(134,p.y-39,200,27),label,16,INK)
 		var side:String=food[i].get("side",ticket.side)
 		_text(Rect2(129,p.y-13,214,26),side if food[i].kind=="plate" and side else "Glass" if food[i].kind=="drink" else "Small plate",15,MUTED,false)
-		_text(Rect2(142,p.y+14,89,25),"Weight",15,MUTED,false)
+		if i<load_seats.size():
+			_box(Rect2(143,p.y+14,87,26),INK,12)
+			_text(Rect2(143,p.y+14,87,26),"Seat %d"%int(load_seats[i]),15,PAPER)
+		else:_text(Rect2(142,p.y+14,89,25),"Weight",15,MUTED,false)
 		for dot in 5:
 			_disk(Vector2(238+16*dot,p.y+27),5.5,SEA if dot<balance.weights[i] else Color("c4dce5"))
 	# The lower rim follows the shifting load, while the hit geometry stays fixed.
@@ -253,7 +262,7 @@ func _tray_board() -> void:
 		_disk(dot-Vector2(2,2),3,PAPER)
 	var advice:="Add a plate"
 	if not items.is_empty():
-		advice="Ready to serve" if complete else "Add the rest"
+		advice="Ready to carry" if complete else "Add the rest"
 		if not level:advice=("Shift left" if pull.x>0 else "Shift right") if absf(pull.x)>absf(pull.y) else ("Shift up" if pull.y>0 else "Shift down")
 	if blocked or conflict:advice="Give it room" if conflict else blocked
 	_text(Rect2(732,242,216,38),"Empty" if items.is_empty() else "%d%%"%pct,23,INK if items.is_empty() else guidance)
@@ -391,7 +400,7 @@ func _draw() -> void:
 	_box(Rect2(0,0,960,456),Color("e4f1f4"),24)
 	_box(Rect2(0,0,960,55),INK,18)
 	if orders.is_empty():
-		var course:="Practice order"
+		var course:=load_table if load_table else "Practice order"
 		if ticket.get("courses")==2:course+="    ·    Course %d"%ticket.course
 		var plate:=Recipe.plate_name(ticket)
 		if not ticket.get("extra") and not Recipe.is_tomato(ticket):plate+="    /    "+ticket.side

@@ -423,9 +423,13 @@ def add_frame(ob):
 
 rare_only="--rare-only" in sys.argv
 personal_only="--personal-only" in sys.argv
+tailoring_only="--tailoring-only" in sys.argv
 personal={"clogs","work_sneakers","socks","compression_socks","bracelet","pocket_timer","memo","crosswords"}
-if personal_only or rare_only:index=json.loads((output/"index.json").read_text(encoding="utf-8"))
-if not personal_only:
+if personal_only or rare_only or tailoring_only:index=json.loads((output/"index.json").read_text(encoding="utf-8"))
+if not personal_only and not rare_only:
+    import tailoring
+    index["tailoring"]=tailoring.build(part,chest,upper,sleeve_strip,pants,leg)
+if not personal_only and not tailoring_only:
     import edition_build
     index["parts"]={k:v for k,v in index["parts"].items() if not k.startswith(("ed_","band_"))}
     index["editions"]=edition_build.build(part,sleeve_strip,chest,upper)
@@ -434,8 +438,14 @@ for key,objects in modules.items():
     bpy.ops.object.select_all(action="DESELECT")
     rig.select_set(True)
     for ob,weights in objects:
-        if key in ["oxford","chef","denim","oxford_front","chef_front","denim_front","bib"] or (key=="person" and weights==neck) or key.startswith(("band_","ed_shirt_")) or (key.startswith("ed_") and weights=="Spine"):
+        if key in ["oxford","chef","denim","oxford_front","chef_front","denim_front","bib"] or (key=="person" and weights==neck) or key.startswith(("band_","ed_shirt_")) or (key.startswith("ed_") and weights=="Spine") or (key.startswith("cut_") and (weights==upper or str(weights).startswith("UpperArm"))):
             add_frame(ob)
+        if key.startswith("cut_"):
+            # Rest-space coordinates keep the weave attached while the body bends.
+            uv=ob.data.uv_layers.new(name="Cloth")
+            for corner in ob.data.loops:
+                x,y,z=ob.data.vertices[corner.vertex_index].co
+                uv.data[corner.index].uv=(x+.49*y,z+.16*y)
         ob.select_set(True)
         ob.parent=rig
         mod=ob.modifiers.new("Skinned to RRO_Fine_01","ARMATURE")
@@ -450,6 +460,7 @@ for key,objects in modules.items():
                 for b,w in entries.items():
                     if w>0:groups[b].add([v.index],w,"REPLACE")
     if rare_only and not key.startswith(("ed_","band_")):continue
+    if tailoring_only and not key.startswith("cut_"):continue
     if personal_only and key not in personal:continue
     target=output/(key+".glb")
     res=bpy.ops.export_scene.gltf(filepath=str(target),export_format="GLB",use_selection=True,
@@ -498,5 +509,11 @@ blend="release/RRO-Fine-Contour-Kit.blend" if personal_only else "release/RRO-Fi
 if rare_only:
     edition_build.arrange(index["editions"],modules)
     blend="release/RRO-Rare-Gear.blend"
+if tailoring_only:
+    import tailoring_display
+    tailoring_display.arrange(modules,tailoring)
+    blend="release/RRO-Clothing-Studio.blend"
 bpy.ops.wm.save_as_mainfile(filepath=str(Path(blend).resolve()),compress=True)
+if tailoring_only and "--icons" in sys.argv:
+    tailoring_display.icons(modules,tailoring,output)
 print("Exported",len(modules),"independent parts •",len(arm.bones),"common bones")

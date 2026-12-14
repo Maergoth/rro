@@ -29,7 +29,7 @@ try {
   const worker=account.characterId;
   train(db,reg,worker,{starter:true,points:1,strengths:["intellect","charisma","dexterity","luck","stamina"],
     skills:["server-timing-1"]});
-  buyStartingCar(db,reg,worker,{walk:true});
+  buyStartingCar(db,reg,worker,{bike:true});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(worker);
   db.prepare("INSERT INTO career_paths VALUES(?,?)").run(worker,"solo");
   const house=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();

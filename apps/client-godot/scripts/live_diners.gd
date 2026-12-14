@@ -3,6 +3,8 @@ extends RefCounted
 const Motion:=preload("res://scripts/movement.gd")
 const UI:=preload("res://scripts/atlas_ui.gd")
 const TRAINING_GOLD:=Color("ffd184")
+const Paper=preload("res://scripts/dining_paper.gd")
+const Glass=preload("res://scripts/table_glass.gd")
 const MEAL_PHASES:=["server-two-bite-check","server-dessert-check-read","server-split-payment","host-busser-reset-sequence","last-request"]
 const SIT_TIME:=.78
 const SPEED:=1.55
@@ -102,21 +104,12 @@ func _path(endpoint: Vector3) -> Array[Vector3]:
 func _make(view,identity: String,number: int,queue: int,trainer:=false,special:="") -> Dictionary:
 	var dice:=RandomNumberGenerator.new()
 	dice.seed=hash(identity)
-	var style: Dictionary=view.appearance.DEFAULT.duplicate()
-	for key in ["head","tone","hair","top","legs","shoes"]:
-		style[key]=dice.randi_range(0,view.appearance.LIMITS[key]-1)
-	var pair: Array=view.appearance.DYES[dice.randi_range(0,view.appearance.DYES.size()-1)]
-	style.merge({"casual":true,"apron":2,"tray":false,"towel":false,"earrings":dice.randf()<.25,
-		"broad":dice.randf()<.5,"hair_primary":view.appearance.HAIR[dice.randi_range(0,7)],
-		"primary":pair[0],"secondary":pair[1]},true)
-	style.hair_secondary=Color(style.hair_primary).lightened(.1).to_html(false)
+	var style: Dictionary=view.appearance.visitor(identity,number)
 	if trainer:
 		style.merge({"casual":false,"top":0,"apron":0,"primary":"fff4dd","secondary":"007e80"},true)
 	elif special=="inspector":
 		style.merge({"casual":false,"top":0,"legs":0,"shoes":0,"earrings":false,"hair":7,
 			"primary":"21446b","secondary":"95d7ef","hair_primary":"64758c","hair_secondary":"cbd2da"},true)
-	elif special=="friend":
-		style.merge({"top":2,"legs":1,"shoes":1,"primary":"139578","secondary":"ffb973"},true)
 	var actor=view.wardrobe.new()
 	view.room.add_child(actor)
 	actor.setup(view.renderer.load_art)
@@ -147,7 +140,14 @@ func _book(view,g: Dictionary,table: String) -> void:
 	# Props are children of the room so they can survive a table rebuild safely.
 	# The long banquette has two tabletops separated by a center gap.
 	var lateral:=.277 if booking.entry.id=="banquette" and g.seat in [1,4] else 0.
-	g.plate=view.place(view.room,"P012" if g.trainer else "P015",g.aim*Vector3(lateral,.755,.425),basis.get_euler().y+model.rotation.y)
+	var center:Vector3=g.aim*Vector3(lateral,.755,.425)
+	if g.trainer:
+		g.plate=view.place(view.room,"P012",center,basis.get_euler().y+model.rotation.y)
+	else:
+		g.plate=MeshInstance3D.new()
+		view.room.add_child(g.plate)
+		g.plate.position=center
+		g.plate.rotation.y=basis.get_euler().y+model.rotation.y
 	g.plate.scale=Vector3.ONE*.76
 	g.plate.hide()
 	# Dishes and the crumbs around them leave together when the table is bussed.
@@ -166,15 +166,20 @@ func _book(view,g: Dictionary,table: String) -> void:
 			spot.position=Vector3(-.2+.03*(i%3),.013,.1+.044*(i%4))
 			spot.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			g.plate.add_child(spot)
-	g.cup=view.place(view.room,"P013",g.aim*Vector3(lateral+.163,.755,.44))
-	g.cup.scale=Vector3.ONE*.39
+	g.cup=Glass.new()
+	view.room.add_child(g.cup)
+	g.cup.transform=g.aim*Transform3D(Basis.IDENTITY,Vector3(lateral+.163,.755,.44))
 	g.cup.hide()
+	if not g.trainer:
+		g.paper=Paper.new()
+		view.room.add_child(g.paper)
+		g.paper.setup(g.aim,lateral,g.identity)
 
 func _remove(g: Dictionary) -> void:
 	if g.get("special"):
 		g.sign.queue_free()
 		g.stem.queue_free()
-	for node in [g.actor,g.plate,g.cup]:
+	for node in [g.actor,g.plate,g.cup,g.get("paper")]:
 		if is_instance_valid(node):node.queue_free()
 
 # These labels stay readable at street zoom and never absorb a table click.
@@ -537,6 +542,7 @@ func sync(view,data: Dictionary) -> void:
 	for party in data.get("parties",[]):
 		if party.get("kind","npc")!="npc":continue
 		var visitor:=str(party.get("specialGuest",""))
+		var props:=Paper.service(party,data.get("tasks",[]),int(data.get("serverTime",0)))
 		for i in range(int(party.size)):
 			var table:=str(party.get("tableObjectId",""))
 			var seat_index:int=i
@@ -572,6 +578,7 @@ func sync(view,data: Dictionary) -> void:
 					waiting+=1
 				elif tables.has(table) and seat_index<tables[table].entry.seats.size():
 					g.seat=seat_index
+					g.identity=id
 					_book(view,g,table)
 				else:
 					waiting+=1
@@ -579,7 +586,17 @@ func sync(view,data: Dictionary) -> void:
 						g.wait=street+(_center(door)-street).normalized().cross(Vector3.UP)*(-.64*waiting)
 						g.path.append(g.wait)
 			g.meal=party.platesOnTable>i if party.has("platesOnTable") else party.get("servicePhase","") in MEAL_PHASES
+			var dishes:Array=party.get("servedMeals",[])
+			if dishes:g.meal=i<dishes.size() and dishes[i]!=null
+			if g.meal and g.plate:
+				# Older snapshots only identified the main. Keep training props,
+				# table crumbs and glasses independent of the meal mesh.
+				var meal:Dictionary=dishes[i] if dishes else {"menuId":party.get("order",{}).get("main","house")}
+				g.plate.mesh=view.serving_trays.serving(meal)
 			g.drinks=party.get("drinksServed",false)
+			if g.get("paper"):
+				g.paper.sync(props,i==0,g.meal)
+				if g.drinks:g.cup.fill_with(str(party.get("servedDrinkId","water")))
 	for id in guests:
 		var g: Dictionary=guests[id]
 		if seen.has(id) or g.leaving:continue
@@ -599,7 +616,9 @@ func _head(g: Dictionary) -> Vector3:
 func _pose(g: Dictionary,amount: float,scale: float) -> void:
 	var actor=g.actor
 	var t: float=g.clock
-	var bite:=smoothstep(.16,.93,sin(t*1.83))*amount if g.meal else 0.
+	var paper=g.get("paper")
+	var reading:float=paper.lift if paper else 0.
+	var bite:=smoothstep(.16,.93,sin(t*1.83))*amount if g.meal and not (paper and paper.mode=="bill") else 0.
 	actor.pose(0,0.,1.,sin(t*2.2))
 	var pelvis: Vector3=actor.rests.Pelvis.origin
 	var cushion:=float(tables[g.table].entry.seats[g.seat].surface)*.5
@@ -616,7 +635,7 @@ func _pose(g: Dictionary,amount: float,scale: float) -> void:
 		actor.orient("Shin"+side,Basis.IDENTITY)
 		actor.orient("Foot"+side,Basis.IDENTITY)
 	actor.orient("Spine",Basis(Vector3.RIGHT,(.082+.036*sin(t*1.8))*amount+.105*bite))
-	actor.orient("Head",Basis(Vector3.UP,sin(t)*.18*amount)*Basis(Vector3.RIGHT,.09*amount+.24*bite))
+	actor.orient("Head",Basis(Vector3.UP,sin(t)*.18*amount)*Basis(Vector3.RIGHT,.09*amount+.24*bite+.19*reading))
 	for side in ["_L","_R"]:
 		var rest:=Vector3(.312,.757,.046) if side=="_L" else Vector3(-.29,.757,.046)
 		# Reach in table metres, then convert to the rig's local units.
@@ -626,7 +645,10 @@ func _pose(g: Dictionary,amount: float,scale: float) -> void:
 			var mouth:=head.origin+head.basis.orthonormalized()*Vector3(.045,.11,.19)
 			target=(Vector3(.062,.838,.41)/scale).lerp(mouth,bite)
 		if side=="_R" and g.trainer:target=Vector3(-.052+.035*sin(2.*t),.84,.38+.042*cos(t))/scale
-		actor.grip(side,rest.lerp(target,amount),Vector3(-.025 if side=="_L" else .025,.023+.08*bite,.1))
+		if paper and paper.mode=="bill" and side=="_R":target=Vector3(-.105,.793,.327)/scale
+		if reading>0.:
+			target=target.lerp(paper.hand(side)/scale,smoothstep(0.,.34,reading))
+		actor.grip(side,rest.lerp(target,amount),Vector3(-.025 if side=="_L" else .025,.023+.08*bite+.042*reading,.1))
 
 func _move_chair(view,g: Dictionary,pull: float) -> void:
 	var booking: Dictionary=tables[g.table]
@@ -646,6 +668,7 @@ func _seat(view,g: Dictionary,delta: float) -> void:
 	_move_chair(view,g,0. if g.sit==0. else seat.park+seat.pull*(1.-slide))
 	g.plate.visible=(g.meal or g.trainer) and not g.leaving and g.sit>.88
 	g.cup.visible=g.drinks and not g.leaving and g.sit>.88
+	if g.get("paper"):g.paper.animate(delta,not g.leaving and g.sit>.88,g.clock)
 	# Stagger seated skeleton updates across frames in busy rooms.
 	g.pose_delay-=delta
 	if g.sit<1. or g.pose_delay<=0.:

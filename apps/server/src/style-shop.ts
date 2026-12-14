@@ -1,4 +1,4 @@
-import {creatorPatch} from "./creator.js";
+import {creatorPatch,tailoring} from "./creator.js";
 import {STARTER_SKILL_POINTS} from "./database.js";
 import {requireStartingCar} from "./starting-car.js";
 import {itemMonthlyCents} from "./ratings.js";
@@ -11,18 +11,14 @@ type Accessory = Purchase & {kind:"accessory", slot:string, w:number, h:number};
 const columns=4, rows=3;
 const bodySlots=new Set(["belt","ears","nose","bracelet","socks","scent","cream"]);
 
-const clothes:Clothing[] = [
-  {id:"top-1", kind:"clothes", field:"top", value:1, label:"Casual overshirt", priceCents:9500,
-    applies:"controlled", bonus:1, effect:"Helps with careful work"},
-  {id:"top-2", kind:"clothes", field:"top", value:2, label:"Spill-resistant denim", priceCents:6500, rating:{stat:"charisma",value:8},
-    applies:"risk", bonus:1, effect:"+8 Charisma rating · Low upkeep"},
-  {id:"legs-1", kind:"clothes", field:"legs", value:1, label:"Chinos", priceCents:5000,
-    applies:"party", bonus:1, effect:"Helps you serve guests"},
-  {id:"legs-2", kind:"clothes", field:"legs", value:2, label:"Stretch cargo pants", priceCents:7800,
-    applies:"house", bonus:0, rating:{stat:"stamina",value:12}, effect:"+12 Stamina rating"},
-  {id:"shoes-1", kind:"clothes", field:"shoes", value:1, label:"Court shoes", priceCents:7500,
-    applies:"house", bonus:1, effect:"Helps with work around the house"},
-];
+const extra={party:"Guest service",controlled:"Careful work",house:"House tasks",risk:"Risky actions"};
+const clothes:Clothing[] = (["top","legs","shoes"] as const).flatMap(field=>
+  tailoring[field].map(({label,priceCents,stat,rating,bonus,model},index):Clothing=>{
+    const effect="+"+rating+" "+stat[0]!.toUpperCase()+stat.slice(1)+" rating";
+    return {id:field+"-"+(index+1),field,value:index+1,kind:"clothes",label,priceCents,
+      rating:{stat,value:rating},applies:bonus??"house",bonus:bonus?1:0,
+      effect:effect+(bonus?" · "+extra[bonus]:"")+(model==="indigo"?" · Low upkeep":"")};
+  }));
 const accessories:Accessory[] = [
   {id:"canvas-belt",kind:"accessory",slot:"belt",label:"Canvas web belt",priceCents:2100,w:1,h:1,
     applies:"house",bonus:0,rating:{stat:"stamina",value:7},effect:"+7 Stamina rating"},

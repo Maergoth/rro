@@ -29,6 +29,7 @@ var npc_house:=false
 var seating_request:=""
 var plan_button: Button
 var plan
+var manual:=false
 var balance: Dictionary={}
 var last_minutes:=0
 var seating_lead:=0
@@ -132,7 +133,8 @@ func refresh(snapshot: Dictionary) -> void:
 	closed=closed or shift.get("closedTraining",false)
 	until=int(shift.prepUntil) if shift.get("prepUntil") else 0
 	offset=int(snapshot.serverTime)-Time.get_ticks_msec()
-	single_hour=shift.get("manualClose",false) or int(shift.get("closesAt",0))-int(shift.get("openedAt",0))==3600000
+	manual=shift.get("manualClose",false)
+	single_hour=manual or int(shift.get("closesAt",0))-int(shift.get("openedAt",0))==3600000
 	monthly=shift.get("trainingAvailable",false)
 	eligible=not npc_house and snapshot.get("canDeclareTraining",false)
 	limit=int(shift.get("seatingLimit",8))
@@ -176,7 +178,7 @@ func _render() -> void:
 	plan_button.visible=controls and not balance.is_empty()
 	plan.visible=plan_button.visible and expanded
 	plan_button.text="Hide plan" if plan.visible else "Shift plan" if not last_minutes or locked else "Plan  ·  %d min"%(seating_lead+last_minutes)
-	if plan.visible:plan.refresh(balance,last_minutes,limit==0,seating_request!="",seating_lead,locked)
+	if plan.visible:plan.refresh(balance,last_minutes,limit==0,seating_request!="",seating_lead,locked,manual)
 	if seating.visible:
 		for value in limits:
 			var b: Button=limits[value]

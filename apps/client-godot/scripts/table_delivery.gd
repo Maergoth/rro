@@ -86,7 +86,7 @@ func _gui_input(event:InputEvent) -> void:
 						placements[i]=placements[source]
 						break
 				placements[source]=seat
-				get_tree().call_group("rro_audio","play_effect","ceramic")
+				get_tree().call_group("rro_audio","play_effect","glass" if food[source].kind=="drink" else "ceramic")
 			elif cursor.x<295:placements[source]=0
 			source=-1
 			hover=0

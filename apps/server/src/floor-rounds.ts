@@ -1,4 +1,5 @@
 import {checkSpots, walkPath, type CheckSpot} from "./floor-visits.js";
+import {near} from "./floor-work.js";
 import {ApiError, type Database, type Snapshot} from "./types.js";
 import {type ContentRegistry} from "./content.js";
 import {answerCall} from "./reorders.js";
@@ -90,7 +91,14 @@ export class FloorRounds {
   atStove(state:Snapshot,p:any,continuing=false) {
     const kitchen=this.locations(state).find(s=>s.kind==="kitchen");
     return kitchen && !this.busy(p.service_shift_id,p.character_id) &&
-      (continuing || this.adjacent(String(state.shift.restaurantId),p.position_x,p.position_y,kitchen));
+      (state.layout.walkToWork ? this.inReach(state,p,kitchen) :
+        continuing || this.adjacent(String(state.shift.restaurantId),p.position_x,p.position_y,kitchen));
+  }
+
+  private inReach(state:Snapshot,p:any,spot:CheckSpot) {
+    // Approach tiles are for routing. Staff can check from either side of
+    // a table or grill, provided there is a clear line to the work surface.
+    return near(p,{x:spot.markerX,y:spot.markerY,label:spot.label,reach:spot.reach??1.25},state.layout);
   }
 
   go(state:Snapshot,p:any,spotId:string) {
@@ -98,6 +106,12 @@ export class FloorRounds {
     const spot=this.locations(state).find(s=>s.id===spotId);
     if (!spot) throw new ApiError(409,"This location is no longer available.");
     if (this.busy(shift,worker)) throw new ApiError(409,"Finish or return the current activity first.");
+    if(state.layout.walkToWork){
+      if(!this.inReach(state,p,spot))throw new ApiError(409,"Move closer to "+(spot.kind==="kitchen"?"the grill":spot.label)+".");
+      this.cancel(shift,worker,true);
+      this.inspect({shift,worker,restaurant:house,to:spot,steps:[]});
+      return {checked:spotId};
+    }
     const start={x:Number(p.position_x),y:Number(p.position_y)};
     const steps=this.adjacent(house,start.x,start.y,spot) ? [] : walkPath(start,spot,
       Number(state.layout.width),Number(state.layout.height),(ax,ay,bx,by)=>this.traverse(house,ax,ay,bx,by));
@@ -140,7 +154,7 @@ export class FloorRounds {
       if (pan) return this.report(route,pan.label+" · "+pan.message,pan.taskId,rail,pans);
       const first=tickets[0];
       const label=(first.table_label??"House")+" · "+(first.owner_role_id==="chef"?"Chef":"Cook");
-      return this.report(route,label+" · "+rail[first.id]+"\nTimes on tickets",first.id,rail);
+      return this.report(route,label+" · "+rail[first.id],first.id,rail);
     }
     const party=this.db.prepare("SELECT * FROM parties WHERE id=? AND service_shift_id=? AND departed_at IS NULL AND state<>'walked-out'").get(to.id,shift);
     if (!party) return this.report(route,to.label+"  ·  The guests have left.");

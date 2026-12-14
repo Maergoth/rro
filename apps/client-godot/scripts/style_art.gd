@@ -6,6 +6,13 @@ static var art: Dictionary={}
 
 static func texture(item_id: String) -> Texture2D:
 	if art.has(item_id):return art[item_id]
+	if item_id.get_slice("-",0) in ["top","legs","shoes"] and item_id.get_slice("-",1).is_valid_int():
+		var path:="res://runtime3d/data/style-%s.bin"%item_id
+		var photo:=Image.new()
+		if FileAccess.file_exists(path) and photo.load_webp_from_buffer(FileAccess.get_file_as_bytes(path))==OK:
+			photo.generate_mipmaps()
+			art[item_id]=ImageTexture.create_from_image(photo)
+			return art[item_id]
 	for i in SHEETS.size():
 		var index: int=SHEETS[i].find(item_id)
 		if index<0:continue

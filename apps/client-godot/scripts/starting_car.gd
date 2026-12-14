@@ -1,5 +1,5 @@
 extends Control
-## Pick a personal car or walk to work, between training and the gear shop.
+## Pick a personal car or the used bike between training and the gear shop.
 const UI = preload("res://scripts/atlas_ui.gd")
 const CareerSky = preload("res://scripts/career_sky.gd")
 const ART := "res://runtime3d/data/supply"
@@ -16,7 +16,7 @@ var game
 var choices: Array
 var buttons: Array[Button] = []
 var buy: Button
-var walk: Button
+var bike: Button
 var selected := 0
 var wallet := 0
 var balance: Label
@@ -63,11 +63,18 @@ func setup(host) -> void:
 	for i in choices.size():
 		card(i, stock.items)
 	var footer := panel(self, Rect2(65, 748, 1470, 115), INK, 38)
-	balance = UI.text(footer, Rect2(34, 14, 710, 46), "", 24, PAPER, 730)
-	notice = UI.text(footer, Rect2(34, 58, 710, 38), "", 18, Color("c7e6ed"), 560)
-	walk = UI.button(footer, Rect2(762, 21, 279, 73), "Walk   ·   $0", on_foot, 21)
-	UI.skin(walk, SEA, Color("71d0cf"), Color("12868a"), 37)
-	walk.tooltip_text="Keep all your money. Walking has no upkeep or XP bonus. You can buy a car later."
+	bike = UI.button(footer, Rect2(16, 13, 590, 89), "", ride_bike)
+	UI.skin(bike, SEA, Color("71d0cf"), Color("12868a"), 35)
+	var bike_item: int = stock.items.find_custom(func(item: Dictionary) -> bool: return item.recipe == "bike")
+	var inset := 24
+	if bike_item >= 0:
+		panel(bike, Rect2(10, 8, 109, 73), ICE, 27)
+		preview(bike, stock.items[bike_item], 0, Rect2(15, 9, 99, 71))
+		inset = 132
+	UI.text(bike, Rect2(inset, 8, 570-inset, 38), "Ride a used bike   ·   Free", 22, PAPER, 780)
+	UI.text(bike, Rect2(inset, 44, 570-inset, 32), "−15 Physical Health at clock-in   ·   No XP bonus", 18, PAPER, 600)
+	balance = UI.text(footer, Rect2(626, 14, 404, 46), "", 24, PAPER, 730, RIGHT)
+	notice = UI.text(footer, Rect2(626, 58, 404, 38), "", 18, Color("c7e6ed"), 560, RIGHT)
 	buy = UI.button(footer, Rect2(1057, 21, 385, 73), "", purchase, 22)
 	UI.skin(buy, LIME, LIME, Color("d2fa94"), 37)
 	buy.add_theme_stylebox_override("disabled", UI.box(Color("d4e2e5"), ICE, 37))
@@ -95,7 +102,7 @@ func card(index: int, stock: Array) -> void:
 	for item in stock:
 		var variant: int = item.variants.find_custom(func(v: Dictionary) -> bool: return v.key == car.sku)
 		if variant >= 0:
-			preview(b, item, variant)
+			models.append(preview(b, item, variant, Rect2(17, 89, 200, 133)))
 			break
 	if models.size() == index:
 		UI.mark(b, "car", 76, 105, 82, SEA)
@@ -112,9 +119,9 @@ func card(index: int, stock: Array) -> void:
 	var difference:=wallet-price
 	UI.text(b, Rect2(235, 222, 221, 36), money(difference)+" left" if affordable else "Need "+money(-difference)+" more", 17, MUTED if affordable else Color("a84a31"), 680, RIGHT)
 
-func preview(b: Button, item: Dictionary, variant: int) -> void:
+func preview(b: Button, item: Dictionary, variant: int, bounds: Rect2) -> Node3D:
 	var frame := preload("res://scripts/preview_surface.gd").new()
-	UI.place(b, frame, Rect2(17, 89, 200, 133))
+	UI.place(b, frame, bounds)
 	var view := SubViewport.new()
 	view.own_world_3d = true
 	view.transparent_bg = true
@@ -131,7 +138,6 @@ func preview(b: Button, item: Dictionary, variant: int) -> void:
 			child.free()
 	model.scale = Vector3.ONE / float(item.metres)
 	model.rotation.y = -.68
-	models.append(model)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.keep_aspect = Camera3D.KEEP_WIDTH
@@ -141,6 +147,7 @@ func preview(b: Button, item: Dictionary, variant: int) -> void:
 	var height := float(item.variants[variant].size[2]) / float(item.metres)
 	camera.position = camera.basis.z * 6.0 + Vector3.UP * height * .45
 	view.add_child(camera)
+	return model
 
 func _process(delta: float) -> void:
 	elapsed += delta
@@ -168,12 +175,12 @@ func select(index: int) -> void:
 	buy.text = "Over budget" if buy.disabled else "Choose " + money(int(car.priceCents)) + "   ·   Next"
 	buy.mouse_default_cursor_shape = Control.CURSOR_ARROW if buy.disabled else Control.CURSOR_POINTING_HAND
 	balance.text = money(left) + " left for gear" if left >= 0 else "Short by " + money(-left)
-	notice.text = "Walking is free. You can buy a car later in the garage."
+	notice.text = car.label
 
-func on_foot() -> void:
+func ride_bike() -> void:
 	if busy:return
 	busy=true
-	game.character_draft.choose_car({"walk":true})
+	game.character_draft.choose_car({"bike":true})
 
 func purchase() -> void:
 	if busy or buy.disabled: return

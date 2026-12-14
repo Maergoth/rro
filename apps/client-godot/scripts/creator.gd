@@ -62,8 +62,8 @@ var message: Panel
 var note: Label
 var feedback: Tween
 var framed := false
-var shoe_focus:=0.0
-var zoom_in := 0.0
+var framing:=Vector4.ZERO
+var focus_x:=0.
 var target := 0.0
 var elapsed := 0.0
 var reaction := ""
@@ -622,16 +622,35 @@ func _process(delta: float) -> void:
 	actor.pose(0, 0., 0., sin(elapsed * 1.87) * .84)
 	if reaction_time < 1.5:actor.react(reaction, reaction_time)
 	edit.root.rotation.y = -edit.angle + sin(elapsed * .78) * .022
-	zoom_in = lerpf(zoom_in, target, 1.0 - exp(-delta * 10.8)) if framed else target
+	# Orthographic pixels/metre, pitch, subject height and screen baseline.
+	# Keep the inventory zoomed out for checking the whole outfit together.
+	var shot:=Vector4(336.,-.038,1.66,184.).lerp(Vector4(870.,-.038,1.66,367.),target)
+	var center_x:=0.
+	if is_instance_valid(loadout) and loadout.section=="gear":
+		var item: Dictionary=loadout.active_item
+		match loadout.category(item):
+			"Shoes":shot=Vector4(1030.,-.38,.18,452.)
+			"Shirt":shot=Vector4(650.,-.055,1.255,509.)
+			"Pants":shot=Vector4(555.,-.05,.555,449.)
+			"Belt":shot=Vector4(1190.,-.08,1.02,449.)
+			"Jewelry":
+				if item.slot in ["ears","nose"]:shot=Vector4(1490.,-.03,1.607,495.)
+				if item.slot=="bracelet":
+					var wrist: Vector3=actor.rig.get_bone_global_pose(actor.rig.find_bone("Hand_L")).origin
+					center_x=actor.rig.to_global(wrist).x
+					shot=Vector4(1740.,-.055,wrist.y+.03,449.)
+			"Accessories":
+				if item.get("slot") in ["timer","notebook","book","towel"]:
+					shot=Vector4(1310.,-.11,.96,449.)
+	var blend:=1.-exp(-delta*10.8) if framed else 1.
+	framing=framing.lerp(shot,blend)
+	focus_x=lerpf(focus_x,center_x,blend)
 	framed = true
 	var screen := get_viewport().get_visible_rect().size
-	var close_shoes: bool=is_instance_valid(loadout) and loadout.section=="gear" and loadout.category(loadout.active_item)=="Shoes"
-	shoe_focus=lerpf(shoe_focus,1.0 if close_shoes else 0.,1.-exp(-delta*11.))
-	var ppm := lerpf(lerpf(336.,870.,zoom_in),1030.,shoe_focus)*scale.y
+	var ppm:=framing.x*scale.y
 	var center := position.x + (333.0 if is_instance_valid(loadout) else 441.0) * scale.x
 	var camera: Camera3D = edit.lens
 	camera.size = screen.x / ppm
-	camera.rotation = Vector3(lerpf(-.038,-.38,shoe_focus),0,0)
-	var anchor := lerpf(1.66,.18,shoe_focus)
-	var baseline := position.y + lerpf(lerpf(184.,367.,zoom_in),452.,shoe_focus)*scale.y
-	camera.position = Vector3((screen.x * .5 - center) / ppm, anchor + (baseline - screen.y * .5) / ppm, 0) + camera.basis.z * 12.0
+	camera.rotation = Vector3(framing.y,0,0)
+	var baseline:=position.y+framing.w*scale.y
+	camera.position = Vector3(focus_x+(screen.x * .5 - center) / ppm, framing.z+(baseline - screen.y * .5) / ppm, 0) + camera.basis.z * 12.0

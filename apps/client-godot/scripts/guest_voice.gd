@@ -6,6 +6,7 @@ const CAST:=["m1","m2","m3","f1","f2","f3"]
 const SEAT_VOICES:=["m1","f1","m2","f2","m3","f3"]
 const LINKS:=["the","a","an","some","and","through","ways"]
 const DIRECTORY:="res://assets/sound/guests/"
+const LOCAL_BANK:="RRO_LOCAL_GUEST_BANK"
 var voice_id: String
 var word_starts:=PackedFloat32Array()
 var starts:=PackedFloat32Array()
@@ -69,15 +70,30 @@ func recording(bank:FileAccess,base:int,clip:Array) -> AudioStreamOggVorbis:
 func prepare(order:Dictionary) -> bool:
 	if order.get("seen",false) or not order.get("line",""):return false
 	voice_id=order.get("voice","")
-	if voice_id not in CAST:voice_id=CAST[absi(str(order.table).hash())%CAST.size()]
-	var path:=DIRECTORY+voice_id+".bank"
+	var fallback:=voice_id=="local"
+	if fallback:
+		# Only the desktop launcher supplies this path. A server can send
+		# a cast ID, never a filename. Keep each line in a single voice.
+		var local_path:=OS.get_environment(LOCAL_BANK)
+		if local_path and _prepare_bank(order,local_path):return true
+		tracks.clear()
+		word_starts.clear()
+		starts.clear()
+		voice_id=order.get("stockVoice","")
+	if voice_id not in CAST:voice_id=CAST[absi(str(order.get("table","")).hash())%CAST.size()]
+	return _prepare_bank(order,DIRECTORY+voice_id+".bank",fallback)
+
+func _prepare_bank(order:Dictionary,path:String,fallback:=false) -> bool:
 	if not FileAccess.file_exists(path):return false
 	var bank:=FileAccess.open(path,FileAccess.READ)
 	if not bank:return false
 	var size:=bank.get_32()
-	if size<=0 or size>bank.get_length()-4:return false
+	if size<=0 or size>1048576 or size>bank.get_length()-4:return false
 	var index:Variant=JSON.parse_string(bank.get_buffer(size).get_string_from_utf8())
 	if not index is Dictionary:return false
+	if voice_id=="local":
+		for entry in index.values():
+			if not entry is Array or entry.size()<5 or not entry[0] is String:return false
 	var clips:=match_phrases(order.line,index)
 	if clips.is_empty():return false
 	var audio_ms:=0.
@@ -91,7 +107,9 @@ func prepare(order:Dictionary) -> bool:
 	gaps-=float(clips[-1][4])
 	# A new server budgets the recorded take and each phrase break. Older
 	# tickets may only have an estimated total duration.
-	var planned:Array=order.get("phraseGaps",[])
+	# A missing private bank may leave us fitting a different recording
+	# into a timed order. Recalculate the gaps against the original budget.
+	var planned:Array=[] if fallback else order.get("phraseGaps",[])
 	# Checkbacks and practice have persistent captions, no timed recall.
 	# Keep articles and number ranges together, with room between sentences.
 	if not order.has("readMs"):
@@ -122,11 +140,16 @@ func prepare(order:Dictionary) -> bool:
 static func request(board:Control,line:String,seed_value:int,seat:=1,delay_ms:=0) -> int:
 	if not board.is_visible_in_tree():return delay_ms
 	var party:=str(board.get_meta("party_id",""))
-	var first:=int(("table/"+party).sha256_buffer()[7]) if party else seed_value
-	var voice:String=SEAT_VOICES[posmod(first+seat-1,SEAT_VOICES.size())]
+	var seed_bytes:=("table/"+party).sha256_buffer() if party else PackedByteArray()
+	var first:=int(seed_bytes[7]) if party else seed_value
+	var stock:String=SEAT_VOICES[posmod(first+seat-1,SEAT_VOICES.size())]
+	# Keep the drinks guest's voice for their checkbacks and receipt.
+	# A solo practice guest gets the same local voice from the first order.
+	var guest:=int(seed_bytes[10])%maxi(1,int(board.get_meta("party_size",1))) if party else 0
+	var voice:="local" if seat-1==guest and OS.get_environment(LOCAL_BANK) else stock
 	var reader:=new()
 	board.add_child(reader)
-	if not reader.prepare({"line":line,"voice":voice}):
+	if not reader.prepare({"line":line,"voice":voice,"stockVoice":stock}):
 		reader.free()
 		return delay_ms
 	var length_ms:=ceili(reader.starts[-1]+reader.tracks[-1].get_length()*1000.)
@@ -145,6 +168,7 @@ func cancel_request() -> void:
 
 func at_time(ms:int) -> void:
 	if is_queued_for_deletion():return
+	if cursor==0:add_to_group("guest_dialogue")
 	volume_db=mixer.level("effects",.95) if is_instance_valid(mixer) else -4.
 	if cursor>=starts.size() or ms<starts[cursor]:return
 	# A slow frame can skip a beat. Never replay a backlog over the menu.

@@ -1,4 +1,5 @@
 extends SceneTree
+const STARTING_CASH:=500_000
 var game
 var deadline: int
 func _initialize() -> void:
@@ -455,12 +456,16 @@ func run() -> void:
 	for i in game.car_picker.choices.size():
 		if game.car_picker.choices[i].priceCents<game.car_picker.choices[first_pick].priceCents:first_pick=i
 	game.car_picker.buttons[first_pick].pressed.emit()
-	var car_balance: int=1000000-game.car_picker.choices[first_pick].priceCents
+	if game.car_picker.wallet!=STARTING_CASH or game.car_picker.choices[first_pick].priceCents!=400_000 or game.car_picker.buy.disabled:
+		push_error("Unexpected starter car budget")
+		quit(1)
+		return
 	await shot("career-car")
-	game.car_picker.buy.pressed.emit()
+	# Keep enough cash to finance a furnished site later in this run.
+	game.car_picker.bike.pressed.emit()
 	if not await check(func():return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout),"starting gear"):return
 	var store=game.current_editor.guide.loadout
-	if store.shop.wallet.cashCents!=car_balance or store.shop.role!="cook" or not store.pending:quit(1);return
+	if store.shop.wallet.cashCents!=STARTING_CASH or store.shop.role!="cook" or not store.pending:quit(1);return
 	await shot("career-start-gear")
 	if store.section!="gear" or store.controls.has("auction"):quit(1);return
 	for id in ["earring-pair","towel","nose-ring"]:
@@ -509,7 +514,7 @@ func run() -> void:
 	game.api.get_json("/v1/bootstrap",func(ok: bool,body: Dictionary,_status: int):
 		if ok:before_checkout.merge(body.character))
 	if not await check(func():return before_checkout.has("training"),"draft isolation"):return
-	if before_checkout.appearance.creator or not before_checkout.training.starter or before_checkout.cashCents!=1000000 or before_checkout.styleShop.owned:
+	if before_checkout.appearance.creator or not before_checkout.training.starter or before_checkout.cashCents!=STARTING_CASH or before_checkout.styleShop.owned:
 		push_error("Draft changed server before checkout")
 		quit(1)
 		return
@@ -520,7 +525,7 @@ func run() -> void:
 		push_error("Draft checkout failed")
 		quit(1)
 		return
-	print("Character, skill points, vehicle, bag and gear saved in one checkout")
+	print("Character, skill points, commute, bag and gear saved in one checkout")
 	await shot("career-path")
 	game.career_view.controls.solo.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.first_home,"world"):return

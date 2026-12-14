@@ -575,6 +575,17 @@ func _clear_call_button() -> void:
 		detail_box.remove_child(previous)
 		previous.queue_free()
 
+func available_perks(task: Dictionary) -> Array:
+	var current=task.get("claimedByCharacterId")
+	var ctx:Dictionary=task.context
+	if task.get("phaseIndex",0)!=0 or ctx.get("panActive") or task.get("rivalry") or ctx.get("guestChallenge") or ctx.get("ability") or (current and current!=character_id):return []
+	var eligible:=[]
+	for perk in primaries.get(task.get("primary",""),{}).get("perks",[]):
+		if not perk.active or not uses.get(perk.id,0):continue
+		if perk.id in ["drink-forgiveness","floater","warm-welcome","honest-wait","hot-pass","final-touch","signature"] and not ctx.has("chainIndex"):continue
+		eligible.append(perk)
+	return eligible
+
 func select_task(task: Dictionary) -> void:
 	selected_task = task
 	var talking: bool=visual and Round.is_conversation(task)
@@ -686,19 +697,15 @@ func select_task(task: Dictionary) -> void:
 				role_label.text=str(table_names.get(task.partyId,"Table"))+"   /   "+table_credit(task.context)
 				if off_role:role_label.text+="   ·   Cover −%d"%cover_costs.get(owner_role,18)
 				elif task.context.get("expectation") in ["time-sensitive","high-touch"]:role_label.text+="   ·   Demanding"
-	var primary: Dictionary=primaries.get(task.get("primary",""),{})
-	if phase_index==0 and not task.context.get("panActive") and not task.rivalry and not task.context.get("guestChallenge") and not task.context.get("ability") and (claimed_by.is_empty() or claimed_by==character_id):
-		for perk in primary.get("perks",[]):
-			if not perk.active or not uses.get(perk.id,0):continue
-			if perk.id in ["drink-forgiveness","floater","warm-welcome","honest-wait","hot-pass","final-touch","signature"] and not task.context.has("chainIndex"):continue
-			var activate:=Button.new()
-			activate.text="%s  ×%d"%[perk.label,uses[perk.id]]
-			activate.tooltip_text=perk.effect
-			activate.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-			activate.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			activate.add_theme_font_size_override("font_size",14)
-			activate.pressed.connect(perk_requested.emit.bind(task.id,perk.id))
-			action_box.add_child(activate)
+	for perk in available_perks(task):
+		var activate:=Button.new()
+		activate.text="%s  ×%d"%[perk.label,uses[perk.id]]
+		activate.tooltip_text=perk.effect
+		activate.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		activate.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		activate.add_theme_font_size_override("font_size",14)
+		activate.pressed.connect(perk_requested.emit.bind(task.id,perk.id))
+		action_box.add_child(activate)
 	if visual:
 		if not claimed_by.is_empty() and claimed_by!=character_id:
 			consequence_label.text="A teammate has this ticket."

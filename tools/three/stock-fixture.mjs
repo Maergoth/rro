@@ -25,7 +25,7 @@ try{
   const {account,sessionToken}=hire("Avery");
   const id=account.characterId,owner=chef?hire("Morgan").account.characterId:id;
   train(db,reg,id,{starter:true,points:1,strengths:["intellect","intellect","luck","intellect","intellect"],skills:["chef-expo-1"]});
-  buyStartingCar(db,reg,id,{walk:true});
+  buyStartingCar(db,reg,id,{bike:true});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(id);
   db.prepare("INSERT INTO career_paths VALUES(?,?)").run(id,"solo");
   const house=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();
@@ -50,7 +50,7 @@ try{
   for(const stream of [game.stdout,game.stderr])stream.on("data",chunk=>{output+=chunk;process.stdout.write(chunk)});
   const [code]=await once(game,"close");
   assert.equal(code,0);
-  assert.doesNotMatch(output,/ERROR|WARNING/);
+  assert.doesNotMatch(output,/SCRIPT ERROR|WARNING|ERROR:(?! Failed to read the root certificate store\.)/);
   assert.match(output,/Kitchen stock verified/);
   assert.equal(balance(),before);
   assert.equal(db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(house.id).treasury_cents,76815);

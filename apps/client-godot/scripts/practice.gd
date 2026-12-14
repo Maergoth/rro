@@ -14,6 +14,7 @@ const HINTS={
 	"pour":"Measure one tap or bottle pour.","tray":"Load a guest’s tray.","order":"Match a guest to a dish.",
 	"scrub":"Scrub the plate clean.","rack":"Wash and sort the dishes.","maintenance":"Fit and turn the part.",
 	"trash":"Drag waste into bins.","spill":"Clear the wet floor.","seat":"Fit a party at one table.",
+	"restock":"Fit soap, towels and paper.",
 	"reset":"Bus a used table.","sear":"Rotate the food and match its crust.","prep":"Slice along each guide.",
 	"inspect":"Plate the order.","staff":"Choose a role for each job.","dispatch":"Prioritize urgent calls."
 }
@@ -124,7 +125,7 @@ func cross_training() -> void:
 	heading.text="Manager cross-training"
 	caption.text="Choose the job you want to cover. Select a task to start practice."
 	var groups:=[
-		["host-busser","Host / Busser",["seat","reset"]],
+		["host-busser","Host / Busser",["seat","reset","restock"]],
 		["server","Server",["order","pour","tray"]],
 		["cook","Cook",["prep","sear"]],
 		["chef","Chef",["inspect"]],

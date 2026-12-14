@@ -147,6 +147,10 @@ test("generic activities without a recipe have three distinct server-generated s
         assert.equal(c.parts.length,1);
         assert.equal(c.parts[0].kind,(expected==="inspect"?["main","side","garnish"]:["plate","drink","plate"])[phase_index]);
         assert.equal(judgeStep(c,[0],3000,0).success,false);
+      } else if (expected==="restock") {
+        assert.deepEqual(c.sequence.toSorted(),[0,1,2]);
+        assert.equal(judgeStep(c,c.sequence,3000,0).outcome,"Dispensers refilled");
+        reject(409,()=>judgeStep(c,c.sequence.toReversed(),3000,0));
       } else if (["rack","trash"].includes(expected)) {
         assert.equal(c.sequence.length,3);
         assert.ok(new Set(c.sequence).size>=2);
@@ -177,7 +181,7 @@ test("generic activities without a recipe have three distinct server-generated s
     }
     assert.equal(targets.size, 3);
   }
-  assert.deepEqual(kinds, new Set(["pour","sear","tray","prep","dispatch","scrub","spill","trash","maintenance","reset","inspect","rack","seat","staff","order"]));
+  assert.deepEqual(kinds, new Set(["pour","sear","tray","prep","dispatch","scrub","spill","trash","maintenance","reset","inspect","rack","seat","staff","order","restock"]));
 });
 
 test("prep measures line accuracy and coverage independently, allowing either direction and overshoot",()=>{
@@ -273,7 +277,7 @@ test("rivals time ordinary games but cannot put a deadline on cleaning", () => {
       const ordinary = visualChallenge(task, {});
       for (const [level, limit] of [["light", 9000], ["focused", 7000], ["expert", 5000]]) {
         const challenge = visualChallenge(task, { rivalry: rival(level) });
-        if (cleaning(challenge)) {
+        if (cleaning(challenge) || challenge.kind==="restock") {
           assert.deepEqual(challenge,ordinary);
           assert.equal(judgeStep(challenge,answer(challenge),600000,0).success,true);
           continue;
@@ -300,7 +304,7 @@ test("order prices tighten NPC and rival timers and narrow only hold accuracy", 
     const hold = ["pour", "sear"].includes(ordinary.kind);
     for (const [orderCents, tier] of [[0,0], [500,0], [799,0], [800,1], [1200,1], [1799,1], [1800,2], [2500,2]]) {
       const npc = visualChallenge(task, { orderCents });
-      if (cleaning(ordinary)) {
+      if (cleaning(ordinary) || ordinary.kind==="restock") {
         assert.deepEqual(npc,ordinary);
         assert.deepEqual(visualChallenge(task,{orderCents,rivalry:rival()}),ordinary);
         continue;
@@ -652,7 +656,7 @@ test("opener, finish and correct apply per rank to the matching role and step", 
       const inputs = answer(challenge).slice();
       if (phase===1) {
         if(challenge.kind==="prep")inputs.fill(0);
-        else inputs[0]=(inputs[0]+1)%(challenge.sequence.length?5:3);
+        else inputs[0]=(inputs[0]+1)%(challenge.sequence.length && !["rack","trash"].includes(challenge.kind)?5:3);
       }
       const result = send("task.action",{taskId,phase,inputs});
       assert.equal(result.success,phase!==1);

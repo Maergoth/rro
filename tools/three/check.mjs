@@ -137,7 +137,23 @@ for(const item of rewards){
   signatures.add(sha(Buffer.concat(points)));
 }
 assert.equal(signatures.size,35,"every Epic and Legendary needs its own geometry");
-assert.equal(parts.length,69+35+14);
+const patterns=JSON.parse(readFileSync("packages/game-data/core/tailoring.json","utf8"));
+const tailored=Object.values(kit.tailoring).flat();
+assert.equal(parts.length,69+35+14+tailored.length);
+assert.equal(new Set(tailored).size,tailored.length);
+for(const [field,items] of Object.entries(patterns)){
+  const modules=["tee","slacks","derby"][["top","legs","shoes"].indexOf(field)];
+  const line=[modules,...items.map(item=>"cut_"+item.model)];
+  assert.ok(readFileSync("artwork/3d/wardrobe.gd","utf8").includes(JSON.stringify(line)),field);
+  for(const [i,item] of items.entries()){
+    const sku=field+"-"+(i+1);
+    const name="cut_"+item.model;
+    const suffix={top:["_front"],legs:["_upper","_belt"],shoes:[]}[field];
+    assert.deepEqual(kit.tailoring[sku],[name,...suffix.map(s=>name+s)]);
+    assert(kit.tailoring[sku].every(id=>parts.includes(id)),sku);
+    assert.equal(readFileSync(join(partsDir,"style-"+sku+".webp")).toString("ascii",8,12),"WEBP");
+  }
+}
 assert.ok(["clogs","work_sneakers","socks","compression_socks","bracelet","pocket_timer","memo","crosswords"].every(k=>parts.includes(k)));
 assert.equal(new Set(kit.heads).size,20);
 assert.equal(new Set(kit.hair).size,20);
@@ -159,7 +175,7 @@ for(const id of parts) {
     assert.ok(doc.materials.find(m=>m.name==="portrait_"+id)?.pbrMetallicRoughness.baseColorTexture,id);
     assert.ok(doc.images.length===1 && doc.images[0].bufferView!=null,id+" missing packed UV paint");
   }
-  if(["oxford","oxford_front","denim","denim_front","chef","chef_front","bib"].includes(id) || id.startsWith("ed_shirt_")){
+  if(["oxford","oxford_front","denim","denim_front","chef","chef_front","bib"].includes(id) || id.startsWith("ed_shirt_") || patterns.top.some(item=>id==="cut_"+item.model || id==="cut_"+item.model+"_front")){
     assert.ok(doc.meshes.every(m=>m.extras.targetNames.includes("Broad")),id);
   }
   const skin=doc.skins[0];

@@ -52,6 +52,30 @@ func run() -> void:
 		var g: Dictionary=diners.guests[id]
 		if g.sit<1. or not g.actor.position.is_equal_approx(g.aim.origin):return fail("Failed to seat "+id)
 		if g.plate.visible!=g.meal or g.cup.visible!=g.drinks:return fail("Service state mismatch for "+id)
+	var lead:Dictionary=diners.guests["b/0"]
+	var partner:Dictionary=diners.guests["b/1"]
+	if lead.paper.lift!=1. or not lead.paper.book.visible or partner.paper.lift!=1.:return fail("Menus never reached the diners' hands")
+	if lead.cup.visible or not diners.guests["a/0"].cup.mesh:return fail("Only served tables should have glasses")
+	state.parties[1].servicePhase="server-seat-order"
+	state.parties[1].drinksServed=true
+	state.parties[1].servedDrinkId="lime"
+	state.tasks=[]
+	view.update_snapshot(state)
+	for n in 10:diners.animate(view,.08)
+	if lead.paper.lift!=1. or lead.cup.drink!="lime" or not lead.cup.visible:return fail("Lost reading time or wrong glass")
+	state.tasks=[{"id":"main","partyId":"b","activityId":"server-seat-order","context":{"part":"main"}}]
+	view.update_snapshot(state)
+	for n in 60:diners.animate(view,.08)
+	if lead.paper.lift!=0. or partner.paper.lift!=0. or not lead.paper.book.visible:return fail("Ready diners must set down menus")
+	state.parties[2].servicePhase="server-split-payment"
+	state.tasks.append({"id":"payment","partyId":"c","activityId":"server-split-payment","createdAt":0})
+	view.update_snapshot(state)
+	var folder_node=diners.guests["c/0"].paper
+	diners.animate(view,.08)
+	if not folder_node.presenter.visible or folder_node.card.visible or diners.guests["c/1"].paper.visible:return fail("Present one upright check")
+	for n in 100:diners.animate(view,.08)
+	if not folder_node.card.visible:return fail("No card when ready to pay")
+	if folder_node.lays_flat and not is_zero_approx(folder_node.presenter.rotation.x):return fail("Paid check remained upright")
 	view.zoom=.70
 	view.pan.y=-.36
 	view.refresh_camera()
@@ -62,6 +86,7 @@ func run() -> void:
 		DirAccess.make_dir_recursive_absolute(folder)
 		root.get_texture().get_image().save_png(folder.path_join("career-diners.png"))
 	state.parties=[]
+	state.tasks=[]
 	view.update_snapshot(state)
 	for n in 220:diners.animate(view,.08)
 	if not diners.guests.is_empty():return fail("A party failed to exit")
@@ -105,12 +130,13 @@ func run() -> void:
 	var press:=InputEventMouseButton.new()
 	press.button_index=MOUSE_BUTTON_LEFT
 	press.pressed=true
-	press.position=grill.grill_rect(0).get_center()
+	var pivot:=grill.grill_rect(0).get_center()
+	press.position=pivot+Vector2.UP*34
 	grill._input(press)
 	var drag:=InputEventMouseMotion.new()
-	drag.position=press.position+Vector2(90,0)
+	drag.position=pivot+Vector2.RIGHT*34
 	grill._input(drag)
-	if grill.turn_degrees!=90.:return fail("Quarter turn missed")
+	if not is_equal_approx(grill.turn_degrees,90.):return fail("Quarter turn missed")
 	var flips:=[]
 	grill.pan_pressed.connect(func():flips.append(true))
 	press.pressed=false

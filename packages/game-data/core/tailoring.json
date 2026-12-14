@@ -1,0 +1,38 @@
+{
+  "top": [
+    {"model":"flannel","label":"Casual overshirt","priceCents":9500,"stat":"dexterity","rating":9,"bonus":"controlled","palette":["a23c33","372833","eecd93","64323a","b38454"]},
+    {"model":"indigo","label":"Spill-resistant denim","priceCents":6500,"stat":"charisma","rating":8,"bonus":"risk","palette":["34547a","1c304c","eab46c","486891","d28d34"]},
+    {"model":"henley","label":"Waffle-knit henley","priceCents":2900,"stat":"stamina","rating":6,"palette":["486855","243f37","d6c49b","719578","b69369"]},
+    {"model":"regatta","label":"Regatta polo","priceCents":4400,"stat":"dexterity","rating":8,"palette":["155957","113441","e5f5df","289589","f5be5e"]},
+    {"model":"bowling","label":"Lucky lanes shirt","priceCents":6200,"stat":"luck","rating":10,"palette":["a6363d","451f31","ffe7c0","efad6d","fef8e4"]},
+    {"model":"breton","label":"Breton sailor tee","priceCents":3600,"stat":"intellect","rating":7,"palette":["f6e9d3","152f52","c23338","e9c48d","d1a556"]},
+    {"model":"utility","label":"Field utility shirt","priceCents":9200,"stat":"stamina","rating":11,"palette":["788049","383e2d","e7cd86","a2a971","b28b43"]},
+    {"model":"oxblood","label":"Oxblood waistcoat","priceCents":15400,"stat":"charisma","rating":14,"palette":["77243d","371d36","fdf1dc","b7524c","d9ac56"]},
+    {"model":"pit","label":"Pit crew zip shirt","priceCents":11900,"stat":"dexterity","rating":13,"palette":["243547","101829","f26630","eadbc1","c4cbd3"]},
+    {"model":"gingham","label":"Bluebell gingham","priceCents":5700,"stat":"intellect","rating":9,"palette":["99bcd7","315889","fcf5e2","547daa","e6e9ec"]},
+    {"model":"varsity","label":"Varsity jacket","priceCents":18500,"stat":"luck","rating":15,"palette":["1e4e50","193243","f4e4c2","dc9846","eeb767"]},
+    {"model":"diner","label":"Cherry soda camp shirt","priceCents":3900,"stat":"charisma","rating":7,"palette":["e07582","93334d","fff2d6","f5aba9","f8dfc2"]},
+    {"model":"ranch","label":"Sundown western shirt","priceCents":13500,"stat":"luck","rating":13,"palette":["3c3038","221e2b","dfab6d","99533b","f7d68c"]},
+    {"model":"pinstripe","label":"Midnight pinstripe vest","priceCents":20500,"stat":"intellect","rating":16,"palette":["263248","10192b","ced8dc","8a9eaf","c29a5f"]},
+    {"model":"rugby","label":"Foundry rugby shirt","priceCents":14300,"stat":"stamina","rating":14,"palette":["753047","3c2335","f4d9a9","bf8645","ead7ab"]},
+    {"model":"silk","label":"Crane silk blouse","priceCents":21000,"stat":"dexterity","rating":16,"palette":["286782","1a3551","f5cc7b","549faa","ecca79"]}
+  ],
+  "legs": [
+    {"model":"sand","label":"Chinos","priceCents":5000,"stat":"charisma","rating":7,"bonus":"party","palette":["b38b59","79543a","f0ce8b","c4a068","cb9b42"]},
+    {"model":"fatigue","label":"Stretch cargo pants","priceCents":7800,"stat":"stamina","rating":12,"palette":["555f46","303e35","c4ba85","707e5e","c6984d"]},
+    {"model":"jeans","label":"Selvedge jeans","priceCents":9000,"stat":"dexterity","rating":11,"palette":["2e4c72","1a304a","e2a55e","43668a","c9873d"]},
+    {"model":"herringbone","label":"Pleated herringbone","priceCents":12500,"stat":"intellect","rating":13,"palette":["686075","382e48","c5b7aa","8c7f93","d7ac60"]},
+    {"model":"track","label":"Side-stripe joggers","priceCents":3700,"stat":"stamina","rating":7,"palette":["283446","141a2a","f6ad4a","b84036","d3dce0"]},
+    {"model":"check","label":"Checkered trousers","priceCents":6400,"stat":"luck","rating":10,"palette":["eddcc7","393544","945736","a9a4ab","b1804e"]},
+    {"model":"gala","label":"Satin tuxedo pants","priceCents":18200,"stat":"charisma","rating":15,"palette":["222338","16172b","8f96b9","4f5372","c6a453"]},
+    {"model":"painter","label":"Carpenter whites","priceCents":4900,"stat":"dexterity","rating":8,"palette":["ede2c8","9b8766","387888","cbb697","d79a44"]}
+  ],
+  "shoes": [
+    {"model":"court","label":"Court shoes","priceCents":7500,"stat":"dexterity","rating":9,"bonus":"house","palette":["f1e9db","163a4d","238072","fef3df","c3a061"]},
+    {"model":"runner","label":"Citrus running shoes","priceCents":8900,"stat":"stamina","rating":11,"palette":["d96329","442839","ffc146","f7f0d7","dedfe8"]},
+    {"model":"loafer","label":"Penny loafers","priceCents":14200,"stat":"charisma","rating":14,"palette":["73382c","2e1820","b46c44","995338","e0b25c"]},
+    {"model":"boots","label":"Foundry boots","priceCents":15600,"stat":"stamina","rating":14,"palette":["af6c31","3e2a23","f7cf8a","75452d","c49b5b"]},
+    {"model":"saddle","label":"Two-tone saddle shoes","priceCents":10400,"stat":"intellect","rating":12,"palette":["f0e4ce","252334","85332f","f7f1e7","cab177"]},
+    {"model":"high","label":"Lucky high-tops","priceCents":5500,"stat":"luck","rating":9,"palette":["9e2946","391f32","f5ddbd","fffee4","d9b85a"]}
+  ]
+}

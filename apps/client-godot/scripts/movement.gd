@@ -3,6 +3,10 @@ extends RefCounted
 # Mirror the host's 60 Hz solver. The host only receives normalised controls.
 # New snapshots replace the base position, then replay any samples in flight.
 const HZ := 60
+# Health per second, mirrored from the server's vitals.ts.
+const STANDING_RECOVERY := 100.0 / 120.0
+const WALKING_RECOVERY := 100.0 / 300.0
+const FAST_DRAIN := 0.6
 var map: Dictionary = {}
 var position := Vector2.ZERO
 var sequence := 0
@@ -31,7 +35,10 @@ func sample(direction: Vector2,quick:=false) -> void:
 	step(vector)
 
 func step(direction: Vector2) -> void:
-	if not map or direction.is_zero_approx():return
+	if not map:return
+	if direction.is_zero_approx():
+		energy=minf(100.,energy+STANDING_RECOVERY/HZ)
+		return
 	var before:=position
 	var boost:=direction.length()>1.001 and energy>=.1
 	var speed:=float(map.speed)*pace*(1.55 if boost else 1.)
@@ -40,7 +47,11 @@ func step(direction: Vector2) -> void:
 	var ny := clampf(position.y+offset.y,.35,float(map.height)-.35)
 	if nx!=position.x and allowed(Vector2(nx,position.y)):position.x=nx
 	if ny!=position.y and allowed(Vector2(position.x,ny)):position.y=ny
-	if boost:energy=maxf(0.,energy-before.distance_to(position)*6./speed)
+	var travel:=before.distance_to(position)
+	if boost and travel>0.:
+		energy=maxf(0.,energy-travel*FAST_DRAIN/speed)
+	else:
+		energy=minf(100.,energy+(WALKING_RECOVERY if travel>0. else STANDING_RECOVERY)/HZ)
 
 func allowed(target: Vector2) -> bool:
 	var a := Vector2i(position.floor())

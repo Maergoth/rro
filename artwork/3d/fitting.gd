@@ -7,9 +7,10 @@ const RAIL:=390.
 const CARD:=Color("#e3dfd6")
 const FIELDS:=["top","apron","legs","shoes"]
 const GARMENTS:=[
-	["Oxford shirt","Chef jacket","Denim shirt"],
+	["Oxford shirt","Chef jacket","Denim shirt","Waffle-knit henley","Regatta polo","Lucky lanes shirt","Breton sailor tee","Field utility shirt","Oxblood waistcoat","Pit crew zip shirt","Bluebell gingham","Varsity jacket","Cherry soda camp shirt","Sundown western shirt","Midnight pinstripe vest","Foundry rugby shirt","Crane silk blouse"],
 	["Full bib","Waist apron","No apron"],
-	["Pressed slacks","Chinos","Stretch cargo pants"],["Leather derbies","Court shoes"]]
+	["Pressed slacks","Chinos","Stretch cargo pants","Selvedge jeans","Pleated herringbone","Side-stripe joggers","Checkered trousers","Satin tuxedo pants","Carpenter whites"],
+	["Leather derbies","Court shoes","Citrus running shoes","Penny loafers","Foundry boots","Two-tone saddle shoes","Lucky high-tops"]]
 const EXTRAS:=["earrings","towel","tray"]
 var look: Dictionary=Look.DEFAULT.duplicate()
 var bodies: Array[Wardrobe]=[]
@@ -438,7 +439,7 @@ func save_look() -> void:
 		saving=true
 		status.text="Saving…"
 		var data:=look.duplicate()
-		for key in ["tray","nose_ring","single_earring","belt_towel","belt","opal_cuff","casual","wearables","work_shoes","work_shirt"]:data.erase(key)
+		for key in ["tray","nose_ring","single_earring","belt_towel","belt","opal_cuff","pocket_watch","casual","wearables","work_shoes","work_shirt"]:data.erase(key)
 		data.earrings=false
 		data.towel=false
 		api.patch_json("/v1/character/appearance",{"creator":data},saved)

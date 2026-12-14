@@ -31,7 +31,7 @@ function hire(name,items,appearance){
   const id=profile.account.characterId;
   train(db,reg,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
     skills:["cook-fundamental-1"]});
-  buyStartingCar(db,reg,id,{walk:true});
+  buyStartingCar(db,reg,id,{bike:true});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(id);
   db.prepare("INSERT INTO career_paths VALUES(?,?)").run(id,"solo");
   const look={head:0,hair:0,tone:5,hair_primary:"221f25",hair_secondary:"5c473b",broad:false,beard:0,

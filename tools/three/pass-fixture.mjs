@@ -24,7 +24,7 @@ try{
   const {account,sessionToken}=signup(db,reg,{username:"pass_test",displayName:"Rory",email:"pass@test.invalid",password:randomUUID()});
   const me=account.characterId;
   train(db,reg,me,{starter:true,points:1,strengths:["intellect","charisma","dexterity","luck","stamina"],skills:["cook-fundamental-1"]});
-  buyStartingCar(db,reg,me,{walk:true});
+  buyStartingCar(db,reg,me,{bike:true});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(me);
   db.prepare("INSERT INTO career_paths VALUES(?,?)").run(me,"solo");
   const house=db.prepare("SELECT id,region_id FROM restaurants WHERE id='rr-bellwether'").get();

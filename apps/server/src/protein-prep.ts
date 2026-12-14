@@ -1,6 +1,7 @@
 import { transaction } from "./database.js";
 import { takeWhole } from "./protein-stock.js";
-import { meatLifeMinutes,prepRewards } from "./pantry.js";
+import { prepRewards } from "./pantry.js";
+import { afterSlicing } from "./freshness.js";
 import { ApiError, type Database } from "./types.js";
 
 // Board width is 1000. Each guide is one 200-unit portion from the
@@ -52,9 +53,9 @@ export function portionWhole(db:Database,house:string,shift:string,worker:string
       return JSON.parse(String(receipt.result_json)) as Record<string,unknown>;
     }
     const lot=takeWhole(db,house,protein);
-    const expiresAt=at+meatLifeMinutes*60000;
-    const add=db.prepare(`INSERT INTO protein_lots(restaurant_id,order_id,protein,thickness,portions,unit_cents,expires_at)
-      VALUES(?,?,?,?,?,?,?)`);
+    const expiresAt=afterSlicing(protein,lot.expiresAt,at);
+    const add=db.prepare(`INSERT INTO protein_lots(restaurant_id,order_id,protein,thickness,portions,unit_cents,expires_at,hand_cut)
+      VALUES(?,?,?,?,?,?,?,1)`);
     for(const thickness of new Set(cuts.thicknesses)){
       add.run(house,lot.orderId||null,protein,thickness,cuts.thicknesses.filter(t=>t===thickness).length,lot.unitCents,expiresAt);
     }

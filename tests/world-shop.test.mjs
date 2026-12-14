@@ -47,7 +47,7 @@ test("New York midnight rotates all personal purple items at a tenfold minimum, 
     assert.equal(daily.priceCents,10*daily.item.priceCents);
     assert.equal(daily.monthlyCents,daily.item.monthlyCents);
     assert.equal(daily.item.edition.roleId,daily.roleId);
-    assert.equal(daily.item.allowedRoleIds.length,7);
+    assert.deepEqual(new Set(daily.item.allowedRoleIds),new Set(reg.content.roles.filter(r=>r.kind==="base").map(r=>r.id)));
     assert.equal(daily.item.edition.equippedByRole[daily.roleId],0);
     assert.equal(daily.endsAt-Date.now(),(i?24:23)*hour);
     seen.add(daily.item.id);
@@ -272,7 +272,7 @@ test("HTTP bids use the authenticated character and reveal only that account's b
   for(const {account} of [buyer,other]){
     train(db,reg,account.characterId,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
       skills:["cook-fundamental-1"]});
-    buyStartingCar(db,reg,account.characterId,{walk:true});
+    buyStartingCar(db,reg,account.characterId,{bike:true});
   }
   await request(buyer,{id:daily.id,priceCents:1},400);
   const beforeBid=await request(other);

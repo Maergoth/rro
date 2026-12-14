@@ -96,12 +96,11 @@ func _process(_delta: float) -> void:
 	for row in dates:
 		var life: Label=choices[row.protein].get_node("Expiry")
 		var minutes:=ceili((int(row.get("expiresAt",0))-now)/60000.)
-		life.text="90 min after prep"
+		life.text="Best in 7 days"
 		if row.get("expiresAt"):
-			life.text="%d expire in %d min"%[row.expiring,minutes] if minutes>0 else "Checking freshness…"
-			if row.expiring==1 and minutes>0:life.text="1 expires in %d min"%minutes
+			life.text=preload("res://scripts/freshness_clock.gd").expiry(row.expiring,minutes)
 		if row.wasted:life.text+="  ·  %d lost"%row.wasted
-		life.add_theme_color_override("font_color",RED if minutes>0 and minutes<=5 else SEA)
+		life.add_theme_color_override("font_color",RED if preload("res://scripts/freshness_clock.gd").fading(row,minutes) else SEA)
 
 func refresh(snapshot: Dictionary) -> void:
 	if snapshot.shift.state!="open" or snapshot.shift.get("closedTraining",false):
@@ -160,7 +159,7 @@ func _render() -> void:
 	if result:
 		progress.text="%d%% accuracy"%result.accuracy
 		status.text="5 %s added to the drawer"%Drawer.VESSELS[kind].to_lower()
-		detail.text="Use within 90 min. Thinner pieces cook faster.\n"+preload("res://scripts/work_scores.gd").reward(result)
+		detail.text="Thinner pieces cook faster.\n"+preload("res://scripts/work_scores.gd").reward(result)
 		if result.get("edition"):detail.text+="   ·   Gear +%d quality"%result.edition
 		if result.growth.rankUp:detail.text+="   ·   +1 skill point"
 		again.text="Next cut" if stock.get(kind,0)>0 else "Choose another"
@@ -175,7 +174,7 @@ func _render() -> void:
 	else:
 		progress.text="Cut %d of 4"%[cuts.size()+1]
 		status.text=problem if problem else surface.hint if surface.hint else "Drag along the highlighted line in either direction."
-		detail.text="Four cuts make five %s. Use them within 90 min or lose the leftovers."%Drawer.VESSELS[kind].to_lower()
+		detail.text="Four cuts make five %s. Sliced meat ages twice as fast."%Drawer.VESSELS[kind].to_lower()
 
 func _slice() -> void:
 	problem=""

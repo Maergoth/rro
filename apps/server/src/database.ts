@@ -1,4 +1,5 @@
 import {migrateOwnerRole} from "./ownership.js";
+import {migrateFreshness} from "./freshness.js";
 import {syncSites} from "./opponents.js";
 import {installHouseStock} from "./house-upkeep.js";
 import {migrateEditionIds,migratePersonalGear} from "./work-gear.js";
@@ -22,7 +23,7 @@ const CHARACTER_COLUMNS = `
   name TEXT NOT NULL,
   level INTEGER NOT NULL DEFAULT 1,
   xp INTEGER NOT NULL DEFAULT 0,
-  cash_cents INTEGER NOT NULL DEFAULT 1000000,
+  cash_cents INTEGER NOT NULL DEFAULT 500000,
   reputation INTEGER NOT NULL DEFAULT 50,
   skill_points INTEGER NOT NULL DEFAULT ${STARTER_SKILL_POINTS},
   home_country_id TEXT NOT NULL DEFAULT 'us',
@@ -504,6 +505,7 @@ CREATE TABLE IF NOT EXISTS shift_work (
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
   worked_ms INTEGER NOT NULL DEFAULT 0,
+  wage_cents INTEGER NOT NULL DEFAULT 0,
   owner_ms INTEGER NOT NULL DEFAULT 0,
   step_count INTEGER NOT NULL DEFAULT 0,
   points INTEGER NOT NULL DEFAULT 0,
@@ -655,6 +657,7 @@ CREATE TABLE IF NOT EXISTS shift_vitals (
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
   worker TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
   body REAL NOT NULL, focus REAL NOT NULL, changed INTEGER NOT NULL,
+  body_at INTEGER,
   physical_cost REAL NOT NULL, mental_cost REAL NOT NULL,
   PRIMARY KEY(shift_id,worker)
 );
@@ -738,6 +741,16 @@ CREATE TABLE IF NOT EXISTS parties (
 CREATE INDEX IF NOT EXISTS market_visits ON parties(party_kind,created_at,service_shift_id);
 CREATE INDEX IF NOT EXISTS active_visit_deadlines ON parties(service_shift_id,created_at)
   WHERE departed_at IS NULL AND state<>'walked-out';
+
+CREATE TABLE IF NOT EXISTS host_rotation (
+  turn INTEGER PRIMARY KEY,
+  party_id TEXT NOT NULL UNIQUE REFERENCES parties(id) ON DELETE CASCADE,
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  server_id TEXT,
+  greeter_id TEXT,
+  greeter_name TEXT
+);
+CREATE INDEX IF NOT EXISTS host_turns ON host_rotation(shift_id,turn);
 
 CREATE TABLE IF NOT EXISTS market_estimates (
   restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
@@ -1218,6 +1231,8 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   }
   if (!db.prepare("SELECT 1 FROM pragma_table_info('training_tables') WHERE name='next_step'").get())
     db.exec("ALTER TABLE training_tables ADD COLUMN next_step TEXT");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_vitals') WHERE name='body_at'").get())
+    db.exec("ALTER TABLE shift_vitals ADD COLUMN body_at INTEGER");
   // Existing saves already added their delivered plates at drop-off.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_reviews') WHERE name='friend_gain_bp'").get())
     db.exec("ALTER TABLE restaurant_reviews ADD COLUMN friend_gain_bp INTEGER NOT NULL DEFAULT 0");
@@ -1250,8 +1265,12 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
     db.exec("ALTER TABLE service_shifts ADD COLUMN door_locked INTEGER NOT NULL DEFAULT 0 CHECK(door_locked IN (0,1))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_work') WHERE name='owner_ms'").get())
     db.exec("ALTER TABLE shift_work ADD COLUMN owner_ms INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_work') WHERE name='wage_cents'").get())
+    db.exec("ALTER TABLE shift_work ADD COLUMN wage_cents INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('protein_lots') WHERE name='expires_at'").get())
     db.exec("ALTER TABLE protein_lots ADD COLUMN expires_at INTEGER");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('ingredient_lots') WHERE name='whole'").get())
+    transaction(db,()=>migrateFreshness(db,Date.now()));
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='pricing'").get())
     db.exec("ALTER TABLE restaurant_menus ADD COLUMN pricing TEXT NOT NULL DEFAULT 'standard'");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='sides_json'").get())

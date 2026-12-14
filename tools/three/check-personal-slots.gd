@@ -48,7 +48,8 @@ func run() -> void:
 		assert(Look.restore(look).legs==i)
 		assert(body.equip(Wardrobe.outfit(look)))
 		body.style(look)
-		assert(body.garment_trim.size()==(2 if i==2 else 0))
+		assert(body.garment_trim.is_empty())
+		if i==2:assert(body.active.has("cut_fatigue"))
 		for j in BELTS.size():
 			var belt: String=BELTS[(j+i+1)%3]
 			Look.apply_accessories(look,[belt,"opal-cuff"] if i==2 else [belt])
@@ -56,7 +57,7 @@ func run() -> void:
 			body.style(look)
 			body.pose(1,j*.5)
 			for key in body.garment_trim:
-				assert(body.garment_trim[key].visible==(key==belt or key.begins_with("Cargo")))
+				assert(body.garment_trim[key].visible==(key==belt))
 			assert(body.garment_trim[belt].get_parent().bone_name=="Pelvis")
 			var creator:=draft.appearance(look)
 			assert(not creator.has("belt") and not creator.has("opal_cuff"))

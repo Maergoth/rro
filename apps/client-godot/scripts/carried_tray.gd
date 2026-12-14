@@ -124,7 +124,18 @@ func sync(view,worker: Dictionary,loadout: Dictionary) -> void:
 		if sides.size()>i:part.side=str(sides[i])
 		var x:float=(i-.5)*.218 if plates>1 else 0.
 		_item(tray,serving(part),Vector3(x,.014,.025 if glass else 0.),.68 if plates>1 else .88)
-	if glass:
+	if glass and ctx.has("npcGlasses"):
+		var count:=clampi(int(ctx.npcGlasses),1,4)
+		for i in count:
+			var cup:=preload("res://scripts/table_glass.gd").new()
+			tray.add_child(cup)
+			cup.fill_with(str(details.id if details.get("course")=="drink" else ctx.get("drinkId","soda")))
+			var at:=Vector3(0,.014,-.165 if plates else 0.)
+			if count>1:
+				var angle:=TAU*i/count
+				at+=Vector3(cos(angle),0,sin(angle))*.1
+			cup.position=at
+	elif glass:
 		var cup:=_glass(details.id,details.modifiers,details.temperature) if details.get("course")=="drink" else _glass(str(ctx.get("drinkId","soda")))
 		_item(tray,cup,Vector3(0,.014,-.165 if plates else 0.),.92)
 	pose(view,worker)

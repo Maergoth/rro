@@ -25,7 +25,7 @@ try{
   const {account,sessionToken}=signup(db,reg,{username:"talk_qa",displayName:"Sam",email:"talk@example.invalid",password:randomUUID()+"Z9!"});
   const id=account.characterId,region="us-mid-atlantic";
   train(db,reg,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
-  buyStartingCar(db,reg,id,{walk:true});
+  buyStartingCar(db,reg,id,{bike:true});
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(id);
   db.prepare("INSERT INTO career_paths VALUES(?,?)").run(id,"solo");
   db.prepare("UPDATE characters SET home_region_id=? WHERE id=?").run(region,id);
