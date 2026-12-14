@@ -14,18 +14,22 @@ Name the character on **Review**. Changes stay on the client through skills, com
 
 Open **Options** on the title screen, **Graphics** in the creator or **Settings → Graphics & display** from home. Rotate the preview to see whether a chair casts a shadow across the boards. In the creator the current outfit stays visible. Adjustments apply immediately and persist in `user://display.cfg` independently of the career database.
 
-| Preset | Render scale | MSAA | Directional shadow map | Point lights | Screen-space rays | Ambient occlusion |
-| --- | --- | --- | --- | --- | --- | --- |
-| Performance | 75% | Off | Off | Off | Off | Off |
-| Balanced | 100% | 2× | 1024 | On | Off | Off |
-| High (default) | 100% | 4× | 4096 | With shadows | 12 steps | Subtle |
-| Ultra | 150% | 4× | 8192 | With shadows | 28 steps | Deep |
+| Preset | Render scale | MSAA | Directional shadow map | Point lights | Screen-space rays | Ambient occlusion | Surface detail |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Performance | 75% | Off | Off | Off | Off | Off | Original |
+| Balanced | 100% | 2× | 1024 | On | Off | Off | Fine detail |
+| High (default) | 100% | 4× | 4096 | With shadows | 12 steps | Subtle | Normal maps |
+| Ultra | 150% | 4× | 8192 | With shadows | 28 steps | Deep | Parallax |
 
 - **Display** controls window mode, resolution, frame limit and VSync. Windowed offers sizes that fit the desktop. Fullscreen and Windowed fullscreen follow the desktop. Existing Borderless profiles load as Windowed fullscreen.
-- **Quality** owns the six columns above. Changing any one of those values updates the preset label. At 4K, Ultra renders the creator at 5760 × 3240 before downsampling. Each view is capped at 20 megapixels and 8192 pixels per axis. Lower render scale first if the GPU struggles.
+- **Quality** controls the seven settings above. Changing any one updates the preset label. At 4K, Ultra renders the creator at 5760 × 3240 before downsampling. Each view is capped at 20 megapixels and 8192 pixels per axis. Lower render scale first if the GPU struggles.
 - **Appearance** controls ink outlines, cel shading and rim light. These settings survive every preset. Reset affects only the visible tab. Quality returns to High, Appearance to fine ink, classic shading and soft rim light, and Display to a window with VSync and no additional frame cap. **Done** and Esc close the panel.
 
 Up to four point lights use pendant positions where available, with overhead lighting for rooms without pendants. Sun and lamp shadows use shadow maps. Contact rays and ambient occlusion sample visible depth, so a hidden object or one outside the frame cannot contribute to these effects. The occlusion pass estimates the local surface angle to keep flat boards from shading themselves. Hardware ray tracing is outside this build.
+
+**First person** in the Quality preview cycles through four fixed views. Compare **Original** to **Fine detail** for grain, brushed steel and fabric. **Normal maps** makes those textures respond to light. **Parallax** adds a shallow angle-dependent shift to floors and walls near the camera. Furniture retains normal maps. Geometry, interaction positions and collision stay unchanged. Old presets adopt their matching material setting. Previously customized setups start on Original. Use **Room overview** to check the isometric view again.
+
+For the art build, `node tools/art/relief.mjs` bakes 12 floor maps and six reusable finish maps with the art dependencies installed. `node tools/three/stage.mjs` copies those maps with the shaders. Run `tools/three/check-relief.gd` in headless Godot to verify live switching. The graphics fixture also supports `-- --preview-only --review` in a disposable profile under `run/` to compare identical lighting and camera positions.
 
 ## Play a five-person opening
 

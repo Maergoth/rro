@@ -2,6 +2,7 @@ extends SceneTree
 ## Run through career.mjs --test --render --graphics with a disposable settings directory.
 const Video = preload("res://scripts/video_settings.gd")
 var game
+var target: Viewport
 var folder := ProjectSettings.globalize_path("res://").path_join("../../run/models").simplify_path()
 func _initialize() -> void:
 	run.call_deferred()
@@ -9,7 +10,7 @@ func _initialize() -> void:
 func shot(name_key: String) -> void:
 	for n in 8:await process_frame
 	await RenderingServer.frame_post_draw
-	var image: Image = root.get_texture().get_image()
+	var image: Image = target.get_texture().get_image()
 	print(name_key," ",image.get_size())
 	if image.save_png(folder.path_join("career-"+name_key+".png")) != OK:quit(1)
 
@@ -19,8 +20,123 @@ func pixels(panel) -> String:
 	var img: Image = panel.scene.scene.viewport_3d.get_texture().get_image()
 	return Marshalls.raw_to_base64(img.get_data()).sha256_text()
 
+func visible_change(a: Image,b: Image) -> bool:
+	# Identical frames can still differ by one code value at a few pixels.
+	if a.get_size()!=b.get_size():return false
+	var changed := 0
+	var samples := 0
+	for y in range(0,a.get_height(),4):
+		for x in range(0,a.get_width(),4):
+			var d := a.get_pixel(x,y)-b.get_pixel(x,y)
+			if maxf(absf(d.r),maxf(absf(d.g),absf(d.b))) > .007:changed+=1
+			samples+=1
+	print("Surface change visible at ",changed," of ",samples," samples")
+	return changed > samples*.001
+
+func check_surfaces(panel) -> bool:
+	var preview = panel.scene
+	if not preview.camera_button.visible:return false
+	var end_y: float = panel.presets.High.get_rect().end.y
+	for key in Video.QUALITY:
+		var row = panel.rows[key]
+		if not row.wrap.visible or row.wrap.position.y < end_y:return false
+		end_y = row.wrap.get_rect().end.y
+	if end_y>panel.hint.position.y:return false
+	preview.set_process(false)
+	preview.camera_button.pressed.emit()
+	if preview.scene.lens.projection!=Camera3D.PROJECTION_PERSPECTIVE:return false
+	var previous: Image
+	var changes := 0
+	for i in 4:
+		panel.change("surfaces",1)
+		var step: int = Video.values.surfaces
+		if step!=i or Video.current_preset()!=("Ultra" if i==3 else "Custom"):return false
+		await shot("surfaces-"+str(i))
+		var current: Image = preview.scene.viewport_3d.get_texture().get_image()
+		if previous and visible_change(previous,current):changes+=1
+		previous = current
+	for i in preview.VIEWS.size():
+		preview.arrows[1].pressed.emit()
+		if preview.viewpoint!=(i+1)%preview.VIEWS.size():return false
+		if preview.viewpoint:await shot("inspection-"+str(preview.viewpoint))
+	if "--review" in OS.get_cmdline_user_args():
+		# Compare the very same scene and lighting at the employee camera height.
+		var room=preview.scene
+		var camera:Camera3D=room.lens
+		camera.fov=73.
+		camera.position=Vector3(1.91,1.31,3.03)
+		camera.look_at(Vector3(1.27,.81,1.96))
+		room.renderer.strokes.set_shader_parameter("key_direction",camera.basis.inverse()*room.sunlight.basis.z)
+		for level in [0,3]:
+			Video.values.surfaces=level
+			Video.apply_quality(root)
+			room.viewport_3d.size=Vector2i(1440,900)
+			for f in 6:await process_frame
+			await RenderingServer.frame_post_draw
+			var img:Image=room.viewport_3d.get_texture().get_image()
+			if img.save_png(folder.path_join("first-person-"+str(level)+".png"))!=OK:return false
+		preview.inspect_surface()
+		room.refresh_quality()
+	panel.tabs.Appearance.pressed.emit()
+	preview.set_process(true)
+	if preview.camera_button.visible or preview.scene.lens.projection!=Camera3D.PROJECTION_ORTHOGONAL:return false
+	if changes!=3:
+		push_error("Expected four distinct surface renders at the same camera")
+		return false
+	print("Surface detail, first-person inspection, camera restore and quality layout passed")
+	return true
+
 func run() -> void:
+	target = root
 	create_timer(70).timeout.connect(func():push_error("Graphics timeout");quit(1))
+	# Check pre-surface-detail display profiles without touching a save file.
+	for key in Video.PRESETS:
+		var legacy := ConfigFile.new()
+		for i in Video.QUALITY.size():
+			if Video.QUALITY[i]!="surfaces":legacy.set_value("display",Video.QUALITY[i],Video.PRESETS[key][i])
+		Video.read_preferences(legacy,root)
+		if Video.current_preset()!=key:quit(1);return
+	var custom := ConfigFile.new()
+	custom.set_value("display","scale",125)
+	Video.read_preferences(custom,root)
+	if Video.values.surfaces!=0 or Video.current_preset()!="Custom":quit(1);return
+	custom.set_value("display","surfaces",1)
+	Video.read_preferences(custom,root)
+	if Video.values.surfaces!=1 or Video.values.scale!=125:quit(1);return
+	# Standalone preview test. Use -- --preview-only with APPDATA set to a
+	# disposable directory inside run/. No server or character is required.
+	if "--preview-only" in OS.get_cmdline_user_args():
+		if not OS.get_user_data_dir().replace("\\","/").begins_with(folder.get_base_dir()+"/"):
+			push_error("Use a disposable APPDATA directory in run/")
+			quit(1)
+			return
+		# Windows may clamp offscreen windows to a smaller virtual display.
+		root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+		var frame := SubViewportContainer.new()
+		root.add_child(frame)
+		var screen := SubViewport.new()
+		screen.gui_disable_input=true
+		screen.size = Vector2i(1280,720)
+		screen.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		frame.add_child(screen)
+		target = screen
+		Video.read_preferences(ConfigFile.new(),root)
+		Video.apply_quality(root)
+		var options = preload("res://scripts/graphics_panel.gd").new()
+		screen.add_child(options)
+		options.open()
+		options.tabs.Quality.pressed.emit()
+		options.presets.Ultra.pressed.emit()
+		await shot("quality-layout")
+		var passed := await check_surfaces(options)
+		var saved := ConfigFile.new()
+		if saved.load(Video.FILE)!=OK:quit(1);return
+		Video.preset("Performance")
+		Video.read_preferences(saved,root)
+		passed = passed and Video.current_preset()=="Ultra"
+		frame.free()
+		quit(0 if passed else 1)
+		return
 	game = load("res://scripts/main.gd").new()
 	root.add_child(game)
 	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -56,9 +172,9 @@ func run() -> void:
 		return
 	for name_key in ["Performance","Balanced","High","Ultra"]:
 		panel.presets[name_key].pressed.emit()
-		if Video.current_preset()!=name_key:quit(1);return
+		if Video.current_preset()!=name_key or Video.values.surfaces!=panel.PRESETS.find(name_key):quit(1);return
 		await shot("lighting-"+name_key)
-	panel.tabs.Appearance.pressed.emit()
+	if not await check_surfaces(panel):quit(1);return
 	panel.rows.ink.choices[2].pressed.emit()
 	if Video.current_preset()!="Ultra" or Video.values.ink!=2 or panel.presets.Ultra.visible:
 		push_error("A style change affected the quality preset")

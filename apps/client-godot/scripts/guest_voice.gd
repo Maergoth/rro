@@ -9,6 +9,8 @@ var starts:=PackedFloat32Array()
 var tracks: Array[AudioStreamOggVorbis]=[]
 var cursor:=0
 var mixer: Node
+static var last_take: Dictionary={}
+static var take_rng:=RandomNumberGenerator.new()
 
 static func normalize(line:String) -> String:
 	var key:=line.to_lower()
@@ -38,6 +40,29 @@ static func match_phrases(line:String,index:Dictionary) -> Array:
 		first=end
 	return result
 
+static func decode_take(bank:FileAccess,base:int,span:Array) -> AudioStreamOggVorbis:
+	if span.size()!=2:return null
+	var start:=int(span[0])
+	var length:=int(span[1])
+	if start<0 or length<4 or base+start+length>bank.get_length():return null
+	bank.seek(base+start)
+	return AudioStreamOggVorbis.load_from_buffer(bank.get_buffer(length))
+
+func recording(bank:FileAccess,base:int,clip:Array) -> AudioStreamOggVorbis:
+	# Actor banks can carry extra takes with exactly the same playback time.
+	# Keep the last choice across speakers, keyed by cast member and phrase.
+	if clip.size()>5 and clip[5] is Array and not clip[5].is_empty():
+		var key:=voice_id+"/"+str(clip[0])
+		var count:int=1+clip[5].size()
+		var n:=take_rng.randi_range(0,count-1)
+		if last_take.has(key):n=(int(last_take[key])+take_rng.randi_range(1,count-1))%count
+		last_take[key]=n
+		if n and clip[5][n-1] is Array:
+			var alternate:=decode_take(bank,base,clip[5][n-1])
+			if alternate:return alternate
+			last_take[key]=0
+	return decode_take(bank,base,[clip[1],clip[2]])
+
 func prepare(order:Dictionary) -> bool:
 	if order.get("seen",false) or not order.get("line",""):return false
 	voice_id=order.get("voice","")
@@ -55,8 +80,7 @@ func prepare(order:Dictionary) -> bool:
 	var audio_ms:=0.
 	var gaps:=0.
 	for clip in clips:
-		bank.seek(4+size+int(clip[1]))
-		var decoded:=AudioStreamOggVorbis.load_from_buffer(bank.get_buffer(int(clip[2])))
+		var decoded:=recording(bank,4+size,clip)
 		if not decoded:return false
 		tracks.append(decoded)
 		audio_ms+=float(clip[3])

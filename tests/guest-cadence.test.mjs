@@ -73,6 +73,40 @@ test("A side needs no reminder, but a dressing can be served separately",()=>{
   }
 });
 
+test("Actor banks vary repeated fillers, cache each take and fall back to the main reading",async()=>{
+  const js=readFileSync("tools/menu/directory.js","utf8");
+  const player=js.slice(js.indexOf("const banks=new Map()"),js.lastIndexOf("drawCatalog();"));
+  const phrase=fragments["bridge.um"];
+  const state={el:()=>({}),speech:{fragments:[phrase]},TextDecoder,decoded:0};
+  runInNewContext(player+`
+    ctx={decodeAudioData(bytes){
+      decoded++;
+      const pitch=new Uint8Array(bytes)[0];
+      if(!pitch)throw Error('Bad take');
+      return pitch;
+    }};
+  `,state);
+  function bank(alternate){
+    const row=[phrase.text,0,4,400,1000];
+    if(alternate!=null)row.push([[4,4]]);
+    const header=Buffer.from(JSON.stringify({[phrase.id]:row}));
+    const bytes=new Uint8Array(4+header.length+8);
+    new DataView(bytes.buffer).setUint32(0,header.length,true);
+    bytes.set(header,4);
+    bytes.set([1,0,0,0,alternate||0,0,0,0],4+header.length);
+    return state.parseBank(bytes.buffer);
+  }
+  const actor=bank(2);
+  const first=await state.clip(actor,phrase);
+  assert.equal(await state.clip(actor,phrase),3-first);
+  assert.equal(await state.clip(actor,phrase),first);
+  assert.equal(state.decoded,2);
+  assert.equal(await state.clip(bank(),phrase),1);
+  const damaged=bank(0);
+  damaged.previous.set(phrase.id,0);
+  assert.equal(await state.clip(damaged,phrase),1);
+});
+
 test("The live menu slider reschedules future words and leaves the speaking clip alone",async()=>{
   // Run the actual scheduler with a fake audio clock, without depending on
   // speakers, network requests or real delays in the test runner.

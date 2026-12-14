@@ -66,6 +66,23 @@ func view(back: Vector3) -> void:
 	# A rotated view must never put the tall row between chef and camera.
 	if is_instance_valid(_skyline):_skyline.visible=back.z>=0.
 
+# The small Options room has no parcel. Show the same street furniture
+# through the west window without loading traffic or pedestrian rigs.
+func preview_street(host) -> void:
+	if get_child_count():return
+	_rng.seed=713
+	_paint=ShaderMaterial.new()
+	_paint.shader=host.renderer.fills
+	_paint.set_shader_parameter("use_vertex",true)
+	_paint.set_shader_parameter("supply",true)
+	rotation.y=PI*.5
+	_box(1.,-.11,-5.,80.,.15,10.,"c8bda4")
+	_box(1.,-.01,-4.,80.,.04,3.2,"59616a")
+	for i in range(-2,4):_building(i*9.4+1.,-10.,true)
+	_tree(-.3,-2.,.85)
+	_tree(3.8,-2.,1.1)
+	_bake(self)
+
 func _pick(options: Array) -> String:
 	return options[_rng.randi_range(0,options.size()-1)]
 

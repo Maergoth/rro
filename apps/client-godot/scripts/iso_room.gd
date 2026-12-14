@@ -56,6 +56,19 @@ var elapsed := 0.0
 var is_panning := false
 var sunlight: DirectionalLight3D
 var overhead: Array[OmniLight3D] = []
+var overview_background: Color
+var eye_view:=false
+
+func eye_level(on:bool) -> void:
+	if eye_view==on:return
+	eye_view=on
+	if on:
+		overview_background=lens.environment.background_color
+		lens.environment.background_color=Color("b5dfed")
+		# The skyline may have been hidden for the last overhead angle.
+		scenery.view(Vector3.BACK)
+	else:
+		lens.environment.background_color=overview_background
 
 static func available() -> bool:
 	return FileAccess.file_exists(MODEL_ROOT+"catalog.json") and ResourceLoader.exists(LIBRARY) and ResourceLoader.exists("res://runtime3d/wardrobe.gd") and FileAccess.file_exists(MODEL_ROOT+"wear-person.bin")
@@ -107,6 +120,7 @@ func _ready() -> void:
 	resized.connect(refresh_camera)
 
 func refresh_lighting() -> void:
+	if library:library.refresh_surfaces()
 	var quality := int(Video.values.get("sun",2))
 	sunlight.shadow_enabled = quality > 0
 	sunlight.shadow_bias = .045

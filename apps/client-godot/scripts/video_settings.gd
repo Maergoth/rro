@@ -1,16 +1,16 @@
 extends RefCounted
 ## A career, a local co-op seat and a remote character share this machine's video settings.
 const FILE := "user://display.cfg"
-const QUALITY := ["scale","aa","sun","lamps","rays","ao"]
+const QUALITY := ["scale","aa","sun","lamps","rays","ao","surfaces"]
 const APPEARANCE := ["ink","cel","rim"]
 const PRESETS := {
-	"Performance":[75,0,0,0,0,0],
-	"Balanced":[100,2,1,1,0,0],
-	"High":[100,4,2,2,1,1],
-	"Ultra":[150,4,3,2,2,2],
+	"Performance":[75,0,0,0,0,0,0],
+	"Balanced":[100,2,1,1,0,0,1],
+	"High":[100,4,2,2,1,1,2],
+	"Ultra":[150,4,3,2,2,2,3],
 }
 const VALUES := {
-	"scale":[75,100,125,150], "aa":[0,2,4],
+	"scale":[75,100,125,150], "aa":[0,2,4], "surfaces":[0,1,2,3],
 	"ink":[0,1,2,3], "cel":[0,1,2], "rim":[0,1,2],
 	"sun":[0,1,2,3], "lamps":[0,1,2], "rays":[0,1,2], "ao":[0,1,2],
 	"fps":[0,30,60,90,120,144,165,240], "vsync":[true,false], "mode":["Windowed","Fullscreen","Windowed fullscreen"]
@@ -26,10 +26,11 @@ static func preset(name: String) -> void:
 	for i in QUALITY.size():
 		values[QUALITY[i]] = PRESETS[name][i]
 
-static func current_preset() -> String:
+static func current_preset(ignore_surfaces := false) -> String:
 	for name in PRESETS:
 		var matched := true
 		for i in QUALITY.size():
+			if ignore_surfaces and QUALITY[i] == "surfaces":continue
 			if values[QUALITY[i]] != PRESETS[name][i]:
 				matched = false
 				break
@@ -68,6 +69,11 @@ static func read_preferences(prefs: ConfigFile, window: Window) -> void:
 		var value: Variant = prefs.get_value("display",key,values[key])
 		if key == "mode" and value is String and value == "Borderless":value = "Windowed fullscreen"
 		if typeof(value) == typeof(values[key]) and value in VALUES[key]:values[key] = value
+	# Preserve old presets. Custom setups keep the original material cost
+	# until the player opts into the extra detail.
+	if not prefs.has_section_key("display","surfaces"):
+		var old := current_preset(true)
+		values.surfaces = PRESETS[old][QUALITY.find("surfaces")] if old in PRESETS else 0
 	var dims: Variant = prefs.get_value("display","window_size",Vector2i.ZERO)
 	if dims is Vector2i and dims in sizes(window):window_size = dims
 

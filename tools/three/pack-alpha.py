@@ -80,7 +80,8 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
                  "tools/three/career.mjs","tools/three/career-check.gd","tools/three/check-graphics.gd",
                  "tools/three/dining-fixture.mjs","tools/three/check-dining.gd",
                  "tools/three/check-characters.gd",
-                 "tools/three/check-render-scale.gd","tools/three/check-lighting.gd","tools/three/expand-region.mjs"):
+                 "tools/three/check-render-scale.gd","tools/three/check-lighting.gd","tools/three/expand-region.mjs",
+                 "tools/three/check-relief.gd","docs/voice/RRO-Voice-Studio.html","docs/voice/RRO-Voice-Script.csv"):
         z.write(item,base+item)
     z.write("output/pdf/RRO-Game-Design.pdf",base+"Game design.pdf")
     for doc in ["CAREER","ACTIVITIES","GAME_DESIGN_DOCUMENT","ARCHITECTURE","design/ALPHA-SERVICE","design/RESTAURANT_FLOW","design/SERVICE_RECOVERY","design/SERVICE","design/CAMPAIGN",
@@ -104,6 +105,9 @@ Choose Play to start or resume. Open Options for a live preview.
 Display controls Windowed, Fullscreen, Windowed fullscreen, size, VSync and frame cap.
 Quality has four presets. High uses native pixels and 4x MSAA. Ultra renders at
 150% per axis. Contact shadows and ambient occlusion use visible surfaces.
+Use First person in Quality to compare Original, Fine detail, Normal maps and
+Parallax. The arrows move between four close-up views.
+The standalone recording studio and script are in docs/voice.
 Appearance sets ink, cel shading and rim light. These choices survive preset changes.
 Reset applies to the current tab. Esc closes Options.
 Open Graphics in the creator or through Career settings at home.
@@ -306,6 +310,7 @@ with zipfile.ZipFile(dest) as archive:
         f"sound/guests/{voice}" for voice in ("m1","m2","m3","f1","f2","f3")]:
         assert base+"apps/client-godot/assets/"+name+".bank" in archive.namelist()
     assert sum(s.endswith(".ogg") for s in archive.namelist())==25
+    assert sum("/data/relief-" in s and s.endswith(".bin") for s in archive.namelist())==18
     for feature in ["dining-visit","visit-menu","shift-loot","character-checkout","movement","commute-xp","world-shop","server-tips",
                     "sanitation","support","guest-standards","social","pantry","duty-xp","gear-stats","protein-stock","protein-prep","portions","rested-xp","practice-grill","egg-timer","shift-prep"]:
         assert base+"dist/server/"+feature+".js" in archive.namelist()

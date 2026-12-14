@@ -10,6 +10,12 @@
 
 ## Menu and guest voices
 
+[Voice Studio](docs/voice/RRO-Voice-Studio.html) · [Actor script](docs/voice/RRO-Voice-Script.csv) · [Producer guide](tools/audio/ACTOR_IMPORT.md)
+
+Send the actor the standalone HTML file. Download it and open it in desktop Chrome or Edge. **Test order** lets you record “Just / fries / please” and hear it together before doing the full session. Read the bold green words. Gray lines supply context. Space starts and stops a take, P plays it back, and the arrows change lines. The script has 436 phrases plus 14 alternate reads. At eight seconds per read, allow an hour before retakes and breaks.
+
+Use **Export ZIP** at breaks and at the end. The ZIP includes the script, a manifest and individually named WAVs. **Resume ZIP** opens a backup as a separate session. Browser storage is local to the actor’s device and profile. No audio uploads automatically. **Light** noise reduction keeps the originals in the ZIP. Choose **Off** for original audio only. After changing the game script, run `node tools/audio/studio/build.mjs` and check the actor cues in the CSV before distributing the next version.
+
 [Browse the menu](docs/menu/index.html) · [Plate examples](artwork/review/menu-customizations.png) · [Menu and speech handoff](packages/game-data/menu/IMPLEMENTATION.md)
 
 Run `node tools/menu/serve.mjs` and open [the local menu book](http://127.0.0.1:4977/docs/menu/). Select a dish, change its toppings, choose a voice and press **Play order**. Adjust **Pause length** during playback or roll a new guest's pace. Use `node tools/menu/generate.mjs --portable` for a single offline file that includes all six voices.
@@ -61,7 +67,7 @@ Open **[Play.cmd](Play.cmd)** on Windows with Node 24+ and Godot 4.4.1. The port
 On a fresh account **Play** opens the creator. On return, [Your characters](artwork/review/career-characters.png) lets you select a worker or create another. Each account starts with $10,000. Its characters share cash and pay for their own vehicles and gear from that balance. Skills, equipment, cars and jobs stay with the individual. **Options** opens a [rotatable restaurant preview](artwork/review/career-lighting-High.png). In the creator, **Back to title** returns you to the landing screen. Cancel to keep editing or confirm to discard pending changes. Name the worker at **Review**. Appearance, strengths, skills, commute and purchases stay in a local draft until **Create character · Save & continue** on [Starting gear](artwork/review/career-start-gear.png). Later customization waits for **Save**. [Graphics](artwork/review/career-creator-settings.png) applies changes directly to your character. At home use **Settings → Graphics & display**. Choices save locally as you change them. Esc closes the panel.
 
 - [Display](artwork/review/career-display.png) controls windowed, fullscreen or windowed fullscreen mode, window size, frame cap and VSync.
-- [Quality](artwork/review/career-lighting-High.png) offers Performance, Balanced, High and Ultra. High starts at native resolution with 4× MSAA, local shadows and subtle occlusion. Ultra draws at 150% per axis. Compare [native 4K](artwork/review/career-creator-4k.png) with [Ultra at 4K](artwork/review/career-creator-ultra-4k.png). See [preset settings and rendering limits](docs/CAREER.md#graphics-and-display).
+- [Quality](artwork/review/career-surfaces.png) offers Performance, Balanced, High and Ultra. Select **First person** and use the arrows to inspect the table, floor, coffee bar and brick wall. **Surface detail** changes the materials independently of render scale. Compare [Original](artwork/review/first-person-original.png) and [Parallax](artwork/review/first-person-parallax.png) at identical camera and light settings. See [preset settings and rendering limits](docs/CAREER.md#graphics-and-display).
 - [Appearance](artwork/review/career-cel.png) controls ink width, cel shading and rim light. Changing quality keeps your look. Each tab has its own reset.
 - [Sound](artwork/review/career-sound.png) has separate music and effects levels. **F8** toggles game audio.
 

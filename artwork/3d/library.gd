@@ -4,6 +4,8 @@ extends RefCounted
 
 const ROOT := "res://models/"
 const Motion = preload("motion.gd")
+const Relief = preload("surface_relief.gd")
+var relief := Relief.new()
 var data: Dictionary
 var index: Dictionary = {}
 var templates: Dictionary = {}
@@ -12,6 +14,8 @@ var base_path: String
 
 func _init(location: String=ROOT) -> void:
 	base_path=location
+	relief.root=location
+	refresh_surfaces()
 	# The compatibility renderer lights in sRGB, glTF stores linear vertex colors.
 	pigment.code = """
 shader_type spatial;
@@ -32,6 +36,9 @@ void fragment(){
 	data = JSON.parse_string(FileAccess.get_file_as_string(base_path + "catalog.json"))
 	for entry in data.models:
 		index[entry.key] = entry
+
+func refresh_surfaces() -> void:
+	relief.refresh(int(Engine.get_meta("rro_video",{}).get("surfaces",2)))
 
 func instantiate(key: String, cache := true) -> Node3D:
 	if cache and templates.has(key):
@@ -54,6 +61,7 @@ func instantiate(key: String, cache := true) -> Node3D:
 					picture.generate_mipmaps()
 					original.albedo_texture = ImageTexture.create_from_image(picture)
 				original.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				relief.track(obj.mesh,i,index[key].id,original)
 			elif original.resource_name.begins_with("Dye_"):
 				original.vertex_color_use_as_albedo = false
 			elif original.vertex_color_use_as_albedo:
@@ -64,6 +72,12 @@ func instantiate(key: String, cache := true) -> Node3D:
 				paint.set_shader_parameter("finish", original.roughness)
 				paint.set_shader_parameter("glow", .35 if original.resource_name == "Glow" else 0.0)
 				obj.mesh.surface_set_material(i, paint)
+				# Window panes and lit displays keep their emissive shader.
+				if original.resource_name=="Glow":continue
+				if key.begins_with("B") and str(index[key].id).begins_with("wall-"):
+					relief.track(obj.mesh,i,index[key].id,paint)
+				elif key.begins_with("F"):
+					relief.track(obj.mesh,i,"furniture-"+str(index[key].category),paint)
 	if cache:
 		var packed := PackedScene.new()
 		if packed.pack(scene) == OK:

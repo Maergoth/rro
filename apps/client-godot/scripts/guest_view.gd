@@ -256,6 +256,7 @@ func hide_floor_markers() -> void:
 
 func _overhead() -> void:
 	_finish_handoff()
+	view.eye_level(false)
 	ceiling.hide()
 	view.lens.projection=Camera3D.PROJECTION_ORTHOGONAL
 	view.lens.keep_aspect=Camera3D.KEEP_WIDTH
@@ -296,6 +297,7 @@ func toggle() -> void:
 
 func camera() -> void:
 	var lens:Camera3D=view.lens
+	view.eye_level(true)
 	lens.projection=Camera3D.PROJECTION_PERSPECTIVE
 	lens.keep_aspect=Camera3D.KEEP_HEIGHT
 	lens.fov=72.

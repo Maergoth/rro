@@ -27,6 +27,7 @@ const INFO := {
 	"lamps":["Point lights",["Off","Lights only","With shadows"],"Light the room from overhead fixtures. Local shadows cost more to draw."],
 	"rays":["Contact shadows",["Off","Screen space","Fine screen space"],"Trace short rays across visible surfaces. Objects outside the view can’t cast these shadows."],
 	"ao":["Ambient occlusion",["Off","Subtle","Deep"],"Darken nearby corners and contact points using the scene’s depth."],
+	"surfaces":["Surface detail",["Original","Fine detail","Normal maps","Parallax"],"Add grain, light the grooves with normal maps, or use parallax for extra depth at an angle."],
 }
 var layout := Control.new()
 var card := Panel.new()
@@ -88,13 +89,14 @@ func window_changed() -> void:
 
 func step_row(key: String, index: int, dense: bool) -> void:
 	var row := Control.new()
-	var y := 241 + index*63 if dense else 205 + index*104
-	UI.place(card,row,Rect2(45,y,640,62))
-	UI.text(row,Rect2(0,0,272,60),INFO[key][0],21,CREAM,630)
-	UI.block(row,Rect2(0,61,638,1),Color("32575c"))
-	var prev := arrow(row,key,-1,276)
-	var value := UI.button(row,Rect2(328,4,258,52),"",change.bind(key,1),20)
-	var next := arrow(row,key,1,590)
+	var y := 241 + index*54 if dense else 205 + index*104
+	var h := 52 if dense else 60
+	UI.place(card,row,Rect2(45,y,640,h+2))
+	UI.text(row,Rect2(0,0,272,h),INFO[key][0],21,CREAM,630)
+	UI.block(row,Rect2(0,h+1,638,1),Color("32575c"))
+	var prev := arrow(row,key,-1,276,h)
+	var value := UI.button(row,Rect2(328,4,258,h-8),"",change.bind(key,1),20)
+	var next := arrow(row,key,1,590,h)
 	UI.skin(value,Color.TRANSPARENT,Color.TRANSPARENT,Color("204b53"),25)
 	value.add_theme_color_override("font_disabled_color",DIM)
 	row.mouse_entered.connect(explain.bind(key))
@@ -122,8 +124,8 @@ func fit() -> void:
 	layout.scale = Vector2.ONE * minf(size.x/1600.0,size.y/900.0)
 	layout.position = (size - layout.size*layout.scale)*.5
 
-func arrow(row: Control,key: String,signum: int,x: int) -> Button:
-	var b := UI.button(row,Rect2(x,6,48,48),"",change.bind(key,signum))
+func arrow(row: Control,key: String,signum: int,x: int,h: int) -> Button:
+	var b := UI.button(row,Rect2(x,(h-48)*.5,48,48),"",change.bind(key,signum))
 	UI.skin(b,Color("214a50"),Color.TRANSPARENT,Color("38656c"),24)
 	UI.mark(b,"left" if signum<0 else "right",12,12,24,GOLD)
 	return b
@@ -171,7 +173,7 @@ func _process(delta: float) -> void:
 	if not visible or not is_instance_valid(samples):return
 	monitor_time -= delta
 	if monitor_time <= 0:
-		var dims := get_window().size
+		var dims := get_viewport().get_texture().get_size()
 		samples.text = "%d × %d"%[dims.x,dims.y]
 		if Engine.get_frames_per_second() > 1.0:samples.text += "    ·    %d FPS"%roundi(Engine.get_frames_per_second())
 		monitor_time = .35
@@ -191,12 +193,12 @@ func highlight(btn: Button,active: bool,tab := false) -> void:
 
 func switch(tab: String) -> void:
 	section = tab
-	if is_instance_valid(scene):scene.focus_actor(section=="Appearance")
+	if is_instance_valid(scene):scene.show_section(section)
 	for key in tabs:highlight(tabs[key],section==key,true)
 	reset.text = "Reset " + section.to_lower()
 	refresh()
 	match section:
-		"Quality":hint.text = "Choose a preset or adjust individual settings. Your appearance preferences stay the same."
+		"Quality":hint.text = "Use First person in the preview to inspect the room up close." if is_instance_valid(scene) else "Choose a preset or adjust individual settings."
 		"Appearance":hint.text = "Choose your style. These settings stay the same across all quality presets."
 		_:explain("mode")
 
@@ -266,9 +268,9 @@ func set_preset(preset: String) -> void:
 	Video.preset(preset)
 	hint.text = {
 		"Performance":"Fewer pixels and simpler lighting for a faster frame rate.",
-		"Balanced":"Native pixels, 2× MSAA and a smaller shadow map.",
-		"High":"Native pixels, 4× MSAA and screen-space contact shadows.",
-		"Ultra":"150% render scale, 4× MSAA and the most detailed shadows. Best on a powerful GPU."
+		"Balanced":"Native resolution, 2× MSAA and fine surface textures.",
+		"High":"Native resolution, 4× MSAA, normal maps and contact shadows.",
+		"Ultra":"150% render scale, 4× MSAA and parallax for depth up close. Best on a powerful GPU."
 	}[preset]
 	apply(false)
 

@@ -148,13 +148,17 @@ def verify(key):
     total = 0
     for row in script():
         item = row["id"]
-        text, pos, size, ms, pause = entries[item]
+        entry = entries[item]
+        text, pos, size, ms, pause = entry[:5]
         assert text == row["text"]
         assert pause == row["pauseMs"]
-        pcm, sr = sf.read(io.BytesIO(raw[header + pos:header + pos + size]))
-        assert sr == 24000 and pcm.ndim == 1 and np.isfinite(pcm).all()
-        assert .02 < np.sqrt((pcm ** 2).mean()) < .25 and abs(pcm).max() < 1.1, item
-        assert 90 < ms < 8000 and abs(ms - len(pcm) * 1000 / sr) <= 2, item
+        alternatives = entry[5] if len(entry) > 5 else []
+        for start, length in [(pos, size), *alternatives]:
+            assert start >= 0 and length > 0 and header + start + length <= len(raw), item
+            pcm, sr = sf.read(io.BytesIO(raw[header + start:header + start + length]))
+            assert sr == 24000 and pcm.ndim == 1 and np.isfinite(pcm).all()
+            assert .02 < np.sqrt((pcm ** 2).mean()) < .25 and abs(pcm).max() < 1.1, item
+            assert 90 < ms < 8000 and abs(ms - len(pcm) * 1000 / sr) <= 2, item
         total += ms
     print(f"{key} verified {len(entries)} clips, {total/1000:.1f}s, {len(raw):,} bytes", flush=True)
 

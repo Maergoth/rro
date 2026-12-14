@@ -331,6 +331,7 @@ func toggle_camera() -> void:
 	if not is_instance_valid(room.iso):return
 	_close_picker()
 	room.first_person=not room.first_person
+	room.iso.eye_level(room.first_person)
 	equipment.perspective(room.iso,room.first_person)
 	var lens:Camera3D=room.iso.lens
 	room.visits.visible=not room.first_person

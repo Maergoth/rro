@@ -137,46 +137,53 @@ uniform float occlusion = 0.0;
 
 uniform vec3 key_direction = vec3(-.52,.8,.49);
 
-// Orthographic depth is linear. Work at actual texel centers in view-space
-// metres, so increasing render scale never changes the range of contact.
-float depth_delta(sampler2D depths,vec2 uv,float z,float span){
-	return (textureLod(depths,uv,0.).r-z)*span;
+// Convert a raw depth difference to metres before testing the silhouette
+// or a contact. In an orthographic view curve.z is zero and pitch is fixed.
+float depth_delta(float diff,vec3 curve){
+	return diff*curve.y/max(.000001,1.+diff*curve.z);
 }
-float slope(float left,float right){
+vec3 sample_delta(sampler2D depths,vec2 uv,vec3 curve,vec2 pixels,vec2 pitch,vec2 cone){
+	float dz=depth_delta(textureLod(depths,uv,0.).r-curve.x,curve);
+	// Off centre, a shift in depth also moves the point along its view ray.
+	return vec3(pixels*pitch-(uv-.5)*cone*dz,dz);
+}
+vec3 slope(vec3 left,vec3 right){
 	// A central difference across the edge of a chair would tilt the floor.
-	return abs(left)<abs(right)?-left:right;
+	return abs(left.z)<abs(right.z)?-left:right;
 }
-vec3 surface_normal(sampler2D depths,vec2 uv,float z,float span,vec2 texel,vec2 pitch){
-	vec2 x=vec2(texel.x,0.);
-	vec2 y=vec2(0.,texel.y);
-	float dx=slope(depth_delta(depths,uv-x,z,span),depth_delta(depths,uv+x,z,span));
-	float dy=slope(depth_delta(depths,uv-y,z,span),depth_delta(depths,uv+y,z,span));
-	return normalize(vec3(-dx/pitch.x,-dy/pitch.y,1.));
+vec3 surface_normal(sampler2D depths,vec2 uv,vec3 curve,vec2 texel,vec2 pitch,vec2 cone){
+	vec2 x=vec2(1.,0.);
+	vec2 y=vec2(0.,1.);
+	vec3 dx=slope(sample_delta(depths,uv-texel*x,curve,-x,pitch,cone),sample_delta(depths,uv+texel*x,curve,x,pitch,cone));
+	vec3 dy=slope(sample_delta(depths,uv-texel*y,curve,-y,pitch,cone),sample_delta(depths,uv+texel*y,curve,y,pitch,cone));
+	return normalize(cross(dx,dy));
 }
-float trace_shadow(sampler2D depths,vec2 uv,float z,float span,vec2 texel,vec2 pitch,vec3 normal,vec3 light){
+float trace_shadow(sampler2D depths,vec2 uv,vec3 curve,vec2 texel,vec2 pitch,vec2 cone,vec3 normal,vec3 light){
 	// A back-facing receiver is already in shade. The same plane must
 	// never block its own ray, even at a shallow angle or reduced resolution.
 	float facing=smoothstep(.04,.32,dot(normal,light));
 	if(facing<=0.)return 0.;
 	float shade=0.;
-	vec2 step_uv=light.xy/pitch;
+	vec2 step_xy=light.xy+(uv-.5)*cone*light.z;
 	float bias=max(.003,pitch.y*.42);
 	for(int i=1;i<=28;i++){
 		if(i>ray_steps)break;
 		float t=float(i)/float(ray_steps);
 		float distance_m=.20*t;
-		vec2 offset=round(step_uv*distance_m);
+		vec2 ray_pitch=pitch-texel*cone*light.z*distance_m;
+		if(ray_pitch.x<=0.)break;
+		vec2 offset=round(step_xy*distance_m/ray_pitch);
 		vec2 probe=uv+texel*offset;
 		if(any(lessThan(probe,vec2(0.)))||any(greaterThan(probe,vec2(1.))))break;
-		float dz=depth_delta(depths,probe,z,span);
-		float gap=dz-light.z*distance_m;
-		float above=dot(normal,vec3(offset*pitch,dz));
+		vec3 delta=sample_delta(depths,probe,curve,offset,pitch,cone);
+		float gap=delta.z-light.z*distance_m;
+		float above=dot(normal,delta);
 		float hit=smoothstep(bias,bias+.009,min(above,gap))*(1.-smoothstep(.04,.105,gap));
 		shade=max(shade,hit*(1.-t*t));
 	}
 	return shade*facing;
 }
-float contact(sampler2D depths,vec2 uv,float z,float span,vec2 texel,vec2 pitch,vec3 normal){
+float contact(sampler2D depths,vec2 uv,vec3 curve,vec2 texel,vec2 pitch,vec2 cone,vec3 normal){
 	// Samples on or below the tangent plane contribute nothing. Distance
 	// rejects detached silhouettes, the sky and objects on a different wall.
 	float sum=0.;
@@ -187,7 +194,7 @@ float contact(sampler2D depths,vec2 uv,float z,float span,vec2 texel,vec2 pitch,
 		vec2 offset=round(vec2(cos(a),sin(a))*(1.+(radius-1.)*t));
 		vec2 probe=uv+texel*offset;
 		if(any(lessThan(probe,vec2(0.)))||any(greaterThan(probe,vec2(1.))))continue;
-		vec3 delta=vec3(offset*pitch,depth_delta(depths,probe,z,span));
+		vec3 delta=sample_delta(depths,probe,curve,offset,pitch,cone);
 		float dist=length(delta);
 		float cosine=(dot(delta,normal)-.0015)/max(.001,dist);
 		sum+=smoothstep(.06,.60,cosine)*(1.-smoothstep(.035,.145,dist));
@@ -202,37 +209,51 @@ void fragment(){
 	float px=max(.8,(look==0?.8:look==1?1.58:1.1)*ink_width*max(1.,VIEWPORT_SIZE.y/1050.));
 	vec2 d=px/VIEWPORT_SIZE;
 	float here=textureLod(screen_depth,SCREEN_UV,0.).r;
-	float span=abs(INV_PROJECTION_MATRIX[2].z)*(OUTPUT_IS_SRGB?2.:1.);
+	// Inverse projection gives view z = h.x / h.y. Use its exact finite
+	// difference, avoiding a subtraction of two almost equal distances.
+	float range_z=OUTPUT_IS_SRGB?2.:1.;
+	vec2 h=INV_PROJECTION_MATRIX[2].zw*((here-1.)*range_z+1.)+INV_PROJECTION_MATRIX[3].zw;
+	vec2 coeff=INV_PROJECTION_MATRIX[2].zw*range_z/h.y;
+	vec3 curve=vec3(here,abs(coeff.x-coeff.y*h.x/h.y),coeff.y);
 	vec2 texel=1./VIEWPORT_SIZE;
 	vec2 proj=vec2(PROJECTION_MATRIX[0].x,PROJECTION_MATRIX[1].y);
-	vec2 pitch=2.*texel/abs(proj);
+	bool perspective=abs(PROJECTION_MATRIX[3].w)<.5;
+	vec2 cone=perspective?2./abs(proj):vec2(0.);
+	vec2 pitch=2.*texel/abs(proj)/h.y;
 	float shade=0.;
 	if(here>0. && (ray_steps>0 || occlusion>0.)){
-		vec3 n=surface_normal(screen_depth,SCREEN_UV,here,span,texel,pitch);
+		vec3 n=surface_normal(screen_depth,SCREEN_UV,curve,texel,pitch,cone);
 		vec3 light=normalize(key_direction)*vec3(sign(proj.x),-sign(proj.y),1.);
-		if(ray_steps>0)shade=.16*trace_shadow(screen_depth,SCREEN_UV,here,span,texel,pitch,n,light);
-		if(occlusion>0.)shade+=occlusion*contact(screen_depth,SCREEN_UV,here,span,texel,pitch,n);
+		if(ray_steps>0)shade=.16*trace_shadow(screen_depth,SCREEN_UV,curve,texel,pitch,cone,n,light);
+		if(occlusion>0.)shade+=occlusion*contact(screen_depth,SCREEN_UV,curve,texel,pitch,cone,n);
 	}
 	float farther=0.;
 	if(enabled && ink_width>0.){
-		for(int i=-1;i<=1;i++){
-			for(int j=-1;j<=1;j++){
-				vec2 v=vec2(float(i),float(j));
-				float near_depth=textureLod(screen_depth,SCREEN_UV+d*v/max(1.,length(v)),0.).r;
-				farther=max(farther,near_depth-here);
-			}
+		// Opposite raw depth changes cancel on a flat surface. In first
+		// person this keeps distant floors clear even at grazing angles.
+		for(int i=0;i<4;i++){
+			vec2 v=i==0?vec2(0.,1.):normalize(vec2(1.,float(i-2)));
+			float a=textureLod(screen_depth,SCREEN_UV+d*v,0.).r-here;
+			float b=textureLod(screen_depth,SCREEN_UV-d*v,0.).r-here;
+			float step_depth=max(a,b);
+			if(perspective)step_depth+=min(0.,min(a,b));
+			farther=max(farther,step_depth);
 		}
 	}
-	float line=smoothstep(.026,.114,farther*span);
+	float line=smoothstep(.026,.114,depth_delta(farther,curve));
 	// Hard-edged equipment rarely has grazing normals. Catch the lit
 	// INSIDE edge of a depth break, leaving space for the outside ink.
 	float glint=0.;
 	if(here>0. && rro_cel.y>.5){
 		vec2 ray=vec2(.82,-.70)*texel*max(1.,VIEWPORT_SIZE.y/630.);
-		float first=textureLod(screen_depth,SCREEN_UV+ray,0.).r;
-		float next=textureLod(screen_depth,SCREEN_UV+ray*2.,0.).r;
-		float inner=smoothstep(.075,.28,(here-first)*span);
-		float falloff=smoothstep(.12,.4,(here-next)*span);
+		float first=textureLod(screen_depth,SCREEN_UV+ray,0.).r-here;
+		float next=textureLod(screen_depth,SCREEN_UV+ray*2.,0.).r-here;
+		if(perspective){
+			first+=max(0.,textureLod(screen_depth,SCREEN_UV-ray,0.).r-here);
+			next+=max(0.,textureLod(screen_depth,SCREEN_UV-ray*2.,0.).r-here);
+		}
+		float inner=smoothstep(.075,.28,-depth_delta(first,curve));
+		float falloff=smoothstep(.12,.4,-depth_delta(next,curve));
 		glint=rro_cel.y>1.5?.40*inner+.18*falloff:.22*inner+.06*falloff;
 	}
 	float outline=max(shade,line*(look==0?.60:look==1?.97:.87));

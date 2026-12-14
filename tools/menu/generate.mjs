@@ -144,10 +144,13 @@ if(process.argv.includes("--portable")){
     const start=4+data.readUInt32LE(0);
     const entries=JSON.parse(data.subarray(4,start));
     for(const phrase of speech.fragments){
-      const [word,pos,len,duration,pause]=entries[phrase.id];
+      const [word,pos,len,duration,pause,variants=[]]=entries[phrase.id];
       assert.equal(word,phrase.text,voice.id+" "+phrase.id);
-      assert.equal(data.toString("ascii",start+pos,start+pos+4),"OggS");
-      assert(pos>=0 && start+pos+len<=data.length && duration>0 && pause>=0);
+      assert(duration>0 && pause>=0);
+      for(const [offset,size] of [[pos,len],...variants]){
+        assert.equal(data.toString("ascii",start+offset,start+offset+4),"OggS");
+        assert(offset>=0 && size>4 && start+offset+size<=data.length);
+      }
     }
     banks[voice.id]=data.toString("base64");
   }

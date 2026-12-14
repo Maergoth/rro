@@ -8,6 +8,18 @@ var scene
 var actor
 var elapsed := 0.0
 var goal := .68
+var camera_button: Button
+var caption: Label
+var arrows: Array[Button] = []
+var inspecting := false
+var viewpoint := 0
+# Fixed viewpoints let players compare the same materials across quality levels.
+const VIEWS := [
+	["Dining table",Vector3(1.86,1.53,3.14),Vector3(1.17,.76,2.05)],
+	["Oak floor",Vector3(2.26,1.53,2.09),Vector3(1.72,.02,1.12)],
+	["Coffee bar",Vector3(2.92,1.53,1.40),Vector3(2.63,.93,.26)],
+	["Brick wall",Vector3(.73,1.53,1.42),Vector3(.02,1.09,.66)],
+]
 
 func _ready() -> void:
 	var surface := Panel.new()
@@ -18,6 +30,7 @@ func _ready() -> void:
 	if not Room.available():return
 	scene = Room.new()
 	UI.place(self,scene,Rect2(2,96,706,605))
+	scene.resized.connect(inspect_surface)
 	scene.lens.environment.background_color = Color("11363b")
 	var cells := []
 	var walls := []
@@ -45,28 +58,75 @@ func _ready() -> void:
 	look.primary = "803633"
 	actor.equip(scene.wardrobe.outfit(look))
 	actor.style(look)
+	actor.scale = Vector3.ONE*Room.ACTOR_SCALE
 	actor.position = Vector3(2.72,0,2.18)
 	actor.rotation.y = .34
-	UI.text(self,Rect2(95,724,520,61),"Rotate the room",20,UI.PAPER,670,HORIZONTAL_ALIGNMENT_CENTER)
+	caption = UI.text(self,Rect2(225,724,260,61),"Rotate the room",20,UI.PAPER,670,HORIZONTAL_ALIGNMENT_CENTER)
 	for side in [-1,1]:
 		var b := UI.button(self,Rect2(330+side*154,728,53,53),"",turn.bind(side))
 		UI.skin(b,Color("234c51"),Color("548185"),Color("38696b"),27)
 		UI.mark(b,"left" if side<0 else "right",13,13,27,UI.GOLD)
+		arrows.append(b)
+	camera_button = UI.button(self,Rect2(448,728,216,53),"First person",toggle_camera,20)
+	camera_button.hide()
+	UI.skin(camera_button,Color("234c51"),Color("7ed6c4"),Color("38696b"),27)
 
 func turn(side: int) -> void:
+	if inspecting:
+		viewpoint = posmod(viewpoint+side,VIEWS.size())
+		inspect_surface()
+		return
 	goal += PI*.25*side
 
-func focus_actor(close: bool) -> void:
+func show_section(section: String) -> void:
 	if not is_instance_valid(actor):return
+	var quality := section == "Quality"
+	if inspecting and not quality:toggle_camera()
+	camera_button.visible = quality
+	var center := 222 if quality else 355
+	caption.position.x = center-130
+	arrows[0].position.x = center-180
+	arrows[1].position.x = center+127
+	if inspecting:return
 	# Keep the same room, angle, lighting and pose between appearance choices.
-	scene.zoom=.39 if close else .97
-	scene.pan=actor.position+Vector3.UP-scene.focus if close else Vector3(0,-.22,0)
+	var close := section == "Appearance"
+	scene.zoom=.39*Room.ACTOR_SCALE if close else .97
+	scene.pan=actor.position+Vector3.UP*Room.ACTOR_SCALE-scene.focus if close else Vector3(0,-.22,0)
 	scene.refresh_camera()
+
+func toggle_camera() -> void:
+	inspecting = not inspecting
+	scene.eye_level(inspecting)
+	if inspecting:scene.scenery.preview_street(scene)
+	scene.scenery.visible=inspecting
+	camera_button.text = "Room overview" if inspecting else "First person"
+	if inspecting:
+		inspect_surface()
+	else:
+		caption.text = "Rotate the room"
+		scene.lens.projection = Camera3D.PROJECTION_ORTHOGONAL
+		scene.lens.keep_aspect = Camera3D.KEEP_WIDTH
+		scene.lens.near = .05
+		scene.refresh_camera()
+
+func inspect_surface() -> void:
+	if not inspecting:return
+	var view: Array = VIEWS[viewpoint]
+	caption.text = view[0]
+	var lens: Camera3D = scene.lens
+	lens.projection = Camera3D.PROJECTION_PERSPECTIVE
+	lens.keep_aspect = Camera3D.KEEP_HEIGHT
+	lens.near = .035
+	lens.fov = 65.
+	lens.position = view[1]
+	lens.look_at(view[2],Vector3.UP)
+	for wall in scene.walls:wall[0].visible = true
+	scene.renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*scene.sunlight.basis.z)
 
 func _process(delta: float) -> void:
 	if not is_instance_valid(actor):return
 	elapsed += delta
 	actor.pose(0,elapsed,1.0,sin(elapsed*1.9)*.8)
-	if absf(scene.angle-goal) > .0001:
+	if not inspecting and absf(scene.angle-goal) > .0001:
 		scene.angle = lerpf(scene.angle,goal,1.0-exp(-9.0*delta))
 		scene.refresh_camera()

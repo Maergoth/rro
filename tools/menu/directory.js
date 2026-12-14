@@ -198,11 +198,14 @@ function parseBank(bytes){
   const offset=4+new DataView(bytes).getUint32(0,true);
   if(offset>bytes.byteLength)throw Error("Invalid voice file.");
   const entries=JSON.parse(new TextDecoder().decode(bytes.slice(4,offset)));
+  const valid=span=>Array.isArray(span) && span.length===2 && span.every(Number.isSafeInteger) &&
+    span[0]>=0 && span[1]>=4 && offset+span[0]+span[1]<=bytes.byteLength;
   for(const part of speech.fragments){
     const entry=entries[part.id];
-    if(!entry || entry[0]!==part.text || entry[1]<0 || entry[2]<4 || offset+entry[1]+entry[2]>bytes.byteLength)throw Error("This voice uses a different menu.");
+    if(!Array.isArray(entry) || entry[0]!==part.text || !valid(entry.slice(1,3)))throw Error("This voice uses a different menu.");
+    entry[5]=Array.isArray(entry[5])?entry[5].filter(valid):[];
   }
-  return {entries,bytes,offset,clips:new Map()};
+  return {entries,bytes,offset,clips:new Map(),previous:new Map()};
 }
 async function bankFor(id){
   if(banks.has(id))return banks.get(id);
@@ -237,19 +240,30 @@ el("bank").onchange=async e=>{
     el("status").textContent="Loaded "+loaded.map(id=>id.toUpperCase()).join(", ")+".";
   }catch(error){el("status").textContent=error.message}
 };
-async function clip(bank,p){
-  const [,start,size]=bank.entries[p.id];
-  if(!bank.clips.has(p.id)){
+async function decodeTake(bank,[start,size]){
+  if(!bank.clips.has(start)){
     const pos=bank.offset+start;
-    bank.clips.set(p.id,await ctx.decodeAudioData(bank.bytes.slice(pos,pos+size)));
+    bank.clips.set(start,await ctx.decodeAudioData(bank.bytes.slice(pos,pos+size)));
   }
-  return bank.clips.get(p.id);
+  return bank.clips.get(start);
+}
+async function clip(bank,p){
+  const [,start,size,,,extras]=bank.entries[p.id];
+  if(extras.length){
+    const prev=bank.previous.get(p.id), count=extras.length+1;
+    const n=prev===undefined?Math.floor(Math.random()*count):(prev+1+Math.floor(Math.random()*(count-1)))%count;
+    bank.previous.set(p.id,n);
+    if(n)try{return await decodeTake(bank,extras[n-1])}
+    catch{bank.previous.set(p.id,0)}
+  }
+  return decodeTake(bank,[start,size]);
 }
 function gap(i){
   return order.phrases[i+1]?Number(el("pause").value):0;
 }
 function showDuration(){
-  const ms=order.phrases.reduce((sum,p,i)=>sum+(fragments[p.id].lengthMs?.[voice]??0)+gap(i),0);
+  const entries=banks.get(voice)?.entries;
+  const ms=order.phrases.reduce((sum,p,i)=>sum+(entries?.[p.id]?.[3]??fragments[p.id].lengthMs?.[voice]??0)+gap(i),0);
   el("length").textContent=(ms/1000).toFixed(1)+" s spoken order";
   el("pauseValue").value=el("pause").value+" ms";
 }
