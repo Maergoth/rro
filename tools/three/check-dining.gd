@@ -82,6 +82,11 @@ func run() -> void:
 	await capture("dining-check.png")
 	print("Verified delivered drink, starter skip, steak and check")
 	screen.realtime.close()
+	# Release active Ogg packets before shutting down the headless audio driver.
+	for player in screen.sound.decks+screen.sound.voices:
+		player.stop()
+		player.stream=null
 	screen.queue_free()
 	await process_frame
+	await create_timer(.25).timeout
 	quit(0)
