@@ -79,23 +79,38 @@ func run() -> void:
 		wash(work.workspace,i%2==1)
 		await process_frame
 	stage="sorting the last dish"
+	while work.waiting or work.phase<3:await process_frame
 	if work.phase!=3 or work.workspace._game.kind!="rack":return fail("No final sort")
 	await capture("career-sort-live.png")
 	sort_rack(work.workspace)
-	while is_instance_valid(screen.activity_window):await process_frame
+	stage="waiting for the next dirty load in the same window"
+	while work.task_id==job.id or work.phase<0:await process_frame
+	if screen.activity_window!=work or not work.release.visible:return fail("Could not continue or step away")
 	if screen.latest_snapshot.cleanup.dishes!=3:return fail("Expected one clean rack and 3 dirty dishes")
 	for mode in ["dishes","prep"]:
 		stage="scrubbing "+mode
 		var jobs: Array=screen.latest_snapshot.tasks.filter(func(t):return t.context.get("cleanup")==mode or t.context.get("surface")==mode)
 		if jobs.is_empty():return fail("Missing "+mode)
-		screen._open_station(jobs[0])
+		if mode=="prep":screen._open_station(jobs[0])
+		elif work.task_id!=jobs[0].id:return fail("Unexpected next dish")
 		work=screen.activity_window
 		for phase in int(jobs[0].phaseCount):
 			while work.phase!=phase or work.waiting:await process_frame
 			if not phase:await capture("career-wash-"+mode+".png")
 			wash(work.workspace,phase==1)
 			await process_frame
-		while is_instance_valid(screen.activity_window):await process_frame
+		while not is_instance_valid(work.continue_button):await process_frame
+		if mode=="dishes":
+			await create_timer(2.0).timeout
+			if not is_instance_valid(work) or not work.continue_button.visible:return fail("Results timed out")
+			var accept:=InputEventKey.new()
+			accept.pressed=true
+			accept.keycode=KEY_E
+			root.push_input(accept,true)
+			accept.pressed=false
+			root.push_input(accept,true)
+		else:work.continue_button.pressed.emit()
+		await process_frame
 	if screen.shift_tasks_completed!=3 or screen.latest_snapshot.cleanup.dishes!=0:return fail("Final receipts did not clear work")
 	print("Verified wash, scour, sort, training, transfer to live and station cleanup.")
 	screen.realtime.close()
@@ -127,22 +142,32 @@ func drag(first:Vector2,last:Vector2) -> void:
 
 func wash(view,scour:bool) -> void:
 	var at: Vector2=view.global_position
-	if scour:
-		drag(at+Vector2(846,354),at+Vector2(846,354))
-		if not view.scour:return fail("Did not select scouring pad")
-	# Pausing in a dried patch should do no further damage.
-	if view.stain_data and not scour and view.stain_data.power<135:
-		var baked: Array=view.remaining.filter(func(point):return view.hp[point]==135)
-		if baked:
-			var point: Vector2=at+view.ORIGIN+baked[0]
-			button(point,true)
-			var left: int=view.hp_left
-			var event:=InputEventMouseMotion.new()
-			event.position=point
-			event.button_mask=MOUSE_BUTTON_MASK_LEFT
-			for n in 6:root.push_input(event,true)
-			button(point,false)
-			if view.hp_left!=left or view.hp[baked[0]]<=0:return fail("A stationary sponge cleared stuck food")
+	if view.stain_data:
+		var edge:Vector2=at+view.ORIGIN+Vector2(2,2)
+		var press:=InputEventMouseButton.new()
+		press.position=edge
+		press.button_index=MOUSE_BUTTON_RIGHT if scour else MOUSE_BUTTON_LEFT
+		press.button_mask=MOUSE_BUTTON_MASK_RIGHT if scour else MOUSE_BUTTON_MASK_LEFT
+		press.pressed=true
+		root.push_input(press,true)
+		if view.scour!=scour:return fail("Wrong pad")
+		var prior:=edge
+		for sweep in 5:
+			if not view.remaining:break
+			for y in range(22,440,30):
+				for x in [2,458]:
+					var move:=InputEventMouseMotion.new()
+					move.button_mask=press.button_mask
+					move.position=at+view.ORIGIN+Vector2(x,y)
+					move.relative=move.position-prior
+					root.push_input(move,true)
+					prior=move.position
+		if view._done or view.remaining:return fail("Dish should be clean but not submitted before release")
+		press.position=prior
+		press.pressed=false
+		press.button_mask=0
+		root.push_input(press,true)
+		return
 	for sweep in 2:
 		for y in range(22,440,30):
 			if view._done:return

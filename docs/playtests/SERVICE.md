@@ -24,7 +24,7 @@ The revised lunch replay delivered at 42.2 seconds, released check-back at 51 se
 ## What changed
 
 * **Host.** Admission reserves a real table. The host taps or sweeps across distinct place settings. Any set of seats on that table works if the party fits. The host cannot displace a seated group or occupy a training table.
-* **Eating.** After the final course, wait at least eight seconds for check-back, then twelve seconds from check-back to clearing. The dinner rush shortens these waits to five and eight seconds. The first simulation tick after each pause opens the ticket with its full service window. The server persists waiting tasks in the dining state. Neither humans nor NPCs can claim them early. Genuine extra orders can still be placed and answered, and unfinished dining tasks expire at close. Practice and untimed fixtures have no wait.
+* **Eating.** Repeat the same order during a rush and off hours. Check for a two-minute pause after drinks and another after the main reaches the table. Clearing follows the party’s eating time from delivery. The first simulation tick after each pause opens the ticket with its full service window. The server persists waiting tasks in the dining state. Neither humans nor NPCs can claim them early. Genuine extra orders can still be placed and answered, and unfinished dining tasks expire at close. Practice and untimed fixtures have no wait.
 * **Two-bite check.** Drag water, a napkin or a fork to the requesting seat. A larger party can have two simultaneous requests. High-touch groups with at least two diners always do.
 * **Before dessert.** Drag the actual plate to the bus tub or takeaway box and clear or leave the drink. This prepares the table. There is no dessert sale in the current menu.
 * **Payment.** Choose the number of checks, review the shares and issue the paper or digital receipt the guest requested. Spare cents are distributed across checks. The bill uses the same regional amount, price adjustment and successfully served extras as tips. A mistake affects service performance. It cannot change a guest’s spending, pay a second time or choose a tip. A digital receipt is an in-game interaction only.
@@ -40,7 +40,13 @@ In one early five-person run with a three-table cap, the Server handled 88 greet
 
 **Greet the table** starts the drink order. When several Servers are on duty, **Host suggests** points to a free Server with the fewest active tables. Ties rotate by arrival time. Simultaneous greetings go to separate free Servers where possible. The suggestion never reserves a ticket. The first valid click still wins, even from someone else.
 
-**Tip lead** follows the Server with the most steps on completed Server tickets for this visit. Quality breaks ties, then earlier service. A teammate completing the last pour or issuing the check cannot take credit for your earlier steps. Work done while clocked in to other jobs still helps the guest. It earns no tip credit. On departure **My scores** shows winners their tip, rate and check amount. Helpers see who won. A new party starts fresh at that table. See the [in-game queue and receipts](../../artwork/review/career-service-leads.png).
+**Current tip assignment.** The employee who takes the opening drink order receives the tip. The greeter can hand off before that order. Another employee can serve every remaining course and take payment without transferring the tip. An NPC order creates no later player payout. On departure **My scores** shows the recipient the tip, rate and check amount. Helpers see who earned the tip. A new party starts fresh at that table.
+
+**Current table-contact test.** In [the focused replay](../../tests/table-checkin.test.mjs), a party started at 75 satisfaction. The first ordinary check cost 1. A second check and a manager observation by the same worker left it at 74. That worker could still choose **Manager check-in** for 79 because someone else took the drink order. Each distinct employee incurs that ordinary contact cost once. Hosting at the stand, pouring at the bar and loading at the pass are exempt. The check-in has its own single receipt for the entire party and adds 5 service evidence. An otherwise identical uncapped review gained 0.50 service stars and 0.10 stars overall. A second worker, a duplicate command and another seat at a joined table cannot repeat the bonus.
+
+### Earlier handoff experiments
+
+These runs predate the opening drink rule and the one-time check-in. Keep their outcomes as historical comparisons. Re-run before using these numbers for balance.
 
 The replay workers give the recommended Server one second to greet. When another Server leads a table, a free teammate can run food immediately if the lead is busy, or after two seconds if the lead is free. Other work waits four or seven seconds respectively. Urgent tickets and calls for more food bypass these courtesies. These are choices made by the test players. No game timer limits who can help.
 
@@ -49,15 +55,15 @@ The replay workers give the recommended Server one second to greet. When another
 | Visible tip lead alone | 67 | 42 | 102 | 4.38 | 57 and 45 |
 | Host hints and revised handoffs | 11 | 3 | 102 | 4.38 | 59 and 43 |
 
-Both runs used adaptive seating, voluntary cover and an inspection at the same time. Generated parties and orders varied. The second run paid $1,073.95 and $660.83 in tips. Both players reached the original $100 loot score cap early. With the revised scale those same totals earn 100 and 73 after an hour. In an earlier lunch with two Servers the $891.30 and $607.29 totals translate to 99 and 67.
+Both runs used adaptive seating, voluntary cover and an inspection at the same time. Generated parties and orders varied. The second run paid $1,073.95 and $660.83 in tips. Both players reached the $100 loot score cap early. An earlier lunch with two Servers paid $891.30 and $607.29.
 
-**Server loot** gives one point per full $9 in tips up to 100. Until the first hour finishes, the score uses total tips. After that, divide total tips by the exact hours on the clock, including fractions. At 90 minutes, $13.50 in total tips earns one point. Time away and the one-minute eligibility grace never enter the divisor. The calculation changes only the odds for new offers. Wallet cash and offers already rolled stay intact.
+**Current Server loot** gives one point per full $1 in tips up to 100. Until the first hour finishes, the score uses total tips. After that, divide total tips by the exact hours on the clock, including fractions. At 90 minutes, $1.50 in total tips earns one point. Time away and the one-minute eligibility grace never enter the divisor. The calculation changes only the odds for new offers. Wallet cash and offers already rolled stay intact.
 
 | Chance begins | Score | 1 hour | 90 minutes | 2 hours |
 | --- | ---: | ---: | ---: | ---: |
-| Purple | 86 | $774 | $1,161 | $1,548 |
-| Orange | 96 | $864 | $1,296 | $1,728 |
-| Maximum odds | 100 | $900 | $1,350 | $1,800 |
+| Purple | 86 | $86 | $129 | $172 |
+| Orange | 96 | $96 | $144 | $192 |
+| Maximum odds | 100 | $100 | $150 | $200 |
 
 In two separate six-minute dinners with two Servers and NPC coworkers, Godot replayed the live queue and receipts. The two workers settled 27 and 28 tables. Each run had one contested claim and one tip went to someone other than the greeter. The replay checked every contested claim against its input time, verified one payment per table and reconciled private totals.
 

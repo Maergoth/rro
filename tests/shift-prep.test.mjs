@@ -86,11 +86,15 @@ test("closed training survives rejoin and host restart, pays overhead without gu
   assert.equal(restarted.openShift(open().restaurantId,owner).closedTraining,true);
   restarted.stop();
   t.mock.timers.tick(45*60_000);
+  live.heartbeat(manager,shiftId);
+  live.heartbeat(worker,shiftId);
   live.tick();
   assert.equal(market(),false);
   assert.equal(snap().tasks.length+snap().parties.length,0);
   assert.equal(snap().shift.closedTraining,true);
   t.mock.timers.tick(15*60_000);
+  live.heartbeat(manager,shiftId);
+  live.heartbeat(worker,shiftId);
   live.tick();
   assert.equal(snap().shift.state,"closed");
   assert.equal(snap().trainingTables.length,0);
@@ -98,7 +102,9 @@ test("closed training survives rejoin and host restart, pays overhead without gu
     assert.equal(db.prepare("SELECT count(*) n FROM "+table).get().n,0,table);
   const charges=db.prepare("SELECT category,amount_cents cents FROM ledger_entries WHERE reference_id=?").all(shiftId);
   assert.equal(charges.find(i=>i.category==="shift-revenue").cents,0);
-  assert.ok(charges.find(i=>i.category==="shift-costs").cents<=-31000);
+  assert.equal(charges.find(i=>i.category==="shift-costs").cents,-7750);
+  assert.equal(charges.find(i=>i.category==="staff-wages").cents,-5300);
+  assert.equal(charges.some(i=>i.category==="npc-wages"),false);
   const next=open();
   assert.equal(next.trainingAvailable,false);
   assert.equal(join(owner,"server",next.id).canDeclareTraining,false);

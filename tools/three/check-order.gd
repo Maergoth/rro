@@ -142,6 +142,9 @@ func run() -> void:
 		if not results[step].success:
 			fail("Inspection did not succeed")
 			return
+	stage="accepting the tasting result"
+	while not is_instance_valid(activity.continue_button):await process_frame
+	activity.dismiss_result()
 	while screen.shift_tasks_completed!=1 or is_instance_valid(screen.activity_window):await process_frame
 	if not results[2].rivalry.resolution.overcome:
 		fail("The chef should have served all three steps before the deadline")

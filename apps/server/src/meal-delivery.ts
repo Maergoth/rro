@@ -115,7 +115,7 @@ export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
   const returnedPlates=replacing.length,unavailablePlates=returned.length-returnedPlates;
   const result={lampLoss,...wait,returnedPlates,unavailablePlates,...(freshnessLoss?{freshnessLoss}:{})};
   db.prepare(`UPDATE service_tasks SET context_json=json_patch(context_json,?) WHERE id=?`)
-    .run(JSON.stringify({...result,sentBack:returnedPlates>0}),id);
+    .run(JSON.stringify({...result,sentBack:returnedPlates>0,...(returned.length?{returnedIndices:returned}:{})}),id);
   const damage=Math.max(Math.ceil((lampLoss+freshnessLoss)/2),unavailablePlates?16:0);
   if(damage){
     const fact=[lampLoss?`Food lost ${lampLoss} quality under the lamp`:"",
@@ -125,5 +125,5 @@ export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
       VALUES(?,?,?,'food',?,?,?)`).run(newId("evidence"),shift,party,-damage,fact,at);
     db.prepare("UPDATE parties SET satisfaction=MAX(0,satisfaction-?) WHERE id=?").run(damage,party);
   }
-  return {result,replacing};
+  return {result,replacing,returned};
 }

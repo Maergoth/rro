@@ -110,7 +110,8 @@ export function scorecard(db:Database,shift:string,worker:string){
 // waits, misses and service recovery can still change the final review.
 export function assessVisit(db:Database,partyId:string,dimensions:Record<string,number>,byRole:Record<string,string>) {
   const rows=db.prepare(`SELECT owner_role_id,SUM(score_total) points,SUM(action_count) steps
-    FROM service_tasks WHERE party_id=? AND state='completed' AND action_count>0 GROUP BY owner_role_id`).all(partyId);
+    FROM service_tasks WHERE party_id=? AND state='completed' AND action_count>0
+      AND activity_id<>'host-busser-reset-sequence' GROUP BY owner_role_id`).all(partyId);
   const results=new Map<string,{points:number,steps:number}>();
   for(const row of rows){
     const name=byRole[String(row.owner_role_id)]??"service";

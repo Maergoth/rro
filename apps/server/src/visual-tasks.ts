@@ -1,5 +1,5 @@
 import {portionFor} from "./portions.js";
-import {customize,recipeItem,servingTemps,type Board} from "./menu-board.js";
+import {customize,recipeItem,servingTemps,topping,type Board} from "./menu-board.js";
 import { createHash, randomInt } from "node:crypto";
 import { isRivalryMetadata, RIVALRY_INTENSITIES } from "./rivalry.js";
 import { ApiError } from "./types.js";
@@ -53,17 +53,27 @@ export function isCleaning(kind: Kind) {
 
 // Recipe stages replace the three generic phases only on recipe tickets.
 // A pre-update save can already be on a later step. Finish that step once.
+function finishingTouch(context:Record<string,unknown>){
+  const dish=recipeItem(context.menuId,context.board as Board);
+  if(dish?.family==="Burger")return context.omitTomato?"":"Tomato";
+  const modifiers=(context.servingDetails as ServingDetails|undefined)?.modifiers;
+  if(modifiers?.length)return modifiers.length>1?"Toppings":topping(modifiers[0]!)?.label??"Topping";
+  if(!dish?.original)return "";
+  return dish.id==="special"?"Herb butter":"Caramelized onion";
+}
+
 export function phaseCount(task:Ticket,context:Record<string,unknown>){
   const kind=challengeKind(task);
+  if(task.activity_id==="dishwasher-clean-distribution" && Array.isArray(context.cleanLoad))return 1;
   if(kind==="tray" && context.seatPlan)return context.drinkOnly?1:2;
   if(context.conversation)return context.pairedSides?3:["starter","dessert","refill"].includes(String(context.part))?1:2;
   if(kind==="inspect" && (context.extra || context.tomato))return Math.max(1,task.phase_index+1);
-  if(kind==="inspect" && context.omitTomato && recipeItem(context.menuId,context.board as Board)?.family==="Burger")return Math.max(2,task.phase_index+1);
+  if(kind==="inspect" && context.menuId && !finishingTouch(context))return Math.max(2,task.phase_index+1);
   if(context.surface || kind==="restock")return Math.max(1,task.phase_index+1);
   if(kind==="seat" && context.seating)return Math.max(1,task.phase_index+1);
   if(kind==="reset" && turnoverTicket(task,context))return 1;
   if(context.cleanup==="dishes"){
-    if(kind==="rack")return Math.max(task.phase_index+1,1+Number(context.rackPieces??2));
+    if(kind==="rack")return Math.max(task.phase_index+1,(context.separateStorage===true?0:1)+Number(context.rackPieces??2));
     if(kind==="scrub")return Math.max(task.phase_index+1,Number(context.dishPieces??3));
   }
   const meal=courseDish(context.menuId,context.course,context.tomato);
@@ -96,7 +106,7 @@ export interface Challenge {
   surface?:string;
   surfaceName?:string;
   scrubRadius?: number;
-  stains?: {hp:number[],power:number,scour:number};
+  stains?: {hp:number[],power:number,scour:number,machine?:number};
   washLoad?:number[];
   senseRank?: number;
   senseRoll?: number;
@@ -291,12 +301,45 @@ function dirtSpots(hash: Uint8Array, phase: number) {
   return [...field];
 }
 
+// Minimum fresh resistance and additional resistance after 45 minutes.
+// Age is captured by the dish queue, never read from the clock mid-stroke.
+const soilProfiles=new Map<string,[number,number]>([
+  ["light",[54,98]],["sauce",[62,152]],["grease",[70,195]],
+  ["cheese",[78,236]],["pan",[84,268]],
+]);
+
+function dishStains(context:Record<string,unknown>,dots:number[],hash:Uint8Array,phase:number,rack=false){
+  const power=Math.max(100,Number(context.spongePower??100)+Number(context.visualScrubRank??0)*12);
+  const piece=Array.isArray(context.washPieces)?context.washPieces[phase]:null;
+  const profile=Number.isFinite(piece?.ageMs)?soilProfiles.get(piece.residue):undefined;
+  const minutes=profile?Math.max(0,piece.ageMs/60000):0;
+  const drying=Math.min(1,Math.max(0,minutes-5)/40);
+  const remaining=context.washPhase===phase?context.washRemaining:null;
+  const hp=Array.isArray(remaining) && remaining.length===dots.length
+    && remaining.every(h=>Number.isInteger(h) && h>=0 && h<=500)
+    ? remaining.slice() as number[] : dots.map((dot,i)=>{
+    // Keep neighboring samples in the same patch. On the smaller rack
+    // items the sequence runs around the rim, two samples per patch.
+    const cell=Math.floor((dot%512)/60)+8*Math.floor((dot>>9)/60);
+    // Existing saves and training retain the original two-pass boards.
+    if(!profile)return (rack?i%4===0:hash[(cell+phase)%hash.length]!%3===0)?135:80;
+    const [fresh,dried]=profile;
+    const density=rack?((Math.floor(i/2)*3+hash[phase+7]!)%7)/6:hash[(cell+phase)%hash.length]!/255;
+    const crust=40*density*density+(density>.78?26:0);
+    return Math.round(fresh+crust+Math.min(minutes,5)+drying*dried*(.65+.55*density));
+  });
+  // The pad trades eleven pixels of reach for double the damage.
+  const machine=context.cleanup==="dishes" || context.practice;
+  return {hp,power,scour:profile?2*power:power+48,...(machine?{machine:65}:{})};
+}
+
 // Each stroke can damage a spot once until the sponge exits it. Moving the
 // pointer inside the same stain at a higher frame rate cannot scrub faster.
 // Low 18 bits encode a sample, bit 18 starts a stroke, bit 19 selects scour.
 function judgeStains(challenge:Challenge,inputs:unknown){
   const dots=challenge.sequence,stains=challenge.stains!;
-  if(!Array.isArray(inputs) || !inputs.length || inputs.length>dots.length*5)
+  // Five contacts per spot at most, with up to four intervening exits.
+  if(!Array.isArray(inputs) || (!inputs.length && !stains.machine) || inputs.length>dots.length*9)
     throw new ApiError(400,"Send the strokes used to clean this plate.");
   const health=stains.hp.slice(),contact=new Set<number>();
   for(const code of inputs){
@@ -314,12 +357,21 @@ function judgeStains(challenge:Challenge,inputs:unknown){
       health[i]=health[i]!-(scouring?stains.scour:stains.power);
     }
   }
-  if(health.some(x=>x>0))throw new ApiError(400,"Wipe the remaining spots before finishing.");
+  if(!stains.machine){
+    if(health.some(x=>x>0))throw new ApiError(400,"Wipe the remaining spots before finishing.");
+    return;
+  }
+  if(inputs.length && health.every((h,i)=>h===stains.hp[i]))
+    throw new ApiError(400,"Send a stroke over the remaining spots or an empty rinse.");
+  const washRemaining=health.map(h=>Math.max(0,h-stains.machine!));
+  const residueHp=washRemaining.reduce((sum,h)=>sum+h,0);
+  const machineHp=health.reduce((sum,h)=>sum+Math.max(0,h),0)-residueHp;
+  return {machineHp,residueHp,rewash:residueHp>0,washRemaining};
 }
 function judgeCleaning(challenge: Challenge, inputs: unknown, elapsed: number) {
   const dots = challenge.sequence;
-  if(challenge.stains)judgeStains(challenge,inputs);
-  else {
+  const cycle=challenge.stains?judgeStains(challenge,inputs):undefined;
+  if(!challenge.stains){
   if (!Array.isArray(inputs) || !inputs.length || inputs.length > dots.length ||
       [...inputs].some(p => !Number.isInteger(p) || p < 0 || p >= 440*STRIDE || p%STRIDE >= 460)) {
     throw new ApiError(400, "Send the sponge positions that cleaned the surface.");
@@ -334,8 +386,19 @@ function judgeCleaning(challenge: Challenge, inputs: unknown, elapsed: number) {
   }
   // The speed bonus scales with the amount of dirt. Sampling each stain
   // more densely must not increase the time budget. There is no cutoff.
-  const work = (dots.length>35 ? Math.ceil(dots.length/9) : dots.length) * 500;
+  const totalHp=challenge.stains?.hp.reduce((sum,hp)=>sum+hp,0)??0;
+  const work = (dots.length>35 ? Math.ceil(dots.length/9) : dots.length) * 500 * Math.max(1,totalHp/dots.length/135);
   const modifier = Math.round(8*work / (work + Math.max(0, elapsed)));
+  if(cycle){
+    // A clean dish earns the speed bonus in proportion to hand scrubbing.
+    // A return to the sink costs more when there's still a lot to remove.
+    const start=Math.max(1,totalHp);
+    return {...cycle,success:!cycle.rewash,softened:false,
+      accuracy:Math.round(100*(1-cycle.residueHp/start)),
+      coverage:Math.round(100*cycle.washRemaining.filter(hp=>hp===0).length/dots.length),
+      modifier:cycle.rewash?-Math.round(10+30*cycle.residueHp/start):Math.round(modifier*(1-cycle.machineHp/start)),
+      outcome:cycle.rewash?"Back to the sink":"Scrubbed clean"};
+  }
   return {success:true, modifier, softened:false, outcome:challenge.surface?"Station clean":challenge.kind==="scrub" ? "Scrubbed clean" : "Spill cleared"};
 }
 
@@ -437,12 +500,13 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
   const small=!!extra || !dish.protein;
   const omitTomato=!small && context.omitTomato===true;
   const isBurger=!small && item?.family==="Burger";
-  const skipFinish=omitTomato && isBurger;
+  const finish=small?"":finishingTouch(context);
+  const skipFinish=!small && !finish;
   const side=small?"":String(context.orderSide??dish.side);
   const direction=dish.id==="tasting"?-1:1;
   const offset=isBurger?0:dish.id==="house"?16:27;
   const layout={main:small?[0,0]:[direction*offset,-24],side:isBurger?[19,61]:[-direction*45,59],
-    garnish:isBurger?[-34,-29]:[direction*offset,-24],finish:small || skipFinish?"":isBurger?"Tomato":dish.id==="special"?"Herb butter":dish.id==="tasting"?"Caramelized onion":"Tomato"};
+    garnish:isBurger?[-34,-29]:[direction*offset,-24],finish};
   const availableSides=context.offeredSides;
   const useSides=orderPart==="side" && Array.isArray(availableSides);
   const sideOptions=useSides?sides.filter(s=>availableSides.includes(s.id) || s.label===side):[];
@@ -455,12 +519,25 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
   const request=context.servingRequest as ServingRequest|undefined;
   const details=context.servingDetails as ServingDetails|undefined;
   const onPass=task && ["inspect","tray"].includes(challengeKind(task));
+  const food=extra?recipeItem(extra.id,board):item;
+  const mealArt=details?.course!=="drink"?details:undefined;
+  const sideArt=(label:unknown)=>{
+    const slot=sides.find(s=>s.id===label || customize(s,board).label===label || s.label===label);
+    return slot?{id:recipeItem(slot.id,board)?.id??slot.id,modifiers:[]}:undefined;
+  };
+  const drinkArt=recipeItem(originalDrink.id,board);
   const portion=onHeat && action==="grill" && dish.protein
     ? portionFor(item?.protein==="chicken"?"chicken":dish.protein,key,dish.sear,stageSeconds?stageSeconds*1000/dish.sear:dish.grillRate,
       !!context.practice || !!context.standardCut,Number(context.thicknessPct??0),
       request?.temperature,servingTemps(slot,board).map(t=>t.label)) : undefined;
   return {
-    ...(onPass && details?.side?{sideArt:{id:details.side,modifiers:details.sideModifiers??[]}}:{}),
+    ...(food && (onPass || onHeat)?{artId:food.id,family:food.family,modifiers:mealArt?.modifiers??[],
+      temperature:mealArt?.temperature??String(context.orderedTemperature??food.defaultTemperatureId??"")}:{}),
+    ...(onPass && side?{sideArt:mealArt?.side?{id:mealArt.side,modifiers:mealArt.sideModifiers??[]}:sideArt(side),
+      ...(context.secondSide?{secondSideArt:sideArt(context.secondSide)}:{})}:{}),
+    ...(onPass && drinkArt && (context.drinkOnly || context.includeDrink)?{drinkArt:{id:drinkArt.id,
+      temperature:details?.course==="drink"?details.temperature:drinkArt.defaultTemperatureId??"",
+      modifiers:details?.course==="drink"?details.modifiers:[]}}:{}),
     ...(isBurger && onPass?{
       burger:{id:item.id,modifiers:details?.modifiers??(omitTomato?["no-tomato"]:[])}
     }:{}),
@@ -545,6 +622,13 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
     return {kind:"restock",seed,variant,target:first,sequence,tolerance:0,timeLimitMs:0,
       assist:"Drag each refill into its matching dispenser."};
   }
+  if(task.activity_id==="dishwasher-clean-distribution" && Array.isArray(context.cleanLoad)){
+    const washLoad=context.cleanLoad.slice();
+    if(!washLoad.length || washLoad.length>3 || !washLoad.every(shape=>[0,1,2].includes(shape)))
+      throw new ApiError(409,"Choose a clean load of one to three pieces.");
+    return {kind:"rack",seed,variant:0,washLoad,target:washLoad[0],sequence:washLoad,tolerance:0,timeLimitMs:0,
+      assist:"Put the clean pieces in their racks."};
+  }
   if(kind==="rack" && (context.cleanup==="dishes" || context.practice)){
     // Fix the contents at intake. A handoff never rerolls the dishes.
     const count=Math.min(3,Number(context.rackPieces??(context.practice?3:2)));
@@ -559,9 +643,8 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
           sequence.push((y+Math.round(Math.sin(angle)*r)-(type===2?28:0))*512+x+Math.round(Math.cos(angle)*r*(type===2?.38:1)));
         }
       }
-      const power=Number(context.spongePower??100)+Number(context.visualScrubRank??0)*12;
       return {kind:"scrub",washLoad,variant:0,seed,target:sequence[0]!,sequence,tolerance:0,timeLimitMs:0,
-        stains:{hp:sequence.map((_,i)=>i%4===0?135:80),power,scour:power+48},
+        stains:dishStains(context,sequence,hash,phase,true),
         scrubRadius:32+8*Number(context.visualScrubRank??0),
         assist:context.practice?"Wash these pieces before sorting.":"Scrub the marked dish clean."};
     }
@@ -579,13 +662,7 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
     const scrubRadius = (tool==="vacuum"?55:tool==="broom"?46:32) + 8*Math.min(3, Math.max(0, Number(context.visualScrubRank ?? 0)));
     let stains:Challenge["stains"];
     if(kind==="scrub" && !context.surface && (context.cleanup==="dishes" || context.practice || context.spongePower)){
-      // Spatially adjacent marks share the same dried-on patch.
-      const hp=sequence.map(code=>{
-        const cell=Math.floor((code%512)/60)+8*Math.floor((code>>9)/60);
-        return hash[(cell+phase)%hash.length]!%3===0?135:80;
-      });
-      const power=Number(context.spongePower??100)+Number(context.visualScrubRank??0)*12;
-      stains={hp,power,scour:power+48};
+      stains=dishStains(context,sequence,hash,phase);
     }
     return {kind, seed, variant, target:sequence[0]!, sequence, scrubRadius, tolerance:0, timeLimitMs:0,...(stains?{stains}:{}),
       ...(context.surface?{surface:String(context.surface),surfaceName:String(context.surfaceName)}:{}),

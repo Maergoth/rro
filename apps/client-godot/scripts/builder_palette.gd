@@ -151,6 +151,7 @@ func add_card(entry: Dictionary) -> void:
 	var stats: String="Form %d    ·    Function %d"%[scores.get("form",0),scores.get("function",0)]
 	if entry.category=="Walls":stats="Click an edge for an opening" if entry.tool!="wall" else "Drag along an edge"
 	if item.get("burners"):stats+="    ·    %d burners"%item.burners
+	var pit: Dictionary=item.get("dishPit",{})
 	var suffix: String=" / tile" if entry.tool=="floor" else " / edge" if entry.category=="Walls" else ""
 	var upkeep: int=scores.get("upkeepCents",item.get("upkeepCents",0))
 	var detail: String=("From " if patio else "")+site.cash(price)+suffix
@@ -159,7 +160,7 @@ func add_card(entry: Dictionary) -> void:
 	tiles[entry.tool+"/"+entry.id]=tile
 	tile.set_meta("price",price)
 	tile.set_meta("interior",not patio)
-	tile.custom_minimum_size.y=78
+	tile.custom_minimum_size.y=98 if pit else 78
 	UI.skin(tile,Color("173954"),Color("2b526b"),Color("245377"),12)
 	var icon:=get_icon(item)
 	if icon:
@@ -174,10 +175,16 @@ func add_card(entry: Dictionary) -> void:
 		img.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 		UI.place(tile,img,Rect2(12,14,50,50))
 	var x:=74 if icon else 12
-	UI.text(tile,Rect2(x,5,292-x,23),entry.caption,16,UI.PAPER,750)
+	var caption: String=entry.caption
+	if pit:caption=caption.replace("High-Temperature","High-Temp")
+	UI.text(tile,Rect2(x,5,292-x,23),caption,16,UI.PAPER,750)
 	UI.text(tile,Rect2(x,29,292-x,19),detail,14,UI.GOLD,700)
 	UI.text(tile,Rect2(x,50,292-x,20),stats,13,Color("b2d6e7"))
 	tile.tooltip_text=entry.caption+"\n"+detail+"\n"+stats
+	if pit:
+		var capacity: String="Holds %d dirty   ·   %d clean"%[pit.dirtyCapacity,pit.cleanCapacity]
+		UI.text(tile,Rect2(x,70,292-x,20),capacity,14,UI.MINT,730)
+		tile.tooltip_text+="\n"+capacity
 	if entry.tool in ["object","prop"]:
 		tile.gui_input.connect(arm.bind(entry.tool,entry.id))
 

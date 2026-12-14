@@ -160,7 +160,7 @@ func _render() -> void:
 		progress.text="%d%% accuracy"%result.accuracy
 		status.text="5 %s added to the drawer"%Drawer.VESSELS[kind].to_lower()
 		detail.text="Thinner pieces cook faster.\n"+preload("res://scripts/work_scores.gd").reward(result)
-		if result.get("edition"):detail.text+="   ·   Gear +%d quality"%result.edition
+		if result.get("edition"):detail.text+="   ·   Prep score +%d"%result.edition
 		if result.growth.rankUp:detail.text+="   ·   +1 skill point"
 		again.text="Next cut" if stock.get(kind,0)>0 else "Choose another"
 	elif pending:

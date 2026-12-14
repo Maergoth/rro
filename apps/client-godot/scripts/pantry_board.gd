@@ -134,7 +134,7 @@ func render() -> void:
 		progress.text="%d%% quality"%receipt.quality
 		result.text="%d %s portions ready   ·   %d trimmed"%[receipt.portions,selected,receipt.trim]
 		hint.text=preload("res://scripts/work_scores.gd").reward(receipt)
-		if receipt.get("edition"):hint.text+="   ·   Gear +%d quality"%receipt.edition
+		if receipt.get("edition"):hint.text+="   ·   Prep score +%d"%receipt.edition
 		if receipt.growth.rankUp:hint.text+="   ·   +1 skill point"
 	elif pending:
 		progress.text="3 of 3"

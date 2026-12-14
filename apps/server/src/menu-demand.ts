@@ -7,13 +7,14 @@ import {activeEvents,worldDate} from "./calendar.js";
 import {menuRates} from "./menu-upkeep.js";
 import {ingredientCost,supplyPressureFor,LIVE_HOUR_CENTS,STAFF_SHARE} from "./settlement.js";
 import {supplementCost} from "./menu-board.js";
+import {staffedHour,restaurantRates} from "./payroll.js";
 
 // Price the basic meal once per cover. An ordered upgrade is a separate
 // table ticket. Neither changing the menu nor charging more changes its cost.
 export const bands={value:-200,standard:0,premium:300};
 export type PriceBand=keyof typeof bands;
 type Menu=ReturnType<typeof restaurantMenu>;
-type Audience={rating:number,base:number,cost:number,localDemand:number};
+type Audience={rating:number,base:number,cost:number,localDemand:number,staffedCents?:number,npc?:boolean};
 type Pair={menuId:string,drinkId:string,quantity:number,orderCents:number,extra:number,weight:number};
 
 export function baseMealCents(demand:number){
@@ -21,13 +22,13 @@ export function baseMealCents(demand:number){
 }
 
 export function audience(db:Database,id:string,reg:ContentRegistry,at=Date.now()):Audience {
-  const row=db.prepare(`SELECT r.*,h.rating,d.cell FROM restaurants h JOIN regions r ON r.id=h.region_id
+  const row=db.prepare(`SELECT r.*,h.rating,h.is_npc,d.cell FROM restaurants h JOIN regions r ON r.id=h.region_id
     LEFT JOIN district_sites d ON d.restaurant_id=h.id WHERE h.id=?`).get(id)!;
   const region=marketTerms(row,activeEvents(reg,at));
   const area=row.cell==null?region:neighborhood(region,Number(row.cell));
   const base=baseMealCents(region.demand);
   const cost=ingredientCost(base,area.costIndex,supplyPressureFor(area.resources));
-  return {rating:Number(row.rating),base,cost,localDemand:area.demand};
+  return {rating:Number(row.rating),base,cost,localDemand:area.demand,staffedCents:staffedHour(restaurantRates(db,id)),npc:!!row.is_npc};
 }
 
 // A prospect has the same budget percentile at every door. Better reviews
@@ -118,7 +119,7 @@ export function forecast(menu:Menu,group:Audience,covers=24) {
     const margin=check-food;
     const fixed=Math.round(LIVE_HOUR_CENTS*(1-STAFF_SHARE));
     const overheadCents=fixed+menuShareCents;
-    const staff=(n:number)=>LIVE_HOUR_CENTS-fixed+Math.round(Math.max(0,n-44)*.55*group.base*1.15);
+    const staff=(n:number)=>(group.staffedCents??staffedHour())+Math.round(Math.max(0,n-44)*.55*group.base*1.15);
     const laborCents=staff(covers),revenueCents=check*covers,suppliesCents=food*covers;
     const profitCents=revenueCents-suppliesCents-laborCents-overheadCents;
     const breakEven=Array.from({length:80},(_,i)=>i+1).find(n=>n*margin>=staff(n)+overheadCents)??0;

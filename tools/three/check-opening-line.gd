@@ -82,8 +82,8 @@ func run() -> void:
 	apply(181000,[first,second])
 	advance(3.)
 	assert(diners.guests.size()==5 and strip.notice.text.begins_with("5 guests"))
-	assert(diners.guests["a/0"].tag.text=="5 waiting")
 	for g in diners.guests.values():
+		assert(not g.has("tag") and not g.has("sign") and not g.has("stem"))
 		assert(g.actor.position.z<0 and not g.table and not g.plate and not g.cup)
 		assert(Rect2(0,0,room.size.x,room.size.y).has_point(room.project_to_floor(g.actor.position)))
 	for i in 4:await process_frame
@@ -98,7 +98,7 @@ func run() -> void:
 	assert(diners.guests["a/0"].special=="friend")
 	advance(1.15)
 	assert(lead.position.z>0 and next.position.z<0 and next.position!=old_spot)
-	assert(diners.guests["b/0"].tag.text=="3 waiting")
+	assert(not diners.guests["b/0"].has("tag"))
 	await save("admitted")
 	advance(9.)
 	assert(diners.guests["a/0"].sit==1. and next.position.z<0)

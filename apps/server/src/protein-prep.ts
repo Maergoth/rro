@@ -1,6 +1,7 @@
 import { transaction } from "./database.js";
 import { takeWhole } from "./protein-stock.js";
 import { prepRewards } from "./pantry.js";
+import {dirtyHands} from "./hygiene.js";
 import { afterSlicing } from "./freshness.js";
 import { ApiError, type Database } from "./types.js";
 
@@ -53,6 +54,7 @@ export function portionWhole(db:Database,house:string,shift:string,worker:string
       return JSON.parse(String(receipt.result_json)) as Record<string,unknown>;
     }
     const lot=takeWhole(db,house,protein);
+    dirtyHands(db,shift,worker,"Raw meat",at);
     const expiresAt=afterSlicing(protein,lot.expiresAt,at);
     const add=db.prepare(`INSERT INTO protein_lots(restaurant_id,order_id,protein,thickness,portions,unit_cents,expires_at,hand_cut)
       VALUES(?,?,?,?,?,?,?,1)`);

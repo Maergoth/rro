@@ -62,6 +62,7 @@ var recap: Dictionary={}
 var debug_console: Control
 var debug_log: RichTextLabel
 var debug_visible := false
+var fps_counter: Label
 
 func _enter_tree() -> void:
 	if not sound.get_parent():add_child(sound)
@@ -102,6 +103,7 @@ func _ready() -> void:
 		api.server_url = OS.get_environment("RRO_CAREER_URL")
 		api.session_token = OS.get_environment("RRO_CAREER_TOKEN")
 	build_debug_console()
+	build_fps_counter()
 	log_debug("Client v%s started" % CLIENT_VERSION)
 	log_debug("Server: %s" % api.server_url)
 	start_client()
@@ -113,10 +115,13 @@ func show_graphics() -> void:
 	if is_instance_valid(video_panel):return
 	video_panel = preload("res://scripts/graphics_panel.gd").new()
 	add_child(video_panel)
+	if is_instance_valid(current_floor):current_floor.visits_blocked=true
 	video_panel.dismissed.connect(func():
 		video_panel.queue_free()
-		video_panel = null)
-	video_panel.open(not is_instance_valid(current_editor))
+		video_panel = null
+		if is_instance_valid(current_floor):current_floor.visits_blocked=_blocking_panel_open())
+	# Use the live restaurant as the preview while on duty.
+	video_panel.open(not is_instance_valid(current_editor) and not is_instance_valid(current_floor))
 
 func show_title() -> void:
 	sound.music("awning")
@@ -137,6 +142,32 @@ func _unhandled_input(event: InputEvent) -> void:
 		debug_visible = not debug_visible
 		debug_console.visible = debug_visible
 		get_viewport().set_input_as_handled()
+
+func build_fps_counter() -> void:
+	fps_counter=Label.new()
+	fps_counter.name="FpsCounter"
+	fps_counter.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	fps_counter.z_index=110
+	fps_counter.add_theme_font_size_override("font_size",14)
+	fps_counter.add_theme_color_override("font_color",Color("ebfff2"))
+	var skin:=StyleBoxFlat.new()
+	skin.bg_color=Color("092736df")
+	skin.set_corner_radius_all(7)
+	skin.set_content_margin_all(5)
+	fps_counter.add_theme_stylebox_override("normal",skin)
+	add_child(fps_counter)
+	var timer:=Timer.new()
+	timer.wait_time=.35
+	timer.timeout.connect(refresh_fps)
+	fps_counter.add_child(timer)
+	timer.start()
+	refresh_fps()
+
+func refresh_fps() -> void:
+	fps_counter.visible=preload("res://scripts/video_settings.gd").values.get("show_fps",false)
+	if not fps_counter.visible:return
+	fps_counter.position=Vector2(12,57 if is_instance_valid(shift_bar) else 8)
+	fps_counter.text=" %d FPS "%roundi(Engine.get_frames_per_second())
 
 func build_debug_console() -> void:
 	debug_console = PanelContainer.new()
@@ -246,7 +277,7 @@ func make_theme() -> Theme:
 
 func clear_screen() -> void:
 	for child in get_children():
-		if child != api and child != realtime and child != debug_console and child != sound: child.queue_free()
+		if child != api and child != realtime and child != debug_console and child != fps_counter and child != sound: child.queue_free()
 	screen_root = null
 	title_screen = null
 	roster=null
@@ -551,14 +582,18 @@ func show_find_work() -> void:
 
 
 
-func join_shift(shift_id: String, kind: String, role_id: String, party_size:=2) -> void:
+func join_shift(shift_id: String, kind: String, role_id: String, party_size:=2, expected_hourly_cents:=0, on_rejection:=Callable()) -> void:
 	show_status("Joining...")
 	var character: Dictionary = bootstrap.get("character", {})
 	shift_start_cash = int(character.get("cashCents", 0))
 	shift_start_xp = int(character.get("xp", 0))
 	shift_tasks_completed = 0
-	api.post_json("/v1/shifts/%s/join" % shift_id, {"kind": kind, "roleId": role_id, "partySize": party_size}, func(ok: bool, data: Dictionary, _code: int) -> void:
-		if not ok: return
+	var request:={"kind": kind, "roleId": role_id, "partySize": party_size}
+	if kind=="employee" and expected_hourly_cents>0:request.expectedHourlyCents=expected_hourly_cents
+	api.post_json("/v1/shifts/%s/join" % shift_id, request, func(ok: bool, data: Dictionary, _code: int) -> void:
+		if not ok:
+			if on_rejection.is_valid():on_rejection.call(data)
+			return
 		guest_restriction = data.get("guestRestriction","")
 		timed_shift = data.get("timedService",false)
 		shift_uses=data.get("uses",{})
@@ -604,7 +639,7 @@ func show_guest_care() -> void:
 func begin_activity(ticket: Dictionary) -> void:
 	if is_instance_valid(current_floor) and is_instance_valid(current_floor.floor_hud):
 		if not current_floor.floor_hud.can_start(ticket):return
-	if latest_snapshot.get("layout",{}).get("walkToWork") and ticket.context.get("drinkOnly") and not ticket.context.get("drinkCarried"):
+	if latest_snapshot.get("layout",{}).get("walkToWork") and ((ticket.context.get("drinkOnly") and not ticket.context.get("drinkCarried") ) or (ticket.context.get("cleanLoad") and not ticket.context.get("cleanCarried")) or ticket.context.get("trashBag")):
 		realtime.send_command("floor.pickup",current_shift_id,{"taskId":ticket.id})
 		return
 	if ticket.context.get("panActive"):
@@ -628,11 +663,19 @@ func reopen_grill(task_id: String,step: int) -> void:
 		return
 	show_status("That pan is off the heat. Check the kitchen again.")
 
+func open_grill(appliance_id:String) -> void:
+	if not is_instance_valid(current_floor) or not is_instance_valid(current_floor.floor_hud):return
+	var hud=current_floor.floor_hud
+	if hud.stove_in_reach(appliance_id).is_empty():return
+	if not hud.can_start({"context":{},"challengeKind":"sear"}):return
+	_open_station({"id":"","challengeKind":"sear","ownerRoleId":"cook","label":"Grill","context":{},"applianceId":appliance_id})
+
 func _open_station(ticket: Dictionary) -> void:
 	if is_instance_valid(care_window) or is_instance_valid(activity_window) or current_shift_id.is_empty():return
 	activity_window=preload("res://scripts/activity_round.gd").new()
 	add_child(activity_window)
 	activity_window.setup(self,ticket)
+	if not is_instance_valid(activity_window):return
 	current_floor.visits_blocked=true
 	if is_instance_valid(visit_note):visit_note.hide()
 
@@ -684,10 +727,14 @@ func refresh_service_clock() -> void:
 	local_service.tooltip_text=""
 	local_service.add_theme_color_override("font_color",Color("ffcc79") if service.rush else Color("a4e7d7"))
 
+func _blocking_panel_open() -> bool:
+	return is_instance_valid(video_panel) or is_instance_valid(staff_hub) or is_instance_valid(activity_window) \
+		or is_instance_valid(menu_window) or is_instance_valid(care_window) or is_instance_valid(portion_board) \
+		or (is_instance_valid(social) and social.mode!="")
+
 func floor_dialog_open() -> bool:
 	# These can open between snapshots, before visits_blocked is refreshed.
-	return is_instance_valid(staff_hub) or is_instance_valid(activity_window) or is_instance_valid(menu_window) \
-		or is_instance_valid(care_window) or is_instance_valid(portion_board) or (is_instance_valid(social) and social.mode!="") \
+	return _blocking_panel_open() \
 		or (is_instance_valid(crew_board) and crew_board.visible) or (is_instance_valid(sanitation_button) and is_instance_valid(sanitation_button.card))
 
 func show_shift() -> void:
@@ -791,6 +838,12 @@ func show_shift() -> void:
 			staff_button.pressed.connect(open_staff.bind(label=="Training"))
 			strip.add_child(staff_button)
 		strip.add_child(crew_button(current_restaurant_id))
+		if compact:
+			var settings:=Button.new()
+			settings.name="ShiftSettings"
+			settings.text="Settings"
+			settings.pressed.connect(show_graphics)
+			strip.add_child(settings)
 	var leave := Button.new(); leave.text = "Clock out" if presence_kind=="employee" else "Leave"; leave.pressed.connect(request_leave_shift)
 	if dining:top.add_child(leave)
 	else:strip.add_child(leave)
@@ -940,12 +993,12 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 			for p in snapshot.presences:
 				if p.kind=="employee":people.append(p.name+" ("+str(p.roleId).capitalize()+")")
 			shift_label.add_theme_color_override("font_color",Color("f6c572"))
-			shift_label.tooltip_text="Still on duty\n"+"\n".join(people)+"\n$2/min for the restaurant plus $1/min per worker."
+			shift_label.tooltip_text="Still on duty\n"+"\n".join(people)+"\n$%.2f/min including wages."%[snapshot.cleanup.perMinuteCents/100.]
 			var relief: Dictionary=snapshot.cleanup.get("relief",{})
 			if relief:
 				shift_label.tooltip_text+="\nIf everyone clocks out now\n%d loads   ·   $%.2f for relief + $%.2f for the restaurant."%[relief.batches,relief.crewCents/100.,(relief.extraCents-relief.crewCents)/100.]
 	if is_instance_valid(current_floor):
-		current_floor.visits_blocked=is_instance_valid(staff_hub) or is_instance_valid(activity_window) or is_instance_valid(menu_window) or is_instance_valid(care_window) or is_instance_valid(portion_board) or (is_instance_valid(social) and social.mode!="")
+		current_floor.visits_blocked=_blocking_panel_open()
 		current_floor.set_snapshot(snapshot)
 		if is_instance_valid(current_floor.floor_hud):current_floor.floor_hud.refresh(snapshot)
 		if is_instance_valid(visit_note):visit_note.update_state(snapshot)
@@ -956,6 +1009,10 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 
 func on_command_ack(command_id: String, result: Dictionary) -> void:
 	if result.get("released") or result.has("walkingTo") or result.has("checked"):show_status("")
+	if result.get("checkedIn"):show_status(result.get("message","Guests appreciated the check-in."))
+	if result.get("cleanCarried"):show_status(result.get("message","Carry the clean dishes to the shelf at the pass."))
+	if result.get("bagCarried"):show_status("Take the bag to an outside door.")
+	if result.get("bagRemoved"):show_status("Trash taken out.")
 	sound.receipt(result)
 	if result.has("impact"):
 		if is_instance_valid(current_floor):
@@ -1024,13 +1081,14 @@ func request_leave_shift() -> void:
 	if leaving!=current_shift_id:
 		leaving_shift=false
 		return
-	api.post_json("/v1/shifts/%s/leave" % current_shift_id, {}, func(ok: bool, _data: Dictionary, _code: int) -> void:
+	api.post_json("/v1/shifts/%s/leave" % current_shift_id, {}, func(ok: bool, data: Dictionary, _code: int) -> void:
 		leaving_shift=false
+		if leaving!=current_shift_id:return
 		if is_instance_valid(current_floor):current_floor.set_process(true)
-		if ok: show_shift_summary()
+		if ok: show_shift_summary(false,data.pay if data.get("pay") is Dictionary else {})
 	)
 
-func show_shift_summary(finished:=false) -> void:
+func show_shift_summary(finished:=false,pay: Dictionary={}) -> void:
 	if current_shift_id.is_empty():return
 	sound.play_effect("credit")
 	var shift: Dictionary=latest_snapshot.get("shift",{})
@@ -1043,11 +1101,11 @@ func show_shift_summary(finished:=false) -> void:
 		"closing":shift.get("state")=="closing","cleanup":latest_snapshot.get("cleanup",{}),
 		"training":shift.get("closedTraining",false),"review":review,"progress":latest_snapshot.get("rewardProgress",{}),
 		"average":latest_snapshot.get("scorecard",{}).get("average"),
-		"tasks":shift_tasks_completed,"cash":shift_start_cash,"xp":shift_start_xp}
+		"tasks":shift_tasks_completed,"cash":shift_start_cash,"xp":shift_start_xp,"pay":pay}
 	leave_shift_ui()
 
 func shift_ended(id: String) -> void:
-	if current_shift_id==id:show_shift_summary(true)
+	if current_shift_id==id:show_shift_summary(true,realtime.final_pay)
 
 func leave_shift_ui() -> void:
 	realtime.close(); current_shift_id = ""; current_restaurant_id = ""; latest_snapshot = {}; load_bootstrap()

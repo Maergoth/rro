@@ -9,7 +9,7 @@ import { careerStatus, startOver } from "../dist/server/career.js";
 import { train } from "../dist/server/training.js";
 import { randomUUID } from "node:crypto";
 
-function fixture() {
+function fixture(hiredRole="server") {
   const registry = loadContent();
   const db = createDatabase(":memory:", registry);
   const live = new LiveService(db, registry, 10, 5);
@@ -19,7 +19,7 @@ function fixture() {
   live.createTask(shift.id,"server-contextual-greeting",null,null,{});
   live.createTask(shift.id,"cook-knife-prep",null,null,{});
   const restaurant = db.prepare("SELECT id, region_id FROM restaurants WHERE id = (SELECT restaurant_id FROM service_shifts WHERE id = ?)").get(shift.id);
-  db.prepare("INSERT INTO employments (id, character_id, restaurant_id, region_id, role_id, hired_at) VALUES (?, ?, ?, ?, ?, ?)").run(randomUUID(), auth.account.characterId, restaurant.id, restaurant.region_id, "server", Date.now());
+  db.prepare("INSERT INTO employments (id, character_id, restaurant_id, region_id, role_id, hired_at) VALUES (?, ?, ?, ?, ?, ?)").run(randomUUID(), auth.account.characterId, restaurant.id, restaurant.region_id, hiredRole, Date.now());
   return { registry, db, live, account: auth.account, shift };
 }
 
@@ -102,7 +102,7 @@ test("wearing a pen improves the weighted score only while equipped and leaves t
 });
 
 test("queued consumables follow the task role, survive rollback, and spend once per successful action", t => {
-  const { registry, db, live, account, shift } = fixture();
+  const { registry, db, live, account, shift } = fixture("cook");
   t.after(() => { live.stop(); db.close(); });
   const mints = { itemId: "server-palate-mints", roleId: "server" };
   const pen = { itemId: "server-click-pen", roleId: "server", slotId: "server-order" };
@@ -174,7 +174,7 @@ test("a player takes an NPC duty, performs a three-phase role task, and earns pr
 });
 
 test("off-role work is explicit and legacy guest challenges remain compatible", () => {
-  const { registry, db, live, account, shift } = fixture();
+  const { registry, db, live, account, shift } = fixture("cook");
   try {
     const joined = live.join(account, shift.id, { kind: "employee", roleId: "cook" });
     const serverTask = joined.snapshot.tasks.find((value) => value.ownerRoleId === "server");

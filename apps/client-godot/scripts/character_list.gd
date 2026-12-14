@@ -23,6 +23,7 @@ var detail: Label
 var actor_name: Label
 var scroller: ScrollContainer
 var busy:=false
+var can_create:=true
 
 func tile(parent,rect: Rect2,fill: Color,radius:=30) -> Panel:
 	var p:=Panel.new()
@@ -81,9 +82,17 @@ func setup(parent,data: Dictionary) -> void:
 		var upkeep:=preload("res://scripts/starting_car.gd").money(int(person.get("upkeepCents",0)))
 		UI.text(b,Rect2(115,70,452,28),"Upkeep   "+upkeep+" / month",16,SEA,730)
 		UI.mark(b,"right",568,39,29,SEA)
-	notice=UI.text(box,Rect2(44,625,657,65),"New characters use the balance above. You only pay when you save.",17,Color("406982"),570,CENTER)
+	var fee:=int(data.newCharacterFeeCents)
+	can_create=data.cashCents>=fee
+	var cost:=preload("res://scripts/starting_car.gd").money(fee)
+	var message:="Creating a character costs "+cost+" when you save."
+	if not can_create:
+		var missing:=preload("res://scripts/starting_car.gd").money(fee-int(data.cashCents))
+		message="New character   ·   "+cost+"   ·   Earn "+missing+" more to create one."
+	notice=UI.text(box,Rect2(44,625,657,65),message,17,Color("406982"),570,CENTER)
 	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	create=button(box,Rect2(44,693,295,66),"+  New character",fresh,PALE)
+	create.disabled=not can_create
 	resume=button(box,Rect2(354,693,347,66),"Play",play,Color("beef69"),23)
 	choose(selection)
 	scroller.ensure_control_visible.call_deferred(cards[selection])
@@ -137,14 +146,14 @@ func leave() -> void:
 	if not busy:game.show_title()
 
 func fresh() -> void:
-	if busy:return
+	if busy or not can_create:return
 	set_busy(true)
 	game.other_names=people.map(func(row):return row.name)
 	game.load_bootstrap(true)
 
 func set_busy(value: bool) -> void:
 	busy=value
-	create.disabled=value
+	create.disabled=value or not can_create
 	resume.disabled=value
 
 func play() -> void:

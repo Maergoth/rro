@@ -11,6 +11,7 @@ import {getFurnitureEffects} from "./layout-service.js";
 import {restaurantMenu} from "./menu.js";
 import {audience,forecast} from "./menu-demand.js";
 import {operatingResult,STAFF_QUALITY,supplyPressureFor} from "./settlement.js";
+import {staffedHour} from "./payroll.js";
 
 function openingMask(db:Database,id:string){
   return Number(db.prepare("SELECT days FROM opening_weeks WHERE restaurant_id=?").get(id)?.days??127);
@@ -112,7 +113,9 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
         // one order per party. Daily simulation uses three diners per party.
         const extras=plan?Math.round(Math.max(0,plan.check-plan.base)*covers/3):0;
         revenue=base.revenue+covers*(plan?.change??0)+extras;
-        expenses=base.operatingCost+cleaning+Math.round(.8*extras);
+        // The calendar estimate already includes a standard crew hour.
+        // Apply only the difference from the owner's posted pay scale.
+        expenses=base.operatingCost+cleaning+Math.round(.8*extras)+(plan?.laborCents??staffedHour())-staffedHour();
         applyPaidCleaning(db,id,cleaning);
       }
       // Asset upkeep posts once at the calendar close, independent of shifts.

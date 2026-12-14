@@ -347,8 +347,9 @@ test("a visual cover claim stops the wait clock exactly once, even across handof
   }
 });
 
-for(const [hour,firstBites,finishEating] of [[20,120_000,18*60_000],[16,90_000,15*60_000],[22,90_000,15*60_000]]){
+for(const hour of [20,16,22]){
   test(`a timed ${hour} UTC visit leaves room for orders between bites and before clearing`,t=>{
+    const firstBites=120_000,finishEating=18*60_000;
     const {db,advance,shiftId,partyId,server,order,call,tasks,claim,greet,mainStep}=table(t,fullMenu,hour);
     greet();
     for(const activity of ["server-beverage-discovery","server-seat-order","cook-knife-prep",

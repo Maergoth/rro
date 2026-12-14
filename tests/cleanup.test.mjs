@@ -206,7 +206,7 @@ test("a stale rack request can't reset a started scrub or duplicate an existing 
 test("closing buses the remaining place settings once before pricing relief",t=>{
   const {db,owner,join,read,tick}=kitchen(t);
   join(owner,"dishwasher");
-  db.prepare("UPDATE parties SET unbussed_covers=12 WHERE id=?").run(read().parties[0].id);
+  db.prepare("UPDATE parties SET special_guest='regular',unbussed_covers=12 WHERE id=?").run(read().parties[0].id);
   assert.equal(read().cleanup.incoming,24);
   assert.equal(read().cleanup.dishes,10);
   tick(hour);
@@ -299,29 +299,34 @@ test("only cleanup survives last call. Off-role assistance and parallel handoffs
   assert.ok(closing.tasks.every(x=>x.context.cleanup));
   assert.equal(closing.cleanup.workers,2);
   assert.deepEqual(closing.cleanup.relief,{batches:8,crewCents:1200,extraCents:1800});
-  assert.equal(closing.cleanup.perMinuteCents,400);
+  assert.equal(closing.cleanup.perMinuteCents,282);
   assert.throws(()=>live.join(owner,id,{kind:"guest"}),/Last call/);
   assert.equal(live.allocateCustomers(regionId,2),null);
   live.fillRoleQueues(id);
   live.simulateNpc(id);
   assert.deepEqual(read().tasks.map(x=>x.id),closing.tasks.map(x=>x.id));
   tick(60000);
-  assert.equal(read().cleanup.overtimeCents,400);
+  assert.equal(read().cleanup.overtimeCents,282);
   live.leave(server,id);
-  assert.equal(read().cleanup.perMinuteCents,300);
+  assert.equal(read().cleanup.perMinuteCents,257);
   assert.equal(claim(owner,task.id).phaseIndex,1);
   act(owner,task.id);
   act(owner,task.id);
-  for(let i=0;i<60 && read().tasks.length;i++)play(owner,read().tasks[0].id);
+  for(let i=0;i<60 && read().tasks.length;i++){
+    // Compress the rush into zero time to isolate the overtime invoice.
+    // Keep the worker rested between loads. Breaks have separate clock tests.
+    db.prepare("UPDATE shift_vitals SET body=100,focus=100 WHERE shift_id=? AND worker=?").run(id,owner.characterId);
+    play(owner,read().tasks[0].id);
+  }
   assert.equal(read().tasks.length,0);
   tick(30000);
-  assert.deepEqual(read().cleanup,{dishes:0,trash:0,spills:0,maintenance:0,penalty:0,workers:1,overtimeCents:550,perMinuteCents:300});
+  assert.deepEqual(read().cleanup,{dishes:0,trash:0,spills:0,maintenance:0,penalty:0,workers:1,overtimeCents:410,perMinuteCents:257});
   assert.equal(read().shift.state,"closing");
   assert.deepEqual(post(),[]);
   live.leave(owner,id);
   assert.equal(read().shift.state,"closed");
-  assert.equal(read().cleanup.overtimeCents,550);
-  const charges=[{category:"closing-facility",cents:-300},{category:"closing-labor",cents:-250}];
+  assert.equal(read().cleanup.overtimeCents,410);
+  const charges=[{category:"closing-facility",cents:-300},{category:"closing-labor",cents:-110}];
   assert.deepEqual(post(),charges);
   live.closeShift(id);
   tick(60000);
@@ -352,9 +357,9 @@ test("logout releases an unfinished ticket. A late tick bills bounded relief onl
   assert.equal(read().shift.state,"closing");
   tick(hour);
   assert.equal(read().shift.state,"closed");
-  assert.equal(read().cleanup.overtimeCents,1950);
+  assert.equal(read().cleanup.overtimeCents,1913);
   assert.equal(read().tasks.length,0);
-  const charges=[{category:"closing-facility",cents:-700},{category:"closing-labor",cents:-50},{category:"closing-relief",cents:-1200}];
+  const charges=[{category:"closing-facility",cents:-700},{category:"closing-labor",cents:-13},{category:"closing-relief",cents:-1200}];
   assert.deepEqual(post(),charges);
   live.closeShift(id);
   assert.deepEqual(post(),charges);
@@ -373,7 +378,7 @@ test("restart stops ghost labor at the last heartbeat and settles unfinished wor
     resumed.tick();
     resumed.tick();
     assert.equal(read().shift.state,"closed");
-    assert.deepEqual(post(),[{category:"closing-facility",cents:-440},{category:"closing-labor",cents:-100},{category:"closing-relief",cents:-300}]);
+    assert.deepEqual(post(),[{category:"closing-facility",cents:-440},{category:"closing-labor",cents:-25},{category:"closing-relief",cents:-300}]);
   } finally { resumed.stop(); }
 });
 
@@ -386,13 +391,13 @@ test("an orphaned join expires while a connected employee can stay to help",t=>{
   live.heartbeat(owner,id);
   tick(30000);
   assert.equal(read().cleanup.workers,1);
-  assert.equal(read().cleanup.overtimeCents,600);
+  assert.equal(read().cleanup.overtimeCents,423);
   tick(60000);
   assert.equal(read().cleanup.workers,0);
-  assert.equal(read().cleanup.overtimeCents,900);
+  assert.equal(read().cleanup.overtimeCents,680);
   tick(hour);
   assert.equal(read().shift.state,"closed");
-  assert.deepEqual(post(),[{category:"closing-facility",cents:-740},{category:"closing-labor",cents:-400},{category:"closing-relief",cents:-300}]);
+  assert.deepEqual(post(),[{category:"closing-facility",cents:-740},{category:"closing-labor",cents:-180},{category:"closing-relief",cents:-300}]);
 });
 
 test("handoff previews and final acknowledgments follow the actual table chain only",t=>{
@@ -478,10 +483,13 @@ test("handoff previews and final acknowledgments follow the actual table chain o
       assert.equal(replies.at(-1).handoff,label);
       if(ticket.activityId==="server-beverage-discovery"){
         assert.ok(!read().tasks.some(t=>t.partyId===party.id && t.id!==extra));
-        advance(90_000);
+        advance(120_000);
       }
-      if(label==="Eating · Check back shortly")advance(90_000);
-      if(label==="Eating · Clear later")advance(15*60_000-90_000);
+      if(label==="Eating · Check back shortly")advance(120_000);
+      if(label==="Eating · Clear later"){
+        const clear=db.prepare("SELECT created_at FROM service_tasks WHERE party_id=? AND activity_id='server-dessert-check-read' AND state='dining'").get(party.id);
+        advance(clear.created_at-Date.now());
+      }
     }
     if(party===guest){
       assert.equal(reviews(guest),0);
@@ -512,5 +520,5 @@ test("a crew cleaning through month end stays playable. Monthly upkeep and each 
   assert.equal(second.source,"crew");
   assert.ok(first.passive===0 && second.passive===0);
   assert.equal(money(),before+upkeep.cost+second.revenue-second.expenses);
-  assert.deepEqual(post(),[{category:"closing-facility",cents:-440},{category:"closing-labor",cents:-100},{category:"closing-relief",cents:-300}]);
+  assert.deepEqual(post(),[{category:"closing-facility",cents:-440},{category:"closing-labor",cents:-57},{category:"closing-relief",cents:-300}]);
 });

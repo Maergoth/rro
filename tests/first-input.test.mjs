@@ -46,6 +46,71 @@ function read(socket,type) {
   });
 }
 
+test("compact room updates only split moving objects for opted-in clients",async t=>{
+  const reg=loadContent(), db=createDatabase(":memory:",reg);
+  const live=new LiveService(db,reg,1,1,false,true,true), server=createHttpServer(db,reg,live);
+  const ws=attachRealtime(server,db,live);
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  const socket=new WebSocket("ws://127.0.0.1:"+server.address().port+"/v1/realtime");
+  t.after(async()=>{
+    socket.close();
+    await ws.close();
+    await new Promise(done=>server.close(done));
+    db.close();
+  });
+  await once(socket,"open");
+  const house=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();
+  const shiftId=live.openShift(house.id,null).id;
+  const {account,sessionToken}=signup(db,reg,{username:"walker",email:"walker@example.invalid",displayName:"Walker",password:randomUUID()});
+  db.prepare("INSERT INTO employments (id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES (?,?,?,?,?,?)")
+    .run(randomUUID(),account.characterId,house.id,house.region_id,"cook",Date.now());
+  live.join(account,shiftId,{kind:"employee",roleId:"cook"});
+  socket.send(JSON.stringify({type:"auth",token:sessionToken}));
+  await read(socket,"ready");
+  const subscribe=async options=>{
+    socket.send(JSON.stringify({type:"subscribe",shiftId,...options}));
+    const {data}=await read(socket,"snapshot");
+    assert.ok(data.layout.collision);
+    assert.equal(data.liveLayout,undefined);
+  };
+  const state=live.snapshot(shiftId);
+  const frame=async()=>{
+    const received=read(socket,"snapshot");
+    live.emit("snapshot",shiftId,state);
+    return (await received).data;
+  };
+  await subscribe({compact:true,liveLayout:true});
+  state.layout.restroomTrip={guest:"walking"};
+  state.layout.impacts=[{x:3,y:1}];
+  const moving=await frame();
+  assert.equal(moving.layout,undefined);
+  for(const key of ["crewPositions","tools","impacts","restroomTrip"])
+    assert.deepEqual(moving.liveLayout[key],JSON.parse(JSON.stringify(state.layout[key])));
+  const size=data=>Buffer.byteLength(JSON.stringify(data));
+  assert.ok(size(moving.liveLayout)<size(state.layout));
+  t.diagnostic(`Moving frame sends ${size(moving.liveLayout)} bytes of room data instead of ${size(state.layout)}`);
+  delete state.layout.restroomTrip;
+  state.layout.impacts=[];
+  const cleared=await frame();
+  assert.equal(cleared.layout,undefined);
+  assert.ok(!("restroomTrip" in cleared.liveLayout));
+  assert.deepEqual(cleared.liveLayout.impacts,[]);
+  await subscribe({compact:true,liveLayout:true});
+  const collision=state.layout.collision;
+  state.layout.collision={changed:true};
+  assert.deepEqual((await frame()).layout.collision,{changed:true});
+  await subscribe({compact:true});
+  state.layout.collision=collision;
+  state.layout.restroomTrip={guest:"walking"};
+  assert.deepEqual((await frame()).layout.restroomTrip,{guest:"walking"});
+  const unchanged=await frame();
+  assert.equal(unchanged.layout,undefined);
+  assert.equal(unchanged.liveLayout,undefined);
+  await subscribe({liveLayout:true});
+  assert.ok((await frame()).layout.collision);
+});
+
 test("two sockets contest tickets on the real 1 Hz host, ordered by click rather than packet arrival",{timeout:12000},async t=>{
   const reg=loadContent(), db=createDatabase(":memory:",reg);
   const live=new LiveService(db,reg,1,1,false,true), server=createHttpServer(db,reg,live);

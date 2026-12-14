@@ -1,6 +1,6 @@
 import { newId, transaction } from "./database.js";
 import { ApiError, type Database } from "./types.js";
-import { chairComplaint } from "./guest-standards.js";
+import { chairComplaint,tableComplaint } from "./guest-standards.js";
 import {illnessComplaint} from "./hygiene.js";
 
 export const recoveryOptions = [
@@ -22,7 +22,7 @@ function prepareLookups(db: Database) {
     LEFT JOIN service_recoveries rec ON rec.party_id=p.id
     WHERE p.id=? AND s.id=?`);
   const evidence = db.prepare(`SELECT dimension,
-      MAX(fact=?) AS chair_issue, MAX(fact=?) AS illness,
+      MAX(fact=?) AS chair_issue, MAX(fact=?) AS illness, MAX(fact=?) AS table_issue,
       SUM(CASE WHEN delta<0 THEN -delta ELSE 0 END) AS harm, -SUM(delta) AS deficit
     FROM review_evidence WHERE service_shift_id=? AND party_id=?
     AND dimension IN ('food','cleanliness','service','value','ambience')
@@ -39,7 +39,7 @@ export function recoveryStatus(db: Database, shiftId: string, partyId: string) {
   const queries = lookups.get(db) ?? prepareLookups(db);
   const table = queries.table.get(partyId, shiftId);
   const evidence = table && queries.evidence
-    .get(chairComplaint, illnessComplaint, shiftId, partyId, table.dimension!, table.dimension!, table.dimension!);
+    .get(chairComplaint, illnessComplaint, tableComplaint, shiftId, partyId, table.dimension!, table.dimension!, table.dimension!);
   const dimension = String(evidence?.dimension ?? table?.dimension ?? "");
   const loss = Math.max(0, Number(evidence?.deficit ?? 0));
   const cap = Math.floor(loss / 2);
@@ -47,7 +47,8 @@ export function recoveryStatus(db: Database, shiftId: string, partyId: string) {
     Number(table.closes_at) > Date.now() && table.departed_at === null && !table.reviewed &&
     table.state !== "walked-out" && table.state !== "departed" && cap > 0;
   return {
-    ...(evidence?.illness ? {complaint:illnessComplaint} : evidence?.chair_issue ? { complaint:chairComplaint } : {}),
+    ...(evidence?.illness ? {complaint:illnessComplaint} : evidence?.table_issue ? {complaint:tableComplaint}
+      : evidence?.chair_issue ? { complaint:chairComplaint } : {}),
     dimension, loss, grossLoss: Number(evidence?.harm ?? 0), eligible,
     recovered: Number(table?.recovered ?? 0), choice: String(table?.choice ?? ""),
     options: recoveryOptions.map(option => ({

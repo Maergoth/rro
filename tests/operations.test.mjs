@@ -55,7 +55,9 @@ test("appearance survives login, rejects unowned items and never changes the sta
   const car=await call("character/starting-car","POST",{sku});
   assert.equal(car.status,200);
   assert.equal(priceCents,400_000);
-  assert.equal((await car.json()).cashCents,100_000);
+  assert.equal((await car.json()).cashCents,0);
+  // Shop later with wages earned since checkout.
+  db.prepare("UPDATE characters SET cash_cents=cash_cents+100000 WHERE id=?").run(account.characterId);
   const receipt=await(await call("character/inventory/purchase","POST",item)).json();
   assert.equal(receipt.cashCents,100_000-receipt.totalCostCents);
   assert.equal((await call("character/inventory/equip","POST",item)).status,200);
@@ -256,12 +258,12 @@ test("personal kit has a monthly rate and equipping it never deducts upkeep from
   const reward=(role)=>live.finishTask({id:"sample",service_shift_id:"sample-shift",owner_role_id:role,context_json:"{}"},{},key,80,false);
   const start=money();
   reward("server");
-  assert.equal(money()-start,390);
+  assert.equal(money(),start);
   db.prepare("INSERT INTO character_role_loadouts VALUES(?,?,?,?,0)").run(key,"server","server-order",pen.id);
   reward("cook");
-  assert.equal(money()-start,780);
+  assert.equal(money(),start);
   reward("server");
-  assert.equal(money()-start,780+390);
+  assert.equal(money(),start,"neither task volume nor tool use moves the wallet");
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM character_inventory_events WHERE action='upkeep' AND character_id=?").get(key).n,0);
   assert.equal(db.prepare("SELECT quantity FROM character_inventory WHERE character_id=?").get(key).quantity,1);
 });

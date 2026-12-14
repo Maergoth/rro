@@ -3,21 +3,22 @@ import {readFileSync,writeFileSync} from "node:fs";
 import {strict as assert} from "node:assert";
 import {runInNewContext} from "node:vm";
 import {loadContent} from "../../dist/server/content.js";
-import {previewNewCars} from "../../dist/server/starting-car.js";
+import {previewNewCars,CHARACTER_CREATION_CENTS} from "../../dist/server/starting-car.js";
 import {styleCatalog} from "../../dist/server/style-shop.js";
 import {ROLE_SLOT_COUNTS} from "../../dist/server/crew.js";
 import {checkPremium} from "../../dist/server/regional-time.js";
 import {gratuity} from "../../dist/server/server-tips.js";
-import {operatingResult,workPay,reliefPay,ingredientCost,STAFF_SHARE,STAFF_HOUR_CENTS,LIVE_HOUR_CENTS,STAFF_QUALITY} from "../../dist/server/settlement.js";
+import {DEFAULT_RATES,MIN_RATE_CENTS,MAX_RATE_CENTS,hourlyPay} from "../../dist/server/payroll.js";
+import {operatingResult,ingredientCost,STAFF_SHARE,STAFF_HOUR_CENTS,LIVE_HOUR_CENTS,STAFF_QUALITY} from "../../dist/server/settlement.js";
 
 const registry=loadContent();
 const {startingCashCents}=registry;
-const cars=previewNewCars(registry,startingCashCents,"economy").filter(c=>c.priceCents<=startingCashCents);
+const cars=previewNewCars(registry,startingCashCents-CHARACTER_CREATION_CENTS,"economy").filter(c=>c.priceCents<=startingCashCents);
 const gear=styleCatalog.filter(i=>i.id==="top-2"||i.id==="legs-1"||i.id==="shoes-1");
 const defs={STAFF_QUALITY,STAFF_SHARE,STAFF_HOUR_CENTS,LIVE_HOUR_CENTS,
-  slots:Object.values(ROLE_SLOT_COUNTS).reduce((sum,v)=>sum+v,0),startingCashCents,cars,gear};
+  DEFAULT_RATES,ROLE_SLOT_COUNTS,MIN_RATE_CENTS,MAX_RATE_CENTS,CHARACTER_CREATION_CENTS,startingCashCents,cars,gear};
 const code="const "+Object.entries(defs).map(([k,v])=>k+"="+JSON.stringify(v)).join(",\n")+";\n"+
-  [reliefPay,workPay,ingredientCost,operatingResult,checkPremium,gratuity].map(f=>f.toString()).join("\n");
+  [hourlyPay,ingredientCost,operatingResult,checkPremium,gratuity].map(f=>f.toString()).join("\n");
 const path="docs/economy.html";
 const source=readFileSync(path,"utf8").replaceAll("\r\n","\n");
 const output=source.replace(/<script id="rules">[^]*?<\/script>/,()=>'<script id="rules">\n'+code+'\n</script>');
@@ -25,25 +26,45 @@ assert.ok(output.includes(code));
 if(process.argv.includes("--check"))assert.equal(output===source,true,"Rebuild the server then run node tools/playtest/economy.mjs");
 else writeFileSync(path,output);
 const script=output.split('<script id="forecast">')[1].split("</script>")[0];
-const calc=runInNewContext(code+"\n"+script+"\nforecast");
-for(const staff of [1,5,9])for(const covers of [0,15,24,32,48])for(const relief of [false,true]){
-  const plan=calc({staff,covers,relief,quality:80,rush:false,work:6,check:0,monthly:500,clean:34,
-    visits:12,rating:4,car:0,loan:0,server:true,kit:true,share:50});
-  assert.equal(plan.npc,reliefPay(1,defs.slots,staff*3600000,relief));
-  assert.equal(plan.profit,plan.sales-plan.wages-plan.npc-plan.other);
-  assert.equal(plan.wages,staff*6*workPay(80,false));
-  assert.equal(plan.personal,12*(6*workPay(80,false)+plan.tips)-plan.upkeep);
-  assert.equal(plan.house,plan.profit*12-50000);
-  if(!covers)assert.equal(plan.tips,0);
-  if(staff===5 && relief)console.log(covers+" covers",plan.profit/100,plan.house/100,plan.tips/100);
-}
-const group={staff:5,covers:24,relief:true,quality:80,rush:false,work:6,check:0,monthly:500,clean:34,
-  visits:12,rating:4,car:0,loan:0,kit:true,share:50};
-const lead=calc({...group,server:true}),support=calc({...group,server:false});
+const {calc,plans}=runInNewContext(code+"\n"+script+"\n({calc:forecast,plans})");
+const group={...plans["Five friends"],minutes:60,monthly:500,visits:12,rating:4,car:0,loan:0,
+  cash:startingCashCents,role:"server",kit:false};
+const capacity=Object.entries(ROLE_SLOT_COUNTS).reduce((sum,[role,n])=>sum+DEFAULT_RATES[role]*n,0);
+let cases=0;
+for(const players of [{server:1},...Object.values(plans).map(p=>p.players),ROLE_SLOT_COUNTS])
+  for(const minutes of [15,45,60,90])for(const covers of [0,15,24,32,48])for(const relief of [false,true]){
+    const plan=calc({...group,players,minutes,covers,relief});
+    const rates=Object.entries(players).reduce((sum,[role,n])=>sum+DEFAULT_RATES[role]*n,0);
+    assert.equal(plan.npc,relief?hourlyPay(capacity-rates,minutes*60000):0);
+    assert.equal(plan.profit,plan.sales-plan.wages-plan.npc-plan.other);
+    assert.equal(plan.wages,hourlyPay(rates,minutes*60000));
+    assert.equal(plan.personal,12*(hourlyPay(DEFAULT_RATES.server,minutes*60000)+plan.tips)-plan.upkeep);
+    assert.equal(plan.house,plan.profit*12-50000);
+    if(!covers)assert.equal(plan.tips,0);
+    cases++;
+  }
+const lead=calc(group),support=calc({...group,role:"dishwasher"});
+assert.equal(lead.start,0);
+assert.equal(calc({...group,car:cars.length}).start,startingCashCents-CHARACTER_CREATION_CENTS);
+assert.ok(calc({...group,kit:true}).start<0);
+assert.equal(calc({...group,cash:600000,car:1}).start,0);
 assert.equal(support.tips,0);
 assert.ok(lead.tips>0);
+assert.ok(lead.worker<support.worker);
+assert.equal(calc({...group,rush:true,quality:40}).worker,lead.worker);
+const training=calc({...group,minutes:45,training:true});
+assert.equal(training.wages,lead.wages);
+assert.equal(training.npc+training.tips+training.sales,0);
+assert.equal(training.personal,training.worker-training.upkeep);
+const raised=calc({...group,rates:{...DEFAULT_RATES,cook:DEFAULT_RATES.cook+125}});
+assert.equal(raised.npc,lead.npc+125);
+assert.equal(raised.wages,lead.wages+125);
+assert.equal(raised.profit,lead.profit-250);
+const half=calc({...group,minutes:30,rates:{...DEFAULT_RATES,server:1701}});
+assert.equal(half.worker,851);
+assert.equal(half.wages,(lead.wages-2*DEFAULT_RATES.server)/2+1702);
 for(const pool of [20,50,100]){
-  const a=calc({...group,server:true,pool}),b=calc({...group,server:false,pool});
+  const a=calc({...group,pool}),b=calc({...group,role:"dishwasher",pool});
   assert.equal(a.house,lead.house);
   assert.equal(b.house,a.house);
   assert.ok(b.personal>support.personal && a.personal<lead.personal);
@@ -51,6 +72,8 @@ for(const pool of [20,50,100]){
   assert.ok(Math.abs(2*a.tips+3*b.tips-2*lead.tips)<=3);
   if(pool===100)assert.equal(a.tips,b.tips);
 }
-assert.equal(calc({...group,staff:1,server:true,pool:100}).tips,lead.tips);
+assert.equal(calc({...group,players:{server:1},pool:100}).tips,lead.tips);
 assert.equal(calc({...group,loan:4000}).house,lead.house-12*25000);
-console.log("30 staffing and volume cases reconciled. Debt and tip-sharing checks passed.");
+assert.equal(calc({...group,minutes:30,loan:4000}).bills,group.monthly*100+12*12500);
+console.log("Five friends in cents",lead);
+console.log(cases+" staffing, time and volume cases reconciled. Rates, checkout, training, debt and tip-sharing checks passed.");

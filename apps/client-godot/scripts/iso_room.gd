@@ -11,7 +11,10 @@ const LIBRARY := "res://runtime3d/library.gd"
 const BusTub=preload("res://scripts/bus_tub.gd")
 const Facilities=preload("res://scripts/restroom.gd")
 var washroom:=Facilities.new()
+var breaks:=preload("res://scripts/break_areas.gd").new()
+var grill:=preload("res://scripts/world_grill.gd").new()
 const GuestView=preload("res://scripts/guest_view.gd")
+const Walk=preload("res://scripts/movement.gd")
 var library
 var renderer
 var wardrobe
@@ -85,6 +88,10 @@ func eye_level(on:bool) -> void:
 
 static func available() -> bool:
 	return FileAccess.file_exists(MODEL_ROOT+"catalog.json") and ResourceLoader.exists(LIBRARY) and ResourceLoader.exists("res://runtime3d/wardrobe.gd") and FileAccess.file_exists(MODEL_ROOT+"wear-person.bin")
+
+func refresh_quality() -> void:
+	super.refresh_quality()
+	if is_instance_valid(surface):Video.configure_room(surface)
 
 func _ready() -> void:
 	cutaway.vertex_color_use_as_albedo=true
@@ -183,6 +190,7 @@ func place_walls(edges: Array) -> void:
 	# server's half-metre cells mark traversable centre lines, not jambs.
 	var spans:={}
 	for edge in edges:
+		if edge.get("walkIn"):continue
 		var normal: Vector3={"north":Vector3.FORWARD,"south":Vector3.BACK,"west":Vector3.LEFT,"east":Vector3.RIGHT}[edge.edge]
 		var at:=Vector2i(2*edge.x+1+normal.x,2*edge.y+1+normal.z)
 		var key: String=ids.get("wall-"+str(edge.wallStyleId)+"-"+str(edge.openingType),"")
@@ -252,7 +260,7 @@ func _edge_offset(spans: Dictionary,at: Vector2i,step: Vector2i) -> float:
 
 func stage(layout: Dictionary) -> void:
 	if layout.is_empty():return
-	var signature:=hash([layout.width,layout.height,layout.cells,layout.walls,layout.objects,layout.get("restroom"),layout.get("janitorDock")])
+	var signature:=hash([layout.width,layout.height,layout.cells,layout.walls,layout.objects,layout.get("restroom"),layout.get("janitorDock"),layout.get("walkIn"),layout.get("dumpster")])
 	if signature==map_hash:return
 	map_hash=signature
 	walls.clear()
@@ -290,8 +298,9 @@ func stage(layout: Dictionary) -> void:
 			if socket.sku and supply_index.has(socket.sku):
 				var part:=mounted_art(model,socket.sku,Vector3.UP*float(socket.height))
 				part.name="Tabletop"
-		if obj.get("state","operational") not in ["placed","operational"]:badge(model,"Repair",library.index[key].max[2]+.21,Color("#ffcc6e"))
+		if not playable and obj.get("state","operational") not in ["placed","operational"]:badge(model,"Repair",library.index[key].max[2]+.21,Color("#ffcc6e"))
 	washroom.place(self,layout)
+	breaks.place(self,layout)
 	if playable:
 		interiors.build(self,layout)
 		_update_eye_fixtures()
@@ -514,7 +523,7 @@ func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary) -
 func lot_depth() -> float:
 	return maxf(0.,site_depth-map_size.y)
 
-func update_snapshot(data: Dictionary) -> void:
+func update_snapshot(data: Dictionary,local_id:="") -> void:
 	if data.get("layout",{}).is_empty():return
 	# Only orient a new shift once. A queue at the usual north door would
 	# otherwise be hidden behind a full-height wall throughout prep.
@@ -529,6 +538,7 @@ func update_snapshot(data: Dictionary) -> void:
 	set_frontage(data.get("restaurant",{}).get("frontage",{}),data.layout.get("parking",[]),data.layout.get("outside",[]),data.layout.get("lot",{}))
 	diners.sync(self,data)
 	events.sync(self,data)
+	grill.sync(self,data)
 	var seen: Dictionary={}
 	var loads:={}
 	var trays:=serving_trays.loads(data)
@@ -545,10 +555,10 @@ func update_snapshot(data: Dictionary) -> void:
 			actors.erase(id)
 		var point:=Vector3(p.x,0,p.y)*.5
 		if not actors.has(id):
-			actors[id]={"actor":staff(p,kit),"signature":signature,"goal":point,"stride":0.0,"weight":0.,"coast":0.,"yaw":atan2(p.directionX,p.directionY)}
+			actors[id]={"actor":staff(p,kit),"signature":signature,"goal":point,"path":[],"stride":0.0,"weight":0.,"coast":0.,"yaw":atan2(p.directionX,p.directionY)}
 		BusTub.sync(self,actors[id],int(loads.get(id,0)))
 		serving_trays.sync(self,actors[id],{} if loads.has(id) else trays.get(id,{}))
-		actors[id].goal=point
+		Walk.track_player(actors[id],p,int(data.get("serverTime",0)),id==local_id)
 		for hit in data.layout.get("impacts",[]):
 			if hit.id==id:
 				actors[id].stumble={"until":Time.get_ticks_msec()+int(hit.until-data.serverTime),"fall":hit.fall}
@@ -570,8 +580,9 @@ func update_snapshot(data: Dictionary) -> void:
 		seen[id]=true
 		if not alerts.has(id):
 			var alert:=place(room,"P023",Vector3.ZERO)
-			badge(alert,"!  "+str(incident.type).capitalize(),.46,Color("#ffcc6e"))
+			badge(alert,"!  "+str(incident.type).capitalize(),.46,Color("#ffcc6e")).name="IncidentLabel"
 			alerts[id]=alert
+		alerts[id].get_node("IncidentLabel").visible=data.get("floorHints",{}).get("incidents",false)
 		alerts[id].position=Vector3(incident.x,.004,incident.y)*.5
 	for id in alerts.keys():
 		if not seen.has(id):
@@ -598,21 +609,19 @@ func _process(delta: float) -> void:
 				entry.seat.clock=elapsed
 				diners._pose(entry.seat,1.,ACTOR_SCALE)
 			continue
-		var dist: float=actor.position.distance_to(entry.goal)
-		var moving:=dist>.002
-		actor.rotation.y=lerp_angle(actor.rotation.y,entry.yaw,1.-exp(-delta*17.))
+		var facing:=Walk.advance_walk(entry,delta)
+		var moving:bool=entry.travelled>0.
+		actor.rotation.y=lerp_angle(actor.rotation.y,facing,1.-exp(-delta*17.))
 		entry.coast=.075 if moving else maxf(0.,entry.coast-delta)
 		entry.weight=move_toward(entry.weight,1. if entry.coast>0. else 0.,delta*(8. if moving else 5.))
-		if moving:
-			var next: Vector3=actor.position.move_toward(entry.goal,maxf(1.,dist*4.5)*delta)
-			entry.stride=fposmod(entry.stride+next.distance_to(actor.position)/(wardrobe.STRIDE*ACTOR_SCALE),1.0)
-			actor.position=next
-		else:actor.position=entry.goal
+		entry.stride=fposmod(entry.stride+entry.travelled/(wardrobe.STRIDE*ACTOR_SCALE),1.0)
 		actor.pose(1,entry.stride*TAU,smoothstep(0.,1.,entry.weight),sin(elapsed*2.6))
 		if entry.has("tub"):BusTub.pose(entry,ACTOR_SCALE)
 		elif entry.has("serving"):serving_trays.pose(self,entry)
 		if entry.has("stumble"):_stumble(entry)
 	washroom.animate(self,delta)
+	breaks.animate(self,delta)
+	grill.animate(delta)
 	_see_through()
 
 func _stumble(entry: Dictionary) -> void:

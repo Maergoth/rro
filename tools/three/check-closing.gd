@@ -76,7 +76,7 @@ func run() -> void:
 			if not room.events.targets.has(key):
 				fail("Missing world prop "+key)
 				return
-		if not room.events.reports.has("clog"):fail("Missing host complaint");return
+		if room.events.reports.has("clog"):fail("Host complaint leaked without Room Scan");return
 		await capture("career-incidents.png")
 		var point: Vector2=room.project_to_floor(room.events.props.spill.position+Vector3.UP*.12)
 		var ticket: String=room.events.at_pixel(room,point)
@@ -132,6 +132,8 @@ func run() -> void:
 					wash.workspace._gui_input(drag)
 			await process_frame
 		stage="checking for pans the rack cannot clear"
+		while not is_instance_valid(wash.continue_button):await process_frame
+		wash.dismiss_result()
 		while screen.shift_tasks_completed!=1 or is_instance_valid(screen.activity_window):await process_frame
 		while screen.latest_snapshot.cleanup.dishes!=3:await process_frame
 		dishes=panel.tasks.filter(func(t):return t.context.get("cleanup")=="dishes")
@@ -168,6 +170,8 @@ func run() -> void:
 			return
 		await process_frame
 	stage="checking labor while the worker is still on duty"
+	while not is_instance_valid(activity.continue_button):await process_frame
+	activity.dismiss_result()
 	while screen.shift_tasks_completed!=(2 if mixed else 1) or is_instance_valid(screen.activity_window):await process_frame
 	while screen.latest_snapshot.cleanup.dishes!=0:await process_frame
 	var first_cost:=int(screen.latest_snapshot.cleanup.overtimeCents)

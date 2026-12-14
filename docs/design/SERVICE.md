@@ -84,7 +84,7 @@ Extend the live Manager priority game so a choice can move an idle NPC to an unc
 
 ## S09 | Advance a party | Career
 
-Give each guest ticket 75 seconds. Patient NPCs allow 90, time-sensitive 45 and high-touch 60. Menu-curious NPCs allow 55 for Server jobs only.
+Start ordinary guest tickets at 75 seconds. Use the same targets for each guest personality and meal period. Greet within two minutes of seating. Check for orders two minutes after drinks and check back two minutes after delivering the main.
 
 **Transitions** Reserve a reachable table. Host seats, Server greets and mixes the drinks, then records the meal. Pull portions in expiry order. Slice missing ingredients. Grill and plate. Server delivers. Serve grilled tomato in 8 minutes, then start the steak’s 15 minutes. Finish checkback, dessert, payment and Host reset. Resolve extra requests before the review.
 
@@ -156,7 +156,7 @@ At New York midnight on the first, settle yesterday and bill upkeep for the mont
 
 Resolve actual service, unattended service or a closed day for each property.
 
-**Crew** Charge $620 per hour plus covers, incidents, cleaning, repair and S28 closing time. Quality changes sales and waste. Above 44 covers per hour charge 55% of the standard check per excess cover. Count S13 recovery once. Repay up to $250 of principal from positive funds.
+**Crew** Charge $77.50 per hour in overhead plus actual payroll, covers, incidents, cleaning, repair and S28 closing time. Quality changes sales and waste. Above 44 covers per hour charge 55% of the standard check per excess cover. Count S13 recovery once. Repay up to $250 of principal from positive funds.
 
 **Away** A shift touching two dates suppresses NPC service on both. Otherwise open, built houses split one NPC hour of remaining district demand at quality 80. Cap at 90 guests per venue. Closed and unbuilt sites still owe passive costs. Settle owned items at month-end by time held.
 
@@ -174,9 +174,9 @@ Appearance → role → path → stats → skills → commute → gear → save 
 
 ## S18 | Rank the work performed | Career
 
-A completed ticket pays the worker and advances its own primary skill.
+A completed ticket advances its own primary skill. Clock-out pays accumulated time on duty and confirmed tips. For staffing rates and NPC coverage, see [hourly wages](../ECONOMY.md#hourly-pay).
 
-**Rewards** Base XP = max(8, round(quality / 4)). Rested XP matches base character XP up to the balance. Add commute and defense separately. Pay 150 + 3 × quality cents before bonuses. Action XP is 20 at tables or 10 on house work. Every 100 grants one point on that skill.
+**Rewards** Base XP = max(8, round(quality / 4)). Rested XP matches base character XP up to the balance. Add commute and defense separately. Action XP is 20 at tables or 10 on house work. Every 100 grants one point on that skill.
 
 **Skills** The most invested duty names the class. Ties give All-rounder. Learning any perk in a tree adds one point per linked stat above 5 on matching live steps. Apply it once, ignoring gear and rank count. Each Luck point above 5 and each duty safety rank adds a 1% chance to halve a miss in practice or service. Perks cap at rank three.
 
@@ -278,9 +278,9 @@ Clear dishes, trash, spills and maintenance while the kitchen works. Last call l
 
 **Pressure** Cook and Chef lose up to 18 points as work piles up. Only a matching cleanup ticket removes work. Better scores clear more dishes or trash per batch. Build the next routing test by blocking one path with a spill and measuring the delay to S27.
 
-**Closing** Unfinished tables leave without paying. Charge the house $2 per minute plus $1 per minute per employee still on duty. Clock out after cleanup. Once everyone leaves, relief costs $1.50 for every unfinished batch. The facility stays open another 36 seconds per batch for up to three minutes. Prorate costs by time.
+**Closing** Lock the doors and finish seated tables before closing. Charge $2 per minute for the facility and the posted hourly rate for each worker until clock-out. Once everyone leaves, relief costs $1.50 per unfinished batch. Live walking shifts settle immediately. Timed simulations allow an additional 36 seconds per batch for up to three minutes.
 
-**Check** With only 46 dirty dishes the penalty is one. At quality 60 a scrub removes 20 and ends the penalty. Two workers staying 30 seconds past close with no work left cost $2 total.
+**Check** With only 46 dirty dishes the penalty is one. At quality 60 a scrub removes 20 and ends the penalty. Two Hosts at $30/hour each staying 30 seconds past close cost $1.50 total, including the facility.
 
 ## S29 | Replicate a shared world | Build
 

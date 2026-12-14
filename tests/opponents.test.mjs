@@ -68,7 +68,7 @@ test("only reviewed human work clears a frozen opponent and three different wins
   const db=createDatabase(":memory:",reg),live=new ServiceAfterPrep(db,reg,10,5);
   t.after(()=>{live.stop();db.close();});
   const owner=create(db,"captain");
-  const {id}=foundRestaurant(db,reg,owner,{name:"Olive Branch",regionId});
+  const {id}=foundRestaurant(db,reg,owner,{name:"Olive Branch",regionId,finance:true});
   const plan=()=>opposition(db,regionId,id);
   function finish(quality,review=true,worker=true){
     const target=plan().target;
@@ -116,7 +116,7 @@ test("map population does not increase worker or visitor capacity on a career sh
   const db=createDatabase(":memory:",reg),live=new ServiceAfterPrep(db,reg,10,5);
   t.after(()=>{live.stop();db.close();});
   const owner=create(db,"hoster");
-  const {id}=foundRestaurant(db,reg,owner,{name:"City Lights",regionId});
+  const {id}=foundRestaurant(db,reg,owner,{name:"City Lights",regionId,finance:true});
   const shift=live.openShift(id,owner);
   const employer=district(db,regionId).find(r=>r.npc).id;
   const guests=["faye","fred","elio"].map(name=>{

@@ -2,8 +2,7 @@ import { ApiError } from "./types.js";
 import { readFileSync } from "node:fs";
 
 // Index 0 is the free outfit. Append cuts at the end to preserve existing saves.
-type Garment={model:string,label:string,priceCents:number,stat:string,rating:number,
-  bonus?:"controlled"|"risk"|"party"|"house"};
+type Garment={model:string,label:string,priceCents:number,stat:string,rating:number};
 export const tailoring=JSON.parse(readFileSync("packages/game-data/core/tailoring.json","utf8")) as
   Record<"top"|"legs"|"shoes",Garment[]>;
 

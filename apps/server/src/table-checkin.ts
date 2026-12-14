@@ -1,0 +1,64 @@
+import type {ContentRegistry} from "./content.js";
+import {transaction} from "./database.js";
+import {near,workStop} from "./floor-work.js";
+import {tipRecipient,tipRecipients} from "./server-tips.js";
+import {ApiError,type Database,type Snapshot} from "./types.js";
+
+// One visit per seated party, even if the host joined several tables. Use
+// the review evidence itself as the durable receipt across reconnects.
+const visits=`SELECT p.id,pt.object_id, e.id IS NOT NULL AS checked
+  FROM parties p JOIN party_tables pt ON pt.party_id=p.id
+  LEFT JOIN review_evidence e ON e.id='table-checkin:'||p.id
+  WHERE p.service_shift_id=? AND p.departed_at IS NULL
+    AND p.state NOT IN ('waiting','departed','walked-out')
+    AND p.service_phase NOT IN ('host-busser-arrival-dialogue','server-contextual-greeting',
+      'host-busser-reset-sequence','departed')
+    AND NOT EXISTS(SELECT 1 FROM restaurant_reviews WHERE party_id=p.id)`;
+
+type Visit={checkedIn:boolean,recipient:string|undefined};
+const byFrame=new WeakMap<Snapshot,Map<string,Visit>>();
+
+export function labelCheckIns(db:Database,frame:Snapshot,view:Snapshot,worker:string){
+  if(view.shift.state!=="open" || view.shift.serviceMode!=="open")return;
+  let live=byFrame.get(frame);
+  if(!live){
+    live=new Map();
+    const recipients=tipRecipients(db,frame);
+    for(const row of db.prepare(visits).all(String(frame.shift.id))){
+      const id=String(row.id);
+      live.set(id,{checkedIn:!!row.checked,recipient:row.checked?undefined:recipients.get(id)?.workerId});
+    }
+    byFrame.set(frame,live);
+  }
+  view.parties=view.parties.map(p=>{
+    const visit=live.get(String(p.id));
+    return {...p,checkedIn:!!visit?.checkedIn,canCheckIn:!!visit?.recipient && visit.recipient!==worker};
+  });
+}
+
+export function checkIn(db:Database,registry:ContentRegistry,layout:Record<string,unknown>,
+    worker:{service_shift_id:string,character_id:string,position_x:number,position_y:number},partyId:string,at:number){
+  const {service_shift_id:shift,character_id:id}=worker;
+  return transaction(db,()=>{
+    const row=db.prepare(visits+" AND p.id=?").get(shift,partyId);
+    if(!row)throw new ApiError(409,"This table is no longer dining.");
+    if(row.checked)throw new ApiError(409,"Someone already checked in with this party.");
+    const recipient=tipRecipient(db,partyId);
+    if(!recipient)throw new ApiError(409,"Wait for the server to greet the table.");
+    if(recipient.workerId===id)throw new ApiError(403,"A teammate needs to check in with your table.");
+    const tables=[row.object_id,...db.prepare("SELECT object_id FROM party_group_tables WHERE party_id=?")
+      .all(partyId).map(t=>t.object_id)];
+    if(!tables.some(table=>{
+      const spot=workStop(layout,registry,"",{},0,String(table));
+      return spot && near(worker,spot,layout);
+    }))throw new ApiError(409,"Move closer to the table.");
+    if(db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND claimed_by_character_id=?
+        AND state='claimed' AND (json_extract(context_json,'$.panAt') IS NULL
+        OR json_extract(context_json,'$.panAttended')=1)`).get(shift,id))
+      throw new ApiError(409,"Finish or return your current task first.");
+    db.prepare(`INSERT INTO review_evidence(id,service_shift_id,party_id,dimension,delta,fact,created_at)
+      VALUES(?,?,?,'service',5,'A teammate checked in during the meal',?)`).run("table-checkin:"+partyId,shift,partyId,at);
+    db.prepare("UPDATE parties SET satisfaction=MIN(100,satisfaction+5) WHERE id=?").run(partyId);
+    return {partyId,checkedIn:true,message:"Guests appreciated the check-in."};
+  });
+}

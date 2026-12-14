@@ -1,5 +1,9 @@
 import {amenities,facilitiesRecorded,furnishFacilities} from "./facilities.js";
+import {recoveryLayout} from "./recovery-spots.js";
+import {classic,legacyRoomPlan,roomPlan,type StarterObject} from "./room-plans.js";
+export {defaultFurnishings} from "./room-plans.js";
 import { assertApplianceIdle, kitchenCapacity } from "./burners.js";
+import {activeDishMachine} from "./dish-machine.js";
 import { placeHouse } from "./opponents.js";
 import { buildRate, debt, property, purchaseSpec } from "./plots.js";
 import { frontage } from "./supplier.js";
@@ -98,28 +102,90 @@ function assertClear(db: Database, registry: ContentRegistry, restaurantId: stri
   }
 }
 
-type StarterObject = [definitionId:string,x:number,y:number,rotation:number];
-// Leave two cells between rows and a central aisle from the host to both
-// banquettes. The kitchen's work aisle aligns with the service opening.
-const furnished:StarterObject[]=[
-  ["host-stand",0,2,0],["table-two",4,1,0],["table-four",9,1,0],["table-two",2,5,0],
-  ["service-station",15,10,0],["range",16,3,0],["prep",20,5,0],["pass",15,6,0],
-  ["dish-machine",20,11,90],["plants",0,12,90],["table-four",9,5,0],["booth",1,9,0],
-  ["table-four",9,9,0],["banquette",1,13,0],["banquette",8,13,0],
-];
-
-// Idle NPC layouts materialize on first visit. Value the identical contents
-// in the district preview without creating rooms or changing the save.
-export function defaultFurnishings(reg:ContentRegistry){
-  return furnished.reduce((sum,[id])=>sum+(reg.furnitureById.get(id)?.costCents??0),0);
-}
+// The first version of this room had its range under the future restroom.
+const furnished=classic.objects.map<StarterObject>(o=>o[0]==="range"?["range",16,3,0]:o);
 const original:StarterObject[]=[
   ["host-stand",2,2,0],["table-two",3,6,0],["table-four",8,5,0],["table-two",4,11,0],
   ["service-station",11,10,0],["range",16,3,0],["prep",16,8,0],["pass",15,12,0],
   ["dish-machine",20,11,90],["plants",1,13,0],
 ];
 
-function furnish(db:Database,restaurantId:string,now:number,existing=false) {
+function placeInterior(db:Database,id:string,now:number,plan:typeof classic,old:string[],fixturesOnly=false){
+  const move=db.prepare("UPDATE object_instances SET grid_x=?,grid_y=?,rotation=?,updated_at=? WHERE id=?");
+  const insert=db.prepare("INSERT INTO object_instances (id,restaurant_id,definition_id,grid_x,grid_y,rotation,placed_at,updated_at) VALUES (?,?,?,?,?,?,?,?)");
+  for(const [i,[sku,x,y,r]] of plan.objects.entries()){
+    if(old[i])move.run(x,y,r,now,old[i]!);
+    else insert.run(newId("object"),id,sku,x,y,r,now,now);
+  }
+  if(plan===classic || fixturesOnly)return;
+  db.prepare("UPDATE floor_cells SET surface_id=?,updated_at=? WHERE restaurant_id=? AND room_tag='dining'").run(plan.floor,now,id);
+  db.prepare(`UPDATE wall_edges SET wall_style_id=?,updated_at=?,
+    opening_type=CASE WHEN edge=? AND (CASE WHEN edge='west' THEN grid_y ELSE grid_x END) BETWEEN 5 AND 9
+      THEN 'window' ELSE opening_type END
+    WHERE restaurant_id=? AND grid_x<14 AND edge IN ('west','north','south')`).run(plan.wall,now,plan.windows,id);
+}
+
+// Older saves may have already opened these NPC restaurants. Only change
+// the untouched standard room, between shifts, and never a player's build.
+function renovateNpc(db:Database,id:string,plan:typeof classic){
+  const key="dining-room-v3/"+id;
+  if(db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND state<>'closed' LIMIT 1").get(id))return;
+  if(!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1')").run(key).changes || plan===classic)return;
+  const rooms=db.prepare("SELECT COUNT(*) n,COUNT(DISTINCT updated_at) stamps FROM floor_cells WHERE restaurant_id=?").get(id);
+  const walls=db.prepare("SELECT COUNT(*) n,COUNT(DISTINCT updated_at) stamps FROM wall_edges WHERE restaurant_id=?").get(id);
+  if(rooms?.n!==384 || rooms.stamps!==1 || walls?.n!==104 || walls.stamps!==1)return;
+  const objects=db.prepare("SELECT * FROM object_instances WHERE restaurant_id=?").all(id);
+  if(objects.length!==classic.objects.length)return;
+  const old:string[]=[];
+  for(const [sku,x,y,r] of classic.objects){
+    const match=objects.find(o=>o.definition_id===sku && o.grid_x===x && o.grid_y===y && o.rotation===r);
+    if(!match || match.primary_color || match.secondary_color)return;
+    old.push(String(match.id));
+  }
+  placeInterior(db,id,Date.now(),plan,old);
+}
+
+// Upgrade only an exact, previously generated dining room. A restaurant can
+// have years of wear and repairs, so compare placements rather than item dates.
+function renovateKitchen(db:Database,id:string,concept:string,style:string){
+  if(db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND state<>'closed' LIMIT 1").get(id))return;
+  if(!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1')").run("kitchen-v4/"+id).changes)return;
+  const prior=legacyRoomPlan(concept,style);
+  const objects=db.prepare("SELECT * FROM object_instances WHERE restaurant_id=?").all(id);
+  if(objects.length!==prior.objects.length)return;
+  const keep:string[]=[];
+  for(const [sku,x,y,r] of prior.objects){
+    const obj=objects.find(o=>o.definition_id===sku && o.grid_x===x && o.grid_y===y && o.rotation===r);
+    if(!obj || obj.primary_color || obj.secondary_color)return;
+    keep.push(String(obj.id));
+  }
+  if(db.prepare("SELECT 1 FROM object_fittings f JOIN object_instances o ON o.id=f.object_id WHERE o.restaurant_id=? LIMIT 1").get(id))return;
+  const tiles=db.prepare("SELECT * FROM floor_cells WHERE restaurant_id=?").all(id);
+  const walls=db.prepare("SELECT * FROM wall_edges WHERE restaurant_id=?").all(id);
+  if(tiles.length!==384 || walls.length!==104)return;
+  for(const tile of tiles){
+    const x=Number(tile.grid_x),y=Number(tile.grid_y);
+    const tag=x<14?"dining":x<18 && y<4?"restroom":x<16 && y<6?"janitor":y>=10?"storage":"kitchen";
+    if(tile.room_tag!==tag || tile.walkable!==Number(tag!=="janitor" && (tag!=="restroom" || x<16))
+       || tile.surface_id!==(x<14?prior.floor:tag==="restroom"?"quarry-tile":"rubber-kitchen"))return;
+  }
+  for(const w of walls){
+    const x=Number(w.grid_x),y=Number(w.grid_y),edge=String(w.edge);
+    const outside=edge==="west" && x===0 || edge==="east" && x===23 ||
+      edge==="north" && y===0 || edge==="south" && y===15;
+    const divider=edge==="east" && x===13;
+    const restroom=edge==="east" && x===17 && y<4 || edge==="south" && y===3 && x>=14 && x<18;
+    if(!outside && !divider && !restroom)return;
+    const win=edge==="west"?y:x;
+    const opening=outside && edge==="north" && x===2 || divider && (y===1 || y===2)?"door":
+      divider && (y===7 || y===8) || outside && edge==="east" && y===2?"service-door":
+      outside && prior.windows===edge && win>=5 && win<=9?"window":"solid";
+    if(w.opening_type!==opening || w.wall_style_id!==(restroom?"subway-tile":outside && x<14?prior.wall:"painted-plaster"))return;
+  }
+  placeInterior(db,id,Date.now(),roomPlan(concept,style),keep,true);
+}
+
+function furnish(db:Database,restaurantId:string,now:number,existing=false,plan=classic) {
   const key="dining-room-v2/"+restaurantId;
   if(!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1')").run(key).changes)return;
   const old:string[]=[];
@@ -143,13 +209,10 @@ function furnish(db:Database,restaurantId:string,now:number,existing=false) {
   const wall=db.prepare(`INSERT INTO wall_edges (id,restaurant_id,grid_x,grid_y,edge,wall_style_id,opening_type,rotation,updated_at)
     VALUES (?,?,13,?,'east','painted-plaster',?,90,?)`);
   for(let y=0;y<16;y++)wall.run(newId("wall"),restaurantId,y,y===7||y===8?"service-door":"solid",now);
-  const move=db.prepare("UPDATE object_instances SET grid_x=?,grid_y=?,rotation=?,updated_at=? WHERE id=?");
-  const insert=db.prepare("INSERT INTO object_instances (id,restaurant_id,definition_id,grid_x,grid_y,rotation,placed_at,updated_at) VALUES (?,?,?,?,?,?,?,?)");
-  for(const [i,[id,x,y,r]] of furnished.entries()){
-    if(old[i])move.run(x,y,r,now,old[i]!);
-    else insert.run(newId("object"),restaurantId,id,x,y,r,now,now);
-  }
+  placeInterior(db,restaurantId,now,plan,old);
   furnishFacilities(db,restaurantId,now);
+  if(!existing)db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1'),(?,'1')")
+    .run("dining-room-v3/"+restaurantId,"kitchen-v4/"+restaurantId);
 }
 
 export function ensureLayout(db: Database, registry: ContentRegistry, restaurantId: string, nested=false): void {
@@ -165,6 +228,14 @@ export function ensureLayout(db: Database, registry: ContentRegistry, restaurant
       if(saved.length===furnished.length && furnished.every(([id,x,y,r])=>saved.some(o=>
         o.definition_id===id && o.grid_x===x && o.grid_y===y && o.rotation===r)))
         transaction(db,()=>furnishFacilities(db,restaurantId,Date.now(),true));
+    }
+    if(row.is_npc && !row.owner_character_id && row.build_width===24 && row.build_height===16){
+      const keys=db.prepare("SELECT key FROM application_meta WHERE key IN (?,?)")
+        .all("dining-room-v3/"+restaurantId,"kitchen-v4/"+restaurantId);
+      if(!keys.some(t=>t.key==="dining-room-v3/"+restaurantId))
+        transaction(db,()=>renovateNpc(db,restaurantId,legacyRoomPlan(row.concept,row.style)));
+      if(!keys.some(t=>t.key==="kitchen-v4/"+restaurantId))
+        transaction(db,()=>renovateKitchen(db,restaurantId,row.concept,row.style));
     }
     return;
   }
@@ -188,7 +259,8 @@ export function ensureLayout(db: Database, registry: ContentRegistry, restaurant
       wall.run(newId("wall"), restaurantId, row.build_width - 1, y, "east", "painted-plaster", y === 2 ? "service-door" : "solid", 90, now);
     }
     if(property(db,restaurantId).structure!=="Furnished")return;
-    if(row.build_width>=24 && row.build_height>=16)furnish(db,restaurantId,now);
+    if(row.build_width>=24 && row.build_height>=16)furnish(db,restaurantId,now,false,
+      row.is_npc && !row.owner_character_id?roomPlan(row.concept,row.style):legacyRoomPlan(row.concept,row.style));
   };
   if(nested)seed();else transaction(db,seed);
 }
@@ -291,7 +363,11 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
       }),
     furnitureEffects: getFurnitureEffects(db, registry, restaurantId),
   };
-  return {...layout,...amenities(layout,registry)};
+  // The builder and live service select the same station when a room has
+  // multiple machines. Moving or rotating one never creates extra capacity.
+  const pit=builder?activeDishMachine(layout.objects as Array<{id:string;definitionId:string;state:string;wear:number}>):undefined;
+  return {...layout,...amenities(layout,registry),...(!builder?recoveryLayout(layout,registry):{}),
+    ...(pit?{activeDishMachineId:pit.id}:{})};
 }
 
 export function getFurnitureEffects(db: Database, registry: ContentRegistry, restaurantId: string): FurnitureEffectsSummary {

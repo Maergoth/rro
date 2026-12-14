@@ -1,0 +1,116 @@
+import type {ContentRegistry} from "./content.js";
+
+export type StarterObject=[definitionId:string,x:number,y:number,rotation:number];
+type Position=[x:number,y:number,rotation:number];
+type Plan={
+  floor:string,wall:string,windows:"north"|"west"|"south"|null,
+  objects:StarterObject[],
+};
+
+// All plans keep the street entrance, host, service doors, restroom and
+// janitor dock in the same bays. Keep the original 15 fixture identities in
+// order so a renovated NPC shop retains wear, fittings and table history.
+type Seating=[two:Position,four:Position,two:Position,four:Position,booth:Position,
+  four:Position,bench:Position,bench:Position];
+type Line=[range:Position,prep:Position,pass:Position,dish:Position];
+const line:Line=[[18,3,0],[20,5,0],[15,6,0],[20,11,90]];
+const galley:Line=[[21,5,90],[17,10,180],[15,6,0],[15,12,0]];
+const island:Line=[[18,6,0],[22,4,90],[15,9,180],[21,12,90]];
+const backGrill:Line=[[18,11,180],[21,6,90],[15,6,0],[19,1,0]];
+
+function room(floor:string,wall:string,windows:Plan["windows"],tables:Seating,
+  [range,prep,pass,dish]:Line,bar:Position,plants:Position,...decor:StarterObject[]):Plan{
+  return {floor,wall,windows,objects:[
+    ["host-stand",0,2,0],["table-two",...tables[0]],["table-four",...tables[1]],["table-two",...tables[2]],
+    ["service-station",...bar],["range",...range],["prep",...prep],["pass",...pass],
+    ["dish-machine",...dish],["plants",...plants],["table-four",...tables[3]],["booth",...tables[4]],
+    ["table-four",...tables[5]],["banquette",...tables[6]],["banquette",...tables[7]],...decor
+  ]};
+}
+
+export const classic=room("sealed-concrete","painted-plaster",null,
+  [[4,1,0],[9,1,0],[2,5,0],[9,5,0],[1,9,0],[9,9,0],[1,13,0],[8,13,0]],line,[15,10,0],[0,12,90]);
+
+// Breakfast counter on the front window, long booths on the west wall
+// and a row of movable four-tops across the back for larger families.
+const counter=room("white-hex","subway-tile","west",
+  [[5,5,0],[3,10,90],[10,5,0],[7,10,90],[4,1,0],[11,10,90],[0,4,270],[0,10,270]],
+  galley,[10,1,0],[6,15,0],["espresso",10,0,0],["dry-storage-rack",20,15,180]);
+
+// Long sight line through the bar to the back windows and a garden booth.
+const harbor=room("oak-plank","painted-plaster","south",
+  [[5,1,0],[1,9,0],[10,1,0],[5,9,0],[2,5,0],[9,9,0],[1,13,0],[8,13,0]],
+  island,[10,4,0],[0,4,270],["large-planter",7,4,0],["dry-storage-rack",15,15,180]);
+
+// A central spine of tables divides the fast lunch aisle from booth seating.
+const market=room("commercial-vinyl","exposed-brick","north",
+  [[10,5,0],[5,5,0],[10,9,0],[5,9,0],[0,9,270],[5,13,0],[4,1,0],[9,13,0]],
+  backGrill,[10,1,0],[0,5,270],["oak-partition",3,8,90],["recycling",22,15,180]);
+
+// Two alcoves flank an open service lane. The bar stays behind the pass.
+const supper=room("walnut-plank","oak-panel","west",
+  [[1,5,0],[6,1,0],[1,9,0],[6,5,0],[3,13,0],[6,9,0],[11,0,90],[11,10,90]],
+  island,[15,12,0],[8,15,0],["oak-partition",4,5,90],["oak-partition",4,9,90]);
+
+// Window booth, quick two-tops by the entrance and a rear coffee bar.
+const bakery=room("pattern-cement","oak-panel","north",
+  [[4,5,0],[4,9,0],[8,5,0],[8,9,0],[5,1,0],[4,13,0],[0,5,270],[8,13,0]],
+  galley,[0,12,270],[10,0,0],["espresso",0,14,270],["large-planter",11,4,0]);
+
+export function legacyRoomPlan(concept:string,style:string):Plan{
+  if(/café|cafe|bakery|brunch/i.test(concept))return bakery;
+  if(/noodle|lunch|market|pub/i.test(concept))return market;
+  if(/grill|seafood|coastal|pacific|gulf/i.test(concept))return harbor;
+  if(/diner|counter|breakfast/i.test(concept))return counter;
+  if(/tasting|supper|seasonal|small plates/i.test(concept))return supper;
+  switch(style){
+    case "Modern":return supper;
+    case "Diner":return counter;
+    case "Natural":return harbor;
+    case "Industrial":return market;
+    default:return classic;
+  }
+}
+
+// Keep v3 placements above for exact save matching. A new kitchen replaces
+// only specific station positions. Existing IDs, finishes and wear survive.
+// The northern service door feeds cold and dry storage. Dirty returns take
+// the southern lane to the machine and sink, away from the hot line.
+type Kitchen={
+  range:Position;prep:Position;pass:Position;dish:Position;drinks:Position;
+  move?:Record<number,Position>;
+};
+const kitchens=new Map<Plan,Kitchen>([
+  // Two facing work surfaces. The server approaches the pass from the south.
+  [classic,{range:[18,8,180],prep:[18,4,0],pass:[16,6,180],dish:[15,14,180],drinks:[12,3,90]}],
+  // L-shaped line. Leave an aisle behind the machine to reach the back corner.
+  [counter,{range:[22,6,90],prep:[19,4,0],pass:[17,6,270],dish:[14,10,270],drinks:[10,0,0],
+    move:{15:[8,0,0]}}],
+  // A free-standing grill and a prep station on the receiving side.
+  [harbor,{range:[18,8,180],prep:[22,4,90],pass:[17,5,270],dish:[15,14,180],drinks:[10,4,0]}],
+  // Three sides around the cooks, open to the perimeter on the right.
+  [market,{range:[19,8,180],prep:[19,4,0],pass:[17,5,270],dish:[15,14,180],drinks:[10,1,0]}],
+  [supper,{range:[22,5,90],prep:[18,4,0],pass:[17,6,270],dish:[15,14,180],drinks:[9,1,0]}],
+  // Coffee and glassware share one counter in the dining room.
+  [bakery,{range:[19,7,180],prep:[18,4,0],pass:[16,6,180],dish:[14,10,270],drinks:[11,0,0],
+    move:{9:[6,0,0],15:[9,0,0]}}],
+]);
+
+export function roomPlan(concept:string,style:string):Plan{
+  const original=legacyRoomPlan(concept,style);
+  const k=kitchens.get(original)!;
+  const positions:Record<string,Position>={range:k.range,prep:k.prep,pass:k.pass,"dish-machine":k.dish,
+    "service-station":k.drinks,"dry-storage-rack":[21,0,0]};
+  const objects=original.objects.map<StarterObject>((item,i)=>{
+    const pos=k.move?.[i]??positions[item[0]];
+    return pos?[item[0],...pos]:item;
+  });
+  if(!objects.some(o=>o[0]==="dry-storage-rack"))objects.push(["dry-storage-rack",21,0,0]);
+  objects.push(["three-comp-sink",k.dish[2]===270?16:18,14,180]);
+  return {...original,objects};
+}
+
+// Appraise a dormant restaurant without writing any layout rows.
+export function defaultFurnishings(reg:ContentRegistry,plan:Plan=classic){
+  return plan.objects.reduce((sum,[id])=>sum+(reg.furnitureById.get(id)?.costCents??0),0);
+}

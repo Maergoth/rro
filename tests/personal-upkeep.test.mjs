@@ -37,6 +37,8 @@ function fixture(t,file=false) {
   assert.equal(cash(),500_000);
   assert.deepEqual(info(),{period:worldDate().period,totalCents:0,items:[],last:null});
   train(db,reg,id,starter,"test61");
+  // The wagon needs another $1,000 beyond a new account's starting cash.
+  db.prepare("UPDATE characters SET cash_cents=cash_cents+100000 WHERE id=?").run(id);
   buyStartingCar(db,reg,id,car);
   assert.equal(cash(),0);
   assert.equal(info().totalCents,wagonRate);

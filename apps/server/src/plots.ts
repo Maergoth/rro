@@ -15,6 +15,21 @@ const districts=[
   {area:"Rural",names:["Maple Field","Mill Road","Lakeside Inn"],width:48,height:48,price:5800,form:3,access:4,upkeep:12,clutter:7}
 ];
 
+function quote(d:typeof districts[number],width:number,height:number,form:number,access:number,obstacles:Obstacle[],structure=0){
+  const structureRate=d.area==="Rural"?3100:3900;
+  return Math.max(320000,100*(d.price+((width-d.width)+(height-d.height))*155+structure*structureRate+
+    (form-d.form+access-d.access)*450)-Math.round(obstacles.reduce((a,b)=>a+b.costCents,0)*.45));
+}
+
+// Appraise the current parcel as bare land. A furnished property's original
+// price includes improvements that the owner may have since replaced.
+export function landValueCents(plot:Plot|null,featuredPlot:number,lotScore:number){
+  const d=districts.find(area=>area.area===plot?.area)??districts[Math.floor(featuredPlot/3)]!;
+  const base=plot?quote(d,plot.width,plot.height,plot.form,plot.function,plot.obstacles):100*d.price;
+  // Unvisited rivals have no saved parcel. Their address sets its type and value.
+  return Math.round(base*(.8+.004*lotScore));
+}
+
 // A repeatable board per character. Reopening the screen cannot reroll the quotes.
 // Store a copy at purchase so later balance changes leave the owner's site intact.
 export function generatePlots(character:string):Plot[] {
@@ -41,9 +56,7 @@ export function generatePlots(character:string):Plot[] {
     }
     // Rural buildings keep a furnished opening within reach after the car and gear.
     // Even the largest, highest-stat inn costs at most $15,970 ($3,194 down) before clearing discounts.
-    const structureRate=d.area==="Rural"?3100:3900;
-    const priceCents=Math.max(320000,100*(d.price+((width-d.width)+(height-d.height))*155+i*structureRate+
-      (form-d.form+access-d.access)*450)-Math.round(obstacles.reduce((a,b)=>a+b.costCents,0)*.45));
+    const priceCents=quote(d,width,height,form,access,obstacles,i);
     return {id:digest.toString("hex").slice(0,16),area:d.area,name,width,height,form,function:access,priceCents,
       upkeepCents:100*(d.upkeep+i*5+roll(6)),structure:["Vacant","Empty shell","Furnished"][i]!,building,marked,obstacles};
   }));

@@ -230,6 +230,8 @@ func show_section(kind: String) -> void:
 	# One destination for anything the character owns, regardless of which
 	# catalog it came from. The list is independent of the fitted duty.
 	var context: String="PERSONAL ITEMS" if buying else "EQUIPMENT"
+	if pending and guide.checkout.fee:
+		context+="   ·   "+dollars(guide.checkout.fee)+" creation fee"
 	text(layer,Rect2(38,12,465,30),("7   /   " if pending else "")+context,15,SEA,850)
 	controls.shop=tab("Shop",Rect2(35,47,131,53),buying,open_gear.bind(""))
 	controls.inventory=tab("Inventory   "+str(items.size()),Rect2(174,47,190,53),not buying,open_inventory.bind(""))
@@ -242,6 +244,8 @@ func show_section(kind: String) -> void:
 	else:
 		bag(items)
 	var save_label: String="Create character" if pending else "Save gear" if guide.inventory_entry else "Review changes"
+	if pending and guide.checkout.fee:
+		save_label+="   ·   "+dollars(guide.checkout.account_cash-int(shop.wallet.cashCents))
 	controls.continue_button=btn(layer,Rect2(34,743,390 if buying else 820,59),save_label,finish,LIME if not buying else ICE,20)
 	controls.save_gear=controls.continue_button
 
@@ -379,7 +383,7 @@ func bag(items: Array) -> void:
 		var empty: Panel=guide.box(layer,Rect2(35,260,380,414),ICE,28)
 		UI.mark(empty,"bag",151,70,78,SEA)
 		text(empty,Rect2(12,168,356,44),"Your inventory is empty",22,INK,800,CENTER)
-		var body:=text(empty,Rect2(28,211,324,69),"Choose a slot above to shop, then equip your purchase here.",17,MUTED,650,CENTER)
+		var body:=text(empty,Rect2(28,211,324,69),"Choose a slot above to shop." if pending else "Choose a slot above to shop, then equip your purchase here.",17,MUTED,650,CENTER)
 		body.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		btn(empty,Rect2(41,306,298,58),"Browse shop",open_gear.bind(""),LIME)
 	if active_item.get("edition"):edition_detail(active_item)
@@ -531,7 +535,8 @@ func equipment() -> void:
 		current_action=btn(layer,Rect2(449,743,404,59),"View in Inventory",open_inventory.bind(item.id),LIME,20)
 	else:
 		var purchase:=send.bind({"action":"buy","itemId":item.id}) if item.id in catalog else transact_gear.bind("purchase")
-		current_action=btn(layer,Rect2(449,743,404,59),"Buy   ·   "+dollars(item.priceCents),purchase,LIME,20)
+		var verb:="Buy & equip" if pending and item.kind!="consumable" else "Buy"
+		current_action=btn(layer,Rect2(449,743,404,59),verb+"   ·   "+dollars(item.priceCents),purchase,LIME,20)
 		controls.buy=current_action
 		if shop.wallet.get("clockedIn",false):
 			current_action.disabled=true
@@ -543,7 +548,10 @@ func equipment() -> void:
 			current_action.disabled=true
 			current_action.text="Requires level %d"%item.requiredRoleLevel
 	if not notice.text:
-		if preview:inform("Preview only   ·   "+("Equip in Inventory." if owned(item) else "Buy to keep this item in Inventory."))
+		if pending and not owned(item):
+			var other:=replacement(item)
+			if other:inform("Replaces "+item_name(other)+".")
+		elif preview:inform("Preview only   ·   "+("Equip in Inventory." if owned(item) else "Buy to keep this item in Inventory."))
 		elif not owned(item):inform("Purchases go to Inventory. Equip them when you’re ready.")
 
 func preview_item(item: Dictionary) -> void:
@@ -616,6 +624,15 @@ func transact_gear(action: String) -> void:
 	if action=="purchase":purchased(item)
 
 func purchased(item: Dictionary) -> void:
+	# At creation the new purchase is selected in the bag. Use the normal
+	# equip path so replacements, mixed clothing layers and Misc all agree.
+	if pending and item.kind!="consumable":
+		if not equipped(item):
+			if item.id in catalog:send({"action":"equip","itemId":item.id})
+			elif not current_action.disabled:transact_gear("equip")
+		if equipped(item):inform(item_name(item)+" equipped.")
+		elif is_misc(item):inform("Stored in Inventory. Make room in Misc to equip it.",true)
+		return
 	inform(item_name(item)+" is in Inventory. "+("Use it when you’re ready." if item.kind=="consumable" else "Choose Equip to use it."))
 
 func send(request: Dictionary) -> void:

@@ -8,6 +8,7 @@ import {arriveGuests,guestReview,seatGuests,standardsFor,drawSpecialGuest,friend
   guestRating,reputationAfterVisit,growFriendNetwork,EXTRAORDINARY} from "../dist/server/guest-standards.js";
 import {nextReputation} from "../dist/server/guest-experience.js";
 import {useStation,wipeStation} from "../dist/server/sanitation.js";
+import {turnTables,tableChoices} from "../dist/server/host-service.js";
 import {recoveryStatus} from "../dist/server/service-recovery.js";
 
 const registry=loadContent();
@@ -41,7 +42,7 @@ function setup(t) {
       const r=db.prepare("SELECT * FROM restaurant_reviews WHERE party_id=?").get(id);
       return {summary:r.summary,dimensions:JSON.parse(r.dimensions_json),rating:r.rating};
     };
-    return {id,profiles,draws,soil,clean,seat,evidence,recover,review};
+    return {id,profiles,draws,soil,clean,seat,evidence,recover,review,table};
   }
   return {db,live,house,shift,visit};
 }
@@ -190,7 +191,7 @@ test("a wipe before seating still works, undetected crumbs stay silent and multi
   }
   assert.deepEqual(seen.profiles().map(x=>x.chair_noticed),[1,1]);
   assert.equal(seen.recover().loss,6);
-  assert.equal(seen.review().dimensions.cleanliness,wiped.review().dimensions.cleanliness-.6);
+  assert.equal(Math.round(100*(wiped.review().dimensions.cleanliness-seen.review().dimensions.cleanliness)),60);
 });
 
 test("standards amplify unresolved mistakes after recovery, preserving praise and legacy neutrality",t=>{
@@ -220,4 +221,50 @@ test("a visiting player bypasses hidden guest draws, dirty seats and NPC review 
   v.seat();
   assert.equal(v.recover().eligible,false);
   assert.doesNotMatch(v.review().summary,/crumbs/);
+});
+
+test("an unfinished table is visible to the host and only the next party suffers",t=>{
+  const {db,live,house,shift,visit}=setup(t);
+  const first=visit();
+  db.prepare("UPDATE service_shifts SET service_mode='open' WHERE id=?").run(shift);
+  const score=v=>db.prepare("SELECT satisfaction FROM parties WHERE id=?").get(v.id).satisfaction;
+  first.seat();
+  const start=score(first);
+  db.prepare("UPDATE parties SET unbussed_covers=2 WHERE id=?").run(first.id);
+  live.expireVisits(Date.now(),shift,first.id);
+  assert.equal(score(first),start);
+  const table={tableObjectId:first.table,label:"T1",seats:2};
+  const dirty=()=>tableChoices(db,house,2,[[table]]).choices[0].dirtyTable;
+  assert.equal(dirty(),true);
+  const task=()=>live.snapshot(shift).tasks.find(t=>t.context.surface==="table:"+first.table);
+  assert.ok(task());
+  const next=visit();
+  db.prepare("UPDATE party_tables SET object_id=? WHERE party_id=?").run(first.table,next.id);
+  next.draws(0,99);
+  const before=score(next);
+  next.seat();
+  assert.equal(score(next),before-20);
+  assert.equal(next.recover().loss,20);
+  assert.match(next.recover().complaint,/table was still dirty/);
+  assert.equal(task(),undefined);
+  seatGuests(db,next.id);
+  assert.equal(score(next),before-20);
+  turnTables(db,next.id,house,table,()=>{},"clean");
+  assert.equal(dirty(),undefined);
+  assert.match(next.review().summary,/table was still dirty/);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM service_tasks WHERE party_id IS NULL AND state='open' AND json_extract(context_json,'$.surface')=?").get("table:"+first.table).n,0);
+});
+
+test("wiping before seating helps, friends stay forgiving and joined tables cost only once",t=>{
+  const {db,house,visit}=setup(t);
+  const friend=visit("npc","friend"),clean=visit(),joined=visit();
+  for(const v of [friend,clean,joined])useStation(db,house,"table:"+v.table,()=>{});
+  wipeStation(db,house,"table:"+clean.table);
+  const add=db.prepare("INSERT INTO party_group_tables(party_id,ordinal,object_id,table_label,seats) VALUES(?,?,?,?,1)");
+  add.run(joined.id,0,joined.table,"T1");
+  add.run(joined.id,1,friend.table,"T2");
+  for(const v of [friend,clean,joined])v.seat();
+  assert.equal(friend.recover().loss,0);
+  assert.equal(clean.recover().loss,0);
+  assert.equal(joined.recover().loss,20);
 });

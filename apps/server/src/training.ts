@@ -1,6 +1,6 @@
 import {STARTER_SKILL_POINTS,STARTER_STAT_POINTS,transaction} from "./database.js";
 import {BASE_ATTRIBUTE,characterAttributes} from "./attributes.js";
-import {offerStartingCar} from "./starting-car.js";
+import {offerStartingCar,paySetupFee} from "./starting-car.js";
 import {ApiError,type Database} from "./types.js";
 import type {ContentRegistry} from "./content.js";
 
@@ -78,7 +78,8 @@ export function train(db:Database,reg:ContentRegistry,id:string,body:Record<stri
     const setStat=db.prepare("UPDATE character_attributes SET value=? WHERE character_id=? AND attribute_id=?");
     for(const [key,value] of values)setStat.run(value,id,key);
     db.prepare("INSERT INTO starting_builds VALUES(?,?)").run(id,Date.now());
-    offerStartingCar(db,id,carSeed);
+    // A worker who already owns transport skips the commute step.
+    if(!offerStartingCar(db,id,carSeed))paySetupFee(db,id);
     db.prepare("INSERT INTO style_profiles(character_id,role_id) VALUES(?,?)").run(id,role.id);
     db.prepare("INSERT INTO skill_unlocks(character_id,role_id,skill_id,unlocked_at) VALUES(?,?,?,?)").run(id,role.id,skill.id,Date.now());
     db.prepare("UPDATE characters SET active_role_id=?,skill_points=0 WHERE id=?").run(role.id,id);

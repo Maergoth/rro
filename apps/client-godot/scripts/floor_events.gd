@@ -5,6 +5,8 @@ var props:={}
 var targets:={}
 var reports:={}
 var art:=preload("res://scripts/service_props.gd").new()
+const Racks=preload("res://scripts/dish_racks.gd")
+var racks:=Racks.new()
 var signature:=0
 const GOLD:=Color("ffe29e")
 
@@ -44,8 +46,29 @@ func sync(view,data: Dictionary) -> void:
 	var jobs: Dictionary={}
 	var spills: Dictionary={}
 	var active: Dictionary={}
+	var hands:={}
+	for slot in data.get("dutySlots",[]):
+		if not slot.get("npc"):continue
+		for field in ["cleanTaskId","trashTaskId"]:
+			if slot.npc.get(field):hands[slot.npc[field]]=true
+	var clean_id:=""
+	var clean:Array=[]
+	var carried:=0
+	var waste:={}
+	var bags:={}
 	for task in data.get("tasks",[]):
 		var context: Dictionary=task.get("context",{})
+		if context.get("cleanLoad"):
+			if context.get("cleanCarried") or hands.has(task.id):
+				carried+=context.cleanLoad.size()
+			else:
+				if not clean_id:clean_id=task.id
+				clean.append_array(context.cleanLoad)
+			continue
+		if context.get("trashBag"):
+			if not context.get("bagCarried") and not hands.has(task.id):bags[context.get("canId","sink")]=task.id
+			continue
+		if context.get("canId"):waste[context.canId]=task.id
 		var key: String=context.get("cleanup",context.get("surface",""))
 		# Reaching the guest is a separate step. Once the server has loaded
 		# the tray, the food has physically left the kitchen window.
@@ -60,9 +83,17 @@ func sync(view,data: Dictionary) -> void:
 		spills[incident.id]={"id":spills.get(incident.id,{}).get("id",""),"incident":incident.id,
 			"point":{"x":incident.x,"y":incident.y}}
 	var pending: Array=data.get("pass",[]).filter(func(row):return active.get(row.taskId,true))
+	# A reservation hides the wipe job while people sit here. The previous
+	# party's mess stays visible until a real reset clears that surface.
+	for station in data.get("sanitation",{}).get("stations",[]):
+		var mark:String=station.key
+		if mark.begins_with("table:") and not jobs.has(mark):jobs[mark]={"id":"","context":{"surface":mark}}
 	var counts: Dictionary=data.get("cleanup",{})
+	var state:Dictionary=counts.get("pit",{})
+	var cans:Array=counts.get("cans",[])
+	var hints: Dictionary=data.get("floorHints",{})
 	var passes:=pending.map(func(row):return active.has(row.taskId))
-	var key:=hash([view.map_hash,pending,passes,spills,counts.get("dishes"),counts.get("trash"),jobs.values().map(func(j):return j.id)])
+	var key:=hash([view.map_hash,data.layout.get("tableSlides"),pending,passes,spills,counts.get("dishes"),counts.get("trash"),hints,jobs.keys(),jobs.values().map(func(j):return j.id),state,clean_id,clean,carried,cans,waste,bags])
 	if key==signature:return
 	signature=key
 	for obj in props.values():
@@ -77,9 +108,13 @@ func sync(view,data: Dictionary) -> void:
 	for item in data.layout.objects:
 		if not view.placed.has(item.id):continue
 		stations[item.definitionId]=view.placed[item.id]
+		if Racks.machine(item.definitionId):
+			racks.empty_baskets(view.placed[item.id])
+			if not stations.has("dish-machine"):stations["dish-machine"]=view.placed[item.id]
 		if item.definitionId in ["pass","expo-pass-heated"] or item.definitionId.ends_with("-expo-pass"):
 			windows.append(view.placed[item.id])
 	if not windows.is_empty():stations["pass"]=windows[0]
+	if view.placed.has(state.get("machineId","")):stations["dish-machine"]=view.placed[state.machineId]
 	var lookup:={"grill":"range","prep":"prep","pass":"pass","drinks":"service-station","sink":"dish-machine","host":"host-stand"}
 	var restroom=data.layout.get("restroom")
 	var basin: Vector3
@@ -94,6 +129,15 @@ func sync(view,data: Dictionary) -> void:
 			if basin==Vector3.ZERO:continue
 			obj=view.room
 			point=basin
+		elif id.begins_with("table:"):
+			obj=view.placed.get(id.trim_prefix("table:"))
+			if not obj:continue
+			point=obj.transform*Vector3(.115,.759,-.04)
+			var ring:=_mesh(view,id,art.dirt("drinks"),point,task.id)
+			ring.basis=obj.basis
+			var crumbs:=_mesh(view,id+"/crumbs",art.dirt("crumbs"),obj.transform*Vector3(-.09,.756,.06),task.id)
+			crumbs.basis=obj.basis
+			continue
 		elif id.begins_with("chairs:"):
 			var table: String=id.trim_prefix("chairs:")
 			if not view.placed.has(table):continue
@@ -126,15 +170,34 @@ func sync(view,data: Dictionary) -> void:
 			point=obj.transform*offsets[id]
 		var dirt:=_mesh(view,id,art.dirt(id),point,task.id)
 		dirt.basis=obj.basis
-	var pit: Node3D=stations.get("dish-machine",stations.get("service-station"))
+	var pit: Node3D=view.placed.get(state.get("machineId",""),stations.get("dish-machine",stations.get("service-station")))
 	var window: Node3D=stations.get("pass",stations.get("prep"))
-	if pit and jobs.has("dishes"):
-		var count:=int(counts.get("dishes",0))
-		for i in mini(3,ceili(count/6.)):
-			_marker(view,"wash"+str(i),"P019",pit.position+pit.basis*Vector3(-.32+i*.32,1.03,0),"%d dirty"%count if i==0 else "",jobs.dishes.id,.82)
-	if pit and jobs.has("trash"):
-		var point:=_floor(view,data.layout,pit.position+pit.basis*Vector3(.95,0,0))
-		_marker(view,"trash","P022",point,"Waste ×%d"%counts.get("trash",0),jobs.trash.id,1.2)
+	if stations.has("dish-machine") and (state or jobs.has("dishes") or clean):
+		var big:=Racks.wide(pit)
+		var count:=int(state.get("dirty",counts.get("dishes",0)))
+		var ready:=maxi(clean.size(),int(state.get("clean",0))-carried)
+		for dirty in [true,false]:
+			var capacity:=int(state.get("dirtyCapacity",18) if dirty else state.get("cleanCapacity",6))
+			var mesh:=racks.basket(big,capacity,count if dirty else ready,dirty,[] if dirty else clean,int(state.get("waiting",0))>0)
+			var location:=pit.transform*Vector3((-1. if dirty else 1.)*Racks.offset(big),Racks.DECK,0)
+			var rack:=_mesh(view,"wash0" if dirty else "clean0",mesh,location,jobs.get("dishes",{}).get("id","") if dirty else clean_id)
+			rack.basis=pit.basis
+			if dirty and count and hints.get("dishes",false):
+				var label:Label3D=view.badge(rack,"%d dirty"%count,.69 if capacity>18 else .34,GOLD)
+				label.font_size=35
+				label.outline_size=10
+	if windows and state.get("stored"):
+		var stock:=_mesh(view,"stored",racks.shelf_stack(windows[0].get_meta("model_key").left(4)!="F010",mini(36,int(state.stored))),windows[0].position,"")
+		stock.basis=windows[0].basis
+	if not cans and pit and jobs.has("trash"):
+		var point:=_floor(view,data.layout,pit.position+pit.basis*Vector3(1.22,0,0))
+		_mesh(view,"trash",racks.bin_mesh(int(counts.get("trash",0)),10),point,jobs.trash.id)
+	for can in cans:
+		var point:=Vector3(can.x,0,can.y)*.5
+		_mesh(view,"trash/"+can.id,racks.bin_mesh(int(can.count),int(can.capacity)),point,waste.get(can.id,""))
+		if bags.has(can.id):
+			var tied:=Vector3(can.bagX,0,can.bagY)*.5 if can.has("bagX") and can.has("bagY") else point+Vector3.UP*.58
+			_mesh(view,"bag/"+can.id,racks.sack(),tied,bags[can.id])
 	for spill in spills.values():
 		var point: Vector3
 		if spill.point and spill.point.has("x") and spill.point.has("y"):
@@ -149,6 +212,7 @@ func sync(view,data: Dictionary) -> void:
 	if jobs.has("maintenance"):
 		var job: Dictionary=jobs.maintenance
 		var broken: bool=bool(job.context.get("damageReport",false))
+		var caption:=("Equipment fault" if broken else "Blocked drain") if hints.get("faults",false) else ""
 		var location: Node3D=pit
 		if broken:
 			for item in data.layout.objects:
@@ -156,9 +220,9 @@ func sync(view,data: Dictionary) -> void:
 					location=view.placed[item.id]
 					break
 		if not broken and basin!=Vector3.ZERO:
-			_marker(view,"repair","P034",basin+Vector3.UP*.14,"Blocked drain",job.id,.84)
-		elif location:_marker(view,"repair","P034",location.position+Vector3(0,1.08,.13),"Equipment fault" if broken else "Blocked drain",job.id,.84)
-		if not broken and job.context.get("reporter") and stations.has("host-stand"):
+			_marker(view,"repair","P034",basin+Vector3.UP*.14,caption,job.id,.84)
+		elif location:_marker(view,"repair","P034",location.position+Vector3(0,1.08,.13),caption,job.id,.84)
+		if not broken and job.context.get("reporter") and stations.has("host-stand") and hints.get("incidents",false):
 			var from: String=job.context.get("reporter","")
 			var label: Label3D=view.badge(stations["host-stand"],(from+"   ·   " if from else "")+"Guest reported a clog",1.43,GOLD)
 			label.font_size=34
@@ -179,7 +243,8 @@ func _mesh(view,key: String,mesh: ArrayMesh,point: Vector3,ticket: String) -> Me
 func _serve(view,pending: Array,active: Dictionary,windows: Array[Node3D]) -> void:
 	var total:=0
 	for row in pending:
-		for plate in row.plates:
+		for plate_index in row.plates.size():
+			var plate:Dictionary=row.plates[plate_index]
 			if not plate.ready:continue
 			# Fill the real pass windows first. The heated pass has three
 			# empty plates under its lamp. Overflow gets a raised rack.
@@ -204,7 +269,7 @@ func _serve(view,pending: Array,active: Dictionary,windows: Array[Node3D]) -> vo
 					var rack:=_mesh(view,"shelf"+str(total),art.shelf(width,gap),window.position+Vector3.UP*y,"")
 					rack.basis=window.basis
 			var point:=window.position+window.basis*Vector3(x,y,.035 if baked and not upper else 0.)
-			var obj:=_mesh(view,"plate"+str(total),art.serving(row),point,row.taskId if active.has(row.taskId) else "")
+			var obj:=_mesh(view,"plate"+str(total),view.serving_trays.serving(row,plate_index),point,row.taskId if active.has(row.taskId) else "")
 			obj.basis=window.basis.rotated(Vector3.UP,.14*sin(total*2.3))
 			total+=1
 
@@ -214,8 +279,9 @@ func at_pixel(view,p: Vector2) -> String:
 	for key in targets:
 		var wet: bool=key.begins_with("spill")
 		var food: bool=key.begins_with("plate")
-		var high: bool=key=="repair" or key.begins_with("wash") or key=="trash"
-		var center: Vector3=props[key].position+Vector3.UP*(.12 if high else (.075 if food else .035))
+		var high: bool=key=="repair" or key.begins_with("wash") or key=="clean0"
+		var height:=.36 if key.begins_with("trash") else .24 if key.begins_with("bag/") else .12 if high else .075 if food else .035
+		var center: Vector3=props[key].position+Vector3.UP*height
 		var point: Vector2=view.project_to_floor(center)
 		var gap:=point.distance_to(p)
 		var reach:=34.

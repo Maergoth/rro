@@ -1,10 +1,11 @@
 import {mains,drinks} from "./menu.js";
-import {readBoard,menuPrice} from "./menu-board.js";
+import {menuPrice} from "./menu-board.js";
+import {houseMenu,type MenuSource} from "./house-menu.js";
 import {bands,baseMealCents,type PriceBand} from "./menu-demand.js";
 import type {regionalTime} from "./regional-time.js";
 
 type Street={x:number,y:number,demand:number,costIndex:number};
-type MenuRow={concept?:unknown,mains_json?:unknown,drinks_json?:unknown,pricing?:unknown,board_json?:unknown};
+type MenuRow=MenuSource & {drinks_json?:unknown,pricing?:unknown};
 type Period=Exclude<ReturnType<typeof regionalTime>["period"],"off">;
 
 function average(items:{id:string,cents:number}[],ids:unknown){
@@ -17,7 +18,7 @@ function average(items:{id:string,cents:number}[],ids:unknown){
 // This stays independent of the actual sales mix, tips and additional courses.
 export function menuProfile(row:MenuRow,regionalDemand:number){
   const band=(row.pricing??"standard") as PriceBand;
-  const board=readBoard(row.board_json);
+  const board=houseMenu(row);
   const cost=({id}:{id:string})=>({id,cents:menuPrice(id,board)});
   const main=average(mains.map(cost),row.mains_json),drink=average(drinks.map(cost),row.drinks_json);
   const priceCents=Math.round(baseMealCents(regionalDemand)+bands[band]+main+drink);

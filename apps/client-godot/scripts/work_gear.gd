@@ -30,12 +30,19 @@ static func slot(item: Dictionary,stock: Dictionary,role_id: String) -> String:
 		if row.id in item.equipSlots and row.id in stock.roleSlots[role_id]:return row.label
 	return "Work gear"
 
+## Mirrors GEAR_PER_ATTRIBUTE on the server. Keep the raw units until totals are added.
+const GEAR_PER_ATTRIBUTE:=25.0
+
+static func stat_points(raw:float) -> String:
+	return String.num(raw/GEAR_PER_ATTRIBUTE,2)
+
 static func bonus(item: Dictionary,role_id: String,show_duty:=true) -> String:
-	var boosts: Dictionary=item.roleStats[role_id]
+	var boosts: Dictionary=item.roleStats.get(role_id,item.roleStats.values()[0])
 	var key: String=boosts.keys()[0]
-	var stat: String=key.capitalize()
-	if item.get("edition") or not show_duty:return "+%d %s rating"%[boosts[key],stat]
-	return "+%d %s rating   ·   %s" % [boosts[key],stat,role(role_id)]
+	var stat: String="+"+stat_points(boosts[key])+" "+key.capitalize()
+	if item.get("taskLabel"):return stat+"   ·   "+item.taskLabel
+	if item.get("edition") or not show_duty:return stat
+	return stat+"   ·   "+role(role_id)
 
 # The loadout editor changes a draft before Save. Count distinct IDs in that
 # draft so a swap, role change, or a second copy never shows a stale bonus.

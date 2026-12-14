@@ -5,7 +5,7 @@ import { depart } from "./parking.js";
 import { garage, supplier } from "./supplier.js";
 import { creatorPatch } from "./creator.js";
 import {closet} from "./closet.js";
-import {buyStartingCar,requireStartingCar,startingCar,previewCars,previewNewCars} from "./starting-car.js";
+import {buyStartingCar,requireStartingCar,startingCar,previewCars,previewNewCars,setupFee,CHARACTER_CREATION_CENTS} from "./starting-car.js";
 import {checkout, draftRevision, nextLineupSeed} from "./character-checkout.js";
 import {assertCanShop, assertStyleOwnership, changeStyle, styleShop} from "./style-shop.js";
 import { restaurantMenu, setMenu, menuDraft } from "./menu.js";
@@ -69,6 +69,7 @@ import {training,train} from "./training.js";
 import {skillWeb,specialize} from "./mastery.js";
 import {getCrew,manageCrew} from "./crew.js";
 import {npcStaffSettings,setNpcStaff} from "./npc-staff.js";
+import {lastPay,setWages,wageSettings} from "./payroll.js";
 
 function characterLook(character:any,accessories:string[]) {
   return {accessories,creator:character.creator_json ? JSON.parse(character.creator_json) : null,
@@ -86,7 +87,7 @@ function roster(db:Database,registry:ContentRegistry,account:AuthenticatedAccoun
         upkeepCents:personalCosts(db,registry,id).totalCents,
         homeRegionId:row.home_region_id,starter:training(db,registry,id).starter};
     });
-  return {selectedId:account.characterId,cashCents:wallet.cash_cents,characters};
+  return {selectedId:account.characterId,cashCents:wallet.cash_cents,newCharacterFeeCents:CHARACTER_CREATION_CENTS,characters};
 }
 
 function characterPayload(db: Database, registry: ContentRegistry, account: AuthenticatedAccount): Record<string, unknown> {
@@ -96,6 +97,8 @@ function characterPayload(db: Database, registry: ContentRegistry, account: Auth
   const skills = db.prepare("SELECT role_id AS roleId, skill_id AS skillId, ranks, unlocked_at AS unlockedAt FROM skill_unlocks WHERE character_id = ? ORDER BY unlocked_at").all(account.characterId);
   const chooseTeam=!!db.prepare("SELECT 1 FROM starting_builds s LEFT JOIN career_paths p ON s.character_id=p.character_id WHERE s.character_id=? AND p.character_id IS NULL").get(account.characterId);
   const shop=styleShop(db,account.characterId,character.active_role_id,chooseTeam);
+  const build=training(db,registry,account.characterId);
+  const commute=startingCar(db,registry,account.characterId);
   return {
     id: character.id,
     name: character.name,
@@ -105,9 +108,11 @@ function characterPayload(db: Database, registry: ContentRegistry, account: Auth
     reputation: character.reputation,
     skillPoints: character.skill_points,
     homeCountryId: character.home_country_id,
-    startingCar: startingCar(db,registry,account.characterId),
+    creationFeeCents:build.starter || commute.pending ? setupFee(db,account.characterId) : 0,
+    newCharacterFeeCents:CHARACTER_CREATION_CENTS,
+    startingCar: commute,
     firstCars: previewCars(db,registry,account.characterId),
-    newCharacterCars: previewNewCars(registry,character.cash_cents,nextLineupSeed(db,account)),
+    newCharacterCars: previewNewCars(registry,character.cash_cents-CHARACTER_CREATION_CENTS,nextLineupSeed(db,account)),
     draftRevision: draftRevision(db,account.characterId),
     activeRoleId: character.active_role_id,
     homeRegionId: character.home_region_id,
@@ -116,7 +121,7 @@ function characterPayload(db: Database, registry: ContentRegistry, account: Auth
     attributes,
     roleProgress,
     unlockedSkills: skills,
-    training:training(db,registry,account.characterId),
+    training:build,
     chooseTeam,
     web:skillWeb(db,registry,account.characterId),
     personalUpkeep:personalUpkeep(db,registry,account.characterId),
@@ -304,6 +309,9 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "GET" && match) return send(res, 200, live.getRestaurant(decodeURIComponent(match[1]!)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/crew$/);
       if (method === "GET" && match) return send(res, 200, live.crewBoard(account,decodeURIComponent(match[1]!)));
+      match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/wages$/);
+      if(method==="GET" && match)return send(res,200,wageSettings(db,decodeURIComponent(match[1]!),account.characterId));
+      if(method==="PUT" && match)return send(res,200,setWages(db,decodeURIComponent(match[1]!),account.characterId,await readBody(req)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/npc-staff$/);
       if (method==="GET" && match) return send(res,200,npcStaffSettings(db,decodeURIComponent(match[1]!)));
       if (method==="PUT" && match) return send(res,200,setNpcStaff(db,decodeURIComponent(match[1]!),account.characterId,await readBody(req)));
@@ -405,7 +413,11 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       match = url.pathname.match(/^\/v1\/shifts\/([^/]+)\/join$/);
       if (method === "POST" && match) return send(res, 200, live.join(account, decodeURIComponent(match[1]!), await readBody(req)));
       match = url.pathname.match(/^\/v1\/shifts\/([^/]+)\/leave$/);
-      if (method === "POST" && match) { live.leave(account, decodeURIComponent(match[1]!)); return send(res, 200, { ok: true }); }
+      if (method === "POST" && match) {
+        const id=decodeURIComponent(match[1]!);
+        live.leave(account,id);
+        return send(res,200,{ok:true,pay:lastPay(db,id,account.characterId)});
+      }
 
       throw new ApiError(404, "API route not found.");
     } catch (error) {

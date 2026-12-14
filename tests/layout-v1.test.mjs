@@ -10,7 +10,7 @@ test("an owner can found, tile, wall, furnish, rotate, sell, and expand a modula
   const db = createDatabase(":memory:", registry);
   const auth = signup(db, registry, { username: `owner_${Date.now()}`, email: `owner_${Date.now()}@test.invalid`, displayName: "Owner Tester", password: "Production!234" });
   try {
-    const founded = foundRestaurant(db, registry, auth.account, { regionId: "us-mid-atlantic", name: "Test Service House", concept: registry.content.concepts[0], style: registry.content.styles[0] });
+    const founded = foundRestaurant(db, registry, auth.account, { regionId: "us-mid-atlantic", name: "Test Service House", concept: registry.content.concepts[0], style: registry.content.styles[0], finance:true });
     let layout = getLayout(db, registry, founded.id);
     assert.equal(layout.width, 24);
     assert.equal(layout.height, 16);
@@ -48,7 +48,7 @@ test("varied furniture placement and sale immediately change restaurant effects"
   const stamp = Date.now().toString(36).slice(-8);
   const auth = signup(db, registry, { username: `effects_${stamp}`, email: `effects_${stamp}@test.invalid`, displayName: "Effects Owner", password: "Production!234" });
   try {
-    const founded = foundRestaurant(db, registry, auth.account, { regionId: "us-mid-atlantic", name: "Effects Test House", concept: registry.content.concepts[0], style: registry.content.styles[0] });
+    const founded = foundRestaurant(db, registry, auth.account, { regionId: "us-mid-atlantic", name: "Effects Test House", concept: registry.content.concepts[0], style: registry.content.styles[0], finance:true });
     db.prepare("DELETE FROM object_instances WHERE restaurant_id = ?").run(founded.id);
     const empty = getFurnitureEffects(db, registry, founded.id);
     assert.equal(empty.inventory.placedCount, 0);
@@ -84,7 +84,7 @@ test("only an owner can repair worn and broken furniture with audited treasury s
   const owner = signup(db, registry, { username: `repair_${stamp}`, email: `repair_${stamp}@test.invalid`, displayName: "Repair Owner", password: "Production!234" });
   const outsider = signup(db, registry, { username: `guest_${stamp}`, email: `guest_${stamp}@test.invalid`, displayName: "Other Owner", password: "Production!234" });
   try {
-    const founded = foundRestaurant(db, registry, owner.account, { regionId: "us-mid-atlantic", name: "Repair Test House", concept: registry.content.concepts[0], style: registry.content.styles[0] });
+    const founded = foundRestaurant(db, registry, owner.account, { regionId: "us-mid-atlantic", name: "Repair Test House", concept: registry.content.concepts[0], style: registry.content.styles[0], finance:true });
     db.prepare("DELETE FROM object_instances WHERE restaurant_id = ?").run(founded.id);
     const brokenPlacement = placeObject(db, registry, owner.account, founded.id, { definitionId: "essential-dining-chair", x: 1, y: 1, rotation: 0 });
     const wornPlacement = placeObject(db, registry, owner.account, founded.id, { definitionId: "craftsman-cafe-two-top", x: 4, y: 1, rotation: 0 });
@@ -133,7 +133,7 @@ test("section seams preserve an open passage, reserve both approaches and roll b
   const registry=loadContent(), db=createDatabase(":memory:",registry);
   t.after(()=>db.close());
   const {account}=signup(db,registry,{username:"expert_builder",displayName:"Builder",password:"Production!234",email:"builder@example.invalid"});
-  const {id}=foundRestaurant(db,registry,account,{name:"The Annex",regionId:"us-mid-atlantic"});
+  const {id}=foundRestaurant(db,registry,account,{name:"The Annex",regionId:"us-mid-atlantic",finance:true});
   const view=()=>getLayout(db,registry,id);
   db.prepare("UPDATE restaurants SET treasury_cents=50000000 WHERE id=?").run(id);
   const extend=body=>expandRestaurant(db,registry,account,id,body).layout;
@@ -168,7 +168,7 @@ test("a tabletop fitting follows its parent and applies its ratings and upkeep o
   const reg=loadContent(),db=createDatabase(":memory:",reg);
   t.after(()=>db.close());
   const {account}=signup(db,reg,{username:"place_setting",displayName:"Setting",password:"Production!234",email:"setting@example.invalid"});
-  const {id}=foundRestaurant(db,reg,account,{name:"Place Setting",regionId:"us-mid-atlantic"});
+  const {id}=foundRestaurant(db,reg,account,{name:"Place Setting",regionId:"us-mid-atlantic",finance:true});
   const view=()=>getLayout(db,reg,id);
   const original=view();
   assert.equal(original.tableOptions.length,24);

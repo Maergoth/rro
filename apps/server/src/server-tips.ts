@@ -1,30 +1,39 @@
 import {transaction} from "./database.js";
 import type {Database,Snapshot} from "./types.js";
 
-// Use the completed visit's step history. The final claimant can be a
-// different worker, and the original server may have clocked out or swapped
-// roles before the guests leave. Legacy steps lack an explicit duty.
+// The last step on the opening conversation is the drink order. Its
+// accepted author owns the check, even across handoffs and duty changes.
 type Lead={workerId:string;name:string};
+export function tipRecipient(db:Database,party:string){
+  return leadServers(db,[party]).get(party);
+}
+
 function leadServers(db:Database,ids:string[]) {
   const results=new Map<string,Lead>();
   if(!ids.length)return results;
-  // The same ranking drives the live handoff and the single final payout.
-  // Limit the query to the supplied visits, even late in a multi-hour shift.
+  // Older visits without an opening drink ticket start with a seat order.
+  // Pick the order before checking the author. An NPC or a diner's own
+  // account cannot pass the gratuity on to a worker who came along later.
   const rows=db.prepare(`
-    SELECT t.party_id AS party,worker.id AS workerId,worker.name
-    FROM service_tasks t
-      JOIN parties p ON p.id=t.party_id AND p.service_shift_id=t.service_shift_id
-      JOIN json_each(t.history_json) step
-      JOIN characters worker ON worker.id=json_extract(step.value,'$.characterId')
-      LEFT JOIN characters guest ON guest.id=p.guest_character_id
-    WHERE t.party_id IN (SELECT value FROM json_each(?)) AND t.state='completed' AND t.owner_role_id='server'
-      AND worker.account_id IS NOT guest.account_id
-      AND NOT COALESCE(json_extract(step.value,'$.npc'),0)
-      AND (json_extract(step.value,'$.dutyRoleId')='server'
-        OR (json_extract(step.value,'$.dutyRoleId') IS NULL AND NOT COALESCE(json_extract(step.value,'$.offRole'),0)))
-    GROUP BY t.party_id,worker.id
-    ORDER BY t.party_id,COUNT(*) DESC, SUM(json_extract(step.value,'$.score')) DESC,
-      MIN(COALESCE(json_extract(step.value,'$.at'),t.completed_at,t.created_at)),worker.id
+    WITH orders AS (
+      SELECT party_id, json_extract(history_json,'$[#-1]') step,
+        ROW_NUMBER() OVER (PARTITION BY party_id ORDER BY activity_id='server-contextual-greeting' DESC,created_at,rowid) seq
+      FROM service_tasks
+      WHERE party_id IN (SELECT value FROM json_each(?)) AND state='completed'
+        AND activity_id IN ('server-contextual-greeting','server-seat-order')
+        AND NOT coalesce(json_extract(context_json,'$.practice'),0)
+        AND coalesce(json_extract(context_json,'$.guestChallenge'),0)=0
+        AND json_extract(context_json,'$.reorderStage') IS NULL
+        AND coalesce(json_extract(context_json,'$.part'),'')<>'refill'
+        AND (activity_id<>'server-contextual-greeting' OR json_array_length(history_json)>=2)
+    )
+    SELECT o.party_id AS party,coalesce(worker.id,json_extract(step,'$.npcId')) workerId,
+      coalesce(worker.name,json_extract(step,'$.npcName')) name
+    FROM orders o JOIN parties p ON p.id=o.party_id
+    LEFT JOIN characters worker ON worker.id=json_extract(step,'$.characterId')
+    LEFT JOIN characters guest ON guest.id=p.guest_character_id
+    WHERE seq=1 AND (json_extract(step,'$.npcId') IS NOT NULL OR
+      (worker.id IS NOT NULL AND worker.account_id IS NOT guest.account_id AND NOT coalesce(json_extract(step,'$.npc'),0)))
     `).all(JSON.stringify(ids));
   for(const row of rows){
     const party=String(row.party);
@@ -36,14 +45,18 @@ function leadServers(db:Database,ids:string[]) {
 // Each shift frame may be distributed to several workers. Cache the names
 // per snapshot only. Never annotate the shared frame or restore hidden calls.
 const byFrame=new WeakMap<Snapshot,Map<string,Lead>>();
-export function labelServerTickets(db:Database,frame:Snapshot,view:Snapshot) {
-  const tickets=view.tasks.filter(t=>t.ownerRoleId==="server" && t.partyId);
-  if(!tickets.length)return;
+export function tipRecipients(db:Database,frame:Snapshot) {
   let leads=byFrame.get(frame);
   if(!leads){
     leads=leadServers(db,frame.parties.map(p=>String(p.id)));
     byFrame.set(frame,leads);
   }
+  return leads;
+}
+export function labelServerTickets(db:Database,frame:Snapshot,view:Snapshot) {
+  const tickets=view.tasks.filter(t=>t.ownerRoleId==="server" && t.partyId);
+  if(!tickets.length)return;
+  const leads=tipRecipients(db,frame);
   for(const task of tickets){
     const lead=leads.get(String(task.partyId));
     task.context={...task.context as object,assignedServerId:lead?.workerId??null,serverName:lead?.name??null};
@@ -104,8 +117,8 @@ export function gratuity(check:number,service:number,food:number,friendly=false)
 }
 
 export function payServerTip(db:Database,partyId:string) {
-  const worker=leadServers(db,[partyId]).get(partyId)?.workerId;
-  if(!worker)return;
+  const worker=tipRecipient(db,partyId)?.workerId;
+  if(!worker || worker.startsWith("npc/"))return;
   const party=db.prepare(`
     SELECT p.service_shift_id AS shiftId,(p.party_kind='npc' AND p.special_guest='friend') AS friendly,
       COALESCE(json_extract(v.dimensions_json,'$.service'),v.rating) AS service,
@@ -123,7 +136,14 @@ export function payServerTip(db:Database,partyId:string) {
       (party_id,shift_id,character_id,check_cents,percent,tip_cents,created_at)
       VALUES (?,?,?,?,?,?,?) ON CONFLICT(party_id) DO NOTHING`)
       .run(partyId,party.shiftId!,worker,check,percent,amount,Date.now());
-    if(credit.changes && amount)db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(amount,worker);
+    if(!credit.changes || !amount)return;
+    const working=db.prepare(`SELECT 1 FROM shift_presences WHERE service_shift_id=? AND character_id=?
+      AND kind='employee' AND left_at IS NULL`).get(party.shiftId!,worker);
+    if(working)db.prepare(`INSERT INTO shift_work(shift_id,character_id,pending_tips) VALUES(?,?,?)
+      ON CONFLICT(shift_id,character_id) DO UPDATE SET pending_tips=pending_tips+excluded.pending_tips`)
+      .run(party.shiftId!,worker,amount);
+    // A visit may finish after the server has gone home.
+    else db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(amount,worker);
   });
 }
 

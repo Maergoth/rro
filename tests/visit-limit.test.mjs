@@ -121,6 +121,10 @@ for(const paid of [false,true])test(paid?"paid check survives the limit with a s
   const id=npc.id;
   db.prepare("UPDATE service_tasks SET state='expired' WHERE party_id=?").run(id);
   db.prepare("UPDATE parties SET state='dining',service_phase='server-split-payment',unbussed_covers=2 WHERE id=?").run(id);
+  // The employee who took the first drink order owns this check.
+  const order=live.createTask(shift,"server-contextual-greeting",id,null,{menuId:"house"});
+  db.prepare("UPDATE service_tasks SET state='completed',action_count=2,score_total=190,history_json=? WHERE id=?")
+    .run(JSON.stringify([{characterId:server.characterId},{characterId:server.characterId}]),order);
   const amount=()=>live.settlementPreview(shift).balance.covers;
   const claim=taskId=>send(server,"task.claim",{taskId,visual:true});
   const payment=live.createTask(shift,"server-split-payment",id,null,{menuId:"house"});
@@ -149,7 +153,7 @@ for(const paid of [false,true])test(paid?"paid check survives the limit with a s
     assert.equal(count("server_tips",id),Number(paid));
     const tip=db.prepare("SELECT tip_cents n FROM server_tips WHERE party_id=?").get(id)?.n??0;
     assert.equal(tip>0,paid);
-    assert.equal(cash(server),before+tip);
+    assert.equal(cash(server),before,"tips stay pending until clock-out");
     assert.equal(amount(),paid?2:0);
     assert.equal(live.snapshot(shift).cleanup.dishes,4);
     assert.throws(()=>claim(unfinished),{status:404});

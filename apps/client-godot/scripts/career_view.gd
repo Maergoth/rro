@@ -611,11 +611,12 @@ func show_recap(record: Dictionary) -> void:
 		var progress: Dictionary=record.get("progress",{})
 		if progress.is_empty() and offers:progress=offers.back()
 		if offers and progress.get("basis")=="tips" and int(offers.back().tables)>int(progress.get("tables",0)):progress=offers.back()
-		if progress.get("wagesCents",0)>0:
-			rows.append(["Shift wages",money(progress.wagesCents)])
-		if progress.get("tables",0)>0:
-			var tables:=int(progress.tables)
-			rows.append(["Tips from %d table%s"%[tables,"" if tables==1 else "s"],money(progress.tipCents)])
+		var pay: Dictionary=record.get("pay",{})
+		if pay.has("workedMs"):
+			var seconds:=int(pay.workedMs/1000.)
+			rows.append(["Wages  ·  %d:%02d:%02d"%[seconds/3600,(seconds/60)%60,seconds%60],money(pay.wagesCents)])
+		if pay.get("tipCents",0)>0:
+			rows.append(["Tips",money(pay.tipCents)])
 		elif record.get("average")!=null or (progress.has("quality") and (record.tasks or offers)):
 			rows.append(["Average action score","%d%%"%int(progress.get("quality",record.get("average")))])
 		for venue in data.get("ownedRestaurants",[]):

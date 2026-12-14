@@ -1,5 +1,6 @@
 import {checkSpots, walkPath, type CheckSpot} from "./floor-visits.js";
-import {near} from "./floor-work.js";
+import {burnersInReach,near} from "./floor-work.js";
+import {tableContact} from "./table-contact.js";
 import {ApiError, type Database, type Snapshot} from "./types.js";
 import {type ContentRegistry} from "./content.js";
 import {answerCall} from "./reorders.js";
@@ -17,7 +18,8 @@ export class FloorRounds {
   private readonly results = new Map<string,Reading>();
   private readonly losses = new Map<string,PanNotice[]>();
 
-  constructor(private db:Database,private registry:ContentRegistry,private traverse:Traverse) {}
+  constructor(private db:Database,private registry:ContentRegistry,private traverse:Traverse,
+    private checkDrinks?:(shift:string,party:string,now:number)=>{message:string;taskId?:string}|undefined) {}
 
   private locations(state:Snapshot) {
     const id = String(state.shift.id);
@@ -89,10 +91,13 @@ export class FloorRounds {
   }
 
   atStove(state:Snapshot,p:any,continuing=false) {
+    // The command already checked reach against the pan's actual range.
+    // A free cook may resume it directly, without first checking the rail.
+    if(state.layout.walkToWork)return !this.busy(p.service_shift_id,p.character_id) &&
+      burnersInReach(this.registry,p,state.layout).size>0;
     const kitchen=this.locations(state).find(s=>s.kind==="kitchen");
     return kitchen && !this.busy(p.service_shift_id,p.character_id) &&
-      (state.layout.walkToWork ? this.inReach(state,p,kitchen) :
-        continuing || this.adjacent(String(state.shift.restaurantId),p.position_x,p.position_y,kitchen));
+      (continuing || this.adjacent(String(state.shift.restaurantId),p.position_x,p.position_y,kitchen));
   }
 
   private inReach(state:Snapshot,p:any,spot:CheckSpot) {
@@ -101,15 +106,23 @@ export class FloorRounds {
     return near(p,{x:spot.markerX,y:spot.markerY,label:spot.label,reach:spot.reach??1.25},state.layout);
   }
 
-  go(state:Snapshot,p:any,spotId:string) {
+  go(state:Snapshot,p:any,spotId:string,applianceId?:unknown) {
     const shift=String(state.shift.id), worker=String(p.character_id), house=String(state.shift.restaurantId);
     const spot=this.locations(state).find(s=>s.id===spotId);
     if (!spot) throw new ApiError(409,"This location is no longer available.");
     if (this.busy(shift,worker)) throw new ApiError(409,"Finish or return the current activity first.");
     if(state.layout.walkToWork){
-      if(!this.inReach(state,p,spot))throw new ApiError(409,"Move closer to "+(spot.kind==="kitchen"?"the grill":spot.label)+".");
+      let ranges:Set<string>|undefined;
+      if(spot.kind==="kitchen" && (state.kitchen.capacity || applianceId!==undefined)){
+        ranges=burnersInReach(this.registry,p,state.layout);
+        if(applianceId!==undefined){
+          if(typeof applianceId!=="string" || !ranges.has(applianceId))throw new ApiError(409,"Move closer to that grill.");
+          ranges=new Set([applianceId]);
+        }
+        if(!ranges.size)throw new ApiError(409,"Move closer to the grill.");
+      }else if(!this.inReach(state,p,spot))throw new ApiError(409,"Move closer to "+(spot.kind==="kitchen"?"the grill":spot.label)+".");
       this.cancel(shift,worker,true);
-      this.inspect({shift,worker,restaurant:house,to:spot,steps:[]});
+      this.inspect({shift,worker,restaurant:house,to:spot,steps:[]},ranges);
       return {checked:spotId};
     }
     const start={x:Number(p.position_x),y:Number(p.position_y)};
@@ -131,7 +144,7 @@ export class FloorRounds {
       ...(taskId ? {taskId}:{}),...(pans?.length ? {pan:true,phase:pans[0]!.phase,pans}:{}),...(rail ? {rail}:{})});
   }
 
-  private inspect(route:Route) {
+  private inspect(route:Route,ranges?:Set<string>) {
     const {shift,worker,to}=route;
     const now=Date.now();
     if (to.kind==="kitchen") {
@@ -146,7 +159,7 @@ export class FloorRounds {
         rail[t.id]=left>=0 ? left+"s left" : -left+"s late";
         if (t.claimed_by_character_id!==worker) continue;
         const ctx=JSON.parse(t.context_json);
-        if (ctx.panAt!=null) pans.push({taskId:t.id,phase:t.phase_index,label:ctx.panLabel,
+        if (ctx.panAt!=null && (!ranges || ranges.has(ctx.burnerObjectId))) pans.push({taskId:t.id,phase:t.phase_index,label:ctx.panLabel,
           message:panReading(visualChallenge(t,ctx),ctx.panAt,now,true)});
       }
       pans.sort((a,b)=>a.label.localeCompare(b.label, "en", {numeric:true}));
@@ -158,9 +171,19 @@ export class FloorRounds {
     }
     const party=this.db.prepare("SELECT * FROM parties WHERE id=? AND service_shift_id=? AND departed_at IS NULL AND state<>'walked-out'").get(to.id,shift);
     if (!party) return this.report(route,to.label+"  ·  The guests have left.");
+    tableContact(this.db,shift,to.id,route.worker,Date.now());
     const call=this.db.prepare(`SELECT * FROM service_tasks WHERE party_id=? AND state IN ('open','claimed')
       AND json_extract(context_json,'$.reorderStage')='call'`).get(to.id) as any;
     if (!call) {
+      if(party.service_phase==="server-contextual-greeting"){
+        const conversation=this.db.prepare(`SELECT id,state,phase_index FROM service_tasks WHERE party_id=?
+          AND activity_id='server-contextual-greeting' AND state IN ('open','dining','claimed')`).get(to.id);
+        if(conversation?.state==="dining")return this.report(route,to.label+"  ·  Still reading the menu.");
+        if(conversation?.state==="open")return this.report(route,to.label+
+          (conversation.phase_index?"  ·  Ready to order drinks.":"  ·  Waiting for a greeting."),String(conversation.id));
+      }
+      const refill=this.checkDrinks?.(shift,to.id,now);
+      if(refill)return this.report(route,to.label+"  ·  "+refill.message,refill.taskId);
       const status=party.service_phase==="server-split-payment"?"Ready for the check.":
         party.state==="waiting"?"Waiting to be seated.":"All set for now.";
       return this.report(route,to.label+"  ·  "+status);

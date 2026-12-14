@@ -6,6 +6,7 @@ import {PREP_MS,seatingNow} from "./shift-prep.js";
 import type {ContentRegistry} from "./content.js";
 import {expirePrep,pantry,produce,storeIngredient,meatDates,pullIngredients} from "./pantry.js";
 import {shelf} from "./freshness.js";
+import {requireFit} from "./vitals.js";
 import { ApiError, type Database } from "./types.js";
 
 const cuts = [
@@ -376,6 +377,9 @@ export function orderProteins(db:Database,restaurantId:string,characterId:string
         throw new ApiError(409,"That request ID belongs to another order.");
       return {...proteinStock(db,restaurantId,characterId),receipt:original};
     }
+    const duty=db.prepare(`SELECT s.id FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id
+      WHERE s.restaurant_id=? AND p.character_id=? AND p.kind='employee' AND p.left_at IS NULL`).get(restaurantId,characterId);
+    if(duty)requireFit(db,String(duty.id),characterId);
     const instant=firstOrder(db,restaurantId);
     if(body.firstOrder===true && !instant)
       throw new ApiError(409,"Another employee placed the first order. Choose a delivery speed.");

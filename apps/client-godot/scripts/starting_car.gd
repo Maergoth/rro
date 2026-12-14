@@ -56,7 +56,9 @@ func setup(host) -> void:
 	UI.skin(leave,INK,INK,Color("225c79"),25)
 	UI.mark(leave,"left",15,13,23,PAPER)
 	var cash := panel(self, Rect2(1230, 42, 301, 69), INK, 35)
-	UI.text(cash, Rect2(0, 0, 301, 69), money(wallet) + "   available", 22, PAPER, 720, CENTER)
+	var fee:=int(game.character_draft.fee)
+	UI.text(cash, Rect2(0, 0, 301, 46 if fee else 69), money(wallet) + "   available", 22, PAPER, 720, CENTER)
+	if fee:UI.text(cash,Rect2(0,34,301,29),"After "+money(fee)+" creation fee",16,Color("a6ebd8"),650,CENTER)
 	var stock: Dictionary = {"items": []}
 	if ResourceLoader.exists("res://runtime3d/look_render.gd") and FileAccess.file_exists(ART + ".json"):
 		stock = JSON.parse_string(FileAccess.get_file_as_string(ART + ".json"))

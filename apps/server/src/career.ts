@@ -4,6 +4,8 @@ import { newId,STARTER_SKILL_POINTS,transaction } from "./database.js";
 import { worldDate } from "./calendar.js";
 import {personalCosts,settlePersonal} from "./personal-upkeep.js";
 import {rollShiftLoot} from "./shift-loot.js";
+import {clockOut} from "./cleanup.js";
+import {shiftPayroll} from "./payroll.js";
 import type { ContentRegistry } from "./content.js";
 import {ApiError,type Database} from "./types.js";
 
@@ -27,9 +29,18 @@ export function careerStatus(db:Database,id:string) {
 function retireHouse(db:Database,reg:ContentRegistry,id:string,now:number) {
   const shifts=db.prepare("SELECT id FROM service_shifts WHERE restaurant_id=? AND state IN ('crew-call','open','closing')").all(id);
   for(const shift of shifts){
-    rollShiftLoot(db,reg,String(shift.id));
-    db.prepare("UPDATE service_shifts SET state='closed',closed_at=?,closes_at=? WHERE id=?").run(now,now,shift.id!);
+    for(const worker of db.prepare("SELECT * FROM shift_presences WHERE service_shift_id=? AND left_at IS NULL AND kind='employee'").all(shift.id!))
+      clockOut(db,worker,now);
     db.prepare("UPDATE shift_presences SET left_at=? WHERE service_shift_id=? AND left_at IS NULL").run(now,shift.id!);
+    const payroll=shiftPayroll(db,String(shift.id),now);
+    const total=payroll.wages+payroll.labor;
+    if(total){
+      db.prepare("UPDATE restaurants SET treasury_cents=treasury_cents-? WHERE id=?").run(total,id);
+      db.prepare(`INSERT INTO ledger_entries(id,restaurant_id,category,amount_cents,reference_type,reference_id,created_at)
+        VALUES(?,?,'staff-wages',?,'shift',?,?)`).run(newId("ledger"),id,-total,shift.id!,now);
+    }
+    db.prepare("UPDATE service_shifts SET state='closed',closed_at=?,closes_at=? WHERE id=?").run(now,now,shift.id!);
+    rollShiftLoot(db,reg,String(shift.id),undefined,now);
     db.prepare("UPDATE duty_slots SET occupant_character_id=NULL,staffing='npc' WHERE service_shift_id=?").run(shift.id!);
     db.prepare("UPDATE rival_attempts SET won=0 WHERE shift_id=? AND won IS NULL").run(shift.id!);
   }

@@ -4,6 +4,7 @@ const Career=preload("res://scripts/career_view.gd")
 var screen:=Career.new()
 var record:={"role":"server","restaurant":"The Bellwether","restaurantId":"venue","finished":true,
 	"shiftId":"shift","cash":506250,"xp":1200,"tasks":12,"average":92,"closing":false,"cleanup":{},
+	"pay":{"workedMs":5400000,"wagesCents":2250,"tipCents":8925},
 	"progress":{"quality":92,"basis":"tips","tables":4,"tipCents":8925,"hours":1}}
 
 func _initialize() -> void:
@@ -47,7 +48,7 @@ func run() -> void:
 	hourly.item.rarity="blue"
 	screen.data={"character":{"cashCents":519130,"xp":1460},"lootOffers":[offer,hourly],"content":{"roleEquipment":stock}}
 	screen.show_recap(record)
-	if not includes("+$128.80") or not includes("+260") or not includes("4 tables") or not includes("$89.25"):return fail("Wrong tips, wallet or XP")
+	if not includes("+$128.80") or not includes("+260") or not includes("1:30:00") or not includes("$22.50") or not includes("$89.25"):return fail("Wrong wages, tips, wallet or XP")
 	if is_instance_valid(screen.loot_card) or not screen.controls.rewards.text.contains("2 offers"):return fail("Unexpected auto-open or incorrect offer count")
 	await screenshot("server")
 	screen.controls.rewards.pressed.emit()
@@ -58,6 +59,7 @@ func run() -> void:
 	if is_instance_valid(screen.sheet) or screen.data.lootOffers.size()!=2 or screen.data.character.cashCents!=519130:return fail("Closing spent an offer")
 	await process_frame
 	record.role="host-busser"
+	record.pay={"workedMs":1800000,"wagesCents":1500,"tipCents":0}
 	record.closing=true
 	record.cleanup={"overtimeCents":1299}
 	record.progress={"quality":92,"basis":"quality","tables":0}
@@ -78,6 +80,7 @@ func run() -> void:
 	await process_frame
 	record.role="cook"
 	record.shiftId="other-shift"
+	record.pay={}
 	record.finished=false
 	record.progress={}
 	record.tasks=0

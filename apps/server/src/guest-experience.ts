@@ -1,11 +1,6 @@
 import type {Database} from "./types.js";
 
 type Step={visual?:{success:boolean}};
-export function serviceWindow(trait:string, role:string,rush=false) {
-  const normal=trait==="patient"?90000:trait==="time-sensitive"?45000:trait==="high-touch"?60000
-    :trait==="menu-curious" && role==="server"?55000:75000;
-  return rush?Math.round(normal*.85):normal;
-}
 
 export function lateness(elapsed:number,table:boolean) {
   const seconds=Math.max(0,Math.floor(elapsed/1000));

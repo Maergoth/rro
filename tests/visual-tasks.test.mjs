@@ -578,8 +578,14 @@ test("pour and scrub ranks follow the worker from preview to practice to a live 
     assert.equal(challenge[field], base+extra);
     t.mock.timers.tick(pour ? 3000 : Math.ceil(challenge.sequence.length/9)*500);
     const check = inputs => practice(db, registry, worker.characterId, {...drill, example, started, inputs});
-    if (!pour) reject(400,()=>check(inputsAt(challenge,1)));
+    if (kind==="spill") reject(400,()=>check(inputsAt(challenge,1)));
     assert.equal(check(inputsAt(challenge,0)).modifier, pour ? 8 : 4);
+    if (kind==="scrub") {
+      const retry=startDrill();
+      const partial=practice(db,registry,worker.characterId,{...drill,example:retry.example,inputs:inputsAt(retry.challenge,1)});
+      assert.equal(partial.rewash,true);
+      assert.ok(partial.residueHp>0 && partial.modifier<0 && !partial.success);
+    }
     if (pour) {
       const retry = startDrill();
       t.mock.timers.tick(3000);

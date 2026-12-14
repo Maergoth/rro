@@ -1,22 +1,68 @@
-import type {Database} from "./types.js";
+import {ApiError,type Database} from "./types.js";
+import {recoverySpot} from "./recovery-spots.js";
 
 // Health per second. Mirror the prediction values in movement.gd.
 export const STANDING_RECOVERY=100/120;
 export const WALKING_RECOVERY=100/300;
 export const FAST_DRAIN=.6;
+export const BREAK_MS=5*60_000;
+
+type Resting={body:number;focus:number;depleted_at:number;shift_id:string|null;
+  spot:ReturnType<typeof recoverySpot>;ready_at:number};
+
+// Position comes from accepted server movement. Looking around, heartbeats
+// and rereading a snapshot must not restart an uninterrupted break.
+function recovery(db:Database,shift:string,id:string,now:number,standUntil:number,layout?:Record<string,unknown>){
+  const lock=db.prepare("SELECT * FROM worker_recovery WHERE worker=?").get(id) as Resting|undefined;
+  if(!lock)return;
+  if(layout){
+    const worker=db.prepare(`SELECT position_x,position_y FROM shift_presences WHERE service_shift_id=? AND character_id=?
+      AND kind='employee' AND left_at IS NULL`).get(shift,id);
+    if(worker){
+      const spot=recoverySpot(layout,Number(worker.position_x),Number(worker.position_y));
+      if(spot!==lock.spot || (spot && shift!==lock.shift_id)){
+        lock.spot=spot;
+        lock.shift_id=spot?shift:null;
+        lock.ready_at=spot?Math.max(now,lock.depleted_at)+BREAK_MS:0;
+        db.prepare("UPDATE worker_recovery SET shift_id=?,spot=?,ready_at=? WHERE worker=?")
+          .run(lock.shift_id,spot,lock.ready_at,id);
+      }
+    }
+  }
+  // An accepted movement packet starts before its last frame arrives.
+  // Only standing time before the first frame can complete a break.
+  if(lock.shift_id!==shift || !lock.spot || Math.min(now,standUntil)<lock.ready_at)return lock;
+  db.prepare(`INSERT INTO shift_vitals(shift_id,worker,body,body_at,focus,changed,physical_cost,mental_cost)
+    VALUES(?,?,100,?,100,?,0,0) ON CONFLICT(shift_id,worker) DO UPDATE SET
+    body=100,body_at=excluded.body_at,focus=100,changed=excluded.changed,physical_cost=0,mental_cost=0`)
+    .run(shift,id,lock.ready_at,lock.ready_at);
+  db.prepare("DELETE FROM worker_recovery WHERE worker=?").run(id);
+}
+
+export function requireFit(db:Database,shift:string,id:string,now=Date.now()){
+  if(recovery(db,shift,id,now,now))
+    throw new ApiError(409,"Take a five-minute break in the walk-in or by the dumpster.");
+}
+
+export function interruptRecovery(db:Database,shift:string,id:string){
+  db.prepare("UPDATE worker_recovery SET spot=NULL,ready_at=0,shift_id=NULL WHERE worker=? AND shift_id=?").run(id,shift);
+}
 
 // Personal resources belong to one shift. Charge only accepted inputs,
 // so duplicate commands, lag and reconnects can't change the balance.
-export function condition(db:Database,shift:string,id:string,now:number,standUntil=now){
+export function condition(db:Database,shift:string,id:string,now:number,standUntil=now,layout?:Record<string,unknown>){
+  const lock=recovery(db,shift,id,now,standUntil,layout);
   const row=db.prepare(`SELECT body,focus,changed,body_at,physical_cost,mental_cost FROM shift_vitals
     WHERE shift_id=? AND worker=?`).get(shift,id);
   const dex=Number(db.prepare("SELECT value FROM character_attributes WHERE character_id=? AND attribute_id='dexterity'").get(id)?.value??5);
   const rest=Math.max(0,now-Number(row?.changed??now)-5000)/1000;
   const bodyAt=Number(row?.body_at??row?.changed??0);
-  const physical=Math.min(100,Number(row?.body??100)+Math.max(0,standUntil-bodyAt)*STANDING_RECOVERY/1000);
-  const mental=Math.min(100,Number(row?.focus??100)+rest*.25);
+  const physical=lock?.body??Math.min(100,Number(row?.body??100)+Math.max(0,standUntil-bodyAt)*STANDING_RECOVERY/1000);
+  const mental=lock?.focus??Math.min(100,Number(row?.focus??100)+rest*.25);
   const speed=1+Math.min(.30,Math.max(0,dex-5)*.03);
-  return {physical,mental,speed,bodyAt,physicalCost:Number(row?.physical_cost??0),mentalCost:Number(row?.mental_cost??0),at:Number(row?.changed??0)};
+  return {physical,mental,speed,bodyAt,physicalCost:Number(row?.physical_cost??0),mentalCost:Number(row?.mental_cost??0),
+    at:Number(row?.changed??0),exhausted:!!lock,recoverySpot:lock?.shift_id===shift?lock.spot:null,
+    recoveryUntil:lock?.shift_id===shift?lock.ready_at:0};
 }
 export function spend(db:Database,shift:string,id:string,now:number,physical:number,mental:number){
   const v=condition(db,shift,id,now);
@@ -24,20 +70,25 @@ export function spend(db:Database,shift:string,id:string,now:number,physical:num
 }
 export function settleVitals(db:Database,shift:string,id:string,now:number,v:ReturnType<typeof condition>,
     balance:number,physical:number,mental:number){
-  const body=balance>100-1e-8?100:Math.max(0,balance);
+  if(v.exhausted)return false;
+  const body=balance>100-1e-8?100:balance<1e-8?0:balance;
   const bodyAt=Math.max(v.bodyAt,now);
   // Ordinary walking changes physical recovery without restarting the
   // mental recovery delay or flashing the last injury on the HUD.
   if(!physical && !mental){
     if(v.physical<100)db.prepare("UPDATE shift_vitals SET body=?,body_at=? WHERE shift_id=? AND worker=?")
       .run(body,bodyAt,shift,id);
-    return;
+    return false;
   }
+  const focus=v.mental-mental<1e-8?0:v.mental-mental;
   db.prepare(`INSERT INTO shift_vitals(shift_id,worker,body,body_at,focus,changed,physical_cost,mental_cost)
     VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(shift_id,worker) DO UPDATE SET
     body=excluded.body,body_at=excluded.body_at,focus=excluded.focus,changed=excluded.changed,
     physical_cost=excluded.physical_cost,mental_cost=excluded.mental_cost`)
-    .run(shift,id,body,bodyAt,Math.max(0,v.mental-mental),Math.max(v.at,now),physical,mental);
+    .run(shift,id,body,bodyAt,focus,Math.max(v.at,now),physical,mental);
+  if(body && focus)return false;
+  return !!db.prepare("INSERT OR IGNORE INTO worker_recovery(worker,body,focus,depleted_at) VALUES(?,?,?,?)")
+    .run(id,body,focus,Math.max(v.at,now)).changes;
 }
 
 // Per accepted step, including when another job covers it. Skill point

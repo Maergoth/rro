@@ -277,7 +277,7 @@ func _arrival() -> void:
 		else:
 			_text(Rect2(32,r.position.y,53,54),option.table,21,ink)
 			_text(Rect2(85,r.position.y,78,54),"%d seats"%option.capacity,16,ink)
-		var status:String="Dirty chairs" if option.dirty else "Best fit" if option.capacity==guests else "Clean"
+		var status:String="Dirty table" if option.get("dirtyTable",false) else "Dirty chairs" if option.dirty else "Best fit" if option.capacity==guests else "Clean"
 		var shade:Color=(RED if active else GOLD) if option.dirty else (SEA if active else Color("a6edd6"))
 		_text(Rect2(154,r.position.y+24,128,28) if "+" in str(option.table) else Rect2(162,r.position.y,122,54),status,15,shade)
 	if table_options.size()>4:

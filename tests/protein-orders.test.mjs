@@ -18,9 +18,9 @@ const item=(protein,portions)=>({protein,portions});
 const order=(items,shipping="standard")=>({requestId:randomUUID(),shipping,items});
 const count=(stock,protein)=>stock.filter(bin=>bin.protein===protein).reduce((n,bin)=>n+bin.portions,0);
 
-async function kitchen(t) {
+async function kitchen(t,timed=false) {
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
-  const db=createDatabase(":memory:",registry),live=new LiveService(db,registry,1,1);
+  const db=createDatabase(":memory:",registry),live=new LiveService(db,registry,1,1,false,timed);
   const server=createHttpServer(db,registry,live);
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
@@ -225,7 +225,7 @@ test("two cooks competing for a final cut consume it only once, leaving no phant
 });
 
 test("practice, nonmeat steps and failed starts leave the cut count unchanged",async t=>{
-  const {owner,hire,open,request,live,db,site}=await kitchen(t);
+  const {owner,hire,open,request,live,db,site}=await kitchen(t,true);
   const cook=hire("Erin","cook");
   train(db,registry,cook.characterId,{starter:true,points:1,skills:["cook-fundamental-1"],strengths:Array(5).fill("dexterity")});
   const {shiftId,view,send,ticket,admit}=open([[cook,"cook"]]);
@@ -246,7 +246,9 @@ test("practice, nonmeat steps and failed starts leave the cut count unchanged",a
   assert.throws(()=>send(cook,"kitchen.start",step),{status:409});
   assert.equal(count(view(cook).proteinDrawer,"steak"),1);
   state.run("operational",site.id);
+  assert.equal(view(cook).hygiene.dirty,false);
   const start=send(cook,"kitchen.start",step);
+  assert.equal(view(cook).hygiene.reason,"Raw meat");
   assert.equal(start.portion.thicknessPct,only.thickness);
   assert.equal(count(view(cook).proteinDrawer,"steak"),0);
   t.mock.timers.tick(Math.ceil(challenge.target*start.panScale));

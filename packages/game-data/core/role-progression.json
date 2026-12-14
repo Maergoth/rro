@@ -1244,9 +1244,9 @@
             "label": "Intake Order",
             "cost": 1,
             "requires": null,
-            "description": "Improve your results when you start a load of dirty dishes.",
+            "description": "See the dirty dish count at a glance. Start each load with a quality bonus.",
             "rankDescriptions": [
-              "Improve your results when you start a load of dirty dishes.",
+              "See the dirty dish count at a glance. Start each load with a quality bonus.",
               "Double the starting quality bonus on each task.",
               "Triple the starting quality bonus on each task."
             ],
@@ -1386,7 +1386,7 @@
             "label": "Soil Read",
             "cost": 2,
             "requires": "dishwasher-chemistry-2",
-            "description": "Mistakes cost you a little less quality.",
+            "description": "See the waste count at a glance. Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -1497,7 +1497,7 @@
             "label": "Machine Ear",
             "cost": 2,
             "requires": "dishwasher-reliability-2",
-            "description": "Mistakes cost you a little less quality.",
+            "description": "Spot equipment faults and blocked drains. Mistakes cost you a little less quality.",
             "effect": {
               "type": "recovery",
               "value": 2,
@@ -2645,9 +2645,9 @@
             "label": "Room Scan",
             "cost": 1,
             "requires": null,
-            "description": "Lose less quality when you fill in for the host or busser.",
+            "description": "Spot incidents and guest reports. Lose less quality when covering host or busser.",
             "rankDescriptions": [
-              "Lose less quality when you fill in for the host or busser.",
+              "Spot incidents and guest reports. Lose less quality when covering host or busser.",
               "Double the protection against losing quality when filling in for this role.",
               "Triple the protection against losing quality when filling in for this role."
             ],

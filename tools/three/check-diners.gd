@@ -56,6 +56,43 @@ func run() -> void:
 	var partner:Dictionary=diners.guests["b/1"]
 	if lead.paper.lift!=1. or not lead.paper.book.visible or partner.paper.lift!=1.:return fail("Menus never reached the diners' hands")
 	if lead.cup.visible or not diners.guests["a/0"].cup.mesh:return fail("Only served tables should have glasses")
+	var away:Dictionary=diners.guests["a/0"]
+	state.parties[0].servedDrinks=[{"id":"coffee","servedAt":1000,"emptyAt":61000}]
+	state.serverTime=9000
+	diners.sync(view,state)
+	for n in 24:diners.animate(view,.08)
+	if not away.cup.lifted:return fail("Guest never lifted the coffee")
+	state.parties[0].erase("servedDrinks")
+	state.layout.restroom={"x":11,"y":0}
+	state.layout.restroomTrip={"partyId":"a","seat":0,"startedAt":1000,"washAt":43000,"returnAt":51000}
+	state.serverTime=1000
+	diners.sync(view,state)
+	for n in 180:diners.animate(view,.08)
+	if away.sit>0. or away.actor.position.distance_to(Vector3(6.25,0,.75))>.01:return fail("Didn't walk to the restroom")
+	if not away.plate.visible or not away.cup.visible:return fail("Dishes vanished on restroom visit")
+	if away.cup.lifted or not away.cup.transform.is_equal_approx(away.cup.rest):return fail("Glass suspended during restroom visit")
+	state.serverTime=43000
+	diners.sync(view,state)
+	for n in 50:diners.animate(view,.08)
+	if away.actor.position.distance_to(Vector3(6.25,0,1.25))>.01:return fail("Didn't stop at the sink")
+	state.serverTime=51000
+	diners.sync(view,state)
+	for n in 180:diners.animate(view,.08)
+	if away.sit!=1. or away.has("trip") or not away.actor.position.is_equal_approx(away.aim.origin):return fail("Lost seat after restroom")
+	state.layout.erase("restroom")
+	state.layout.erase("restroomTrip")
+	state.erase("serverTime")
+	state.tasks=[{"id":"hello","partyId":"b","activityId":"server-contextual-greeting","phaseIndex":0,"context":{"drinkReady":false}}]
+	view.update_snapshot(state)
+	for n in 60:diners.animate(view,.08)
+	if lead.paper.lift!=1. or partner.paper.lift!=1.:return fail("Greeting alone must leave menus up")
+	state.tasks[0].context.drinkReady=true
+	view.update_snapshot(state)
+	for n in 60:diners.animate(view,.08)
+	if lead.paper.lift!=0. or partner.paper.lift!=0.:return fail("Diners ready before the greeting must set menus down")
+	state.tasks[0].phaseIndex=1
+	view.update_snapshot(state)
+	if not lead.paper.ready_to_order:return fail("A resumed drink order must keep menus down")
 	state.parties[1].servicePhase="server-seat-order"
 	state.parties[1].drinksServed=true
 	state.parties[1].servedDrinkId="lime"
@@ -76,6 +113,59 @@ func run() -> void:
 	for n in 100:diners.animate(view,.08)
 	if not folder_node.card.visible:return fail("No card when ready to pay")
 	if folder_node.lays_flat and not is_zero_approx(folder_node.presenter.rotation.x):return fail("Paid check remained upright")
+	# The board station is shared but the actual ordered recipes, sides
+	# and fill levels belong to seats. Refilling one leaves the other alone.
+	state.parties[1].servedMeals=[{"id":"pancakes","slot":"house","side":"fruit","modifiers":["berries"]},{"id":"salmon","slot":"special","side":"asparagus"}]
+	state.parties[1].servedDrinks=[{"id":"cola","servedAt":1000,"emptyAt":61000},{"id":"latte","servedAt":1000,"emptyAt":121000}]
+	state.serverTime=61000
+	view.update_snapshot(state)
+	if lead.plate.mesh!=view.serving_trays.serving(state.parties[1].servedMeals[0]) or lead.plate.mesh==partner.plate.mesh:return fail("Lost individual orders")
+	if lead.cup.level!=0 or partner.cup.level!=3:return fail("Drink progress must be per seat")
+	var glass=lead.cup
+	var other=partner.cup.mesh
+	state.parties[1].servedDrinks[0]={"id":"cola","servedAt":61000,"emptyAt":121000}
+	view.update_snapshot(state)
+	if lead.cup!=glass or lead.cup.level!=6 or partner.cup.mesh!=other:return fail("Refill replaced another glass")
+	var resting:Transform3D=glass.transform
+	# At 71 s only the cola drops a level. Its owner should be at the straw
+	# already. Taking a sip must survive the new snapshot and end precisely
+	# at the original placement without replacing the glass.
+	state.serverTime=69000
+	view.update_snapshot(state)
+	for n in 50:diners.animate(view,.04)
+	state.serverTime=71000
+	view.update_snapshot(state)
+	if lead.cup!=glass or glass.level!=5 or glass.position.distance_to(resting.origin)<.12 or partner.cup.lifted:return fail("Didn't sip from the correct cup")
+	if "--sip-preview" in OS.get_cmdline_user_args() and DisplayServer.get_name()!="headless":
+		view.set_process(false)
+		view.eye_level(true)
+		view.lens.projection=Camera3D.PROJECTION_PERSPECTIVE
+		view.lens.fov=48
+		view.lens.position=lead.aim*Vector3(1.13,1.25,1.09)
+		view.lens.look_at(lead.aim*Vector3(0,.96,.14))
+		for i in 4:await process_frame
+		await RenderingServer.frame_post_draw
+		var output:=ProjectSettings.globalize_path("res://../../run/models/diner-sip.png")
+		view.viewport_3d.get_texture().get_image().save_png(output)
+		print(output)
+		quit()
+		return
+	for n in 40:diners.animate(view,.04)
+	if glass.lifted or not glass.transform.is_equal_approx(resting):return fail("Glass never settled back on the table")
+	state.serverTime=79000
+	view.update_snapshot(state)
+	for n in 40:diners.animate(view,.04)
+	if not glass.lifted:return fail("Missing second sip")
+	state.parties[1].servedMeals[0]=null
+	state.tasks.pop_front()
+	view.update_snapshot(state)
+	for n in 20:diners.animate(view,.04)
+	if lead.paper.lift==0. or glass.lifted or not glass.transform.is_equal_approx(resting):return fail("Glass remained in hand while reading")
+	state.parties[1].servedMeals[0]={"id":"pancakes","slot":"house","side":"fruit","modifiers":["berries"]}
+	state.parties[1].servedMeals[1]=null
+	state.parties[1].servedDrinks[1]=null
+	view.update_snapshot(state)
+	if partner.meal or partner.drinks or not lead.drinks or not lead.meal:return fail("Missing props crossed seats")
 	view.zoom=.70
 	view.pan.y=-.36
 	view.refresh_camera()
@@ -121,7 +211,7 @@ func run() -> void:
 	var grill:=Kitchen.new()
 	root.add_child(grill)
 	grill.live_grill=true
-	grill.setup({"kind":"sear","target":1600,"variant":1,"seed":0,"tolerance":200},0)
+	grill.setup({"kind":"sear","target":1600,"variant":1,"seed":0,"tolerance":200,"recipe":{"id":"house","name":"House burger"}},0)
 	grill.sync_grill({"capacity":6,"available":4,"burners":[
 		{"taskId":"cut","workerId":"cook","slot":1},
 		{"taskId":"other","workerId":"friend","workerName":"Other cook","slot":2}

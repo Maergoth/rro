@@ -163,6 +163,11 @@ func refresh() -> void:
 	elif left:message="Doors in %d:%02d"%[floori(left/60.),left%60]
 	elif shift.get("seatingLocked"):message="Last seating"
 	elif shift.get("seatingLimit",8)==0:message="Seating paused"
+	for task in game.latest_snapshot.get("tasks",[]):
+		var escort:Dictionary=task.get("context",{}).get("escort",{})
+		if escort and task.get("claimedByCharacterId")==game.current_floor.local_id:
+			message=("Menus  ·  " if escort.has("sittingAt") else "Leading to ")+str(escort.table)
+			break
 	if phase.text==message:return
 	phase.text=message
 	phase.add_theme_color_override("font_color",MINT if message=="Open" else GOLD)

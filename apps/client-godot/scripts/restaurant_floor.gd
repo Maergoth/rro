@@ -83,6 +83,7 @@ func set_snapshot(value: Dictionary) -> void:
 			snapshot.presences[i]=local_actor
 			motion.pace=float(value.get("vitals",{}).get("speed",1.))
 			motion.energy=float(value.get("vitals",{}).get("physical",100.))
+			motion.exhausted=bool(value.get("vitals",{}).get("exhausted",false))
 			var collision:Dictionary=layout.collision.duplicate()
 			if layout.get("walkToWork"):
 				collision.people=[]
@@ -136,13 +137,13 @@ func request_visit(spot_id: String) -> void:
 	visit_requested.emit(spot_id)
 
 func refresh_3d() -> void:
-	iso.update_snapshot(snapshot)
+	iso.update_snapshot(snapshot,local_id)
 	iso.foley.sync(iso,snapshot,local_id)
 	if is_instance_valid(guest_view):
 		guest_view.refresh(snapshot)
 		return
-	if is_instance_valid(visits):
-		status_3d.text="   %d parties     /     Q E rotate   ·   Wheel zoom   ·   Middle drag   ·   Home reset   "%snapshot.get("parties",[]).size()
+	if is_instance_valid(visits) or not snapshot.get("floorHints",{}).get("incidents",false):
+		status_3d.text="   Q E rotate   ·   Wheel zoom   ·   Middle drag   ·   Home reset   "
 		return
 	var waiting:=0
 	var urgent:=0
@@ -251,6 +252,7 @@ func _process(delta: float) -> void:
 	var changed:=false
 	while step_time>=1./Movement.HZ:
 		step_time-=1./Movement.HZ
+		motion.frame_offset=Vector2.ZERO
 		if direction != last_sent_direction or direction != Vector2.ZERO:
 			movement_input.emit(direction)
 			last_sent_direction = direction

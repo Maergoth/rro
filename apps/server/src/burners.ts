@@ -9,6 +9,7 @@ type OccupiedBurner = {
 export type KitchenStatus = {
   capacity:number; occupied:number; available:number; disabled:number;
   timerSource:"built-in"|"house"|null;
+  appliances:{id:string;count:number}[];
   burners:OccupiedBurner[];
 };
 
@@ -66,18 +67,30 @@ function occupiedBurners(db:Database, shift:string):OccupiedBurner[] {
 }
 
 export function kitchenStatus(db:Database,registry:ContentRegistry,shift:string,restaurant:string):KitchenStatus {
-  const {capacity,disabled,builtIn}=equipment(db,registry,restaurant);
+  const {capacity,disabled,builtIn,appliances}=equipment(db,registry,restaurant);
   const burners=occupiedBurners(db,shift);
-  return {capacity,disabled,burners,occupied:burners.length,available:Math.max(0,capacity-burners.length),
+  return {capacity,disabled,appliances,burners,occupied:burners.length,available:Math.max(0,capacity-burners.length),
     timerSource:timerSource(db,registry,restaurant,builtIn)};
 }
 
-export function freeBurner(db:Database,registry:ContentRegistry,shift:string) {
+// Number positions from one within the chosen appliance, independently
+// of the shared pan label. Legacy callers may omit the whole selection.
+export function freeBurner(db:Database,registry:ContentRegistry,shift:string,
+    request:{applianceId?:unknown;position?:unknown;reachable?:Set<string>|undefined}={}) {
   const restaurant=db.prepare("SELECT restaurant_id FROM service_shifts WHERE id=?").get(shift);
   const {appliances,capacity,disabled}=equipment(db,registry,String(restaurant?.restaurant_id));
   if (!capacity) throw new ApiError(409,disabled
     ? "No working burners. Repair the range or install another cooking surface."
     : "No burners installed. Place a range or griddle in the restaurant.");
+  const {applianceId,position:requested,reachable}=request;
+  if(applianceId!==undefined || requested!==undefined){
+    if(typeof applianceId!=="string" || !Number.isInteger(requested) || Number(requested)<1)
+      throw new ApiError(400,"Choose a grill and a burner on it.");
+    const choice=appliances.find(a=>a.id===applianceId);
+    if(!choice)throw new ApiError(409,"That cooking surface is no longer available.");
+    if(Number(requested)>choice.count)throw new ApiError(400,"Choose a burner on this grill.");
+    if(reachable && !reachable.has(applianceId))throw new ApiError(409,"Walk to that grill.");
+  }
   const used=occupiedBurners(db,shift);
   if (used.length<capacity) {
     // The display number stays fixed for the life of a pan. Appliance identity
@@ -86,12 +99,16 @@ export function freeBurner(db:Database,registry:ContentRegistry,shift:string) {
     let burner=1;
     while (labels.has(burner)) burner++;
     for (const appliance of appliances) {
+      if(reachable && !reachable.has(appliance.id) || applianceId!==undefined && appliance.id!==applianceId)continue;
       const occupied=new Set(used.filter(p=>p.applianceId===appliance.id).map(p=>p.position));
       for (let position=1;position<=appliance.count;position++) {
+        if(requested!==undefined && position!==requested)continue;
         if (!occupied.has(position)) return {burner,burnerObjectId:appliance.id,burnerPosition:position};
       }
     }
   }
+  if(requested!==undefined)throw new ApiError(409,"That burner is already in use. Choose another.");
+  if(used.length<capacity)throw new ApiError(409,"No free burners here. Walk to another grill.");
   throw new ApiError(409,"All "+capacity+" burners are in use. Wait for a pan to come off.");
 }
 

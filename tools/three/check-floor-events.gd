@@ -95,10 +95,41 @@ func run() -> void:
 	frame.incidents=[]
 	view.update_snapshot(frame)
 	if not events.props.is_empty() or not events.targets.is_empty():return fail("Leftover props or tickets")
-	frame.layout.restroom={"sink":{"x":11,"y":3}}
+	frame.layout.restroom={"x":8,"y":0,"sink":{"x":11,"y":3}}
+	frame.layout.janitorDock={"x":7,"y":1}
 	frame.tasks=[{"id":"wash","context":{"surface":"restroom"}},{"id":"clog","context":{"cleanup":"maintenance"}}]
 	events.sync(view,frame)
 	if not events.props.restroom.position.is_equal_approx(Vector3(5.636,.818,1.49)):return fail("Soil not on the restroom basin")
 	if not events.props.repair.position.is_equal_approx(events.props.restroom.position+Vector3.UP*.14):return fail("Restroom clog marker in wrong room")
+	frame.cleanup={"dishes":3,"trash":7}
+	frame.tasks.append_array([{"id":"d","context":{"cleanup":"dishes"}},{"id":"w","context":{"cleanup":"trash"}}])
+	frame.incidents=[{"id":"fault","type":"jam","x":4,"y":3}]
+	view.update_snapshot(frame)
+	if events.targets.wash0!="d" or events.targets.trash!="w":return fail("Untrained player lost physical cleanup")
+	for key in ["wash0","trash","repair"]:
+		if not events.props[key].find_children("*","Label3D",true,false).is_empty():return fail("Untrained label "+key)
+	if view.alerts.fault.get_node("IncidentLabel").visible:return fail("Untrained incident label")
+	frame.floorHints={"dishes":true}
+	view.update_snapshot(frame)
+	if events.props.wash0.find_children("*","Label3D",true,false)[0].text!="3 dirty":return fail("Intake Order missing count")
+	if not events.props.trash.find_children("*","Label3D",true,false).is_empty():return fail("Intake Order leaked waste")
+	frame.floorHints={"trash":true,"faults":true,"incidents":true}
+	view.update_snapshot(frame)
+	if events.props.trash.find_children("*","Label3D",true,false):return fail("Trash should show its contents without a label")
+	if events.props.repair.find_children("*","Label3D",true,false)[0].text!="Blocked drain":return fail("Machine Ear missing clog")
+	if not view.alerts.fault.get_node("IncidentLabel").visible:return fail("Room Scan missing incident")
+	if not events.props.wash0.find_children("*","Label3D",true,false).is_empty():return fail("Previous player count persisted")
+	frame.layout.objects.append({"id":"dining","definitionId":"table-four","x":6,"y":5,"rotation":0})
+	frame.sanitation={"stations":[{"key":"table:dining","name":"T1 tabletop","loss":2}]}
+	view.update_snapshot(frame)
+	if not events.props.has("table:dining/crumbs") or events.targets.has("table:dining"):return fail("Missing inert grime at occupied table")
+	if absf(events.props["table:dining"].position.y-.759)>.01:return fail("Drink ring is not on tabletop")
+	frame.tasks.append({"id":"wipe","context":{"surface":"table:dining"}})
+	view.update_snapshot(frame)
+	if events.targets["table:dining"]!="wipe" or events.targets["table:dining/crumbs"]!="wipe":return fail("Vacated table has no wipe target")
+	frame.sanitation.stations=[]
+	frame.tasks.pop_back()
+	view.update_snapshot(frame)
+	if events.props.has("table:dining") or events.props.has("table:dining/crumbs"):return fail("Residue remained after wipe")
 	print("PASS Floor events: 12 plates, partial double, ticket handoff, spills, four angles, two windows, clear and restroom")
 	quit()

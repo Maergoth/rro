@@ -1,10 +1,12 @@
 import {servicePositions,type Collision} from "./movement.js";
 import {near} from "./floor-work.js";
+import {activeDishMachine,dishPitModel} from "./dish-machine.js";
+import {exteriorDoors} from "./trash-bags.js";
 
 type Point={x:number,y:number};
 type CrewPosition=Point & {id:string};
 type Slot={id:string,roleId:string,slotIndex:number,staffing:string,
-  npc?:{roleId?:string,activityId?:string|null,tableObjectId?:string|null,pickup?:string,returnTo?:string,
+  npc?:{roleId?:string,activityId?:string|null,tableObjectId?:string|null,leadingPartyId?:string,pickup?:string,returnTo?:string,
     workSpot?:Point & {reach:number},stop?:string,applianceId?:string}|null};
 type ObjectSite=Point & {id:string,definitionId:string,rotation:number};
 type Floor={objects?:ObjectSite[],tableSlides?:unknown,collision?:Collision,entrance?:Partial<Point>,walls?:unknown};
@@ -19,6 +21,7 @@ const homes:Record<string,string[]>={
   dishwasher:["dish-machine"],chef:["pass"],cook:["range","prep"],
 };
 const tables=new Set(["table-two","table-four","booth","banquette"]);
+const counters=new Set(["host-stand","service-station","range","prep","pass","dish-machine"]);
 const gap=(a:Point,b:Point)=>(a.x-b.x)**2+(a.y-b.y)**2;
 
 // Build only the reachable aisle network. A static furniture or wall change
@@ -49,27 +52,53 @@ function aisles(map:Collision,entry:Partial<Point>){
   return {graph,start};
 }
 
-function station(slot:Slot,objects:ObjectSite[],map:Collision){
-  if(slot.npc?.workSpot && slot.npc.stop)return {...slot.npc.workSpot,dx:0,dy:0,stop:slot.npc.stop};
+// The sign faces local -Z. Staff stand on +Z, behind the sign and on the
+// control side of each appliance. Runners collect food opposite the chef.
+function workingSide(item:ObjectSite|undefined,role:string,box:number[]|undefined){
+  if(!item || !(counters.has(item.definitionId) || dishPitModel(item.definitionId)))return;
+  const sign=item.definitionId==="pass" && role==="server"?-1:1;
+  const angle=(item.rotation??0)*Math.PI/180;
+  const dx=-Math.round(Math.sin(angle))*sign,dy=Math.round(Math.cos(angle))*sign;
+  const edge=box?(dx?box[2]!-box[0]!:box[3]!-box[1]!)/2:.5;
+  return {dx,dy,edge};
+}
+
+function station(slot:Slot,objects:ObjectSite[],map:Collision,layout:Floor,state:State){
   const role=slot.npc?.roleId??slot.roleId;
-  const job=slot.npc?.returnTo??slot.npc?.pickup??jobs[slot.npc?.activityId??""];
+  const spot=slot.npc?.workSpot;
+  if(spot && slot.npc?.stop){
+    // Cleaning uses a coordinate stop. Keep its task id and reach but face
+    // the fixture when the stop is exactly at its center.
+    const box=map.boxes.find(b=>Math.abs((b[0]!+b[2]!)/2-spot.x)<.001 && Math.abs((b[1]!+b[3]!)/2-spot.y)<.001);
+    const item=box && objects.find(o=>Math.abs(box[0]!+.2-o.x)<.001 && Math.abs(box[1]!+.2-o.y)<.001);
+    return {...spot,side:workingSide(item,role,box),stop:slot.npc.stop};
+  }
+  const job=slot.npc?.returnTo??slot.npc?.pickup??(slot.npc?.leadingPartyId?undefined:jobs[slot.npc?.activityId??""]);
+  if(job==="trash-exit"){
+    // Prefer a back door. If a remodel cut its aisle off, a reachable
+    // front entrance is preferable to disposing through an interior wall.
+    const exits=exteriorDoors({width:map.width,height:map.height,walls:layout.walls});
+    const door=exits.find(p=>state.graph.has(Math.floor(p.x)+map.width*Math.floor(p.y)));
+    if(door)return {...door,stop:job,side:undefined};
+    return {x:map.width/2,y:map.height/2,side:undefined,stop:"",reach:0};
+  }
   const table=!job && ["host-busser","server","manager"].includes(role) && slot.npc?.tableObjectId;
   const bases=homes[role]??["host-stand"];
   const type=job??bases[slot.slotIndex%bases.length];
-  const choices=objects.filter(o=>type==="dining"?tables.has(o.definitionId):o.definitionId===type);
+  const choices=type==="dish-machine"?[]:objects.filter(o=>type==="dining"?tables.has(o.definitionId):o.definitionId===type);
   const index=type==="dining" && role==="host-busser"?Math.floor(choices.length/2):slot.slotIndex;
-  const item=(slot.npc?.applianceId && objects.find(o=>o.id===slot.npc?.applianceId)) ||
-    (table && objects.find(o=>o.id===table)) || choices[index%choices.length] ||
-    (role==="server" && objects.find(o=>["service-station","pass"].includes(o.definitionId)));
+  // A missing target must never count as reaching that table at a home station.
+  const item=table?objects.find(o=>o.id===table):
+    (slot.npc?.applianceId && objects.find(o=>o.id===slot.npc?.applianceId)) ||
+    (type==="dish-machine"?activeDishMachine(objects):choices[index%choices.length]) ||
+    (role==="server" && type!=="dish-machine" && objects.find(o=>["service-station","pass"].includes(o.definitionId)));
   const stop=slot.npc?.applianceId||table||type||"";
-  if(!item)return {x:map.width/2,y:map.height/2,dx:0,dy:0,stop:"",reach:0};
+  if(!item)return {x:map.width/2,y:map.height/2,side:undefined,stop:"",reach:0};
   // Object coordinates are the upper left. The collision box includes equal
   // padding around each side and follows rotated and temporarily slid tables.
   const box=map.boxes.find(b=>Math.abs(b[0]!+.2-item.x)<.001 && Math.abs(b[1]!+.2-item.y)<.001);
-  const angle=(item.rotation??0)*Math.PI/180;
-  const face=["cook","chef","dishwasher"].includes(role);
   return {x:box?(box[0]!+box[2]!)/2:item.x+.5,y:box?(box[1]!+box[3]!)/2:item.y+.5,
-    dx:face?-Math.sin(angle):0,dy:face?Math.cos(angle):0,stop,
+    side:workingSide(item,role,box),stop,
     reach:box?Math.max(box[2]!-box[0]!,box[3]!-box[1]!)/2+1.4:2};
 }
 
@@ -87,14 +116,14 @@ function advance(state:State,slot:Slot,target:ReturnType<typeof station>,occupie
     const p=graph.get(i)!;
     const d=clearance.get(i)??Infinity;
     if(occupied.has(i) || (d<.9**2 && i!==start))continue;
-    const behind=(p.x-target.x)*target.dx+(p.y-target.y)*target.dy<0;
+    const wrongSide=target.side && (p.x-target.x)*target.side.dx+(p.y-target.y)*target.side.dy<target.side.edge;
     const distance=gap(p,target);
     const inRange=distance<=target.reach**2;
     const blocked=inRange && layout.walls &&
       !near({position_x:p.x,position_y:p.y},{...target,label:target.stop},layout);
     // A free side of the counter is better than a tile outside working
     // range on the preferred side. A nearby person still has right of way.
-    const value=distance+(!inRange || blocked?1000:0)+(behind?5:0)+(i===entry?18:0)+(d<1.4**2?2000*(2-d):0);
+    const value=distance+(!inRange || blocked?1000:0)+(wrongSide?12:0)+(i===entry?18:0)+(d<1.4**2?2000*(2-d):0);
     if(value<cost){best=i;cost=value;canReach=inRange && !blocked}
     if(start!==undefined)for(const j of p.edges)if(!via.has(j))via.set(j,i);
   }
@@ -141,7 +170,7 @@ export class CrewPaths{
     // requests and per-client fanout must never accelerate a coworker.
     if(steps>0)state.lastStep+=steps*ms;
     const objects=servicePositions(layout.objects??[],layout.tableSlides);
-    const targets=roster.map(slot=>station(slot,objects,map));
+    const targets=roster.map(slot=>station(slot,objects,map,layout,state));
     const occupied=new Set(state.cells.values());
     const clearance=new Map<number,number>();
     for(const w of workers){

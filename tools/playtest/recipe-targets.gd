@@ -195,8 +195,10 @@ func check_serving(page:Control) -> void:
 			assert(view.progress>.1 and view.progress<.9)
 			await save("correcting")
 			await create_timer(1.75).timeout
-			assert(view.placements[0]==2 and not activity.release.disabled)
+			assert(view.placements[0]==2 and activity.release.disabled)
 			await save("corrected")
+		while not is_instance_valid(activity.continue_button):await process_frame
+		activity.dismiss_result()
 		await activity.tree_exited
 
 func run() -> void:
@@ -360,6 +362,8 @@ func run() -> void:
 	assert(Round.Target.receipt({"traySpilled":1}).contains("Tray spilled"))
 	await save("receipt")
 	current_floor=null
+	while not is_instance_valid(station.continue_button):await process_frame
+	station.dismiss_result()
 	await station.tree_exited
 	print("Verified meal targets")
 	quit()

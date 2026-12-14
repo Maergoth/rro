@@ -2,9 +2,11 @@
 
 ## Play a table
 
-The [quiet floor](../artwork/review/career-first-person.png) opens with the ticket list hidden. Press **V** to switch views, use **WASD** to walk and **E** or **F** to interact. **Tab** toggles tickets. **N** opens private handwritten notes. **C** shows your character, [profession](../artwork/review/duty-profession.png) and performance. Reading a sheet never pauses cooking or guest waits.
+Walk the floor in first person with **WASD**. Aim at a nearby table or station and press **E**. Pick an action with the arrow keys and **E**, or click it. **N** opens private notes and **C** shows your [profession](../artwork/review/duty-profession.png) and performance. Reading a sheet never pauses cooking or guest waits.
 
 [Choose one of nine seats](../apps/server/src/crew.ts). Host / Busser, Server and Cook each have two. Chef, Dishwasher and Manager each have one. A working owner takes a regular seat, keeps the property controls and earns XP from the same tickets as the rest of the crew. The title grants no separate actions or XP.
+
+**Seating a party.** At the stand, choose a table and lead the guests through the dining room. At the table, drag a menu to each guest as they sit. You can lay menus down early or pile them up one at a time. Guests notice the wait and how far they have to reach. Stepping away preserves the reservation and menus already placed.
 
 The [turnover board](../artwork/review/career-host-turnover.png) reflects what the Server left on the table. Clear remaining plates to the tub, then wipe each place. Lay a runner for a spotless party. An unfinished reset at closing cannot erase the tip and review from a paid check with no requests outstanding. Unfinished work earns no automatic credit.
 
@@ -14,7 +16,13 @@ Use `party.order.mains` for the menu offered on arrival, `main` for the selected
 
 **Visit cap.** Measure one real hour from admission for all parties, including visiting players. Reorders and reconnects leave that deadline intact. Clear unfinished work, claims and pans on departure. Preserve already paid results once and leave unpaid work as a walkout. Return the physical table through turnover.
 
-Live work comes from arrivals, orders, repeat requests, incidents, actual cleanup and equipment faults. An empty queue can stay empty. The rehearsal fixture alone rotates filler work. Select a ticket to preview its game. Press **Start activity** for your station, **Start cover** to help another station or **Resume** for a ticket you already hold. Finish the ticket’s one to three steps or use **Return ticket** or Esc to hand off the remaining work. Your score uses your training for the task’s role and includes a coverage penalty when your assigned role differs. A server can stay at dish to clear a rush, but a trained dishwasher can usually clear a larger batch.
+Live work comes from arrivals, orders, repeat requests, incidents, actual cleanup and equipment faults. An empty queue can stay empty. Start a job at its station, cover a teammate or resume a claim. **Return ticket** or **Esc** hands unfinished work back. A hot pan keeps cooking under its original cook. Anyone can help at dish, with performance based on the task’s role and the worker’s training.
+
+**Stay at the station.** The [activity screen](../apps/client-godot/scripts/activity_round.gd) can start the next dish load, another conversation at the same table or the same prep, plating or pour job at the same spot. Only unclaimed work already waiting when the ticket clears qualifies. A correction, exhaustion or a blocked action stops the sequence. Pickups, changes of station and starting heat always require a separate action.
+
+**Finish a ticket.** After the last guest reaction or correction, the final result stays open until you click **Continue** or press **E** or **Enter**. Later arrivals leave it in place. At the grill, continuing takes you back to any remaining orders.
+
+**Recover on shift.** Physical Health recovers faster standing still than walking. Speed walking drains it. Mental Health starts recovering five seconds after the last exertion. If either reaches zero, other jobs return to the queue while hot pans keep cooking under your name. Stand still for five uninterrupted minutes in the walk-in or by the dumpster to restore both to 100. Looking around is fine. Moving or clocking out resets the countdown. The [break requirement](../apps/server/src/vitals.ts) follows the worker across shifts.
 
 ## The table and the plate
 
@@ -36,17 +44,25 @@ The [pass](../artwork/review/career-pass-progress.png) shows ready count, oldest
 
 ## Follow an order to the pass
 
-1. Match your greeting to the guest. Listen once for the first drink, then recall it from the menu. Serve coffee hot by default. Guests call out cold coffee, specify hot or cold for black or mint tea and simply name a soda. Pass the actual temperature to the bar even when the guest leaves it implicit. The first round goes straight to the bar unless Drink Forgiveness defers it to the first food tray. Pour plain soda once, lime soda twice or Sunset in three measures.
+1. Match your greeting to the guest. NPCs in live shifts read for 1–2 minutes from seating. Greet them right away, then return for drinks when the menus go down. Listen once for the order and recall it from the menu. Serve coffee hot by default. Guests call out cold coffee, specify hot or cold for black or mint tea and simply name a soda. Pass the actual temperature to the bar even when the guest leaves it implicit. The first round goes straight to the bar unless Drink Forgiveness defers it to the first food tray. Pour plain soda once, lime soda twice or Sunset in three measures.
+
+   If you break off an order while the guests are speaking, the party loses 4 satisfaction. Leaving after the greeting while they read is fine.
 2. Take any appetizer order after drinks. Serve it before taking the main and side. Listen for the requested finish or topping and a second diner’s side when applicable. Pull [prepared ingredients](#prep-ingredients) first. Slice missing types only. A pair of mains needs two [portions](#order-kitchen-stock) and two free burners to cook simultaneously. The last completed pan opens plating.
 3. An employee’s `pass` list shows actual food at the counter. Each row carries `table`, `partyId`, `course`, `courses`, `name`, `cut`, `side`, the pending `drink` or null and numbered `plates` with `ready` and `readyAt`. A partially finished pair shows `waiting` and an empty `taskId`. At `plating` the ID selects the Chef ticket. At `ready` it selects the Server ticket. Confirm `claimedByCharacterId` before trying to claim it.
 4. The Chef plates the order. Balance plates and any deferred drink together. Move the heavy side toward the center. At the table, give each order to its guest from memory. Collect a drinks-only order at Drinks before going to the table. The pass row disappears on delivery.
-5. Give guests 90 seconds for first bites during local rush or 120 seconds otherwise. Check back while they eat. The ordinary clear window is 15 or 18 minutes from delivering the main, including check-back time. A late check adds no second full wait. Handle optional dessert, refills and extra orders before collecting payment. Rush runs 07:00–10:00, 11:00–14:00 and 17:00–20:00 in local restaurant time.
+5. Check back two minutes after the main arrives. Eating time starts at delivery, so a late check adds no second full wait. Watch for guests finishing their meal. Handle optional dessert, refills and extra orders before collecting payment. Visits last up to one hour. The same service targets apply throughout the day.
 
 **Carry one tray.** In live walking shifts, send `floor.pickup {taskId}` at the service station for a `drinkOnly` ticket. Check the carrier and `context.drinkCarried`, walk to the table and claim the seat activity there. For food, balancing the plates advances the ticket to the carrying phase. The [tray](../artwork/review/career-tray-carry.png) stays with one worker. Releasing a drink returns pickup to the station. A hard fall discards a spilled drink and sends a remake to Drinks. For spilled food, send dishes to the pit, replate cold courses and recook mains only from available stock. A shortage hurts the review. Charge the original order only once.
 
-**Restroom upkeep.** Guest traffic consumes supplies and soils the sink independently. The Host / Busser refill opens at 12 uses. At 24 the dispensers are empty, inspectors can flag them and staff must refill or wash at the dish station. Fit all three refills at the sink. A separate Dishwasher task appears at 16 uses to scrub the basin. Cover either job from any role. The closing cleaning bill leaves supplies unchanged.
+**Restroom upkeep.** At the opening drink order, each ordinary NPC diner has a 45% chance to take a restroom break 4–16 minutes later. They wait for a gap in service and use the room one at a time. Their place, plate and glass stay at the table. At the sink each trip adds one use to the basin and one to supplies. A blocked room postpones visits. A neglected restroom can lead to a reported clog. Restock at 12 uses, before soap runs out at 24. Scrub the basin at 16. A closing clean never refills dispensers.
 
-**Wash between jobs.** Watch `hygiene.dirty` and `reason`. Dirty cleanup or 20 minutes since clock-in or the last wash creates a reminder. Keep washing plates if needed. Before touching food, return the tool, finish or release the current task and walk to the dish station or restroom sink. Send `hygiene.wash {}` and stay there for five seconds until `washingUntil` passes. Movement or disconnect cancels the wash. No score, XP or cash is awarded. An exposed delivery has a 12% chance to produce one illness complaint worth −24 food review points. Resolve once per delivered tray and cap the complaint at one per party. Discarded drinks and returned plates cannot trigger it.
+**Wash between jobs.** Players and NPCs accumulate hand soil privately. Menus add 5, ingredient prep 12, restocking 25, routine wiping 40 and spill cleanup 60. Dirty dishes, raw meat, trash, drain repair and restroom cleaning set it to 100. Time adds one per 15 seconds of service. At 80 the worker sees a reminder. Walk to a stocked restroom sink or the dish station, select **Wash hands** and stay for five seconds. Movement interrupts the wash. There is no separate cash or XP reward.
+
+**Food handling.** Each course tracks the highest exposure during preparation and handoff. Spilled or returned orders are discarded. The worst exposure actually delivered determines one illness roll at departure. Risk is zero through 50 soil and rises linearly to 5% at 100. A complaint costs 24 satisfaction and 24 food review points and caps the review at 1.5 stars.
+
+**Checking drinks.** Each NPC diner [decides once](../apps/server/src/meal-sequence.ts) whether they want a second drink. The chance is about 75% for a quick meal or time-sensitive guest, 85% for an ordinary visit and 92% for a birthday or date night. The menu and remaining budget must allow the drink. Each glass gets its own `servedAt` and `emptyAt` on delivery. A 300 mL glass usually lasts 6–11 minutes.
+
+Choose **Check on guests & refills** when a glass is **half full or lower**. The lowest eligible glass goes first, skipping absent diners. Take the order, pour, collect and deliver it to the named seat. Only delivery refills that glass. Finish one refill before checking for another. The ticket reserves that seat, so the same request cannot repeat with dinner. New dinner refills stop five minutes before the visit limit.
 
 ### Set the menu
 
@@ -56,7 +72,9 @@ Use the menu preview with `covers` from 1 to 80, default 24, for the [hourly for
 
 ## Prep and training-only shifts
 
-Read the shift snapshot before offering guest entry or station work. At every fresh work shift, the first five minutes belong to the crew and count toward operating costs. Employees can clock in, change equipment and start drills. When an NPC coworker replaces an absent player, the original clock continues. On a fresh opening the first two guests queue outside. Three more join at minute three. Check `shift.openingQueue` before admission. Its IDs become the real party IDs on entry. A queued group cannot start a ticket, take a table, accrue lateness or consume regional demand before admission.
+Read the shift snapshot before offering guest entry or station work. On a fresh player-opened shift, the first five minutes belong to the crew and count toward operating costs. Employees can clock in, change equipment and start drills. When an NPC coworker replaces an absent player, the original clock continues.
+
+**Opening queue.** A party of two waits outside at 0:00. Three more guests join at 3:00. Admission can start at 5:00 and 5:10 respectively, with at least ten seconds between groups. Each party leaves if still waiting a minute after its scheduled entry. Until admission, `shift.openingQueue` reserves no table, starts no ticket or deadline and uses no regional demand. Each group keeps its ID on entry.
 
 | Snapshot field | Client behavior |
 | --- | --- |
@@ -71,7 +89,7 @@ During prep, send `POST /v1/shift/training` with `{shiftId}` once the crew decid
 
 ## Train during open service
 
-Clock in as an employee during prep, open service or a [training-only shift](CAREER.md#prepare-for-service) to practice any role. You can browse stations and recipes without reserving space. Finish or hand off claimed work first. A pan still cooking under your name also blocks training. The first drill reserves the smallest available dining table for the session. Leave Training before claiming live work. If every usable table is busy, wait for one to open. Practice is free. Drills use the same recipes, assistance and scoring as live service. They pay no money or XP directly. Your first successful exercise in a shift fills your [rested XP](CAREER.md#rested-xp) to 1,000 for live tickets. The shift clock continues. During public service, guests keep arriving.
+Clock in as an employee during prep, open service or a [training-only shift](CAREER.md#prepare-for-service) to practice any role. You can browse stations and recipes without reserving space. Finish or hand off claimed work first. A pan still cooking under your name also blocks training. The first drill reserves the smallest available dining table for the session. Leave Training before claiming live work. If every usable table is busy, wait for one to open. Practice is free. Drills use the same recipes, assistance and scoring as live service. Drills grant no immediate XP. Clocked training time earns the posted hourly wage. Your first successful exercise in a shift fills your [rested XP](CAREER.md#rested-xp) to 1,000 for live tickets. The shift clock continues. During public service, guests keep arriving.
 
 Use `POST /v1/character/practice` for the common operations below. [Practice pans](#practice-on-several-burners) also have start and cancel requests.
 
@@ -92,9 +110,9 @@ For the order drill, phases 0, 1 and 2 practice the main, side and drink. In liv
 
 ### Practice on several burners
 
-Click once to start a pan. Let go and the food keeps cooking. Drag the food a quarter turn to line up the grill marks, then click the action button again to flip at the right color. For the next challenge, start the butter and sweep it across the steak three times, or stir the onions through half a turn. Each technique has its own finish button. Practice allows about a second on either side of the target and requires the correct motion. A good live flip can still save a plate with weak marks.
+The [training camera](../apps/client-godot/scripts/practice_grill.gd) looks down on the restaurant’s actual stove. Click once to start, then let the cut cook. Drag it around its center for a quarter turn, then choose **Flip now** at the right color. For the next stage, start the butter and sweep across the steak three times, or stir the onions through half a turn. Each technique has its own finish button. Check the crust with **F** or right-click. Both practice and service use the server’s elapsed time for the current stage.
 
-Choose a spare practice burner to start another menu item automatically. Switch back to find the first cut at its saved angle with more time on the heat. All these exercises share the trainee’s one dining table. They use separate practice burners, up to three per trainee or fewer on a smaller working range. If there is no working range, training supplies three. Drills use standard medium cuts and consume no restaurant stock or live burners. Practice stages run for the same real durations as service. Switching pans preserves each clock. Retry clears the completed attempt’s heat, angle, motion and result before a new start.
+Select another practice burner or its dish name to start a second recipe. Switch back to find the first cut at its saved angle with more time on the heat. Training uses one dining table and up to three practice burners per trainee, capped by working capacity. Without a working surface it offers three. The camera prefers free positions. Practice previews leave customer pans, live burner capacity and kitchen stock intact. If no single appliance fits the drill, the flat practice board remains available. Drills use standard medium cuts and the same recipe durations as service. **Retry burner** resets the selected attempt. **Reset grill** clears all practice pans. Leaving the station restores the player’s view.
 
 Use `POST /v1/character/practice` for each operation. Keep a separate `example` and server start time for every pan.
 
@@ -115,16 +133,17 @@ A visitor can call for another dish from the end of the greeting until payment s
 | Notice the table | A fixed roll from 1 to 100 belongs to this worker and this call. Reveal it when full seconds waiting + 20 per **Read the Table** rank reaches that roll. Polling and changing seats cannot reroll. Even an untrained worker can spot the call by second 100. |
 | Read the cue | After the check succeeds, show **Glancing around** until second 40, **Looking for service** until 80, **Waving** until 120, then **Still waiting**. The worker who finished the greeting gets priority in their queue. A human Server's NPC partner waits 105 seconds before covering an unanswered call. |
 | Answer | Any worker who spots it may select **Start activity** or **Start cover**. Preview has no effect. The first manual check at the table or claim of a spotted call records arrival and starts 75 seconds for intake. Returning the ticket preserves both times. Each full second of response beyond 120 costs two service points at intake completion, capped at 18. Use the larger loss from response, late completion, quality or misses. |
-| Serve | The Server records the dish and side. The Cook slices any ingredient types still short, then grills each plate. When all plates are ready, the Chef plates them together and the Server delivers. Main and repeat plates never share a plating ticket. Hold payment in `awaiting-delivery` if necessary. Score and charge supplies for each Cook ticket. Each Cook and Chef task also adds a dirty dish. |
+| Serve | The Server records the dish and side. The Cook slices any ingredient types still short, then grills each plate. When all plates are ready, the Chef plates them together and the Server delivers. Main and repeat plates never share a plating ticket. Hold payment in `awaiting-delivery` if necessary. Score and charge supplies for each Cook ticket. Prep adds a dirty dish and waste. Each grill ticket adds a pan. |
 | Compete | Submit one `guest.challenge` at a time. Each accepted challenge uses one visit slot and charges once. Wait for cooldown before another request. A challenge cannot target a regular reorder. Reject an explicit quantity above one on `guest.course`, `guest.reorder` and `guest.challenge` without a debit. Preserve both plates on an existing paired ticket. |
 
 Only the guest receives their live `order.reorder` status and response deadline. Filter join, HTTP and WebSocket data through `LiveService.view`. Reject a guessed call ID before the observer's check succeeds. Check again on claim. Once answered, the ticket is visible for handoff.
 
-## Check in person
+## Table checks and check-ins
 
-Click any table badge or choose it under **Locations**. WASD interrupts the walk. Press **F** near the destination for a direct check. The controls look the same whether or not a guest wants anything. A check at a quiet table does not pre-answer a future request.
+Walk within reach of the table or grill and aim at it. Press **E** or **F** to pick an action. A check at a quiet table cannot answer a future request.
 
-- `floor.check {spotId}` accepts a party ID or `kitchen`. The server assigns reachable approaches to real furniture. Overflow parties and rooms without fixtures use neutral floor positions. The A* route respects doors, walls, collisions and walking speed. Manual range is 1.25 grid cells without wall or diagonal corner crossings.
+- `floor.check {spotId}` accepts a party ID or `kitchen`. In a live shift the server verifies distance and line of sight. Only the first ordinary interaction by each employee at the party’s table costs 1 satisfaction and 1 point of service evidence. Repeat visits and off-table work at the host stand, pass and bar are free.
+- `table.checkin {partyId}` is the separate **Manager check-in** option. Once the opening drink order identifies the tip recipient, any other nearby worker can choose it directly. A prior visit by that worker leaves them eligible. Award 5 satisfaction and 5 service evidence once per party. A joined table shares the same receipt. Resolve the final review through the normal scoring rules.
 - Read the current state on arrival. If the guests want to order, record the first response once and share the open ticket with the crew. **View ticket** opens a preview. Only **Start activity** or **Start cover** begins the game. Walking to a departed party never transfers a check to its replacement.
 - At Kitchen, sample all of your pans and the Cook and Chef ticket times. Each checked time is a private, frozen reading that clears after seven seconds. In an activity, only cues already earned by this worker can appear above the station. The worker's pan takes precedence over table calls and kitchen warnings.
 
@@ -221,7 +240,9 @@ The due time of a Cook or Chef ticket stays on the server. Add **Pan Sense** and
 
 **Read the drawer.** Preview the requested finish and standard time in `recipe.portion.doneness` and `baseSeconds`. Before starting heat, choose a cut from the matching row in the [grill drawer](../apps/client-godot/scripts/protein_drawer.gd). Employees see each stocked bin in `snapshot.proteinDrawer` as `{"protein":"steak","thickness":-6,"portions":3}`. A missing bin is empty. The five labels show −12%, −6%, 0%, +6% and +12%. Standard is selected first when available. Change the selection freely until the pan starts. A highlighted cut still belongs to the shared kitchen.
 
-[At the grill](../artwork/review/career-pan-start.png), choose **Start grilling**. Drag around the selected cut’s center until the guide reads 90°, or use the left and right arrow keys. Only the selected food rotates. Match the browning to the sample and choose **Flip now**. The same controls work in Training. Release the start button immediately. Each pan keeps heating while you rotate the food, check it or work on something else. The flip or lift is a separate click.
+**Work the stove.** Approach a range and press **E** for an [overhead view](../apps/client-godot/scripts/grill_camera.gd) of that appliance. **Grill orders** lists your hot pans there first, then waiting orders. You can switch pans even when all burners are full. To start a new order, claim it, select a free burner and a cut, then choose **Start grilling**.
+
+Drag around the selected cut’s center until the guide reads 90°, or use the left and right arrow keys. Only the selected food rotates. Each pan keeps heating while you rotate the cut, check it or work elsewhere. Watch the browning, check the crust and choose **Flip now**. The cooking surface, pan and food come from the [room’s stove model](../apps/client-godot/scripts/world_grill.gd).
 
 **Standard time.** Seconds at normal thickness for the first flip, rounded to one decimal using the server’s heat targets. Butter-basted steak then takes 60 seconds of basting. Onion steak adds 60 seconds of basting and 90 seconds of stirring. Chicken always uses the fully cooked finish. Practice uses medium for these three dishes.
 
@@ -244,27 +265,27 @@ The due time of a Cook or Chef ticket stays on the server. Add **Pan Sense** and
 
 **Butter and onions.** On a timed success, use the same +8 starting modifier. For butter subtract `round(14 × abs(strokes − 3) / 3)`. For onions subtract `round(14 × max(0, 164 − degrees) / 164)`. The displayed match measures against 3 strokes or 180° even when the quality modifier allows a little error. The left and right arrows also work. Alternate sides for butter and keep turning in one direction for onions.
 
-**Start.** For a claimed visual sear, send `kitchen.start` with `{"taskId":"task_a","phase":0,"thicknessPct":-6}`. The server derives the protein from the recipe and validates the claim, phase, burner and chosen bin together. The earliest valid start takes one portion and a burner. If another cook took the last piece, return 409 and ask for another selection. An invalid bin returns 400. Omitting `thicknessPct` uses the closest available cut to standard. Reject a duplicate start or stale phase. No rejected start takes a portion.
+**Start.** For a claimed visual sear, send `kitchen.start` with `{"taskId":"task_a","phase":0,"applianceId":"range_1","position":2,"thicknessPct":-6}`. The server derives the protein from the recipe and validates the claim, phase, appliance in reach, free one-based position and chosen bin together. The earliest valid start takes one portion and a burner. If another cook took the last piece, return 409 and ask for another selection. An invalid bin returns 400. Omitting `thicknessPct` uses the closest available cut to standard. Reject a duplicate start or stale phase. No rejected start takes a portion.
 
 **Keep the cut.** Bind the pan to the appliance and free position. Assign the lowest unused display number and stamp the accepted start time. Return the pan label, `panScale` and the confirmed `portion` including `thicknessPct`. Keep that piece for the ticket across switches and handoffs. Basting, cooking onions and grilling the tomato course take no further meat. A repeat order needs fresh stock. NPC cooks use the same drawer. An attended sear occupies the active work slot and cannot be scored through ordinary `task.action`.
 
-**Shared capacity.** Sum the installed furniture definitions’ `burners` values. Count installed surfaces in `operational`, `placed` or `worn` state with wear below 100. Both six-burner range models provide six each. Two cooks on one range can start three each or divide the six however they like. A pan stays on the same appliance and keeps its display number even when another range is sold. Moving or selling a hot appliance fails. Turning, burning, expiring or abandoning a pan releases that position. NPC sears require a free burner and resolve in one simulation pass.
+**Shared capacity.** Sum the installed furniture definitions’ `burners` values. Count installed surfaces in `operational`, `placed` or `worn` state with wear below 100. Both six-burner range models provide six each. Two cooks on one range can start three each or divide the six however they like. A pan stays on the same appliance and keeps its display number even when another range is sold. Moving or selling a hot appliance fails. Turning, burning, expiring or abandoning a pan releases that position. NPCs share the same physical burner pool.
 
 | Source | What the client receives |
 | --- | --- |
 | Builder layout `kitchen` | Working `capacity` and `disabled` burner count. Show the total and flag repairs. |
-| Shift snapshot `kitchen` | Adds `occupied`, `available`, `timerSource` and a `burners` array of active pans. Each entry has `slot`, `applianceId`, `position`, `taskId`, `label`, `workerId` and `workerName`. |
-| [Board](../artwork/review/career-pan-shared.png) and [large kitchens](../artwork/review/career-pan-grid.png) | Show six slots per page. Show coworkers’ names publicly and keep heat readings, warning rolls and turn controls private to the cook. |
+| Shift snapshot `kitchen` | `appliances` gives each `id` and `count`. `burners` lists the active pans with `slot`, `applianceId`, `position`, `taskId`, `label`, `workerId` and `workerName`. `position` counts from one on that surface. `slot` is the kitchen-wide display number. |
+| Live stove | Draw every pan on the matching appliance. `context.panArt` provides the dish and coarse heat stage. Individual readings, warning rolls and turning controls stay with the cook. |
 
 **Time.** Browning equals `floor(elapsed server milliseconds / panScale)`. For meat, divide the thickness-adjusted time in milliseconds by target heat to get `panScale`. For later stages divide `stageSeconds × 1000` by target heat. Price and rivalry never speed up a cut. A pan burns at target + tolerance + 300. The live step deadline runs from claim or transition. Waiting to start the pan eats into that time.
 
-**Switch cuts.** Show up to 12 grill positions per page, including food being cooked by others. Selecting your other hot cut sends `kitchen.focus {from,fromPhase,taskId,phase,rotation}`. Validate both claims and phases in one transaction. Keep each clock, burner, warning roll, angle and portion. Return the original `portion` and `panScale` for the selected meat. Reject coworker transfers. The **Grill orders** list stays open through a switch. Selecting an open ticket leaves the first cut cooking and requests a separate claim. Each new live pan needs an explicit start and a free burner. A full range still lets the cook switch among their own hot pans.
+**Switch cuts.** Use the projected position of each burner on the current range. Selecting your other hot cut sends `kitchen.focus {from,fromPhase,taskId,phase,rotation}`. Validate both claims and phases in one transaction. Keep each clock, burner, warning roll, angle and portion. Return the original `portion` and `panScale` for the selected meat. Reject coworker transfers. The **Grill orders** list stays open through a switch. Selecting an open ticket leaves the first cut cooking and requests a separate claim. Each new live pan needs an explicit start and a free burner. A full range still lets the cook switch among their own hot pans.
 
 **Step away.** `kitchen.leave {taskId,phase,rotation}` frees the active work slot. Keep the same heat, claim, deadline and sensing roll. Start another task or another pan. There is no release or reset of hot cookware. A passing sensing check can identify each pan even over a different station game. Success chances are 0%, 45%, 75% and 100% across ranks 0–3. Early warning starts 125 browning units per rank before the good window. No worker sees another cook’s roll or future cue.
 
-**Inspect and turn.** Tap the pan, press F or right-click for a 650 ms reading. When away, walk back to Kitchen for a seven-second snapshot with separate buttons for each pan. An in-person reading always works and gives up to 400 browning units of warning. **Open grill** sends `kitchen.focus {taskId,phase}` to resume your own unattended pan at the stove with its saved angle. **Turn now** acts immediately on that one pan. `kitchen.turn {taskId,phase,rotation,action?}` uses the server’s current heat regardless of the last sample. The cook can turn an attended pan directly. After stepping away, the cook must be back at the stove and free of other active work. An attended success continues the ticket. An away turn reopens any remaining steps.
+**Inspect and turn.** Tap the pan, press F or right-click for a 650 ms reading. Return to the stove for a check if you missed the cue. An in-person reading always works and gives up to 400 browning units of warning. **Open grill** sends `kitchen.focus {taskId,phase}` to resume your own unattended pan at the stove with its saved angle. **Turn now** acts immediately on that one pan. `kitchen.turn {taskId,phase,rotation,action?}` uses the server’s current heat regardless of the last sample. The cook can turn an attended pan directly. After stepping away, the cook must be back at the stove and free of other active work. An attended success continues the ticket. An away turn reopens any remaining steps.
 
-**Failure.** Burn, deadline expiry or abandonment of an active pan advances that step once for 5/100. A missed step can lose the paid sale and hurt the review. A failed final step earns no payout or XP. Other pans keep their clocks. Returning a ticket before the pan starts is still allowed.
+**Failure.** Burn, deadline expiry or abandonment of an active pan advances that step once for 5/100. A missed step can lose the paid sale and hurt the review. A failed final step earns no XP. Hourly pay continues. Other pans keep their clocks. Returning a ticket before the pan starts is still allowed.
 
 **Test.** Run `node tools/three/sense-fixture.mjs --walk --render` and `node tools/three/pan-fixture.mjs --render`. Both use disposable data. Add `--shared` to the pan test to see two cooks, a full stove, repairs and a second appliance. Check the kitchen in person, reopen the pan at 90°, rotate to 100°, switch to a second pan at 90° and return. The first still shows 100° and all six burners stay occupied. `tests/burners.test.mjs` covers competing starts and equipment changes. The pan test accelerates heating and travel. The server tests in `tests/reorders.test.mjs` verify timing with a controlled clock. Check routing separately with `tests/floor-visits.test.mjs`.
 
@@ -309,7 +330,7 @@ The host merges individual inputs by accepted click time. First valid click wins
 2. A visual claim returns `{taskId, claimed, offRole, rolePenalty, phaseIndex, challenge}`. The claimed task also exposes the challenge in snapshots. A character can actively work one ticket and leave other pans cooking while the crew has enough burners. An attended pan uses both one active work slot and one shared burner. Claiming the same phase again keeps the original clock and target. If a perk reserved the ticket, the worker holding the reservation must still claim it visually before playing. A perk such as Drink Forgiveness can instead defer the step until food arrives.
 3. For ordinary activities read `challenge` as `{kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist}`. Use the ticket’s phase count. The server checks every submitted phase. For a live conversational order show the line only while listening. A seen phase skips the line on reclaim. Wait for the server’s next challenge before showing the guest’s reaction. Never project a future line, hidden answer or correct modifier in feedback.
 4. Send the current zero-based `phase` and an array of whole numbers. The optional `action` must be one of the current phase’s actions. Omitting it chooses the first, controlled action. Choosing the second takes a risk. Neither changes the required inputs. The server checks ownership, elapsed time and the submitted inputs.
-5. Replies include `success`, `score`, `outcome`, `softened`, `challengeModifier`, `pressure`, `completed`, `nextPhaseIndex` and score components. An accepted miss advances the phase. A stale phase, another worker’s claim, an impossible hold or malformed input does not. Read the next challenge from the current snapshot. A completed ticket disappears and the final reply includes `growth`. Table results also include `guestResult` with `dimension`, `delta`, `cents` and `served`.
+5. Replies include `success`, `score`, `outcome`, `softened`, `challengeModifier`, `pressure`, `completed`, `nextPhaseIndex` and score components. An ordinary accepted miss advances the phase. A `rewash` or `retrySort` response keeps the same phase and returns the board to finish. A stale phase, another worker’s claim, an impossible hold or malformed input does not. Read the next challenge from the current snapshot. A completed ticket disappears and the final reply includes `growth`. Table results also include `guestResult` with `dimension`, `delta`, `cents` and `served`.
 6. Release or clock out to let someone else resume. A release retains earned step scores, phase, due time and visual mode. The next claimant retains the existing deadline. NPCs can complete unclaimed work during service. A paid order or rivalry challenge requires a visual claim in career play. Legacy controls remain available only for ordinary tickets that have never been claimed visually.
 
 ### Input and scoring
@@ -327,8 +348,8 @@ The host merges individual inputs by accepted click time. First valid click wins
 | order with `conversation` | `[choiceIndex, modifierIndex, laughAtMs]` | Use −1 for no modifier or no laugh. For the greeting supply `[toneIndex, -1, -1]`. |
 | dispatch | Three indices from 0 to 4 | Match the displayed sequence in order. |
 | reset | Four or five indices from 0 to 4 | Clear the table in the displayed order. |
-| scrub, spill | [Sponge positions](#clean-plates-and-spills) that remove dirt | Clear every spot in any order. No timeout or late penalty. |
-| rack, trash | Three destination indices from 0 to 2, one for each object in its original left-to-right position | Drag in any order. More than one piece may belong in a rack or bin. The server scores all three against `sequence`. One, two or three mistakes cost 34, 44 or 54 before assistance. |
+| scrub, spill | [Sponge or mop positions](#clean-plates-and-spills) | Release both buttons to submit a machine wash, even with no contact. Wipes and spills require full coverage. None has a cutoff. |
+| rack, trash | Destination indices 0–2, one per object in original order | Drag in any order. Clean storage uses the actual 1–3 washed pieces. Waste sorting uses the items shown. Wrong bins on live carry jobs return `retrySort` and keep the load in place. |
 | maintenance | One replacement index from 0 to 2 | Fit the matching part. Drag the pointer to the green sector and release within ±14.3°. The client waits for alignment. The server validates the part and subtracts 40 for a mismatch. |
 | practice or legacy order, seat, staff | One zero-based option index | Match `recipe.options` for a menu order or one of three generic choices. A wrong choice costs 40 before assistance. |
 
@@ -346,7 +367,7 @@ Use active rivalry rank R, from 0 to 3. The larger of `orderCents` and `stakesCe
 - Outside the sponge games, a rival challenge or a tier 1–2 order has a separate step limit of `max(3500, 11000 − 2000 × R − 750 × T)` ms. On a timed meat flip, add `ceil(baseSeconds × 1120)` ms for the thickest possible cut at this finish. For other timed heat stages add `stageSeconds × 1000` ms instead. When `challenge.timeLimitMs` is positive, subtract `task.elapsedMs` to initialize the countdown on every snapshot. The server times each step from claim or the prior accepted input. Late input counts as a miss with a base loss of 40, even if accurate. A zero step limit normally leaves the ticket deadline in force. Scrub and spill have no deadline.
 - Each point of Luck above 5 adds a 1% chance to halve the miss penalty in practice and service. Each safety rank in the ticket’s duty adds one percentage point. Round the halved penalty up. The server rolls that chance once per miss. Softening reduces the score loss. It leaves the missed step in the guest’s history.
 
-The controlled base is 87 and the risky base is 42. Add the challenge modifier, [stat, gear and matching tree bonuses](CAREER.md#stat-weights-by-duty), furniture, accessory bonus and proficiency. Subtract lateness, coverage and kitchen pressure. Clamp to 5–100. For games other than scrub and spill, each full second past the table deadline costs 2 points, capped at 30. House tasks lose 3 per full five seconds, capped at 28. Apply the [learned starter effects](CAREER.md#what-the-starting-skills-do) for the first or final step and for a correct match. Only trained perks that specify lateness reduce late penalties. The rounded mean of the ticket’s step scores determines batch size. Risky nonfinal steps on route, precision or process jobs scoring 55 or less can cause a spill. Cleanup actions cannot create another spill.
+The controlled base is 87 and the risky base is 42. Add the challenge modifier, [stat, gear and matching tree bonuses](CAREER.md#stat-weights-by-duty), furniture, accessory bonus and proficiency. Subtract lateness, fatigue, coverage and kitchen pressure. Clamp to 5–100. For games other than scrub and spill, each full second past the table deadline costs 2 points, capped at 30. House tasks lose 3 per full five seconds, capped at 28. Apply the [learned starter effects](CAREER.md#what-the-starting-skills-do) for the first or final step and for a correct match. Only trained perks that specify lateness reduce late penalties. Risky nonfinal steps on route, precision or process jobs scoring 55 or less can cause a spill. Cleanup actions cannot create another spill.
 
 ### Matching duty XP
 
@@ -358,15 +379,21 @@ A human completing a table ticket gets 20 XP in its primary skill. A house ticke
 
 ### Clean plates and spills
 
-**Play.** Hold and drag the sponge through the dirt on a plate or across a spill. Sweep through clusters in any order. Wipe every spot, including the edges, to advance. Each of the three rounds has its own mess. There is no cutoff or late penalty. Moving efficiently can improve the batch quality. Unfinished dishes continue to slow the kitchen, and work after close costs [overtime](#cleanup-and-operating-costs).
+**Wash one piece.** Hold left and drag for a wide sponge, or hold right for a smaller scouring pad. Press the other button before releasing the first to switch tools. The last button pressed wins while both are held. Release both to run the machine immediately, even after missing the dish. For keyboard play, move with arrows, hold Space to scrub and add Shift to scour. Release Space to rinse. Live racks advance one piece at a time. The rack drill washes all three together before sorting.
 
-**Coverage.** Use a 460 × 440 play area. Generate 5–7 clusters of 3–5 dirt patches. Sample each center and up to eight points at radius 15 px. Discard duplicates and points outside the 145 px circle around (230, 220). Grazing an edge clears only that part of the stain. The sponge radius starts at 32 px. **Deep Scrub** adds 8 px per rank, for 40, 48 and 56 px. For each contact send the center as an integer `x + 512 × y`. Record a center only when it clears at least one new spot. One sweep can clear several. Submit at most one center per original spot. The server applies the radius inclusively and rejects invalid or incomplete coverage with status 400 and no progress.
+**Read the stain.** Each dish keeps its plating time and residue through the table, tub and pit. Light food, sauce, grease, cheese and baked-on pan residue resist cleaning differently. Most drying happens between minutes 5 and 45. Move off a dark spot and back for another pass. Faint marks will come off in the rinse, which removes up to 65 HP per spot. Stubborn marks return on the same piece with their remaining HP. A rewash earns no XP.
 
-**Quality.** For a dense board let `W = 500 × ceil(sample count / 9)` in milliseconds. Older boards with at most 35 samples use `500 × sample count`. A complete round earns `round(8 × W / (W + elapsedMs))` before the other score modifiers. With 180 samples in 10 seconds that adds 4. More time gradually reduces the bonus toward zero. The server skips the separate late penalty and any priced or rival timer. The usual three-round mean determines the dish batch. At a mean of 60, a scrub clears up to 20 pieces. At 80 it clears up to 24. A spill ticket clears one spill.
+**Coverage.** The [wash station](../apps/client-godot/scripts/wash_station.gd) uses a 460 × 440 field. The sponge starts at 32 px and 100 power. Each point of Stamina or Dexterity above 5 adds 7 power on shift, up to 60 extra. Each **Deep Scrub** rank adds 8 px of reach and 12 power. The pad gives up 11 px of reach for twice the sponge damage on tracked live dishes.
 
-**Working surfaces.** When a station crosses its soil threshold the server opens one `dishwasher-clean-inspection` ticket with `context.surface`. This is a single untimed wipe using the same coverage rule. Preview it through Sanitation, a floor mark or the idle suggestion. At completion remove only that station's dirt and show `restored` sanitation points. A chair job belongs to the physical table ID. An active wipe holds those seats. A preview does not. A failed inspection cuts appeal in half for up to 24 hours. The closing bill removes 80% of the remaining dirt at each station. Friend parties leave no new dirt or dishes. Food critics use ordinary appearances and tickets through payment. Their review reveals the table and puts greater weight on food. See [special visitors](CAREER.md#friends-and-food-critics) and [work areas and inspection rules](CAREER.md#keep-the-room-clean).
+**Input.** Read `challenge.stains` for actual HP, `power`, `scour` and `machine`. Send `x + 512 × y` with bit 18 marking a stroke start and bit 19 selecting scour. The server counts contact once per sample until the pad exits and returns. Supply at most nine input positions per original sample. Send `[]` for an empty rinse.
 
-**Check.** Clean the same board in opposite orders. With equal elapsed time, both earn the same bonus. Submit a path that misses one spot and confirm the phase stays open. Finish a slow round after the old deadline and confirm it still counts without a late deduction.
+**Quality.** Speed influences the score without a deadline. The [server](../apps/server/src/visual-tasks.ts) scales the speed bonus by the amount of soil and the share removed by hand. A rinse that leaves residue saves the remaining HP for the next pass. Every cycle adds wear. Leaving more for the pump increases filter load. A filter service appears at 60 wear and removes 55. A breakdown at 100 requires repair. The load always contains the actual pieces washed.
+
+**Spills and surfaces.** Take the mop bucket from the cleaning station, walk it to the spill, drag across every wet patch and return the bucket. One spill ticket clears one spill. A surface wipe or mop submission must reach every mark. There is no automatic rinse on the floor.
+
+**Working surfaces.** When a station crosses its soil threshold the server opens one `dishwasher-clean-inspection` ticket with `context.surface`. This is a single untimed wipe using the same coverage rule. Start it at the affected area. At completion remove only that station's dirt and show `restored` sanitation points. A chair job belongs to the physical table ID. An active wipe holds those seats. A preview does not. A failed inspection cuts appeal in half for up to 24 hours. The closing bill removes 80% of the remaining dirt at each station. Friend parties leave no new dirt or dishes. Food critics use ordinary appearances and tickets through payment. Their review reveals the table and puts greater weight on food. See [special visitors](CAREER.md#friends-and-food-critics) and [work areas and inspection rules](CAREER.md#keep-the-room-clean).
+
+**Check.** Rinse a dark patch with more than 65 HP left. Confirm the same piece returns with 65 fewer HP on that patch. Clear it and verify the load advances once. Miss a wet spot on the floor and confirm the mop job stays open. A slow finish still counts without a late deduction.
 
 ## Paid orders and guest recovery
 
@@ -382,7 +409,7 @@ Use `party.recovery.eligible` to show a recoverable complaint to the on-duty man
 
 ## Activity directory
 
-All 78 activity IDs use the role prefix, a hyphen and the suffix below. For example, `dishwasher-scrape-waste` uses the trash game. The 15 minigames share validation across roles. Both kitchen roles use prep.
+All 78 activity IDs use the role prefix, a hyphen and the suffix below. For example, `dishwasher-scrape-waste` uses the trash game. The 16 minigames share validation across roles. Both kitchen roles use prep.
 
 | Role prefix | Game | Activity suffixes |
 |---|---|---|
@@ -404,9 +431,15 @@ All 78 activity IDs use the role prefix, a hyphen and the suffix below. For exam
 | host-busser | reset | prebus-circuit, stack-balance, reset-sequence, spill-containment, closing-room |
 | host-busser | restock | restroom-entry-standard |
 
+## Hourly wages
+
+Read `GET /v1/restaurants/{id}/wages` before clock-in. It returns role rates in cents per hour, `canEdit`, `locked`, `minCents` and `maxCents`. The owner can send `PUT` to the same path with changed rates, for example `{"rates":{"server":1650}}`. Accept whole cents from 1,000 through 7,500. Each shift copies its rates into duty slots. If an employee join includes a stale `expectedHourlyCents`, refresh the offer and let the employee decide again.
+
+The shift accrues the rate of the clocked role. Changing duties closes one interval. Clock-out credits the accumulated wage plus pending tips once. Later confirmed tips go straight to the worker’s wallet. Task completion awards progression. Check [the hourly rates, NPC coverage and tips](ECONOMY.md#hourly-pay).
+
 ## Cleanup and operating costs
 
-A career shift persists one workload in SQLite. Rehearsals retain their fixed timer. All amounts are cents. A snapshot during closing can look like this.
+A career shift persists one workload in SQLite. Rehearsals retain their fixed timer. Amounts are cents. This closing snapshot shows the difference between the pit’s current contents and the relief crew’s batch sizes.
 
 ```json
 {
@@ -414,6 +447,8 @@ A career shift persists one workload in SQLite. Rehearsals retain their fixed ti
   "cleanup": {
     "dishes":10, "trash":5, "spills":0, "maintenance":0,
     "workers":2, "perMinuteCents":400, "overtimeCents":600, "penalty":0,
+    "pit":{"machineId":"pit_1","dirty":10,"waiting":0,"clean":0,"stored":14,
+           "dirtyCapacity":18,"cleanCapacity":6},
     "capacity":{"scrub":28,"rack":35,"trash":30},
     "relief":{"batches":2,"crewCents":300,"extraCents":540}
   }
@@ -422,29 +457,34 @@ A career shift persists one workload in SQLite. Rehearsals retain their fixed ti
 
 | Source | Work created |
 |---|---|
-| Food delivery | Each diner adds two pieces of tableware to `cleanup.incoming`. Later courses and reorders add two per extra portion. Guests still have these pieces, so they cannot enter a wash or slow the kitchen yet. |
-| Table cleared | The dessert check sends those pieces to the sink and adds one unit of trash per cover. The table reset picks up any late extras. Last call collects all leftovers before pricing relief. Each 24 cleared covers add a spill, each 64 a maintenance job. |
-| Heat control or plating | Each cooking ticket adds one pan. Plating adds one rackable piece. |
+| Food delivery | Each ordinary setting adds two pieces to `cleanup.incoming`. The meal determines the plate residue. The smaller piece carries light residue. These pieces are still at the table and do not slow the kitchen. |
+| Table cleared | In a walking shift, collect the settings in a bus tub. **Unload dirty dishes** at the pit transfers the pieces and one waste unit per cover. Friend parties leave no dirty settings. Clearing a fixed number of covers never creates a spill or fault. |
+| Heat control | Each completed cooking ticket adds one pan. Plating starts the age of its place setting. |
 | Knife prep or batch scaling | One dish and one unit of trash per completed ticket. |
 | Equipment anomaly | One maintenance job. |
-| Spill incident | A host gets the immediate containment ticket. Dish receives one spill for cleanup. |
+| Spill incident | An actual spill opens cleanup at the spill location. |
 
-Only tickets marked `context.cleanup` remove work. When a batch finishes, generate another ticket if its queue still has work. Filler jobs never reduce a queue. A worker may claim a cleanup ticket regardless of their duty slot.
+**Receiving and storage.** `cleanup.pit` identifies the active machine. Pick a working unit first, then the largest clean rack. Dirty dishes beyond the receiving limit wait in order. Washed pieces use clean capacity until put away, including stacks in transit. New loads reserve clean slots. If none are free, store a clean stack first. `stored` counts pieces put away this shift. The older `cleanup.capacity` values show commercial loads at 100 quality. The relief quote uses 80 quality.
 
-| `context.cleanup` | Activity suffix | Units removed on completion |
-|---|---|---|
-| dishes | soil-treatment or rack-geometry | `2 + floor(mean score / 20)` groups of four pieces for scrubbing or five for a rack. Reserve one piece per other claimed or started load. Unopened tickets disappear if the sink empties. |
-| trash | scrape-waste | `5 × (1 + floor(mean score / 20))` units, capped at the remaining count |
-| spills | breakage-containment | One spill |
-| maintenance | preventative-maintenance | One job |
+| Installed [dish machine](../apps/server/src/dish-machine.ts) | Dirty side | Clean side |
+| --- | ---: | ---: |
+| Standard | 18 | 6 |
+| Essential or Reclaimed | 21 | 7 |
+| Endurance, Hospitality or Craftsman | 24 | 8 |
+| Precision | 30 | 10 |
+| High temperature | 36 | 12 |
 
-Open one dish ticket per 24 pieces or fraction thereof, up to three simultaneous loads. Keep tickets already in progress when another worker finishes. The other queues normally have one ticket each. Distinct incidents can also create their own tickets. For every Cook and Chef step, including NPC work, subtract `clamp(floor((dishes + trash + 8 × spills + 8 × maintenance − 40) / 6), 0, 18)`. The snapshot exposes this deduction as `cleanup.penalty`. The individual step reports the applied value as `pressure`. The final cleanup receipt includes `cleared`, `kitchenBefore` and `kitchenAfter`.
+**Load selection.** Each load contains one to three pieces. **Scrub dishes** prioritizes pans. **Wash a rack** takes tableware only. With up to 24 dirty pieces, some tableware and no existing rack ticket, `rackSteps` offers a fresh ticket the `dishMethod:"rack"` option. The server binds the pieces at claim. Completed pieces and rinsed residue survive a handoff. With enough clean slots, a second wash ticket opens at 25 pieces and a third at 49. The next wash can start automatically. Carrying a stack always takes a separate action.
 
-**Small loads.** When a fresh scrub ticket has `rackSteps`, offer **Quick rack** beside **Scrub**. Send `dishMethod: "rack"` with the visual `task.claim` to switch the same ticket to two sorting rounds. A regular claim keeps three scrubbing rounds. Recheck the load and ownership on the server. Return a conflict and refresh if another player has claimed it, if there is already a rack, or if another arrival has taken the sink over 24 pieces. A handoff preserves the chosen activity and progress.
+| Work | Finish it in a walking shift |
+| --- | --- |
+| Clean dishes | **Pick up clean dishes** at the machine with `floor.pickup {taskId}`. Carry `context.cleanLoad` to the pass, or the service station if the restaurant has no pass. Choose **Store clean dishes** and drag each piece to its matching rack. |
+| Waste | The sink, prep counter and pass have separate open cans. `cleanup.cans` provides their positions, counts and capacities. Each holds 12 units before overflow. Sort at the actual can to empty it and create a tied bag. |
+| Bag | Pick up the bag beside its can with `floor.pickup {taskId}`. Carry it to an exterior doorway and choose **Take out trash**. `floor.unload {bagTaskId,x,y}` completes the trip. Wash hands before handling food. |
+| Spill | Take the mop bucket from the cleaning station, clear every wet patch at the spill and return the bucket before changing jobs. |
+| Maintenance | Service a worn filter at the machine or address the reported fault at its location. A broken washer needs a paid repair. |
 
-`cleanup.pans` is a subset of `cleanup.dishes`. Scrubbing handles pans first, then tableware. Racks can only handle tableware. Both methods train the corresponding skill normally and return the actual `cleared` count, including `pansCleared`. With 11 pieces and three pans, a good quick rack clears eight pieces and leaves three pans. A good scrub can finish all 11 in one visit. An early wash still earns full action XP.
-
-**Example of a kitchen bottleneck.** Clearing the first 24 covers produces 48 dishes, 24 trash and one spill. Weighted work reaches 80, so the kitchen loses 6 points per step. A dishwasher who scores 80 on a rack clears 30 dishes. The next kitchen step loses only 1 point. Clearing the spill reduces the deduction to zero.
+**Kitchen pressure.** For each Cook and Chef step, including NPC work, subtract `clamp(floor((dishes + trash + 8 × spills + 8 × maintenance − 40) / 6), 0, 18)`. The snapshot exposes `cleanup.penalty`, and the receipt records `cleared`, `kitchenBefore` and `kitchenAfter`. With 36 dirty pieces, 12 waste units and one spill, the deduction is 2 points. Mopping the spill cuts it to 1. Washing three pieces brings it to zero.
 
 ### Last call
 
@@ -452,12 +492,12 @@ In a live walking shift, `shift.manualClose` means the clock counts up. A player
 
 Once locked and every party has finished, send `shift.close {}`. Work switches to `closing`. Cleanup tickets retain progress. The titleholder can leave a closing crew behind. Leaving during service as the final employee instead forces unpaid parties to walk out and charges relief immediately. An accidental disconnect locks the door and allows 90 seconds to return.
 
-- Charge the facility $2 per elapsed minute and $1 per elapsed minute for each clocked human employee, including the owner on duty. Guests and NPCs add no labor. Accumulate elapsed milliseconds and round each cost category once to the nearest cent. The current rate is zero outside closing.
+- Charge $2 per elapsed minute of closing for the facility. Each human on duty, including the owner, still earns the posted rate for their role. Guests and NPCs add no closing labor. Accrue actual milliseconds and carry fractions of a cent across changes of duty. The closing rate is zero outside closing.
 - Authenticated heartbeats maintain presence. On silent timeout or server restart, stop billing at the last saved heartbeat. Do not charge a crew for offline hours.
-- After the final exit, relief charges $1.50 per remaining batch. Price each load at 80 quality. Start with `scrubs = ceil(pans / 24)` and fill any spare space with tableware. The total is `scrubs + ceil(max(0, dishes − 24 × scrubs) / 30) + ceil(trash / 25) + spills + maintenance`. In live walking shifts, the final exit settles immediately. Timed simulations still allow 36 seconds per batch for up to three minutes.
-- Settlement posts separate `closing-labor`, `closing-facility` and `closing-relief` rows for positive costs. Apply them to treasury once within the same transaction as the ordinary shift ledger. When cleanup crosses midnight, charge daily fixed upkeep once on each service date and book shift receipts and overtime on the actual closing date. Accrue the $310 hourly operating baseline until service ends. A 90-minute shift costs $465 before extras. One employee staying one minute longer to clean adds $3.
+- After the final exit, relief charges $1.50 per remaining batch. The quote uses commercial loads at 80 quality. Start with `scrubs = ceil(pans / 24)` and fill any spare space with tableware. The total is `scrubs + ceil(max(0, dishes − 24 × scrubs) / 30) + ceil(trash / 25) + spills + maintenance + ceil(clean / 12) + tied bags`. In live walking shifts, the final exit settles immediately. Timed simulations still allow 36 seconds per batch for up to three minutes.
+- Settlement posts separate `closing-labor`, `closing-facility` and `closing-relief` rows for positive costs. Apply them to treasury once within the same transaction as the ordinary shift ledger. When cleanup crosses midnight, charge daily fixed upkeep once on each service date and book shift receipts and overtime on the actual closing date. Staffed service accrues $77.50 in overhead per hour plus actual wages. One Server at $15/hour staying one extra minute to close adds $2.25.
 
-**Example of the decision to stay.** Two employees each spend one minute closing. If one stays another 20 seconds to finish the final batch, total overtime is $5.00. If both leave at one minute, the house pays $4.00 in overtime plus $1.50 for relief. Staying saves $0.50. At 30 seconds the two choices cost the same.
+**Example of the decision to stay.** A Host at $30/hour can finish the last load in 20 seconds. Staying costs $0.67 for the facility and $0.17 in wages. Leaving immediately costs $1.50 in relief. Staying saves $0.66.
 
 ## Verification
 
@@ -467,6 +507,8 @@ Build the server and run the focused tests from the repository root.
 node node_modules/typescript/bin/tsc -p apps/server/tsconfig.json
 node --no-warnings --test tests/visual-tasks.test.mjs tests/cleanup.test.mjs tests/career.test.mjs tests/service-recovery.test.mjs
 node --no-warnings --test tests/working-hours.test.mjs tests/drink-pickup.test.mjs tests/hygiene.test.mjs
+node --no-warnings --test tests/shift-prep.test.mjs tests/forced-recovery.test.mjs tests/restaurant-servings.test.mjs tests/table-checkin.test.mjs tests/host-service.test.mjs
+node --no-warnings --test tests/dish-toughness.test.mjs tests/dish-machine.test.mjs tests/pit-carry.test.mjs tests/trash-cans.test.mjs
 node --no-warnings --test tests/burners.test.mjs tests/practice.test.mjs tests/egg-timer.test.mjs tests/cut-doneness.test.mjs tests/protein-orders.test.mjs tests/whole-cuts.test.mjs
 node --no-warnings --test tests/duty-xp.test.mjs tests/rested-xp.test.mjs tests/commute-xp.test.mjs
 ```

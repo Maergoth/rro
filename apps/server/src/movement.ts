@@ -1,6 +1,7 @@
 import type {ContentRegistry} from "./content.js";
+import {padBounds,recoveryLayout,type Bounds} from "./recovery-spots.js";
 import {ApiError,type Database} from "./types.js";
-import {condition,settleVitals,STANDING_RECOVERY,WALKING_RECOVERY,FAST_DRAIN} from "./vitals.js";
+import {condition,interruptRecovery,settleVitals,STANDING_RECOVERY,WALKING_RECOVERY,FAST_DRAIN} from "./vitals.js";
 
 // A frame is 1/60 s in both movement.gd and here. The client sends durations
 // and input vectors only. World coordinates and solids always come from the host.
@@ -12,6 +13,7 @@ export type Impact={with:string,fall:boolean,force:number,until:number,wet:boole
   x:number,y:number,heardUntil:number,dropped?:"tray"|"drink"};
 export interface Collision {
   people?:Body[];
+  pad?:[Bounds,Bounds];
   width:number; height:number; speed:number; cells:number[]; boxes:number[][];
 }
 
@@ -38,17 +40,30 @@ export function collisionMap(layout:Record<string,unknown>,content:ContentRegist
     const side=o.rotation===90 || o.rotation===270;
     boxes.push([o.x-.2,o.y-.2,o.x+(side?item.height:item.width)+.2,o.y+(side?item.width:item.height)+.2]);
   }
-  return {width,height,speed:content.walkCellsPerSecond,cells,boxes};
+  const dump=layout.dumpster as Parameters<typeof padBounds>[0]|undefined;
+  return {width,height,speed:content.walkCellsPerSecond,cells,boxes,...(dump?{pad:padBounds(dump)}:{})};
 }
 
 function readMap(db:Database,content:ContentRegistry,id:string) {
   const extent=db.prepare("SELECT build_width AS width, build_height AS height FROM restaurants WHERE id=?").get(id);
-  return collisionMap({...extent,
-    cells:db.prepare("SELECT grid_x AS x, grid_y AS y,walkable FROM floor_cells WHERE restaurant_id=?").all(id),
-    walls:db.prepare("SELECT grid_x AS x,grid_y AS y,edge,opening_type AS openingType FROM wall_edges WHERE restaurant_id=?").all(id),
+  const layout={...extent,
+    entrance:db.prepare(`SELECT grid_x+0.5 x,grid_y+0.5 y,edge FROM wall_edges WHERE restaurant_id=?
+      AND opening_type IN ('door','arch','service-door') AND ((edge='north' AND grid_y=0) OR (edge='west' AND grid_x=0)
+        OR (edge='south' AND grid_y=?) OR (edge='east' AND grid_x=?))
+      ORDER BY CASE opening_type WHEN 'door' THEN 0 WHEN 'arch' THEN 1 ELSE 2 END,grid_y,grid_x LIMIT 1`)
+      .get(id,Number(extent?.height)-1,Number(extent?.width)-1)??{},
+    cells:db.prepare("SELECT grid_x AS x, grid_y AS y,walkable,room_tag roomTag FROM floor_cells WHERE restaurant_id=? ORDER BY grid_y,grid_x").all(id),
+    walls:db.prepare("SELECT grid_x AS x,grid_y AS y,edge,opening_type AS openingType FROM wall_edges WHERE restaurant_id=? ORDER BY grid_y,grid_x,edge").all(id),
     tableSlides:db.prepare("SELECT object_id AS id,x,y FROM active_table_slides WHERE restaurant_id=?").all(id),
-    objects:db.prepare("SELECT id,grid_x AS x,grid_y AS y,rotation,definition_id AS definitionId FROM object_instances WHERE restaurant_id=?").all(id)
-  },content);
+    objects:db.prepare("SELECT id,grid_x AS x,grid_y AS y,rotation,definition_id AS definitionId FROM object_instances WHERE restaurant_id=? ORDER BY placed_at").all(id)
+  };
+  return collisionMap({...layout,...recoveryLayout(layout,content)},content);
+}
+
+// Exterior coordinates must never wrap to a different row of the indoor
+// grid. Only the pad rectangle and its single wall threshold are walkable.
+function cell(map:Collision,x:number,y:number){
+  return x>=0 && x<map.width && y>=0 && y<map.height?map.cells[y*map.width+x]!:0;
 }
 
 // Radius 20 cm per actor. A shared spawn or a routing correction can
@@ -58,15 +73,17 @@ export function contact(map:Collision,x:number,y:number,nx:number,ny:number) {
     const d=(p.x-nx)**2+(p.y-ny)**2;
     if(d>=.8**2 || d>=(p.x-x)**2+(p.y-y)**2-1e-9)return false;
     const a=Math.floor(x),b=Math.floor(y),c=Math.floor(p.x),e=Math.floor(p.y);
-    const u=map.cells[b*map.width+a]!,v=map.cells[e*map.width+c]!;
+    const u=cell(map,a,b),v=cell(map,c,e);
     return !((c>a && ((u&2)||(v&8))) || (c<a && ((u&8)||(v&2))) ||
       (e>b && ((u&4)||(v&1))) || (e<b && ((u&1)||(v&4))));
   });
 }
 function allowed(map:Collision,x:number,y:number,nx:number,ny:number) {
+  if(map.pad && (nx<.35 || nx>map.width-.35 || ny<.35 || ny>map.height-.35)
+      && !map.pad.some(([l,t,r,b])=>nx>=l && ny>=t && nx<=r && ny<=b))return false;
   if(contact(map,x,y,nx,ny))return false;
   const a=Math.floor(x), b=Math.floor(y), c=Math.floor(nx), d=Math.floor(ny);
-  const source=map.cells[b*map.width+a]!, dest=map.cells[d*map.width+c]!;
+  const source=cell(map,a,b), dest=cell(map,c,d);
   if ((dest&16) ||
       (c>a && ((source&2)||(dest&8))) || (c<a && ((source&8)||(dest&2))) ||
       (d>b && ((source&4)||(dest&1))) || (d<b && ((source&1)||(dest&4)))) return false;
@@ -82,19 +99,27 @@ function allowed(map:Collision,x:number,y:number,nx:number,ny:number) {
 export function walk(map:Collision,x:number,y:number,dx:number,dy:number,frames:number) {
   const scale=map.speed/INPUT_HZ/Math.max(1,Math.hypot(dx,dy));
   for (let i=0;i<frames;i++) {
-    const nx=Math.max(.35,Math.min(map.width-.35,x+dx*scale));
-    const ny=Math.max(.35,Math.min(map.height-.35,y+dy*scale));
+    const nx=map.pad?x+dx*scale:Math.max(.35,Math.min(map.width-.35,x+dx*scale));
+    const ny=map.pad?y+dy*scale:Math.max(.35,Math.min(map.height-.35,y+dy*scale));
     if (nx!==x && allowed(map,x,y,nx,y)) x=nx;
     if (ny!==y && allowed(map,x,y,x,ny)) y=ny;
   }
   return {x,y};
 }
 
-type Progress={seq:number;remaining:number;at:number;momentum:number;hit?:Impact};
+type Waypoint=[sequence:number,x:number,y:number];
+type Progress={seq:number;remaining:number;at:number;momentum:number;hit?:Impact;path?:Waypoint[]};
 export class Movement {
   private progress=new Map<string,Progress>();
   constructor(private db:Database,private content:ContentRegistry) {}
   seq(shift:string,id:string){return this.progress.get(shift+":"+id)?.seq??0;}
+  // A spectator needs the actual corners around furniture. The current
+  // endpoint is already in the presence, and idle workers need no trail.
+  path(shift:string,id:string){
+    const state=this.progress.get(shift+":"+id);
+    if(!state?.path || state.path.length<2 || Date.now()-state.at>1800)return;
+    return state.path.slice(0,-1);
+  }
   leave(shift:string,id:string){this.progress.delete(shift+":"+id);}
   close(shift:string){for(const key of this.progress.keys())if(key.startsWith(shift+":"))this.progress.delete(key);}
 
@@ -114,7 +139,7 @@ export class Movement {
     const {runs,seq}=payload;
     const key=p.service_shift_id+":"+p.character_id;
     const now=Date.now();
-    const prev=this.progress.get(key)??{seq:0,remaining:3,at:Number(p.joined_at),momentum:0};
+    const prev:Progress=this.progress.get(key)??{seq:0,remaining:3,at:Number(p.joined_at),momentum:0};
     if(!Array.isArray(runs) || !runs.length || runs.length>MAX_FRAMES || typeof seq!=="number" || !Number.isSafeInteger(seq) || seq<1)
       throw new ApiError(400,"Invalid movement segment.");
     if(seq<=prev.seq)return {moveSeq:prev.seq};
@@ -143,22 +168,26 @@ export class Movement {
     const start=at-Math.min(count,Math.floor(credit))*1000/INPUT_HZ;
     const v=worker?condition(this.db,p.service_shift_id,p.character_id,at,start):null;
     const base=map.speed*(v?.speed??1);
-    let cost=0,energy=v?.physical??100,frame=0;
+    let cost=0,energy=v?.physical??100,frame=0,moved=false;
+    const path=prev.path && at-prev.at<1800?prev.path.filter(([n])=>n>seq-2*INPUT_HZ):[];
+    let stepX=0,stepY=0;
+    const waypoint=(n:number)=>path.push([n,Math.round(x*10000)/10000,Math.round(y*10000)/10000]);
     for(const [dx,dy,n,fast] of runs) {
       const take=Math.min(n,Math.floor(credit));
       credit-=take;
       for(let i=0;i<take;i++){
         const end=start+(++frame)*1000/INPUT_HZ;
         if(hit || (prev.hit?.until??0)>at)continue;
-        const quick=v && fast && energy>=.1;
+        const quick=v && !v.exhausted && fast && energy>0;
         map.speed=base*(quick?1.55:1);
         const next=walk(map,x,y,dx,dy,1);
         const travel=Math.hypot(next.x-x,next.y-y);
+        if(travel>0)moved=true;
         if(quick && (dx || dy)){
           const scale=map.speed/INPUT_HZ/Math.max(1,Math.hypot(dx,dy));
           const body=contact(map,x,y,x+dx*scale,y+dy*scale);
           const wet=puddles.some(q=>Math.hypot(Number(q.x)-x,Number(q.y)-y)<.68);
-          const nearWall=(map.cells[Math.floor(y)*map.width+Math.floor(x)]!&15)!==0;
+          const nearWall=(cell(map,Math.floor(x),Math.floor(y))&15)!==0;
           const approach=body?((body.x-x)*dx+(body.y-y)*dy)/(.8*Math.max(1,Math.hypot(dx,dy))):0;
           const force=Math.min(1,momentum/2)*Math.max(0,approach)+(wet?.76:0)+(nearWall?.16:0);
           if((wet || body) && force>=.52 && momentum>.52 && (prev.hit?.until??-5000)+3000<at){
@@ -170,24 +199,36 @@ export class Movement {
           momentum=travel>0?Math.min(2,momentum+travel):0;
         }else momentum=0;
         if(quick && travel>0){
-          const drain=travel*FAST_DRAIN/map.speed;
+          const drain=Math.min(energy,travel*FAST_DRAIN/map.speed);
           cost+=drain;
-          energy-=drain;
-        }else if(v && energy<100){
+          energy=energy-drain<1e-8?0:energy-drain;
+        }else if(v && !v.exhausted && energy>0 && energy<100){
           const seconds=Math.min(1/INPUT_HZ,Math.max(0,end-v.bodyAt)/1000);
           energy=Math.min(100,energy+seconds*(travel>0?WALKING_RECOVERY:STANDING_RECOVERY));
+        }
+        // Store a bend only when the accepted movement changes direction
+        // materially. This also captures sliding along a blocked axis.
+        if(travel>0 && Math.hypot(next.x-x-stepX,next.y-y-stepY)>.004){
+          if(stepX || stepY)waypoint(prev.seq+frame-1);
+          stepX=next.x-x;
+          stepY=next.y-y;
         }
         ({x,y}=next);
       }
     }
-    if(v){
+    let exhausted=false;
+    if(v?.exhausted && moved && v.recoveryUntil){
+      // A loop can end at the same coordinate and evade the SQL position trigger.
+      interruptRecovery(this.db,p.service_shift_id,p.character_id);
+    }else if(v){
       const injury=hit?(hit.fall?12:4):0;
-      settleVitals(this.db,p.service_shift_id,p.character_id,at,v,energy-injury,cost+injury,hit?3:0);
+      exhausted=settleVitals(this.db,p.service_shift_id,p.character_id,at,v,energy-injury,cost+injury,hit?3:0);
     }
     const [dx,dy]=runs.at(-1);
     this.db.prepare("UPDATE shift_presences SET position_x=?,position_y=?,direction_x=?,direction_y=?,last_seen_at=? WHERE service_shift_id=? AND character_id=? AND left_at IS NULL")
       .run(x,y,dx,dy,now,p.service_shift_id,p.character_id);
-    this.progress.set(key,{seq,at,remaining:credit,momentum,...(hit || prev.hit?{hit:hit??prev.hit}:{})});
-    return {moveSeq:seq,x,y,...(hit?{impact:hit}:{})};
+    waypoint(seq);
+    this.progress.set(key,{seq,at,remaining:credit,momentum,path:path.slice(-24),...(hit || prev.hit?{hit:hit??prev.hit}:{})});
+    return {moveSeq:seq,x,y,...(hit?{impact:hit}:{}),...(exhausted?{exhausted:true}:{})};
   }
 }

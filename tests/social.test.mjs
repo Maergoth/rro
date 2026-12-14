@@ -16,14 +16,14 @@ function setup(t,owned=false){
   const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,1,1);
   const tokens=new Map();
   const house=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();
-  function hire(username){
+  function hire(username,role="server"){
     const {account,sessionToken}=signup(db,reg,{username,email:username+"@example.invalid",displayName:username,password:randomUUID()});
-    db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,'server',?)")
-      .run(randomUUID(),account.characterId,house.id,house.region_id,Date.now());
+    db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
+      .run(randomUUID(),account.characterId,house.id,house.region_id,role,Date.now());
     tokens.set(account,sessionToken);
     return account;
   }
-  const cook=hire("AlexCook"),host=hire("RobinHost");
+  const cook=hire("AlexCook","cook"),host=hire("RobinHost","host-busser");
   if(owned)db.prepare("UPDATE restaurants SET owner_character_id=?,is_npc=0 WHERE id=?").run(cook.characterId,house.id);
   const open=()=>live.openShift(house.id,owned?cook:null).id;
   const shift=open();

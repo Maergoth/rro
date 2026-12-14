@@ -123,6 +123,8 @@ static func service(party:Dictionary,tasks:Array,now:int) -> Dictionary:
 		var ctx:Dictionary=task.get("context",{})
 		if ctx.get("reorderStage") or ctx.get("guestChallenge"):continue
 		match task.get("activityId"):
+			"server-contextual-greeting":
+				return {"mode":"menu","ready":task.get("phaseIndex",0)>0 or ctx.get("drinkReady",false)}
 			"server-split-payment":
 				return {"mode":"bill","age":maxf(0.,(now-int(task.get("createdAt",now)))*.001)}
 			"server-seat-order":
@@ -134,7 +136,28 @@ static func service(party:Dictionary,tasks:Array,now:int) -> Dictionary:
 		return {"mode":"menu"}
 	return {}
 
+var handed:=false
+var out_of_reach:=false
+var landed:=Vector3.ZERO
+var opening:=1.
+func place_menu(drop:Dictionary) -> void:
+	if handed:return
+	handed=true
+	out_of_reach=Vector2(drop.x,drop.z).length()>245.
+	seated=0.
+	if not book:_menu()
+	# Once close enough, the guest can read while the host serves the next seat.
+	mode="menu"
+	landed=Vector3(lateral+.076,.769+.019*int(drop.get("stack",0)),.425)+basis.inverse()*Vector3(drop.x,0.,drop.z)*.001
+	opening=0.
+	book.position=landed
+	left.rotation.z=PI
+	left.position.y=.016
+	right.rotation=Vector3(0,PI,0)
+	show()
+
 func sync(state:Dictionary,lead:bool,meal:bool) -> void:
+	out_of_reach=false
 	var next:String=state.get("mode","")
 	if (next=="bill" and not lead) or (next=="menu" and meal):next=""
 	var down:bool=state.get("ready",false)
@@ -145,7 +168,9 @@ func sync(state:Dictionary,lead:bool,meal:bool) -> void:
 	if mode=="bill":phase_age=maxf(phase_age,float(state.age))
 
 func animate(delta:float,sitting:bool,t:float) -> void:
+	if out_of_reach:return
 	if not sitting:
+		if opening==0. and mode=="menu":return
 		hide()
 		return
 	seated+=delta
@@ -160,9 +185,12 @@ func animate(delta:float,sitting:bool,t:float) -> void:
 		var reading:=seated>.45+variation*.85 and (not ready_to_order or phase_age<.25+pow(variation,4)*3.1)
 		lift=move_toward(lift,1. if reading else 0.,delta*1.65)
 		var amount:=smoothstep(0.,1.,lift)
-		book.position=Vector3(lerpf(lateral-.04,0.,amount),.768+amount*(.206+.009*sin(t*1.6)),.423-amount*.107)
+		if reading:opening=minf(1.,opening+delta*2.3)
+		var unfolded:=smoothstep(0.,1.,opening)
+		book.position=landed.lerp(Vector3(lerpf(lateral-.04,0.,amount),.768+amount*(.206+.009*sin(t*1.6)),.423-amount*.107),unfolded)
 		book.rotation.x=-amount*(1.07+.05*cos(t))
-		left.rotation.z=amount*.26
+		left.position.y=.016*(1.-unfolded)
+		left.rotation.z=lerpf(PI,amount*.26,unfolded)
 		right.rotation=Vector3(0,PI,amount*.26)
 	else:lift=0.
 	if mode=="bill":

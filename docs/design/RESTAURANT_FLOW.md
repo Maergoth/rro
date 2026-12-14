@@ -51,7 +51,7 @@ These are examples of full-service workflows. The sources describe operations. T
 
 **Build.** Surface a delivery mismatch only when a supplier order needs attention. Point **Cook** or **Chef** to **Prep the order** when a prep job is waiting. Routine checks resolve in the background. Put the largest avoidable delay on the receipt as a hint for the next opening.
 
-**Test.** Leave one spill at last call. If everyone leaves, relief adds $1.50 plus $1.20 for 36 seconds of facility time. If one worker stays, the extra $1 per worker minute brings the rate to $3 per minute. Finishing and clocking out in 20 seconds costs $1.00. At 54 seconds the costs match. Compare overtime alone, since only a human completion can earn personal pay and XP. Reopening the receipt changes neither balance.
+**Test.** Leave one spill at closing in a live walking shift. Leaving immediately costs $1.50 in relief. A Host staying at $30/hour costs $2.50 per minute including the facility. Finishing and clocking out in 20 seconds costs $0.84 after separate rounding. At 36 seconds the choices cost the same. Reopening the receipt changes neither balance.
 
 ## Keep the interface small
 

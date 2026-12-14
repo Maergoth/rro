@@ -16,7 +16,7 @@ const CITIES := {
 }
 const LAYERS := {"streets":"Streets","demand":"Traffic","competition":"Competition","costIndex":"Expenses"}
 const LOT_HINT := "Lot score rates the location for foot traffic, local supplies, expenses and street appeal."
-const VALUE_HINT := "Property value scores the land, building, furnishings, equipment and stock."
+const VALUE_HINT := "Estimated buyout value includes land, buildings, equipment, furnishings and stock.\nReputation and recent sales add business value."
 const PRICE_HINT := "Average menu price for one main and a drink, before tips."
 const TIPS := {
 	"streets":"View streets without market colors.",
@@ -77,10 +77,13 @@ static func lot_summary(point: Dictionary,plots: Array) -> String:
 	var score:="Lot score  %d / 100"%int(point.get("lotScore",0))
 	return score if parcel.is_empty() else "Price  "+money(parcel.priceCents)+"     ·     "+score
 
+static func buyout(point: Dictionary) -> String:
+	return money(int(point.propertyValueCents)) if point.has("propertyValueCents") else "—"
+
 static func shop_summary(point: Dictionary) -> Array[String]:
 	return [
 		"Reputation  %s       Competition  %s"%[point.get("reputationGrade","—"),point.get("competitionBand","—")],
-		"Property value  %s pts       Price  %s"%[str(int(point.get("propertyValue",0))),money(int(point.get("priceCents",0)))]
+		"Est. buyout  %s       Menu  %s"%[buyout(point),money(int(point.get("priceCents",0)))]
 	]
 
 static func listings(region: Dictionary) -> Array:

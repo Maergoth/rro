@@ -36,6 +36,14 @@ test("lobby enforces role reservations, all-ready start, a single close and inde
   assert.equal(call(crew).ready,false);
   ready(crew);ready(host);
   const x=call(host,"start");
+  const house=db.prepare(`SELECT p.debt_cents,c.cash_cents FROM service_shifts s
+    JOIN restaurant_plots p ON p.restaurant_id=s.restaurant_id
+    JOIN restaurants r ON r.id=s.restaurant_id JOIN characters c ON c.id=r.owner_character_id
+    WHERE s.id=?`).get(x.shift);
+  assert.equal(house.debt_cents,0);
+  assert.equal(house.cash_cents,0);
+  for(const player of [host,crew])
+    assert.equal(db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(player.characterId).cash_cents,reg.startingCashCents);
   assert.equal(x.closeAt-Date.now(),180000);
   assert.equal(x.shift,call(crew).shift);
   assert.equal(call(host,"start").shift,x.shift);

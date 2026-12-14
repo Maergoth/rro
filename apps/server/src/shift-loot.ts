@@ -29,10 +29,11 @@ export function gradeChances(value:number) {
 // Only employee intervals count. Completed intervals accrue in clockOut.
 // Credit the final minute for joining a crew as the owner opens the doors.
 export function rewardProgress(db:Database,shift:string,worker:string,at=Date.now()) {
-  const row=db.prepare(`SELECT w.*,s.closes_at,p.role_id,
+  const row=db.prepare(`SELECT w.*,s.closes_at,p.role_id,d.hourly_cents,
     CASE WHEN p.kind='employee' AND p.left_at IS NULL THEN MAX(0,?-p.joined_at) ELSE 0 END active_ms
     FROM service_shifts s LEFT JOIN shift_work w ON w.shift_id=s.id AND w.character_id=?
-    LEFT JOIN shift_presences p ON p.service_shift_id=s.id AND p.character_id=? WHERE s.id=?`)
+    LEFT JOIN shift_presences p ON p.service_shift_id=s.id AND p.character_id=?
+    LEFT JOIN duty_slots d ON d.id=p.duty_slot_id WHERE s.id=?`)
     .get(at,worker,worker,shift);
   const elapsed=Number(row?.worked_ms??0)+Number(row?.active_ms??0);
   const grace=at>=Number(row?.closes_at)?60000:0;
@@ -45,7 +46,9 @@ export function rewardProgress(db:Database,shift:string,worker:string,at=Date.no
   // exact time on the clock so crossing an hour never halves the score.
   // Grace grants eligibility only. The wallet always keeps the full tip.
   const scoredTipCents=Math.floor(tipCents*HOUR/Math.max(HOUR,elapsed));
-  return {hours,tables,tipCents,wagesCents:Number(row?.wage_cents??0),quality,basis:serving?"tips":"quality",
+  const wagesCents=Math.round((Number(row?.regular_units??0)+Number(row?.closing_units??0)+
+    Number(row?.active_ms??0)*Number(row?.hourly_cents??0))/HOUR);
+  return {hours,tables,tipCents,wagesCents,quality,basis:serving?"tips":"quality",
     ...(serving?{scoredTipCents}:{}),
     ...gradeChances(serving?scoredTipCents/TIP_CENTS_PER_POINT:quality)};
 }

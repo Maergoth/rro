@@ -771,13 +771,16 @@ func _juices(center: Vector2,k: float,heat: float) -> void:
 		_disk(p,4.8*k*strength,Color("993812"))
 		_disk(p+Vector2(-1,-1)*k,3.2*k*strength,Color("ffdc89"))
 
-func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,tomato: bool,method: String,turn: float,flipped:=false) -> void:
+func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,tomato: bool,method: String,turn: float,flipped:=false,order:Dictionary={}) -> void:
+	var family:=str(order.get("family",""))
+	var art:=str(order.get("artId",""))
 	if method=="onion":
 		Dish.skillet(self,center,k,heat)
 		Dish.onions(self,center,.89*k,heat,deg_to_rad(turn))
 	elif method=="baste":
 		Dish.skillet(self,center,k,heat)
-		_draw_cut(center,clampf(.28+.16*heat,0.,1.),Vector2.ONE*k*.55,true)
+		if not Dish.grill_piece(self,center,k*.75,.4+.16*heat,0.,true,family,art):
+			_draw_cut(center,clampf(.28+.16*heat,0.,1.),Vector2.ONE*k*.55,true)
 		var tint:=Color("fff7ac").lerp(Color("f3911f"),clampf(heat*.74,0.,1.)).lerp(Color("5f2814"),clampf((heat-.92)*1.58,0.,1.))
 		for j in 3:
 			var y: float=(j-1)*11.
@@ -785,6 +788,8 @@ func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,tomato: b
 			var visible_sauce:=1. if j<int(turn) else .15
 			_line(center+Vector2(-width,y+5)*k,center+Vector2(width,y-5)*k,Color(tint,visible_sauce),6.*k)
 		Dish.butter(self,center+Vector2(18.,-27.)*k,k*maxf(.26,.8-heat*.4))
+	elif Dish.grill_piece(self,center,k,heat,deg_to_rad(turn),flipped,family,art):
+		pass
 	elif tomato:
 		var r:=57.*k
 		_disk(center,r,Color("a33329"))
@@ -799,7 +804,7 @@ func draw_grill_food(center: Vector2,heat: float,k: float,meal: String,tomato: b
 			var line:=Vector2(.18,.67)*r
 			for angle in [0.,deg_to_rad(turn)]:
 				_line(center+(delta-line).rotated(angle),center+(delta+line).rotated(angle),Color(Color("48201c"),clampf(heat*2.,0,1)),5.*k)
-	elif meal=="house":Dish.patty(self,center,k,heat,deg_to_rad(turn),flipped)
+	elif family=="Burger" or (meal=="house" and not family):Dish.patty(self,center,k,heat,deg_to_rad(turn),flipped)
 	else:
 		cut_rotation=deg_to_rad(turn)
 		_draw_cut(center,heat,Vector2.ONE*.75*k,flipped)
@@ -878,7 +883,12 @@ func _draw_sear() -> void:
 	_box(Rect2(9,8,687,438),charcoal,28)
 	var title:="Shared grill" if live_grill else "Practice grill"
 	_text(Rect2(23,12,208,40),title,23,PAPER)
-	_text(Rect2(230,12,238,40),"%d burners"%grill.size(),17,Color("adc5d2"))
+	if recipe.has("artId"):
+		var image:=Dish.MenuArtwork.texture(recipe.artId,recipe.modifiers,recipe.temperature)
+		if image:draw_texture_rect(image,Rect2(222,10,57,45),false)
+		var plate_name:=Recipe.plate_name(recipe)
+		_text(Rect2(279,12,212,40),plate_name,14 if plate_name.length()>20 else 17,Color("fff0c2"))
+	else:_text(Rect2(230,12,238,40),"%d burners"%grill.size(),17,Color("adc5d2"))
 	if grill.size()>PAGE:_text(grill_next.get_rect(),"Next burners   ›",17,gold)
 	if grill.is_empty():_text(Rect2(20,85,665,266),"No working burners",24,PAPER)
 	for i in mini(PAGE,grill.size()-grill_page*PAGE):
@@ -915,9 +925,9 @@ func _draw_sear() -> void:
 			if not mine and not tomato and code in ["special","tasting"]:
 				method=["grill","baste","onion"][clampi(int(slot.get("phase",0)),0,2)]
 			var cut_scale:=minf(scale_factor,(rect.size.y-62.)/166.)
-			draw_grill_food(center,heat,cut_scale,code,tomato,method,turn_degrees if mine else float(slot.get("rotation",menu.get("panRotation",0.))))
+			draw_grill_food(center,heat,cut_scale,code,tomato,method,turn_degrees if mine else float(slot.get("rotation",menu.get("panRotation",0.))),false,recipe if mine else menu)
 			if mine:_guide(center,(rect.size.y-68.)*.5,cut_scale,gold)
-			label="Patty" if code=="house" else "Grilled tomato" if tomato else "Steak"
+			label=Recipe.plate_name(recipe) if mine else menu.get("mealLabel","Patty" if code=="house" else "Grilled tomato" if tomato else "Steak")
 			if method=="grill" and not tomato and cooking:
 				var cut_data: Dictionary=recipe.get("portion",{}) if mine else menu.get("portion",{})
 				if cut_data:label=cut_data.doneness
@@ -948,7 +958,7 @@ func _draw_sear() -> void:
 	_text(Rect2(709,12,241,39),aim,19,MUTED)
 	_plate(Vector2(830,130),78)
 	var sample_turn: float={"grill":90.,"baste":3.,"onion":180.}[technique]
-	draw_grill_food(Vector2(830,130),target/BROWNING_UNITS,.82,meal,selected_tomato,technique,sample_turn,true)
+	draw_grill_food(Vector2(830,130),target/BROWNING_UNITS,.82,meal,selected_tomato,technique,sample_turn,true,recipe)
 	if technique=="baste":style="Golden butter"
 	if technique=="onion":style="Amber onions"
 	_technique_status(style,held)

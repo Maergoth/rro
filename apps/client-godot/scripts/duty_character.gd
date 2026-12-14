@@ -28,6 +28,7 @@ var catalog:Dictionary={}
 var meters:Dictionary={}
 var speed:Label
 var equipped:Array=[]
+var stat_totals:Dictionary={}
 var bag:Array=[]
 var personal:Dictionary={}
 var grid
@@ -153,16 +154,14 @@ func _stats() -> void:
 	speed=UI.text(area,Rect2(224,222,109,35),"",20,Color("8df4d5"),790,RIGHT)
 	UI.text(area,Rect2(24,263,310,65),"Health recovers between tasks.\nLoss shows your last action.",16,Color("d6f0f1"),600)
 	UI.block(area,Rect2(23,333,312,1),Color("52728c"))
-	UI.text(area,Rect2(24,346,300,39),"Base stats",23,PAPER,810)
-	var values:Dictionary={}
-	for stat in profile.get("attributes",[]):values[stat.attributeId]=stat.value
+	UI.text(area,Rect2(24,346,300,39),"Stats",23,PAPER,810)
 	var i:=0
 	for attr in game.bootstrap.content.attributes:
 		var y:=394+i*44
 		var row:=_panel(area,Rect2(18,y,324,40),Color("1c4969") if i%2==0 else INK,14)
 		row.tooltip_text=attr.description
 		UI.text(row,Rect2(11,0,239,40),attr.label,18,PAPER,650)
-		UI.text(row,Rect2(248,0,61,40),str(int(values[attr.id])) if values.has(attr.id) else "—",21,Color("adf7dc"),820,RIGHT)
+		stat_totals[attr.id]=UI.text(row,Rect2(202,0,107,40),"—",21,Color("adf7dc"),820,RIGHT)
 		i+=1
 
 func _items() -> void:
@@ -255,7 +254,7 @@ func _list() -> void:
 
 func _benefit(item:Dictionary) -> String:
 	if item.has("effect"):return item.effect
-	if item.get("roleStats",{}).get(role_id):return Gear.bonus(item,role_id,false)
+	if item.get("roleStats"):return Gear.bonus(item,role_id,false)
 	return str(item.get("description",""))
 
 func _choose(id:String) -> void:
@@ -278,7 +277,7 @@ func _choose(id:String) -> void:
 			if piece.id in equipped:count+=1
 		var enabled:bool=count>=edition.required
 		caption.text=(edition.setName if edition.required>1 else item.name)+("   ·   Active" if enabled else "   ·   Inactive")
-		description.text=edition.special+" "+edition.specialty
+		description.text=edition.special+"\n"+edition.specialty
 	description.mouse_filter=MOUSE_FILTER_STOP
 	description.tooltip_text=description.text
 
@@ -323,6 +322,20 @@ func _refresh() -> void:
 	var creator:Dictionary=person.creator if person.get("creator") is Dictionary else {}
 	for item in personal.values():
 		if item.kind=="clothes" and creator.get(item.field)==item.value and item.id not in equipped:equipped.append(item.id)
+	# On-loan tools are conditional. Only include always-on personal stats.
+	var extra:Dictionary={}
+	for id in equipped+bag:
+		var item:Dictionary=catalog.get(id,{})
+		if item.get("restaurantOnly",false):continue
+		if item.get("rating"):
+			var rating:Dictionary=item.rating
+			extra[rating.stat]=extra.get(rating.stat,0)+rating.value
+		var boosts:Dictionary=item.get("roleStats",{}).get(role_id,{})
+		for key in boosts:extra[key]=extra.get(key,0)+boosts[key]
+	for stat in profile.get("attributes",[]):
+		var key:String=stat.attributeId
+		if not stat_totals.has(key):continue
+		stat_totals[key].text=String.num(stat.value+float(extra.get(key,0))/Gear.GEAR_PER_ATTRIBUTE,2)
 	if viewer and person:viewer.show_person(person)
 	_list()
 

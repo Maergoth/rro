@@ -1,6 +1,9 @@
 extends RefCounted
 ## Small, reusable room meshes. Bake the parts of each serving together once
 ## so a full service window still costs one instance per actual plate.
+const Mains=preload("res://scripts/menu_mains.gd")
+const Sides=preload("res://scripts/menu_sides.gd")
+const Drinks=preload("res://scripts/menu_glass.gd")
 const DRESSINGS:={
 	"ranch":"fff1d1","caesar":"f4d694","balsamic":"683a29","honey-mustard":"f9af26",
 	"blue-cheese":"dce4e4","italian":"ebbb65","thousand-island":"f4805e","french":"eb4f1e",
@@ -19,6 +22,7 @@ func _start() -> void:
 func _finish(key: String) -> ArrayMesh:
 	var material:=StandardMaterial3D.new()
 	material.vertex_color_use_as_albedo=true
+	material.vertex_color_is_srgb=true
 	material.roughness=.72
 	surface.set_material(material)
 	# The small props share repeated rim and face vertices. Keep only recent
@@ -37,26 +41,26 @@ func _part(shape: String,at: Vector3,radii: Vector3,tint: String,angles:=Vector3
 			var box:=BoxMesh.new()
 			box.size=Vector3.ONE*2.
 			piece=box
-		elif shape=="ring":
+		elif shape in ["ring","rim"]:
 			var ring:=TorusMesh.new()
-			ring.inner_radius=.53
+			ring.inner_radius=.90 if shape=="rim" else .53
 			ring.outer_radius=1.
-			ring.rings=14
-			ring.ring_segments=6
+			ring.rings=18 if shape=="rim" else 13
+			ring.ring_segments=5
 			piece=ring
-		elif shape=="disk" or shape=="bowl":
+		elif shape in ["disk","bowl","button","wedge","cone","tumbler"]:
 			var disk:=CylinderMesh.new()
-			disk.radial_segments=20
+			disk.radial_segments=3 if shape=="wedge" else 9 if shape=="button" else 20
 			disk.rings=0
 			disk.top_radius=1.
-			disk.bottom_radius=.67 if shape=="bowl" else 1.
+			disk.bottom_radius=.67 if shape=="bowl" else .12 if shape=="cone" else .83 if shape=="tumbler" else 1.
 			piece=disk
 		else:
 			var ball:=SphereMesh.new()
 			ball.radius=1.
 			ball.height=2.
-			ball.radial_segments=12
-			ball.rings=5
+			ball.radial_segments=7 if shape=="pearl" else 12
+			ball.rings=3 if shape=="pearl" else 5
 			piece=ball
 		parts[shape]=piece.get_mesh_arrays()
 	var arrays: Array=parts[shape]
@@ -64,136 +68,68 @@ func _part(shape: String,at: Vector3,radii: Vector3,tint: String,angles:=Vector3
 	var shade:=Color(tint)
 	var points: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+	surface.set_color(shade)
 	for i in arrays[Mesh.ARRAY_INDEX]:
-		surface.set_color(shade)
 		surface.set_normal((basis*(normals[i]/radii)).normalized())
 		surface.add_vertex(at+basis*(points[i]*radii))
 
-func serving(row: Dictionary) -> ArrayMesh:
-	# The pass, the carried tray and the seated guest share one recipe key.
-	row=row.get("servingDetails",row)
-	var dish: String=row.get("extra","tomato" if row.get("tomato",false) else row.get("menuId","house"))
-	# Guest checks carry both the recipe ID and its production slot.
-	# Service-window rows can still refer to just the slot and a side label.
-	var recipe: String=row.get("id",dish) if row.has("slot") else dish
-	var side: String=row.get("sideSlot",row.get("side",""))
-	var side_recipe: String=row.get("side",side)
-	var raw: Array=row.get("modifiers",[])
-	var raw_sides: Array=row.get("sideModifiers",[])
-	var temp: String=row.get("temperature","")
-	var omit: bool="no-tomato" in raw or "side-sliced-tomato" in raw or row.get("omitTomato",false)
-	var key:="plate/%s/%s/%s/%s/%s/%s"%[recipe,side_recipe,temp,",".join(raw),",".join(raw_sides),omit]
+func _glass(id:String,toppings:Array=[],temperature:="",level:=6) -> ArrayMesh:
+	var key:="glass/%s/%s/%s/%d"%[id,temperature,",".join(toppings),level]
+	if meshes.has(key):return meshes[key]
+	var separate: Array=[]
+	var extras:=_portions(toppings,separate)
+	_start()
+	Drinks.build(self,id,temperature,extras,level)
+	for i in separate.size():
+		_ramekin(Vector3(-.081,0.,.055*(i-1)),separate[i])
+	return _finish(key)
+
+func serving(row: Dictionary,index:=0) -> ArrayMesh:
+	# Use the same recipe data for the kitchen window, the loaded tray and
+	# the seat. A prep slot tells the cook how to work, not what to draw.
+	var items:Array=row.get("meals",[])
+	var detail:Dictionary=items[index] if index<items.size() and items[index] else row.get("servingDetails",row)
+	var fallback:String=row.get("extra","tomato" if row.get("tomato",false) else row.get("menuId",""))
+	var recipe:String=detail.get("extra","tomato" if detail.get("tomato",false) else detail.get("menuId",detail.get("id",fallback)))
+	if detail.has("slot"):recipe=detail.get("id",detail.slot)
+	var side:String=Sides.slot(str(detail.get("side",detail.get("sideSlot",row.get("side","")))))
+	var raw: Array=detail.get("modifiers",[])
+	var raw_sides: Array=detail.get("sideModifiers",[])
+	var temp: String=detail.get("temperature","")
+	var omit: bool="no-tomato" in raw or "side-sliced-tomato" in raw or detail.get("omitTomato",false) or row.get("omitTomato",false)
+	var key:="plate/%s/%s/%s/%s/%s/%s"%[recipe,side,temp,",".join(raw),",".join(raw_sides),omit]
 	if meshes.has(key):return meshes[key]
 	var separate: Array=[]
 	var extras:=_portions(raw,separate)
 	var sides:=_portions(raw_sides,separate)
 	_start()
-	_part("bowl",Vector3(0,.01,0),Vector3(.15,.01,.15),"c5cdd3")
+	_part("bowl",Vector3(0,.01,0),Vector3(.15,.01,.15),"b5bfc0")
 	_part("disk",Vector3(0,.021,0),Vector3(.15,.003,.15),"fff5db")
-	_part("disk",Vector3(0,.025,0),Vector3(.132,.002,.132),"2c6b70")
-	_part("disk",Vector3(0,.028,0),Vector3(.125,.003,.125),"f1ece2")
-	var p:=Vector3(-.035 if side else 0.,.031,0.)
-	if row.has("slot"):
-		dish=row.slot
-		if row.get("course")=="main":
-			match recipe:
-				"house","smash","smokehouse","mushroom-swiss","green-chile","chicken-burger","lamb-burger","portobello","bean-burger":dish="house"
-				"shrimp","beef-skewers","chicken-kebab","lamb-kebab","pork-skewers","halloumi":dish="skewers"
-				"tasting","chicken-and-onions","chicken-fajitas","veg-fajitas":dish="tasting"
-				_:dish="special"
-	# A board slot controls preparation. The customer's recipe controls the shape.
+	_part("disk",Vector3(0,.025,0),Vector3(.138,.002,.138),"2c6b70")
+	_part("disk",Vector3(0,.028,0),Vector3(.134,.003,.134),"f1ece2")
+	var p:=Vector3(-.043 if side else 0.,.031,0.)
+	var h:=0.
 	match recipe:
-		"pancakes","egg-muffin","waffle","french-toast","omelet","steak-eggs","breakfast-hash":dish="griddle"
-		"cubano","reuben","cheesesteak","patty-melt","steak-sandwich","chicken-club","fish-sandwich","avocado-toast","cheese-toast","bruschetta","smoked-fish":dish="deli"
-		"fish-tacos","breakfast-burrito","buffalo-wrap","quesadilla","cannoli":dish="wrap"
-		"teriyaki-bowl","salmon-bowl","spinach-dip","tomato-soup","onion-soup","chowder","chicken-noodle","leek-soup","gazpacho","hummus":dish="soup"
-		"flan","creme-brulee","lava-cake","rice-pudding","mousse","cobbler":dish="pudding"
-		"wings","mozzarella-sticks","calamari","nachos","dumplings","pretzel","crab-cakes","sugar-cookie","beignets","churros":dish="snacks"
-	var height:=.075
-	match dish:
-		"griddle":height=_griddle(p,recipe)
-		"deli":height=_sandwich(p,recipe)
-		"wrap":height=_wrap(p,recipe)
-		"soup","pudding":height=_bowl(p,recipe)
-		"snacks":height=_snacks(p,recipe)
-		"garden":
-			_salad(p,1.)
-			var accents: Dictionary={"cobb":["ffffd5","eca130"],"greek":["e8ece0","35213c"],"southwest":["ffbf37","d48336"],"pear-salad":["fffba4","914316"],"beet":["ae2645","fff9ea"]}
-			if accents.has(recipe):
-				for i in 8:
-					var at:=p+Vector3(.064*cos(i*2.4),.076,.05*sin(i*2.4))
-					_part("box",at,Vector3(.012,.009,.015),accents[recipe][i%2],Vector3(.12,i,.16))
-				height=.085
-		"cake":
-			height=.103
-			var crumb: String={"tiramisu":"c87c43","cheesecake":"fff2c4","carrot-cake":"bf5c27","lemon-tart":"f2cf46","lime-pie":"b8dc71","apple-pie":"cc7134"}.get(recipe,"562c25")
-			_part("box",p+Vector3.UP*.046,Vector3(.054,.046,.074),crumb)
-			for y in [.04,.09]:_part("box",p+Vector3.UP*y,Vector3(.057,.007,.076),"fff2da" if recipe=="tiramisu" else "c78858" if y<.08 else "301b25")
-			_part("ball",p+Vector3.UP*.11,Vector3(.033,.021,.033),"fff3d3")
-			_part("ball",p+Vector3.UP*.136,Vector3.ONE*.018,"db243b")
-		"sundae":
-			height=.12
-			_part("bowl",p+Vector3.UP*.034,Vector3(.079,.035,.079),"57acb3")
-			for i in 3:
-				_part("ball",p+Vector3(.032*cos(i*2.1),.08,.032*sin(i*2.1)),Vector3.ONE*.041,["f390a4","fff9d4","b14070"][i])
-			_part("ball",p+Vector3.UP*.133,Vector3.ONE*.021,"aa113f")
-		"tomato":
-			height=.046
-			var color: String={"zucchini":"9fb956","pineapple":"ffcc55","stuffed-mushrooms":"995839","cheese-toast":"efa949"}.get(recipe,"d43e20")
-			for i in 2:
-				var q:=p+Vector3((i-.5)*.116,.018,0)
-				_part("disk",q,Vector3(.056,.018,.056),color)
-				_part("disk",q+Vector3.UP*.019,Vector3(.043,.003,.043),"fc7540" if recipe=="tomato" else color)
-				for n in 3:_part("box",q+Vector3(0,.022,(n-1)*.022),Vector3(.043,.002,.004),"7a3021")
-				_part("ball",q+Vector3(.012,.026,0),Vector3(.02,.006,.012),"7dae32")
-		"skewers":
-			height=.046
-			for n in [-1,1]:
-				var center:=p+Vector3(.032*n,.024,0.)
-				_part("box",center,Vector3(.002,.002,.107),"dfac67")
-				for i in 5:
-					var tint: String="6d9d33" if i%2 else "f48954" if recipe=="shrimp" else "ba6539"
-					_part("box",center+Vector3(0,0,.035*(i-2)),Vector3(.025,.021,.016),tint,Vector3(.04*i,0,.16*i))
-		"special","tasting":
-			var color: String={"rare":"b34e40","medium-rare":"9d4d39","medium-well":"6f3321","well-done":"4e281e"}.get(temp,"743425")
-			if recipe in ["salmon","salmon-honey","trout","tuna","lobster-tail"]:color="f0784d"
-			elif recipe in ["tofu","scallops","swordfish","cauliflower"]:color="e4bc79"
-			elif recipe.begins_with("chicken") or recipe.begins_with("pork"):color="ce713c"
-			elif recipe in ["eggplant","veg-fajitas"]:color="946446"
-			_part("ball",p+Vector3.UP*.03,Vector3(.071,.037,.106),color)
-			for i in 5:
-				_part("box",p+Vector3(0,.064-absf(i-2)*.005,(i-2)*.028),Vector3(.059-absf(i-2)*.009,.003,.005),"3a221f",Vector3(0,.37,0))
-			if dish=="tasting":
-				for i in 4:_part("ball",p+Vector3(.036,.062,i*.026-.038),Vector3(.027,.009,.008),"d08a2c",Vector3(0,-.46,0))
-			elif recipe=="special" or "garlic-butter" in extras:
-				_part("box",p+Vector3.UP*.073,Vector3(.019,.007,.019),"ffcf54")
-		_:
+		"house","smash","smokehouse","mushroom-swiss","green-chile","chicken-burger","lamb-burger","portobello","bean-burger":
 			_burger(p,recipe,extras,omit,not side.is_empty())
-	if dish!="house":_garnish(p+Vector3.UP*height,extras,1.)
+		"pancakes","egg-muffin","waffle","french-toast","omelet","steak-eggs","breakfast-hash":h=_griddle(p,recipe)
+		"cubano","reuben","cheesesteak","patty-melt","steak-sandwich","chicken-club","fish-sandwich","avocado-toast","cheese-toast","bruschetta","smoked-fish":h=_sandwich(p,recipe)
+		"fish-tacos","breakfast-burrito","buffalo-wrap","quesadilla","cannoli":h=_wrap(p,recipe)
+		"teriyaki-bowl","salmon-bowl","spinach-dip","tomato-soup","onion-soup","chowder","chicken-noodle","leek-soup","gazpacho","hummus","flan","creme-brulee","lava-cake","rice-pudding","mousse","cobbler":h=_bowl(p,recipe)
+		"wings","mozzarella-sticks","calamari","nachos","dumplings","pretzel","crab-cakes","sugar-cookie","beignets","churros":h=_snacks(p,recipe)
+		"cake","apple-pie","pecan-pie","lime-pie","lemon-tart","cheesecake","carrot-cake","brownie","bread-pudding","tiramisu","sundae","banana-split","vanilla-scoop","lemon-sorbet","peaches":
+			h=Mains.sweets(self,p,recipe)
+		"garden","wedge","caprese","beet","shrimp-cocktail","melon","cobb","greek","southwest","pear-salad","tomato","peppers","zucchini","pineapple","stuffed-mushrooms":
+			h=Mains.starter(self,p,recipe)
+		"":pass
+		_:h=Mains.plate(self,p,recipe,temp)
+	if h>0.:_garnish(p+Vector3.UP*h,extras,1.)
 	if side:
-		p=Vector3(.075,.034,0)
-		if side_recipe in ["grits","oatmeal","yogurt","soup-beans","pasta-salad","noodles","black-beans","rice","wild-rice","coconut-rice","pilaf","risotto","mac","fruit"]:
-			var fill: String={"soup-beans":"973b25","black-beans":"483038","pasta-salad":"8ba853","noodles":"c48745","mac":"ffbc32","yogurt":"fff4db","fruit":"f69050"}.get(side_recipe,"eed8a9")
-			_part("bowl",p+Vector3.UP*.024,Vector3(.049,.024,.049),"2f7977")
-			_part("disk",p+Vector3.UP*.049,Vector3(.045,.003,.045),fill)
-			for i in 8:_part("box",p+Vector3(.028*sin(i*2.4),.055,.026*cos(i*2.4)),Vector3(.009,.005,.005),"b2493c" if side_recipe in ["fruit","yogurt"] else "e9b574",Vector3(.21,i,0))
-		elif side_recipe in ["hash-browns","plantains","onion-rings"]:
-			for i in 4:
-				var shape:="ring" if side_recipe=="onion-rings" else "disk"
-				_part(shape,p+Vector3(0,.012+i*.006,.031*(i-1.5)),Vector3(.036,.013,.03),"de902d",Vector3(.22,.1,0))
-		elif "salad" in side.to_lower():_salad(p,.49)
-		elif "potato" in side.to_lower():
-			for i in 4:_part("box",p+Vector3(.03*(i%2),.022,.04*(i-2)),Vector3(.018,.019,.018),"d6933e",Vector3(.1,i,.24))
-		else:
-			for i in 7:
-				var shade: String=(["85ad28","df7122"] if "veg" in side.to_lower() else ["ffd361","eda32c"])[i%2]
-				_part("box",p+Vector3(.018*((i%3)-1),.011+.017*floorf(i/3.),.012*(i-3)),Vector3(.008,.008,.052),shade,Vector3(.12,.4*sin(i),.05))
-		_garnish(p+Vector3.UP*.047,sides,.68)
-	for i in separate.size():
-		var corner:=Vector3(0,.032,.121) if i==4 else Vector3(-.091 if i<2 else .091,.032,.088 if i%2 else -.088)
-		if dish=="house":
-			corner=Vector3([.072,.072,-.117,-.117,.012][i],.032,[.095,-.095,.04,-.04,.126][i])
-		_ramekin(corner,separate[i])
+		var spot:=Vector3(.079,.031,0)
+		var surface_y:=Sides.serve(self,spot,side)
+		_garnish(spot+Vector3.UP*surface_y,sides,.64)
+	for i in mini(5,separate.size()):
+		_ramekin(Vector3([.049,.049,-.093,-.093,.0][i],.032,[.11,-.11,.079,-.079,.125][i]),separate[i])
 	return _finish(key)
 
 func _burger(p:Vector3,id:String,extras:Array,omit:bool,has_side:bool) -> void:
@@ -275,17 +211,33 @@ func _griddle(p:Vector3,id:String) -> float:
 
 func _sandwich(p:Vector3,id:String) -> float:
 	var open:=id in ["avocado-toast","cheese-toast","bruschetta","smoked-fish"]
-	var tint: String={"avocado-toast":"8fb952","cheese-toast":"ffba2e","reuben":"b63932","bruschetta":"da3e25","smoked-fish":"eb874b","cubano":"bd6b43"}.get(id,"744022")
+	var tint: String={"avocado-toast":"8fb952","cheese-toast":"ffba2e","reuben":"b63932","bruschetta":"da3e25","smoked-fish":"eb874b","cubano":"bd6b43",
+		"steak-sandwich":"84472a","fish-sandwich":"d18525","chicken-club":"eeba7b","cheesesteak":"975836"}.get(id,"744022")
 	var bread:="915526" if id in ["reuben","patty-melt"] else "dda04e"
 	_part("box",p+Vector3.UP*.014,Vector3(.064,.014,.093),bread)
 	for i in 6:_part("ball",p+Vector3(0,.038,(i-2.5)*.032),Vector3(.067,.015,.023),tint,Vector3(.16,.11,.02))
-	if open:return .052
+	if open:
+		for i in 8:
+			var q:=p+Vector3(.032*cos(i*2.4),.054,.062*sin(i*2.4))
+			_part("pearl",q,Vector3(.011,.004,.007),"ffde84" if id=="cheese-toast" else "4b8f32",Vector3(.16,i,0))
+		return .055
 	_part("box",p+Vector3.UP*.052,Vector3(.068,.005,.095),"ffc84c")
+	if id in ["chicken-club","fish-sandwich","steak-sandwich"]:
+		for i in 7:_part("pearl",p+Vector3(.058*sin(i*1.78),.055,.077*cos(i*1.78)),Vector3(.025,.009,.025),"87b634")
+	if id=="cheesesteak":
+		for n in [-1,1]:_part("ball",p+Vector3(.048*n,.063,0),Vector3(.027,.029,.105),"dc8833")
+		return .062
 	_part("box",p+Vector3.UP*.07,Vector3(.064,.014,.093),bread)
 	for n in 5:_part("box",p+Vector3(0,.084,(n-2)*.033),Vector3(.058,.001,.004),"955018",Vector3(0,.22,0))
 	return .086
 
 func _wrap(p:Vector3,id:String) -> float:
+	if id=="quesadilla":
+		for i in 3:
+			var q:=p+Vector3(0,.014+i*.012,(i-1)*.049)
+			for n in [-1,0,1]:
+				_part("wedge",q+Vector3.UP*.006*n,Vector3(.079,.003,.067),"ed8f12" if n==0 else "ffda92",Vector3(.16,i*.55,0))
+		return .052
 	var shell:="c97e33" if id=="cannoli" else "ffe6b3"
 	var fill: String={"cannoli":"fff0d6","breakfast-burrito":"ffb529","fish-tacos":"94bd38","quesadilla":"fdb22f"}.get(id,"ec6237")
 	for i in [-1,1]:
@@ -305,7 +257,7 @@ func _bowl(p:Vector3,id:String) -> float:
 	var rice:=id in ["teriyaki-bowl","salmon-bowl"]
 	var custard:=id in ["flan","lava-cake"]
 	var radius:=.077 if rice else .098
-	var fill: String={"tomato-soup":"db471c","gazpacho":"c33c28","chowder":"f0dba7","chicken-noodle":"efb243","spinach-dip":"669747","leek-soup":"afd26e","onion-soup":"9c5322","flan":"d27921","creme-brulee":"c6761b","lava-cake":"541f1a","mousse":"6e3428","cobbler":"593759"}.get(id,"f8e4bc")
+	var fill: String={"tomato-soup":"db471c","gazpacho":"c33c28","chowder":"f0dba7","chicken-noodle":"efb243","spinach-dip":"669747","leek-soup":"afd26e","onion-soup":"9c5322","flan":"d27921","creme-brulee":"c6761b","lava-cake":"541f1a","mousse":"6e3428","cobbler":"593759","hummus":"ddb679"}.get(id,"f8e4bc")
 	_part("bowl",p+Vector3.UP*.038,Vector3(radius,.038,radius),("f0ae45" if id=="flan" else fill) if custard else "397776")
 	_part("disk",p+Vector3.UP*.076,Vector3(radius*.93,.003,radius*.93),fill)
 	for i in 6:
@@ -323,7 +275,8 @@ func _snacks(p:Vector3,id:String) -> float:
 	var count:=3 if id in ["sugar-cookie","crab-cakes","beignets"] else 6
 	var stick:=id in ["mozzarella-sticks","churros"]
 	var shape: String={"calamari":"ring","wings":"ball","dumplings":"ball","sugar-cookie":"disk","crab-cakes":"disk"}.get(id,"box")
-	var tint: String={"wings":"b73a11","dumplings":"f2d396","nachos":"ffb932","beignets":"fcdcac"}.get(id,"d68834")
+	var tint: String={"wings":"b73a11","dumplings":"f2d396","nachos":"ffb932","beignets":"fcdcac","mozzarella-sticks":"f2ad3a"}.get(id,"d68834")
+	if id=="nachos":shape="wedge"
 	for i in count:
 		var a:=TAU*i/count
 		var q:=p+Vector3(.061*cos(a),.023,.061*sin(a))
@@ -370,16 +323,45 @@ func _garnish(p:Vector3,extras:Array,factor:float) -> void:
 				var at:=p+Vector3(.0,.003*i,.037*i+(.017 if extra else -.006))*factor
 				_part("ball",at,Vector3(.078,.005,.008)*factor,DRESSINGS[extras[n]],Vector3(0,.19,0))
 			continue
+		var base:=p+Vector3(.015*sin(n*2.4),.004*n,.019*cos(n*2.4))*factor
+		match extras[n]:
+			"butter","garlic-butter":
+				_part("box",base+Vector3.UP*.006*factor,Vector3(.021,.007,.018)*factor,"ffd249",Vector3(0,.36+.5*n,0))
+				if extras[n]=="garlic-butter":
+					for i in 5:_part("box",base+Vector3(.013*cos(i*2.4),.013,.011*sin(i*2.4))*factor,Vector3(.004,.001,.002)*factor,"417638",Vector3(0,i,0))
+				continue
+			"cream","whipped-cream","sour-cream","scoop":
+				_part("ball",base+Vector3.UP*.01*factor,Vector3(.035,.028 if extras[n]=="scoop" else .016,.034)*factor,"fff2d5")
+				if extras[n]=="whipped-cream":_part("ball",base+Vector3.UP*.024*factor,Vector3(.023,.015,.024)*factor,"fffdf0")
+				continue
+			"cherry","berries","broccoli","mushroom":
+				var color:String={"cherry":"c9202d","berries":"a32852","broccoli":"519734","mushroom":"ba7a44"}[extras[n]]
+				for i in (1 if extras[n]=="cherry" else 5):
+					var pos:=base+Vector3(.032*cos(i*2.4),.009,.029*sin(i*2.4))*factor
+					_part("pearl",pos,Vector3(.013,.012,.013)*factor,"3e3b98" if i%2 and extras[n]=="berries" else color)
+				continue
+			"fudge","caramel","maple-syrup","honey","gravy","olive-oil":
+				var sauce:String={"fudge":"492516","caramel":"a85b26","maple-syrup":"b66323","honey":"f4ae20","gravy":"874627","olive-oil":"dda028"}[extras[n]]
+				for i in [-1,0,1]:
+					_part("pearl",base+Vector3(0,.004,.026*i)*factor,Vector3(.049,.003,.005)*factor,sauce,Vector3(0,.25+n*.65,0))
+				continue
+			"lemon-wedge","lime-wedge":
+				var lime:bool=extras[n]=="lime-wedge"
+				_part("disk",base+Vector3.UP*.004*factor,Vector3(.027,.005,.027)*factor,"76a536" if lime else "ffa22a")
+				_part("disk",base+Vector3.UP*.008*factor,Vector3(.023,.002,.023)*factor,"caeb83" if lime else "ffed80")
+				continue
 		var color: String
 		match extras[n]:
 			"no-tomato":continue
-			"chili","cherry","berries","bacon","salsa","chili-flakes":color="c5292f"
-			"peppercorn","fudge","gravy","mushroom","cinnamon","maple-syrup":color="5c321b"
-			"butter","honey","cheddar","olive-oil","caramel","croutons":color="f5ac2f"
-			"chives","broccoli","mint","lime-zest","lime-wedge","scallions","cucumber-dice":color="489737"
-			"lemon-wedge","garlic-butter":color="ffd664"
+			"chili","salsa","chili-flakes":color="c5292f"
+			"bacon":color="ae3323"
+			"onion":color="bb6698"
+			"peppercorn","cinnamon":color="5c321b"
+			"cheddar","croutons","breadcrumbs":color="f5ac2f"
+			"chives","mint","lime-zest","scallions","cucumber-dice","pickle":color="489737"
 			_:color="fff3c9"
 		for i in 7:
+			if extras[n]=="sprinkles":color=["f36083","49acd8","ffb317","854fc3"][i%4]
 			var angle:=i*2.4+n*1.2
 			var r:float=(.021+i*.003)*factor
 			var pos:=p+Vector3(cos(angle)*r,.004*n,sin(angle)*r)
@@ -387,7 +369,7 @@ func _garnish(p:Vector3,extras:Array,factor:float) -> void:
 
 func _salad(p: Vector3,factor: float) -> void:
 	for i in 9:
-		var at:=p+Vector3(.057*cos(i*2.1),.024+.012*floorf(i/3.),.052*sin(i*2.1))*factor
+		var at:=p+Vector3(.057*cos(i*2.4),.024+.012*floorf(i/3.),.052*sin(i*2.4))*factor
 		_part("ball",at,Vector3(.062,.024,.04)*factor,["428351","90c44d","bfd84a"][i%3],Vector3(.24,i*.63,i*.31))
 	for i in 3:_part("ball",p+Vector3(.04*cos(i*2.1),.073,.04*sin(i*2.1))*factor,Vector3.ONE*.02*factor,"d9442b")
 

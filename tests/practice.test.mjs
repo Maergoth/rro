@@ -20,6 +20,9 @@ function setup(t) {
   const live=new LiveService(db,reg,1,1);
   t.after(()=>{live.stop();db.close();});
   const house=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 LIMIT 1").get();
+  // The burner timing assertions use the standard burger and both steaks.
+  db.prepare("INSERT INTO restaurant_menus(restaurant_id,mains_json) VALUES(?,?)")
+    .run(house.id,'["house","special","tasting"]');
   const shiftId=live.openShift(house.id,null).id;
   const hire=(name,role="server")=>{
     const auth=signup(db,reg,{username:name,email:name+"@example.invalid",displayName:name,password:"Restaurant2026!"});

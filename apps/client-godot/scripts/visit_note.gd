@@ -112,6 +112,22 @@ func arrange() -> void:
 func change_page(direction: int) -> void:
 	page=clampi(page+direction,0,maxi(0,ceili(float(cards.size())/PAGE_SIZE)-1))
 	update_state(game.latest_snapshot)
+	_focus_first()
+
+func key_choices() -> Array:
+	if action.visible:return [action]
+	var choices:=[]
+	for id in cards:
+		if cards[id].visible:
+			choices.append(grill_buttons[id])
+			choices.append(pan_buttons[id])
+	return choices+[previous,forward]
+
+func _focus_first() -> void:
+	for button in key_choices():
+		if button.is_visible_in_tree() and not button.disabled:
+			button.grab_focus()
+			return
 
 func show_pans(sample: Dictionary) -> void:
 	# Leave every pan in its original slot until the next inspection. A
@@ -194,6 +210,7 @@ func update_state(snapshot: Dictionary) -> void:
 		alert.text="The heat stays on. Turn each pan separately."
 		alert.show()
 	action.disabled=false
+	var opened:bool=sample.has("taskId") and (reading.get("id")!=sample.id or not visible)
 	if sample and sample.id!=dismissed:
 		reading=sample
 		var age:=maxi(0,floori((snapshot.serverTime-sample.at)/1000.))
@@ -206,7 +223,11 @@ func update_state(snapshot: Dictionary) -> void:
 			else:caption.text+="   ·   "+("Just checked" if age==0 else "%ds ago"%age)
 		if cards:caption.text+="   ·   F to check again"
 		action.visible=not cards and sample.has("taskId")
-		action.text="View ticket"
+		action.text="E   View ticket"
+		for ticket in snapshot.get("tasks",[]):
+			if ticket.id==sample.get("taskId") and ticket.get("context",{}).get("part")=="refill":
+				action.text="E   Refill"
+				break
 	elif messages:
 		reading={"id":"cue","cue":true}
 		var has_pan: bool=snapshot.tasks.any(func(t):return not str(t.context.get("panCue","")).is_empty())
@@ -222,6 +243,7 @@ func update_state(snapshot: Dictionary) -> void:
 		return
 	show()
 	arrange()
+	if opened:_focus_first()
 
 func dismiss() -> void:
 	dismissed=reading.get("id","")

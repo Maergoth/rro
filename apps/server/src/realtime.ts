@@ -1,6 +1,7 @@
 import type { Server as HttpServer, IncomingMessage } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import { authenticateSession } from "./auth.js";
+import {lastPay} from "./payroll.js";
 import {INPUT_INTERVAL,INPUT_GRACE,nextInputTick,type TimedPacket,type LiveService} from "./live-service.js";
 import { ApiError, type AuthenticatedAccount, type Database, type Snapshot } from "./types.js";
 
@@ -12,6 +13,7 @@ type SessionSocket = WebSocket & {
   windowStartedAt?: number;
   windowMessages?: number;
   compact?: boolean;
+  liveLayout?: boolean;
   priorLayout?: string;
   clocked?: boolean;
   enteredAt?: number;
@@ -47,10 +49,18 @@ const MAX_BUFFERED_BYTES = 1024 * 1024;
 
 function deliver(socket: SessionSocket, state: Snapshot) {
   if (!socket.compact) return transmit(socket,{type:"snapshot",data:state});
-  const layout=JSON.stringify(state.layout);
+  let fixed=state.layout, liveLayout:Record<string, unknown>|undefined;
+  if(socket.liveLayout) {
+    // Send the whole moving subset on each compact frame. Omitted keys clear
+    // previous values, so even a trip ending needs no per-socket diff state.
+    const {crewPositions,tools,impacts,restroomTrip,...floor}=state.layout;
+    fixed=floor;
+    liveLayout={crewPositions,tools,impacts,restroomTrip};
+  }
+  const layout=JSON.stringify(fixed);
   const changed=socket.priorLayout!==layout;
   socket.priorLayout=layout;
-  transmit(socket,{type:"snapshot",data:changed?state:{...state,layout:undefined}});
+  transmit(socket,{type:"snapshot",data:changed?state:{...state,layout:undefined,liveLayout}});
 }
 
 function transmit(socket: WebSocket, payload: unknown): void {
@@ -164,7 +174,8 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
           socket.enteredAt=now;
           delete socket.lastStamp;
           socket.compact = message.compact===true;
-          socket.priorLayout = "";
+          socket.liveLayout = message.liveLayout===true;
+          delete socket.priorLayout;
           live.heartbeat(socket.account,shiftId);
           deliver(socket,live.view(live.snapshot(shiftId),socket.account.characterId));
           return;
@@ -199,7 +210,8 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
   const closedListener = (shiftId: string): void => {
     for (const client of wss.clients) {
       const socket = client as SessionSocket;
-      if (socket.subscribedShiftId === shiftId) transmit(socket, { type: "shift.closed", shiftId });
+      if (socket.subscribedShiftId === shiftId && socket.account && current(socket))
+        transmit(socket, {type:"shift.closed",shiftId,pay:lastPay(db,shiftId,socket.account.characterId)});
     }
   };
   const errorListener = (error: unknown): void => console.error("Realtime snapshot error", error);

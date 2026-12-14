@@ -14,7 +14,7 @@ const surfaces={
   sink:{name:"Dish station",mess:"Residue",limit:14},
   host:{name:"Host stand",mess:"Fingerprints",limit:42},
 } as const;
-type Station=keyof typeof surfaces | `chairs:${string}`;
+type Station=keyof typeof surfaces | `chairs:${string}` | `table:${string}`;
 type Row={restaurant_id:string;station:Station;label:string;uses:number};
 type Inspection={at:number;findings:string[];change:number;invoiceChange?:number;score:number};
 type Shift={id:string;restaurant_id:string;opened_at:number;closes_at:number};
@@ -22,6 +22,7 @@ type Offer=(station:Station,name:string)=>void;
 const HOUR=3600000;
 const area=(key:Station,label="")=>key.startsWith("chairs:")
   ? {name:label+" chairs",mess:"Crumbs",limit:14}
+  : key.startsWith("table:") ? {name:label+" tabletop",mess:"Food and drink stains",limit:1}
   : surfaces[key as keyof typeof surfaces];
 const loss=(key:Station,uses:number)=>Math.min(3,Math.floor(uses/area(key).limit))*2;
 
@@ -38,8 +39,8 @@ export function useRestroom(db:Database,house:string,offer:Offer,visits:number){
 }
 
 export function inUse(db:Database,id:string,station:unknown){
-  if(typeof station!=="string" || !station.startsWith("chairs:"))return false;
-  const table=station.slice(7);
+  if(typeof station!=="string" || !/^(chairs|table):/.test(station))return false;
+  const table=station.slice(station.indexOf(":")+1);
   return !!db.prepare(`SELECT 1 FROM (SELECT party_id,object_id FROM party_tables UNION ALL
     SELECT party_id,object_id FROM party_group_tables WHERE ordinal>0) pt JOIN parties p ON pt.party_id=p.id
     WHERE p.service_shift_id=? AND pt.object_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'
@@ -51,6 +52,11 @@ export function chairLoss(db:Database,house:string,tableObjectId:string){
   const key=`chairs:${tableObjectId}` as const;
   const r=db.prepare("SELECT uses FROM station_soil WHERE restaurant_id=? AND station=?").get(house,key);
   return loss(key,Number(r?.uses??0));
+}
+
+export function dirtyTable(db:Database,house:string,object:string){
+  return !!db.prepare("SELECT 1 FROM station_soil WHERE restaurant_id=? AND station=? AND uses>=1")
+    .get(house,"table:"+object);
 }
 
 function report(db:Database,id:string):Inspection|undefined {
@@ -128,8 +134,8 @@ export function sanitationState(db:Database,house:string,id:string){
 // Resume only work still over its threshold. A removed table takes its dirt with it.
 export function reopenSurfaces(db:Database,house:string,offer:Offer){
   for(const r of rows(db,house)){
-    if(r.station.startsWith("chairs:") && !db.prepare("SELECT 1 FROM object_instances WHERE id=? AND restaurant_id=?")
-        .get(r.station.slice(7),house)){
+    if(/^(chairs|table):/.test(r.station) && !db.prepare("SELECT 1 FROM object_instances WHERE id=? AND restaurant_id=?")
+        .get(r.station.slice(r.station.indexOf(":")+1),house)){
       wipeStation(db,house,r.station);
       continue;
     }

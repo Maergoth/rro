@@ -5,6 +5,7 @@ import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase,transaction} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
+import {DEFAULT_RATES} from "../dist/server/payroll.js";
 import {drawLoot,earnShiftLoot,rollShiftLoot,lootOffers,decideLoot,gradeChances,rewardProgress} from "../dist/server/shift-loot.js";
 
 const reg=loadContent(), all=reg.content.roleEquipment.items;
@@ -18,7 +19,7 @@ const roll=(items,quality,percentile,index=0)=>{
   });
 };
 
-test("per-hour chances are disjoint and every miss gives a discounted blue at all seven stations",()=>{
+test("per-hour chances are disjoint and every miss gives a discounted blue for every role",()=>{
   assert.equal(roles.length,6);
   for(const role of roles){
     const items=all.filter(item=>item.allowedRoleIds.includes(role) && item.requiredRoleLevel===1);
@@ -74,16 +75,18 @@ test("score all steps, include burns, exclude time away and award each new hour 
   join();
   earnShiftLoot(db,shift,worker,"cook","cook",99);
   earnShiftLoot(db,shift,worker,"cook","cook",94);
-  assert.deepEqual(progress(),{...gradeChances(96),quality:96,basis:"quality",hours:0,tables:0,tipCents:0});
+  assert.deepEqual(progress(),{...gradeChances(96),quality:96,basis:"quality",hours:0,tables:0,tipCents:0,wagesCents:0});
   advance(30);leave();
   const first=offers()[0];
   assert.equal(first.kind,"discount");
+  assert.equal(first.wagesCents,DEFAULT_RATES.cook/2);
   assert.equal(first.item.lootOnly,false);
   assert.equal(offers().length,1);
   advance(15);join();advance(29);
   assert.equal(progress().hours,0);
   advance(1);
   assert.equal(progress().hours,1);
+  assert.equal(progress().wagesCents,DEFAULT_RATES.cook);
   earnShiftLoot(db,shift,worker,"cook","cook",5,true);
   assert.equal(progress().quality,66);
   leave();
@@ -115,7 +118,7 @@ test("two working hours yield two blue opportunities plus the guaranteed discoun
   assert.equal(sale.hour,0);
   assert.equal(sale.kind,"discount");
   assert.deepEqual([first,second].map(i=>i.item.rarity),["blue","blue"]);
-  let cash=reg.startingCashCents;
+  let cash=reg.startingCashCents+2*DEFAULT_RATES.cook;
   for(const offer of [second,first,sale]){
     const shown=offers().find(i=>i.id===offer.id);
     assert.ok(shown.ownedQuantity>=1);

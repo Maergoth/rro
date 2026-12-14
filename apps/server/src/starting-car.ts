@@ -3,6 +3,25 @@ import {transaction} from "./database.js";
 import {createHash} from "node:crypto";
 import {ApiError,type Database} from "./types.js";
 
+export const CHARACTER_CREATION_CENTS=100_000;
+
+// Only the first setup of this character costs money. Restarts retain the
+// same identity, including when a career reset creates a new commute offer.
+export function setupFee(db:Database,id:string){
+  return db.prepare("SELECT 1 FROM careers WHERE character_id=? AND generation=1").get(id)
+    ? CHARACTER_CREATION_CENTS : 0;
+}
+
+// Call inside the one-time setup transaction. A failed purchase or an
+// invalid later draft choice rolls back the fee along with the commute.
+export function paySetupFee(db:Database,id:string){
+  const fee=setupFee(db,id);
+  if(!fee)return;
+  const debit=db.prepare("UPDATE characters SET cash_cents=cash_cents-? WHERE id=? AND cash_cents>=?")
+    .run(fee,id,fee);
+  if(!debit.changes)throw new ApiError(409,"You need $1,000 in your account to create a character.");
+}
+
 // The introductory discount affects only the purchase price. Condition and
 // monthly maintenance come from the same variant as in the regular garage.
 const offers=[
@@ -24,12 +43,13 @@ function firstSeed(db:Database,id:string) {
   return id+":"+String(db.prepare("SELECT generation FROM careers WHERE character_id=?").get(id)?.generation??1);
 }
 
-export function offerStartingCar(db:Database,id:string,seed?:string):void {
+export function offerStartingCar(db:Database,id:string,seed?:string):boolean {
   const result=db.prepare(`INSERT INTO starting_car_offers(character_id)
     SELECT id FROM characters WHERE id=?
     AND NOT EXISTS(SELECT 1 FROM personal_vehicles WHERE character_id=characters.id)`).run(id);
   if(result.changes) db.prepare(`INSERT INTO starting_car_terms(character_id,seed,balance_cents)
-    SELECT id,?,cash_cents FROM characters WHERE id=?`).run(seed??firstSeed(db,id),id);
+    SELECT id,?,cash_cents-? FROM characters WHERE id=?`).run(seed??firstSeed(db,id),setupFee(db,id),id);
+  return !!result.changes;
 }
 
 export function pendingCar(db:Database,id:string):boolean {
@@ -70,7 +90,7 @@ export function previewCars(db:Database,reg:ContentRegistry,id:string) {
   const eligible=db.prepare(`SELECT cash_cents FROM characters WHERE id=?
     AND NOT EXISTS(SELECT 1 FROM personal_vehicles WHERE character_id=characters.id)
     AND NOT EXISTS(SELECT 1 FROM starting_builds WHERE character_id=characters.id)`).get(id);
-  return eligible ? previewNewCars(reg,Number(eligible.cash_cents),firstSeed(db,id)) : [];
+  return eligible ? previewNewCars(reg,Number(eligible.cash_cents)-setupFee(db,id),firstSeed(db,id)) : [];
 }
 
 export function startingCar(db:Database,reg:ContentRegistry,id:string) {
@@ -87,11 +107,13 @@ export function buyStartingCar(db:Database,reg:ContentRegistry,id:string,body:Re
     if(body.walk!==undefined)throw new ApiError(400,"Choose a car or a bike.");
     if(body.bike===true){
       if(body.sku!==undefined)throw new ApiError(400,"Choose either a car or a bike.");
+      paySetupFee(db,id);
       db.prepare("UPDATE starting_car_offers SET sku='bike',price_cents=0 WHERE character_id=?").run(id);
       return {bike:true};
     }
     const car=offer.choices.find(c=>c.sku===body.sku);
     if(!car)throw new ApiError(400,"Choose a car from the starter lineup.");
+    paySetupFee(db,id);
     const debit=db.prepare("UPDATE characters SET cash_cents=cash_cents-? WHERE id=? AND cash_cents>=?")
       .run(car.priceCents,id,car.priceCents);
     if(!debit.changes)throw new ApiError(409,"You don't have enough cash for this car.");

@@ -64,7 +64,9 @@ func instantiate(key: String, cache := true) -> Node3D:
 				relief.track(obj.mesh,i,index[key].id,original)
 			elif original.resource_name.begins_with("Dye_"):
 				original.vertex_color_use_as_albedo = false
-			elif original.vertex_color_use_as_albedo:
+			# Some glTF loaders leave the first material's color flag off.
+			# The vertex stream is authoritative for these baked finishes.
+			elif obj.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR:
 				var paint := ShaderMaterial.new()
 				paint.shader = pigment
 				paint.resource_name = original.resource_name

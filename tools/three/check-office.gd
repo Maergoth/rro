@@ -45,16 +45,47 @@ func forecast(job: String) -> void:
 		if not await ready_for(func():return is_instance_valid(game.current_site) and not game.current_site.plan.is_empty(),"studio"):return
 		game.owner_shift.pressed.emit()
 	var room=game.career_view.team_room
-	if not await ready_for(func():return is_instance_valid(room.open_button),"forecast"):return
+	if not await ready_for(func():return is_instance_valid(room.open_button) and not room.open_button.disabled,"forecast and wages"):return
+	assert(room.wage_labels.size()==6)
+	assert(room.wage_labels.server.text.ends_with("/hr + tips"))
+	assert(room.wage_labels.cook.text.ends_with("/hr"))
+	assert(room.wage_policy.rates.server<room.wage_policy.rates.cook)
 	if employee:
+		assert(not room.wage_button.visible)
+		room.wage_options()
+		assert(not is_instance_valid(room.wage_editor))
 		assert(room.promotion and not room.promotion.unlocked and room.hired_role==job)
 		assert(room.duty_buttons.cook.disabled and not room.duty_buttons.server.disabled)
 		room.choose("cook")
 		assert(room.role==job)
 	else:
 		assert(room.titleholder and room.duty_buttons.size()==6 and not room.duty_buttons.has("owner"))
+		assert(room.wage_button.visible and not room.wage_button.disabled)
+		room.wage_button.pressed.emit()
+		var editor=room.wage_editor
+		assert(editor.amounts.size()==6 and editor.save_button.disabled)
+		var original: String=editor.amounts.cook.text
+		editor.increases.cook.pressed.emit()
+		assert(editor.amounts.cook.text!=original and not editor.save_button.disabled)
+		editor.cancel_button.pressed.emit()
+		if not await ready_for(func():return not room.wage_loading,"cancel raise"):return
+		room.wage_button.pressed.emit()
+		editor=room.wage_editor
+		assert(editor.amounts.cook.text==original)
+		for bad in ["-3","8","1e3","12.345","15.-5","99",""]:
+			editor.amounts.cook.text=bad
+			editor.refresh()
+			assert(editor.save_button.disabled)
+		editor.amounts.cook.text="37.25"
+		editor.refresh()
+		assert(not editor.save_button.disabled)
+		await shot("hourly-wages")
+		editor.save_button.pressed.emit()
+		if not await ready_for(func():return not is_instance_valid(room.wage_editor),"save wages"):return
+		assert(room.wage_labels.cook.text=="$37.25/hr")
 		room.duty_buttons[job].pressed.emit()
 		assert(room.role==job and room.titleholder)
+		assert(room.wage_labels.cook.text=="$37.25/hr")
 	await shot(key+"-duty")
 	var period:="lunch" if employee else "breakfast"
 	var time:="12:30" if employee else "07:30"
@@ -78,6 +109,11 @@ func forecast(job: String) -> void:
 	assert(guide)
 	guide.pressed.emit()
 	assert(game.menu_window.dismiss.text=="Back to team")
+	var targets: Array=[]
+	for step in game.menu_window.STAGES:
+		assert(step.size()==3)
+		targets.append(step[2])
+	assert(targets==["2 min","2 min","8 min","15 min","2 min","When ready"])
 	await shot(key+"-standards")
 	game.menu_window.dismiss.pressed.emit()
 	assert(room.role==job and not is_instance_valid(game.menu_window))
@@ -95,7 +131,37 @@ func forecast(job: String) -> void:
 	press(KEY_ESCAPE)
 	if not await ready_for(func():return not is_instance_valid(game.menu_window),"Escape from guide"):return
 	assert(game.current_role_id==job and not game.current_floor.visits_blocked and not is_instance_valid(game.activity_window))
-	print("Duty forecast and standards verified for ",key)
+	var hud=game.current_floor.floor_hud
+	# A background offscreen window may have yielded focus to another test.
+	hud._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	if not await ready_for(func():return hud.looking,"mouse look after guide"):return
+	var shift_id: String=game.current_shift_id
+	press(KEY_ESCAPE)
+	var settings=game.find_child("ShiftSettings",true,false)
+	assert(settings.is_visible_in_tree() and not hud.looking)
+	settings.pressed.emit()
+	assert(game.video_panel.visible and not is_instance_valid(game.video_panel.scene))
+	assert(game.current_floor.visits_blocked and not settings.is_visible_in_tree())
+	var fps=game.video_panel.rows.show_fps.value
+	assert(fps.text=="Off" and not game.fps_counter.visible)
+	fps.pressed.emit()
+	if not await ready_for(func():return game.fps_counter.visible and game.fps_counter.text.ends_with(" FPS "),"Show FPS"):return
+	var prefs:=ConfigFile.new()
+	assert(prefs.load("user://display.cfg")==OK and prefs.get_value("display","show_fps")==true)
+	game.on_realtime_snapshot(game.latest_snapshot)
+	await shot(key+"-settings")
+	assert(not hud.looking and game.current_floor.visits_blocked and game.realtime.authenticated)
+	game.video_panel.audio_button.pressed.emit()
+	assert(is_instance_valid(game.video_panel.mixer))
+	press(KEY_ESCAPE)
+	assert(is_instance_valid(game.video_panel) and not is_instance_valid(game.video_panel.mixer))
+	if employee:press(KEY_ESCAPE)
+	else:game.video_panel.done.pressed.emit()
+	hud._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	if not await ready_for(func():return hud.looking and not is_instance_valid(game.video_panel),"return to shift from settings"):return
+	assert(game.current_shift_id==shift_id and not game.current_floor.visits_blocked and game.fps_counter.visible)
+	if DisplayServer.get_name()!="headless":assert(Input.mouse_mode==Input.MOUSE_MODE_CAPTURED)
+	print("Duty forecast, standards and in-shift settings verified for ",key)
 	await finish()
 
 func finish() -> void:
@@ -154,12 +220,13 @@ func run() -> void:
 	assert(not game.owner_shift.disabled)
 	game.owner_shift.pressed.emit()
 	var room=game.career_view.team_room
-	if not await ready_for(func():return is_instance_valid(room.open_button),"choose duty"):return
+	if not await ready_for(func():return is_instance_valid(room.open_button) and not room.open_button.disabled,"choose duty"):return
 	room.duty_buttons.cook.pressed.emit()
 	room.open_button.pressed.emit()
 	if not await ready_for(func():return is_instance_valid(game.current_task_panel) and game.realtime.authenticated,"clock in"):return
 	assert(game.current_role_id=="cook")
 	var terminal=game.find_child("OfficeComputer",true,false)
+	if terminal and not terminal.is_visible_in_tree():game.find_child("ShiftMenu",true,false).pressed.emit()
 	assert(terminal and terminal.is_visible_in_tree() and not terminal.disabled)
 	var shift: String=game.current_shift_id
 	await shot("clocked-in")

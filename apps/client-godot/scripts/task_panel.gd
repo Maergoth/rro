@@ -348,17 +348,17 @@ func table_credit(ctx: Dictionary) -> String:
 	if ctx.get("suggestedServerId"):
 		var name_hint:=str(ctx.suggestedName) if ctx.suggestedServerId!=character_id else "You"
 		return "Host suggests · "+(name_hint.left(11)+"…" if name_hint.length()>12 else name_hint)
-	if not ctx.get("assignedServerId"):return "No tip leader"
-	if ctx.assignedServerId==character_id:return "Tip lead · You"
+	if not ctx.get("assignedServerId"):return "Tip unassigned"
+	if ctx.assignedServerId==character_id:return "Tip · You"
 	var who:=str(ctx.serverName)
-	return "Tip lead · "+(who.left(11)+"…" if who.length()>12 else who)
+	return "Tip · "+(who.left(11)+"…" if who.length()>12 else who)
 
 func credit_hint(ctx: Dictionary) -> String:
 	if ctx.get("suggestedServerId"):
-		return "The host suggests a free Server with fewer tables. Anyone can greet first. The tip goes to the Server who does the most work."
-	var who: String="No Server leads yet." if not ctx.assignedServerId else str(ctx.serverName)+" leads for the tip."
-	if current_role_id!="server":return who+" Cover helps the guest without taking credit from the Server."
-	return who+" The Server with the most steps on completed tickets gets this table’s tip. Quality breaks ties, then earlier service."
+		return "Anyone can greet the table. Whoever takes the first drink order earns the tip."
+	if not ctx.get("assignedServerId"):return "The first drink order determines who earns the tip."
+	if ctx.assignedServerId==character_id:return "You took the first drink order. You keep the tip when teammates help."
+	return str(ctx.serverName)+" took the first drink order and keeps the tip."
 
 func ticket_before(a: Dictionary,b: Dictionary) -> bool:
 	var first:=priority(a)
@@ -796,6 +796,7 @@ func start_rack(task: Dictionary) -> void:
 	chosen.challengeKind="rack"
 	chosen.label="Wash a rack"
 	chosen.steps=chosen.rackSteps
+	chosen.phase=chosen.steps[0]
 	chosen.phaseCount=chosen.steps.size()
 	activity_started.emit(chosen)
 

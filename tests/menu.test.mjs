@@ -35,6 +35,7 @@ function fixture(t) {
 test("owners choose a nonempty menu, and malformed edits cannot overwrite a saved selection", t => {
   const { db, id, other, owner } = fixture(t);
   const initial = restaurantMenu(db, id);
+  const otherInitial = restaurantMenu(db, other);
   assert.deepEqual(initial.mains, ["house", "special", "tasting"]);
   assert.equal(initial.bulk, false);
   assert.deepEqual(initial.choices.map(dish => [dish.id, dish.cents, dish.kind]), [
@@ -53,7 +54,7 @@ test("owners choose a nonempty menu, and malformed edits cannot overwrite a save
   assert.throws(() => setMenu(db, other, owner, valid), { status: 403 });
   assert.throws(() => setMenu(db, "missing", owner, valid), { status: 404 });
   assert.deepEqual(restaurantMenu(db, id), saved);
-  assert.deepEqual(restaurantMenu(db, other), initial);
+  assert.deepEqual(restaurantMenu(db, other), otherInitial);
 });
 
 test("drinks must be available, unique and nonempty, and old clients preserve the bar menu",t=>{

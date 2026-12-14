@@ -97,10 +97,10 @@ test("speed walking drains 0.6 health per second, with two-minute recovery stand
     move(i*60,true,i%2?1:-1);
     near(100-i*.6);
   }
-  spend(db,id,owner.characterId,Date.now(),100,0);
-  near(0);
+  spend(db,id,owner.characterId,Date.now(),90,0);
+  near(4);
   t.mock.timers.tick(60000);
-  near(50);
+  near(54);
   t.mock.timers.tick(60000);
   near(100);
 });
@@ -109,11 +109,11 @@ test("regular walking recovers in five minutes without blocking mental recovery 
   const {db,id,owner,other,place,x,y,move,vitals}=traffic(t);
   place(other,x+4.4,y);
   const injury=Date.now();
-  spend(db,id,owner.characterId,injury,100,20);
+  spend(db,id,owner.characterId,injury,99,20);
   for(let i=1;i<=300;i++){
     t.mock.timers.tick(1000);
     move(i*60,false,i%2?1:-1);
-    if(i===150)assert.ok(Math.abs(vitals().physical-50)<1e-7);
+    if(i===150)assert.ok(Math.abs(vitals().physical-51)<1e-7);
   }
   assert.equal(vitals().physical,100);
   assert.equal(vitals().mental,100);

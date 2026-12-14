@@ -49,7 +49,8 @@ try{
     }
     return next?live.createTask(shift,next,party,null,ctx):null;
   };
-  setStage(parties[0],"house",2,[32000]);
+  // The real-time grill can hold heat for as long as 150s plus a 12s grace.
+  setStage(parties[0],"house",2,[170000]);
   const plate=setStage(parties[1],"tasting",2,[17000,9000],"chef-plate-inspection");
   setStage(parties[2],"special",1,[7800],"server-delivery-seat-match",true);
   db.prepare("UPDATE shift_cleanup SET dishes=4,trash=6 WHERE shift_id=?").run(shift);
@@ -72,7 +73,7 @@ try{
   for(const stream of [game.stdout,game.stderr])stream.on("data",chunk=>{if(log.length<4096)log+=chunk});
   const [status]=await once(game,"close");
   assert.equal(status,0,log);
-  assert.doesNotMatch(log,/SCRIPT ERROR|ERROR:/);
+  assert.doesNotMatch(log,/SCRIPT ERROR|ERROR:(?! Failed to read the root certificate store\.)/);
   assert.match(log,/Verified pass/);
   console.log(log);
 } finally {

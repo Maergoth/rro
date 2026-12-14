@@ -29,7 +29,7 @@ const roots = {
   },
   dishwasher: {
     fundamentals: ["safety", "Sorting mistakes hurt less. You have a 1% chance to halve the penalty."],
-    flow: ["opener", "Improve your results when you start a load of dirty dishes."],
+    flow: ["opener", "See the dirty dish count at a glance. Start each load with a quality bonus."],
     chemistry: ["scrub"],
     reliability: ["finish", "Get better results when finishing a rack or cleaning up a spill."],
   },
@@ -49,7 +49,7 @@ const roots = {
     fundamentals: ["safety", "Seating mistakes hurt less. You have a 1% chance to halve the penalty."],
     door: ["opener", "Start with extra quality, even if you seat the first party at the wrong table."],
     room: ["finish", "Earn extra quality as you finish seating guests or clearing a table."],
-    support: ["cross-training", "Lose less quality when you fill in for the host or busser."],
+    support: ["cross-training", "Spot incidents and guest reports. Lose less quality when covering host or busser."],
   },
 };
 
@@ -82,7 +82,11 @@ function effectFor(role, branch, index) {
   const [type,example] = index===0 ? roots[role.id][branch?.id ?? "fundamentals"]
     : [branch ? effectCycle[index] : [null,"handoff","cross-training","handoff"][index]];
   const [value,describe]=effects[type];
-  const description = example ?? describe(1);
+  const markers = {
+    "dishwasher-chemistry-3": "See the waste count at a glance. ",
+    "dishwasher-reliability-3": "Spot equipment faults and blocked drains. ",
+  };
+  const description = (markers[`${role.id}-${branch?.id}-${index + 1}`] ?? "") + (example ?? describe(1));
   return {
     description,
     ...(index===0 ? {rankDescriptions:[description,describe(2),describe(3)]} : {}),

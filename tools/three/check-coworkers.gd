@@ -12,6 +12,15 @@ func capture(file: String) -> void:
 	var folder:=ProjectSettings.globalize_path("res://").path_join("../../run/models").simplify_path()
 	assert(root.get_texture().get_image().save_png(folder.path_join(file))==OK)
 
+func check_host(crew: Dictionary) -> void:
+	var hosts:=crew.values().filter(func(g):return g.station in room.coworkers.stations["host-stand"])
+	assert(not hosts.is_empty())
+	for host in hosts:
+		var desk: Node3D=room.placed[host.station]
+		var offset: Vector3=host.actor.position-desk.position
+		assert(offset.dot(desk.basis.z)>.24)
+		assert(offset.dot(host.actor.basis.z)<0.)
+
 func run() -> void:
 	create_timer(22.).timeout.connect(quit.bind(1))
 	var data: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
@@ -32,6 +41,7 @@ func run() -> void:
 		assert(g.goal not in used and g.station and g.actor.position==g.goal)
 		used.append(g.goal)
 	assert(crew.size()==used.size() and room.actors.size()==1)
+	check_host(crew)
 	assert(room.diners.guests.size()==5)
 	await capture("career-npc-prep.png")
 	var runner: Dictionary=crew[data.runner]
@@ -39,7 +49,7 @@ func run() -> void:
 	var actor=runner.actor
 	room.update_snapshot(data.active)
 	assert(runner.actor==actor and runner.has("serving") and runner.station==data.active.parties[0].tableObjectId)
-	assert(runner.serving.get_child_count()==2 and runner.serving.get_child(0).drink=="soda")
+	assert(runner.serving.get_child_count()==2 and runner.serving.get_child(0).mesh==room.serving_trays._glass("soda"))
 	var target: Dictionary=data.active.layout.crewPositions.filter(func(p):return p.id==data.runner)[0]
 	assert(runner.goal.is_equal_approx(Vector3(target.x,0,target.y)*.5))
 	assert(runner.path.size()>1 and runner.actor.position==initial)
@@ -63,6 +73,7 @@ func run() -> void:
 	data.prep.layout.erase("crewPositions")
 	room.update_snapshot(data.prep)
 	assert(crew.size()==used.size())
+	check_host(crew)
 	print("Verified coworkers. ",used.size()," hires, one delivery, human takeover, NPC staff off.")
 	room.queue_free()
 	await process_frame

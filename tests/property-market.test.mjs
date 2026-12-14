@@ -147,7 +147,8 @@ test("crew, visiting players and two restaurants compete for finite regional arr
   t.mock.timers.enable({apis:["Date"],now:Math.floor(Date.now()/WAVE_MS)*WAVE_MS+5000});
   const {db,live,member,wallet}=fixture(t);
   const a=member("oakowner").account,b=member("pineowner").account;
-  const first=foundRestaurant(db,reg,a,{name:"Oak",regionId}),second=foundRestaurant(db,reg,b,{name:"Pine",regionId});
+  const first=foundRestaurant(db,reg,a,{name:"Oak",regionId,finance:true}),second=foundRestaurant(db,reg,b,{name:"Pine",regionId,finance:true});
+  const openingDebt=debt(db,first.id);
   const server=member("waiter").account,cook=member("linecook").account;
   for(const [acct,role] of [[server,"server"],[cook,"cook"]])
     db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
@@ -183,7 +184,7 @@ test("crew, visiting players and two restaurants compete for finite regional arr
   }
   live.handleCommand(server,{id:"guest-order",type:"guest.challenge",shiftId:y.id,payload:{challenge:"allergy-declaration"}});
   assert(wallet(server)<before);
-  assert.equal(debt(db,first.id),0);
+  assert.equal(debt(db,first.id),openingDebt);
   assert.equal(market().used,10);
   const update=db.prepare("UPDATE restaurants SET rating=?,sanitation=? WHERE id=?");
   update.run(4.9,100,first.id);
@@ -233,7 +234,7 @@ test("simultaneous HTTP purchases publish one site to both clients without expos
     const site=snapshots[0].market.cells.find(c=>c.forSale).cell;
     assert.deepEqual(snapshots[0].sites,snapshots[1].sites);
     assert(!snapshots[0].sites.some(h=>h.cell===site));
-    const offers=accounts.map(p=>generatePlots(p.account.characterId)[2]);
+    const offers=accounts.map(p=>generatePlots(p.account.characterId).find(plot=>plot.area==="Rural" && plot.structure==="Furnished"));
     const requests=await Promise.all(accounts.map((p,i)=>fetch(url+"restaurants",{
       method:"POST",headers:headers(p),body:JSON.stringify({
         regionId,site,name:i?"South House":"North House",plotId:offers[i].id,finance:true,ownerOptIn:true

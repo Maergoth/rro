@@ -43,6 +43,8 @@ static func texture(item_id:String,toppings:Array=[],temperature:String="",mode:
 	if cache.has(key):return cache[key]
 	var plate:=Image.create(320,256,false,Image.FORMAT_RGBA8)
 	for part in layouts[base][option]:
+		# The pass can show just the additions before they land on the dish.
+		if mode=="toppings" and layouts[base][""].has(part):continue
 		if mode=="side" and part[0]=="fries":
 			# The pass already has a plate. Use the loose fries from the atlas.
 			part=["+chips",33,26,255,194]

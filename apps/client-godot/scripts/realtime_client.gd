@@ -12,6 +12,7 @@ signal command_rejected(command_id: String, message: String)
 signal realtime_error(message: String)
 signal shift_closed(shift_id: String)
 
+var final_pay: Dictionary={}
 var socket := WebSocketPeer.new()
 var token := ""
 var server_url := "http://127.0.0.1:8788"
@@ -47,7 +48,23 @@ func connect_world(base_url: String, session_token: String) -> void:
 func subscribe(shift_id: String) -> void:
 	subscribed_shift_id = shift_id
 	if authenticated:
-		send_message({"type":"subscribe","shiftId":shift_id,"compact":true})
+		send_message({"type":"subscribe","shiftId":shift_id,"compact":true,"liveLayout":true})
+
+func _restore_layout(state_data: Dictionary) -> void:
+	if state_data.has("layout"):
+		last_layout = state_data.layout
+	elif state_data.has("liveLayout"):
+		# Share fixed geometry without changing the layout in a previous frame.
+		var layout := last_layout.duplicate()
+		var moving: Dictionary = state_data.liveLayout
+		for key in ["crewPositions", "tools", "impacts", "restroomTrip"]:
+			if moving.has(key):
+				layout[key] = moving[key]
+			else:
+				layout.erase(key)
+		last_layout = layout
+		state_data.erase("liveLayout")
+	state_data.layout = last_layout
 
 func send_command(command_type: String, shift_id: String, payload: Dictionary) -> String:
 	var at:=Time.get_ticks_msec()
@@ -177,11 +194,10 @@ func _process(_delta: float) -> void:
 				authenticated = true
 				connected_to_world.emit()
 				if not subscribed_shift_id.is_empty():
-					send_message({"type":"subscribe","shiftId":subscribed_shift_id,"compact":true})
+					subscribe(subscribed_shift_id)
 			"snapshot":
 				var state_data: Dictionary=message.data
-				if state_data.has("layout"):last_layout=state_data.layout
-				else:state_data.layout=last_layout
+				_restore_layout(state_data)
 				snapshot_received.emit(state_data)
 			"commands.ack":
 				in_flight=maxi(0,in_flight-1)
@@ -189,6 +205,7 @@ func _process(_delta: float) -> void:
 			"command.ack":
 				command_acknowledged.emit(str(message.get("commandId", "")), message.get("result", {}))
 			"shift.closed":
+				final_pay=message.pay if message.get("pay") is Dictionary else {}
 				shift_closed.emit(str(message.get("shiftId", "")))
 			"error":
 				in_flight=0

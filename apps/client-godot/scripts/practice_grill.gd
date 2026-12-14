@@ -2,6 +2,7 @@ extends Node
 ## Each practice burner keeps its own workspace, clock and technique.
 ## An unstarted recipe is only an offer. The server starts and grades heat.
 const Station=preload("res://scripts/kitchen_games.gd")
+const Stove=preload("res://scripts/stove_controls.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 var host
 var pans: Array[Dictionary]=[]
@@ -9,15 +10,78 @@ var focus:=0
 var pending_since:=0
 var initial: Dictionary
 var reset: Button
+var camera:=preload("res://scripts/grill_camera.gd").new()
+var room
+var appliance:=""
+var positions:Array[int]=[]
+var selectors:Array[Button]=[]
 
 func setup(screen,data: Dictionary) -> void:
 	host=screen
 	initial=host.selection.duplicate()
 	reset=host.ui.button(host.panel,Rect2(601,20,193,57),"Reset grill",reset_grill,host.PALE,host.INK,18)
 	reset.tooltip_text="Stop all your practice pans and return to the first cut."
+	open_surface(int(data.practiceBurners))
 	prepare(data)
 
+func open_surface(count:int) -> void:
+	room=host.ui.game.get("current_floor")
+	if not is_instance_valid(room) or not is_instance_valid(room.iso):return
+	var grill=room.iso.grill
+	# Prefer a range with three free spots. Practice only draws local
+	# previews, even if the house has no free burners during a drill.
+	var best:=-1
+	for id in room.iso.placed:
+		var model:Node3D=room.iso.placed[id]
+		var n:int=grill.capacity(model)
+		if n<count:continue
+		var available:Array[int]=[]
+		var occupied:Array[int]=[]
+		for pan in grill.live.values():
+			if is_instance_valid(pan.root) and pan.root.get_parent()==model:occupied.append(pan.slot)
+		for pos in range(1,n+1):
+			if not occupied.has(pos):available.append(pos)
+		if available.size()<=best:continue
+		best=available.size()
+		appliance=id
+		positions=available+occupied
+	if not appliance:return
+	# Crop this room's rendered texture to the training card. The floor and
+	# controls share screen coordinates, including when supersampled.
+	var frame:Rect2=room.get_global_transform().affine_inverse()*host.area.get_global_rect()
+	frame.size.y-=60.
+	if not camera.begin(room,appliance,frame):return
+	room.set_meta("overhead_grill",true)
+	host.area.clip_contents=true
+	var surface:=TextureRect.new()
+	surface.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	surface.texture=room.iso.viewport_3d.get_texture()
+	surface.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	UI.place(host.area,surface,host.area.get_global_transform().affine_inverse()*room.iso.get_global_rect())
+	UI.block(host.area,Rect2(0,400,960,60),Color("0d263cf4"))
+	for i in count:
+		var b:Button=host.ui.button(host.area,Rect2(10+173*i,405,165,48),"",switch_to.bind({"slot":i}),host.PALE,host.INK,16)
+		b.clip_text=true
+		b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		selectors.append(b)
+
+func clear_pans() -> void:
+	if not is_instance_valid(room) or not is_instance_valid(room.iso):return
+	for item in pans:
+		if item.has("preview"):room.iso.grill.clear_preview(item.preview)
+
+func close_surface() -> void:
+	if not selectors:return
+	clear_pans()
+	camera.finish()
+	if is_instance_valid(room):room.remove_meta("overhead_grill")
+	selectors.clear()
+
+func _exit_tree() -> void:
+	close_surface()
+
 func prepare(data: Dictionary) -> void:
+	clear_pans()
 	for item in pans:
 		if item.has("view"):
 			item.view.hide()
@@ -42,7 +106,7 @@ func install(data: Dictionary) -> void:
 	if current.has("view"):
 		current.view.hide()
 		current.view.queue_free()
-	var view:=Station.new()
+	var view=Stove.new() if camera.active else Station.new()
 	UI.place(host.area,view,Rect2(0,0,960,460))
 	current.sample=data
 	current.view=view
@@ -58,6 +122,14 @@ func install(data: Dictionary) -> void:
 	view.pan_pressed.connect(operate)
 	view.food_selected.connect(switch_to)
 	view.setup(data.challenge,int(host.selection.get("phase",0)))
+	if camera.active:
+		current.preview="practice/%d/%d"%[get_instance_id(),focus]
+		current.erase("heat")
+		view.bind_surface(room,camera,appliance)
+		var shift:Vector2=host.area.size-view.size
+		view.size=host.area.size
+		for i in 2:view.buttons[i].position+=shift
+		view.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	host.caption.text=view.instruction
 	host.note.size.x=952
 	host.note.text=data.challenge.assist+host.practice_target(data.challenge)
@@ -165,9 +237,35 @@ func graded(ok: bool,data: Dictionary,code: int) -> void:
 	host.feedback(ok,data,code,host.area)
 	redraw_rack()
 
-func _process(_delta: float) -> void:
+func sync_surface(delta:float) -> void:
+	camera.update(delta)
+	if not camera.active:return
+	var grill=room.iso.grill
+	for i in pans.size():
+		var item:Dictionary=pans[i]
+		if not item.has("preview"):continue
+		var pan=item.view
+		var heat:float=pan._elapsed/Station.BROWNING_UNITS if pan._down_at>=0 or item.outcome else -1.
+		var level:=roundi(heat*12.)
+		if level!=item.get("heat") or not grill.previews.has(item.preview):
+			grill.preview(room.iso.placed[appliance],positions[i],item.preview,item.sample.challenge.recipe,heat,int(item.selection.get("phase",0)))
+			item.heat=level
+		if pan.technique!="baste":grill.turn(item.preview,pan.turn_degrees)
+	# Training still uses the server's roll, just as the original 2D board
+	# does. A missed cue leaves the manual check available.
+	var challenge:Dictionary=host.sample.challenge
+	var rank:=clampi(int(challenge.get("senseRank",0)),0,3)
+	var remaining:=int(challenge.target)-int(host.workspace._elapsed)
+	var tolerance:=int(challenge.tolerance)
+	host.workspace.pan_cue=""
+	if host.workspace._down_at>=0 and int(challenge.get("senseRoll",100))<Station.SENSE_CHANCE[rank] and remaining>=-tolerance and remaining<=tolerance+Station.SENSE_LEAD_MS[rank]:
+		host.workspace.pan_cue="Ready to turn" if remaining<=tolerance else "Almost ready"
+	host.workspace.project_burners()
+
+func _process(delta: float) -> void:
 	if not is_instance_valid(host) or not is_instance_valid(host.workspace):return
 	if not pans[focus].has("view"):return
+	if camera.active:sync_surface(delta)
 	for i in pans.size():
 		var item: Dictionary=pans[i]
 		if not item.has("view") or item.view._down_at<0:continue
@@ -200,8 +298,19 @@ func redraw_rack() -> void:
 				slot.heat=item.view._elapsed/Station.BROWNING_UNITS
 				slot.rotation=item.view.turn_degrees
 		else:slot.offer={"slot":i}
+		if camera.active:
+			slot.position=positions[i]
+			var label:String=slot.menu.menuId.capitalize()
+			for entry in host.house_menu.get("choices",[]):
+				if entry.id==slot.menu.menuId:label=entry.label
+			if item.has("sample"):label=Station.Recipe.plate_name(item.sample.challenge.recipe)
+			var b:=selectors[i]
+			b.text=("%d   "%positions[i] if item.has("view") else "+   ")+slot.get("result",label)
+			b.tooltip_text=label
+			UI.skin(b,host.LIME if i==focus else host.PALE,host.INK,host.WHITE,20)
 		view.grill.append(slot)
 	view.arrange_grill()
+	if camera.active:sync_surface(0.)
 	view.queue_redraw()
 
 func reset_grill() -> void:
@@ -229,6 +338,7 @@ func cancelled(ok: bool,data: Dictionary,_code: int,restarting: bool) -> void:
 
 func exit_station() -> void:
 	set_process(false)
+	close_surface()
 	reset.hide()
 	reset.queue_free()
 	host.again.tooltip_text=""

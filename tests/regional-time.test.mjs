@@ -7,9 +7,10 @@ import {signup} from "../dist/server/auth.js";
 import {foundRestaurant,getFurnitureEffects} from "../dist/server/layout-service.js";
 import {ServiceAfterPrep} from "./serving.mjs";
 import {mealTraffic,menuProfile} from "../dist/server/meal-periods.js";
+import {nextCourse} from "../dist/server/meal-sequence.js";
 import {setMenu} from "../dist/server/menu.js";
 import {regionalMarket} from "../dist/server/market.js";
-import {nextReputation,serviceWindow} from "../dist/server/guest-experience.js";
+import {nextReputation} from "../dist/server/guest-experience.js";
 import {checkPremium,regionalTime,SERVICE_ZONES} from "../dist/server/regional-time.js";
 import {operatingResult} from "../dist/server/settlement.js";
 import {visualAnswer} from "./visual-inputs.mjs";
@@ -107,7 +108,31 @@ test("the clock-in forecast and regional walk-ins both follow what the venue ser
   assert.equal(live.snapshot(shift).shift.service.label,"Dinner rush");
 });
 
-test("the wave changes once per region, while each party keeps the clock from arrival through payment",t=>{
+test("browsing, starter requests and first bites use two minutes at every table",t=>{
+  const {db,live,shift,row}=fixture(t,true);
+  const party=row().parties[0].id;
+  const timing=db.prepare("SELECT created_at,due_at,state,context_json FROM service_tasks WHERE id=?");
+  for(const [hour,rush] of [[20,false],[12,true],[16,true],[22,true]]){
+    const arrived=time(`2026-12-12T${hour}:00:00`);
+    t.mock.timers.setTime(arrived);
+    const starter=nextCourse({starter:"tomato"},"server-beverage-discovery",{rush},0);
+    assert.equal(starter.data.pauseMs,120_000);
+    for(const trait of ["patient","quiet","time-sensitive","high-touch","menu-curious"]){
+      db.prepare("UPDATE parties SET traits_json=?,created_at=? WHERE id=?").run(JSON.stringify([trait]),arrived,party);
+      for(const [activity,chainIndex] of [["server-seat-order",3],["server-two-bite-check",8]]){
+        const ticket=timing.get(live.createTask(shift,activity,party,null,{chainIndex}));
+        const context=JSON.parse(ticket.context_json);
+        assert.equal(context.rush,rush);
+        assert.equal(context.expectation,trait);
+        assert.equal(ticket.state,"dining");
+        assert.equal(ticket.created_at-arrived,120_000);
+        assert.equal(ticket.due_at-ticket.created_at,75_000);
+      }
+    }
+  }
+});
+
+test("rush changes arrivals and rewards while every table gets the same service clock",t=>{
   const {db,live,shift,market,row,send,wallet}=fixture(t);
   const earlier=market(), seated=row().parties[0].id;
   assert.equal(row().shift.service.arrivalSeconds,12);
@@ -124,18 +149,15 @@ test("the wave changes once per region, while each party keeps the clock from ar
     const current=()=>row().tasks.find(a=>a.id===ticket);
     const entry=current();
     assert.equal(entry.context.rush,rush);
-    assert.equal(entry.dueAt-entry.createdAt,serviceWindow(entry.context.expectation,"server",rush));
+    assert.equal(entry.dueAt-entry.createdAt,75_000);
     send("task.claim",{taskId:ticket,visual:true});
     const prior=wallet();
-    const results=[];
     for(let phase=0;phase<entry.phaseCount;phase++){
       const step=send("task.action",{taskId:ticket,phase,inputs:visualAnswer(current().challenge)});
       assert.equal(step.success,true);
       assert.equal(step.focusBonus,rush?0:2);
-      results.push(step.score);
     }
-    const normal=150+3*Math.round(results.reduce((a,b)=>a+b,0)/results.length);
-    assert.equal(wallet()-prior,rush?Math.round(normal*1.1):normal);
+    assert.equal(wallet(),prior,"hourly wages settle on clock-out even during the rush");
     db.prepare("UPDATE restaurants SET rating=1 WHERE id=(SELECT restaurant_id FROM service_shifts WHERE id=?)").run(shift);
     live.finalizeReview(party);
     const receipt=db.prepare("SELECT rv.rating AS stars,r.rating AS reputation FROM restaurant_reviews rv JOIN restaurants r ON r.id=rv.restaurant_id WHERE rv.party_id=?").get(party);

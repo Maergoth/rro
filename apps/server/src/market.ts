@@ -9,7 +9,7 @@ import {regionalTime,waveBudget} from "./regional-time.js";
 import {inspectionDraw} from "./sanitation.js";
 import {seatingNow} from "./shift-prep.js";
 import {addressPoint,distanceSquared,heightKm,localDraw,lotProfile,marketHub,neighborhood,pressure,radiusKm,weeklyListings,widthKm} from "./market-sites.js";
-import {competitionBand,propertyCards,reputationGrade} from "./market-card.js";
+import {competitionBand,estimatedBuyoutCents,propertyCards,reputationGrade} from "./market-card.js";
 
 export function marketTerms(row:Record<string,unknown>,events:SeasonalEventDefinition[]) {
   const resources:Record<string,number>=JSON.parse(String(row.resources_json));
@@ -38,7 +38,7 @@ export function districtOverview(db:Database,reg:ContentRegistry,row:Record<stri
     const traffic=mealTraffic(value.profile,area);
     const pace={breakfast:traffic.breakfast.label,lunch:traffic.lunch.label,dinner:traffic.dinner.label};
     return {...point,pace,competitionBand:competitionBand(competition),reputationGrade:reputationGrade(Number(shop.rating)),
-      propertyValue:lot.lotScore+value.propertyPoints,priceCents:value.profile.priceCents};
+      propertyValueCents:estimatedBuyoutCents(value,lot,Number(shop.rating)),priceCents:value.profile.priceCents};
   });
   return {...terms,capacity,service:regionalTime(terms.id,now),market:{hub:marketHub(terms.id),widthKm,heightKm,radiusKm,cells,refreshAt},
     sites:roster.map(r=>({...r,location:cells[Number(r.cell)]!}))};
@@ -63,7 +63,7 @@ export function recordEstimate(db:Database,region:string,houseId:string,size:num
 
 function nearbyIdle(db:Database,region:string,live:Record<string,unknown>[]){
   const rows=db.prepare(`SELECT r.id,r.rating,r.sanitation,r.inspection_warning_until,d.cell,
-      r.concept,m.mains_json,m.drinks_json,m.pricing,m.board_json
+      r.concept,r.is_npc,m.mains_json,m.drinks_json,m.pricing,m.board_json
     FROM restaurants r JOIN district_sites d ON d.restaurant_id=r.id LEFT JOIN restaurant_menus m ON m.restaurant_id=r.id
     WHERE r.region_id=? AND ${idleNpc} ORDER BY d.cell`).all(region);
   const sites=rows.map(row=>({row,point:addressPoint(region,Number(row.cell))}));
@@ -98,7 +98,7 @@ export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now
   }
   const used=Array.from(served.values()).reduce((a,b)=>a+b,0);
   const live=db.prepare(`SELECT r.id,r.rating,r.sanitation,r.inspection_warning_until,d.cell,s.id AS shift,s.seating_limit,s.last_seating_minutes,s.opened_at,s.closes_at,s.manual_close,s.door_locked,
-      r.concept,m.mains_json,m.drinks_json,m.pricing,m.board_json,
+      r.concept,r.is_npc,m.mains_json,m.drinks_json,m.pricing,m.board_json,
       (SELECT MAX(p.created_at) FROM parties p WHERE p.service_shift_id=s.id AND p.party_kind='npc') AS lastArrival,
       (SELECT COUNT(*) FROM parties p WHERE p.service_shift_id=s.id AND p.departed_at IS NULL AND p.state<>'walked-out') AS active
       FROM restaurants r JOIN service_shifts s ON r.id=s.restaurant_id JOIN district_sites d ON d.restaurant_id=r.id

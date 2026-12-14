@@ -66,9 +66,10 @@ test("every pair of each purple set activates once, including the single loaned 
     assert.equal(tool.restaurantOnly,true);
     assert.equal(tool.lootOnly,false);
     const {generalEffect,roleEffect}=set[0].edition;
-    const job=reg.content.activities.find(a=>workTags(a.id).includes(roleEffect.trigger));
+    const job=reg.content.activities.find(a=>workTags(a.id).includes(roleEffect.trigger) &&
+      (generalEffect.trigger==="rush" || workTags(a.id).includes(generalEffect.trigger)));
     assert.ok(job);
-    const points=()=>score(job.id,duty,{guest:generalEffect.trigger==="guest"});
+    const points=()=>score(job.id,duty,{rush:true});
     for(const piece of set){
       if(piece===tool)act("buy",tool);
       else buy(piece,duty);
@@ -128,8 +129,8 @@ test("spares, alternate outfits and stale ownership never supply a second piece"
   wear(shoes);
   migratePersonalGear(db,reg);
   assert.equal(score("cook-knife-prep"),5);
-  assert.equal(score("chef-plate-inspection"),5);
-  assert.equal(score("server-contextual-greeting"),3);
+  assert.equal(score("chef-plate-inspection"),3);
+  assert.equal(score("server-contextual-greeting"),0);
   assert.deepEqual(gearForAction(db,reg,id,"cook",undefined,"server").stats,{dexterity:22,stamina:22});
   db.prepare("DELETE FROM character_inventory WHERE character_id=? AND item_id=?").run(id,shoes.id);
   assert.equal(score("cook-knife-prep"),0);
@@ -148,6 +149,13 @@ test("a loan works on a covered dish ticket, belongs to one worker and stops on 
   assert.deepEqual(personalCosts(db,reg,id),personal);
   assert.deepEqual(getInventoryState(db,account).ownedItems.map(i=>i.itemId),[shirt.id]);
   assert.deepEqual(getInventoryState(db,account).borrowedTool,{roleId:"server",itemId:tool.id});
+  assert.equal(tool.taskLabel,"Washing dishes");
+  assert.equal(tool.edition.special,"+3 cleaning score");
+  assert.equal(tool.edition.specialty,"+2 dishwashing score");
+  assert.equal(score("server-contextual-greeting"),0);
+  assert.equal(score("dishwasher-clean-inspection","server",{context:{surface:"restroom"}}),3);
+  assert.deepEqual(gearForAction(db,reg,id,"dishwasher",shiftId,"server","dishwasher-clean-distribution").stats,
+    {dexterity:22},"the shirt works at the clean shelves, the sprayer does not");
   db.prepare("UPDATE service_shifts SET service_mode='open' WHERE id=?").run(shiftId);
   const taskId=live.createTask(shiftId,"dishwasher-rack-geometry",null,null,{});
   const task=live.snapshot(shiftId).tasks.find(t=>t.id===taskId);
@@ -245,7 +253,8 @@ test("orange effects work alone on their activity tags regardless of job or poin
   }
   const laces=orange.find(i=>i.id==="manager-clear-channel");
   wear(laces);
-  assert.equal(score("cook-knife-prep","server",{timing:-1}),1);
+  assert.equal(score("cook-knife-prep","server",{timing:-1}),0);
+  assert.equal(score("chef-ticket-rail","server",{timing:-1}),4);
   assert.equal(score("cook-knife-prep","server",{timing:0}),0);
   assert.equal(score("chef-ticket-rail","server",{timing:-10}),7);
 });
@@ -261,8 +270,9 @@ test("two pairs can stack but the quality increase stops at eight",t=>{
   act("buy",tool);
   act("borrow",tool);
   assert.equal(score("dishwasher-rack-geometry"),8);
-  assert.equal(score("dishwasher-rack-geometry","server",{first:false}),7);
-  assert.equal(score("host-busser-reset-sequence"),8);
+  assert.equal(score("dishwasher-rack-geometry","server",{first:false}),8);
+  assert.equal(score("host-busser-reset-sequence"),6);
+  assert.equal(score("server-delivery-seat-match","server",{context:{drinkOnly:true}}),0);
 });
 
 test("a Server covering a kitchen ticket receives the equipped orange effect in score and history",t=>{

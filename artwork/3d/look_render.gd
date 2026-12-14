@@ -37,7 +37,7 @@ func load_art(path: String, idx: int) -> Node3D:
 			if textile.begins_with("cut_") and not textile.ends_with("_e"):
 				var denim:=textile.begins_with("cut_indigo_") or textile.begins_with("cut_jeans_")
 				paint.set_shader_parameter("weave",.14 if denim else .05)
-			paint.set_shader_parameter("use_vertex",base.vertex_color_use_as_albedo)
+			paint.set_shader_parameter("use_vertex",bool(part.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR))
 			paint.set_shader_parameter("look",idx)
 			paint.set_shader_parameter("flat_pigment",base.resource_name in ["stripe","towel","cheek","stroke","crease","fold","iris","eye","glint","nose","lock","shine","ear","liplight","gold","lips","pleat"])
 			contours.append(paint)

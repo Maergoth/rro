@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 import {transaction} from "./database.js";
 import {training} from "./training.js";
+import {requireFit} from "./vitals.js";
 import {ranks} from "./mastery.js";
 import {kitchenRank} from "./perception.js";
 import {challengeKind, judgeStep, phaseCount, visualChallenge, visualPerks} from "./visual-tasks.js";
@@ -43,8 +44,9 @@ function submit(db:Database,id:string,shift:string,body:Record<string,unknown>,n
     return startCooking(db,String(entry.training_id),body.example,challenge,now,limit);
   }
   if(entry.result_json)return JSON.parse(String(entry.result_json));
-  if(wash)judgeStep(wash,body.strokes,now-started,0);
-  const verdict=sear?finishCooking(db,body.example,challenge,body.inputs,now,Number(entry.safety)):
+  const washed=wash?judgeStep(wash,body.strokes,now-started,0):null;
+  const failedWash=washed && !washed.success;
+  const verdict=failedWash?washed:sear?finishCooking(db,body.example,challenge,body.inputs,now,Number(entry.safety)):
     judgeStep(challenge,body.inputs,now-started,Number(entry.safety));
   let restedGranted=0;
   if(verdict.success && verdict.modifier>=0){
@@ -66,7 +68,8 @@ function submit(db:Database,id:string,shift:string,body:Record<string,unknown>,n
       changed();
     }
   }
-  const result={...verdict,...(sear?{}:{matchPercent:matchPercent(challenge,body.inputs,verdict)}),restedGranted,...rest(db,id,shift)};
+  const result={...verdict,...(sear?{}:{matchPercent:failedWash?matchPercent(wash,body.strokes,verdict):
+    matchPercent(challenge,body.inputs,verdict)}),restedGranted,...rest(db,id,shift)};
   db.prepare("UPDATE practice_drills SET result_json=? WHERE example=?").run(JSON.stringify(result),body.example);
   return result;
 }
@@ -102,6 +105,8 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
     WHERE p.character_id=? AND p.service_shift_id=? AND p.kind='employee' AND p.left_at IS NULL
       AND s.state='open' AND s.opened_at<=? AND s.closes_at>? AND r.status='active'`).get(id,shift,now,now);
   if(!presence)throw new ApiError(403,"Clock in as an employee during open service to train.");
+  if(body.kind!==undefined || body.inputs!==undefined || body.example!==undefined || body.startCooking===true)
+    requireFit(db,shift,id,now);
   db.prepare("UPDATE shift_presences SET last_seen_at=? WHERE service_shift_id=? AND character_id=?").run(now,shift,id);
   const restaurantId=String(presence.restaurant_id);
   if(body.restaurantId!==undefined && body.restaurantId!==restaurantId)

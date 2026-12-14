@@ -46,9 +46,9 @@ func run() -> void:
 	var queue=boards[0]
 	var scores=boards[1]
 	var tickets=queue.queue_box.get_children().filter(func(row):return row is Button and not row.disabled)
-	assert(tickets.any(func(row):return row.text.contains("Tip lead · You")))
-	assert(tickets.any(func(row):return row.text.contains("Tip lead · Drew")))
-	await click(tickets.filter(func(row):return row.text.contains("Tip lead · You"))[0])
+	assert(tickets.any(func(row):return row.text.contains("Tip · You")))
+	assert(tickets.any(func(row):return row.text.contains("Tip · Drew")))
+	await click(tickets.filter(func(row):return row.text.contains("Tip · You"))[0])
 	assert(not queue.selected_task.is_empty() and queue.selected_task.state=="open")
 	await click(scores.score_toggle)
 	assert(scores.scores.visible)

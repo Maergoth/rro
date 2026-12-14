@@ -14,6 +14,9 @@ import {attachRealtime} from "../../dist/server/realtime.js";
 import {registerLocalGuest} from "../../dist/server/guest-cadence.js";
 
 const flags=process.argv.slice(2),test=flags.includes("--test");
+const rtx=flags.includes("--rtx");
+const client=rtx?["--path","run/rtx-test/client","--rendering-driver","vulkan"]:["--path","apps/client-godot"];
+const testPath=rtx?"../../../tools/three/":"../../tools/three/";
 const graphics=test && flags.includes("--graphics");
 // Never inherit an actor path into remote worlds or disposable test games.
 delete process.env.RRO_LOCAL_GUEST_BANK;
@@ -22,7 +25,7 @@ if(!test && existsSync("world.cfg")){
   const url=new URL(readFileSync("world.cfg","utf8").trim());
   if(!["http:","https:"].includes(url.protocol)||url.username||url.password||url.pathname!=="/"||url.search||url.hash)
     throw new Error("Enter the server origin only in world.cfg.");
-  const connected=spawn(process.env.GODOT||"godot",["--path","apps/client-godot","--resolution","1440x810"],{
+  const connected=spawn(process.env.GODOT||"godot",[...client,"--resolution","1440x810"],{
     stdio:"inherit",env:{...process.env,RRO_REMOTE_WORLD:url.origin}
   });
   const [status]=await once(connected,"close");
@@ -34,9 +37,12 @@ mkdirSync(profile,{recursive:true});
 mkdirSync("run/models",{recursive:true});
 async function openAnotherWindow(){
   if(test||!existsSync(marker))return false;
-  const {port,nonce}=JSON.parse(readFileSync(marker,"utf8"));
+  const {port,nonce,rtx:runningRTX=false}=JSON.parse(readFileSync(marker,"utf8"));
   return new Promise((done,reject)=>{
-    const socket=connect(port,"127.0.0.1",()=>socket.write(nonce+"\n"));
+    const socket=connect(port,"127.0.0.1",()=>{
+      if(runningRTX!==rtx)return socket.destroy(new Error("Close the running game before switching renderers."));
+      socket.write(nonce+"\n");
+    });
     socket.setTimeout(5000,()=>socket.destroy(new Error("Local world did not respond.")));
     socket.on("error",e=>e.code==="ECONNREFUSED"?done(false):reject(e));
     socket.on("data",line=>line.toString().trim()==="ready"?done(true):reject(new Error("No more local seats available.")));
@@ -94,7 +100,7 @@ const control=createServer(s=>{
 if(!test){
   control.listen(0,"127.0.0.1");
   await once(control,"listening");
-  writeFileSync(marker,JSON.stringify({port:control.address().port,nonce}),{mode:0o600});
+  writeFileSync(marker,JSON.stringify({port:control.address().port,nonce,rtx}),{mode:0o600});
 }
 function launch(){
   let slot=0;
@@ -102,16 +108,16 @@ function launch(){
   if(slot>=12)return false;
   clients.add(slot);
   const token=desktopSession(db,reg,slot);
-  const args=["--path","apps/client-godot"];
+  const args=[...client];
   if(test)args.push("--audio-driver","Dummy");
   if(graphics) {
     args.push("--resolution",flags.includes("--4k")?"3840x2160":"1600x900","--position","5000,5000");
-    args.push("--script","../../tools/three/check-graphics.gd","--",...flags);
+    args.push("--script",testPath+"check-graphics.gd","--",...flags);
   } else {
     args.push(...(test&&!flags.includes("--render")?["--headless"]:["--resolution",test?"1600x900":"1440x810"]));
     if(test){
       if(flags.includes("--render"))args.push("--position","5000,5000");
-      args.push("--script",flags.includes("--roster")?"../../tools/three/check-characters.gd":"../../tools/three/career-check.gd","--",...flags);
+      args.push("--script",testPath+(flags.includes("--roster")?"check-characters.gd":"career-check.gd"),"--",...flags);
     }
   }
   const isolated=test?{APPDATA:resolve(profile),LOCALAPPDATA:resolve(profile),HOME:resolve(profile),XDG_DATA_HOME:resolve(profile),XDG_CONFIG_HOME:resolve(profile),XDG_CACHE_HOME:resolve(profile)}:{};

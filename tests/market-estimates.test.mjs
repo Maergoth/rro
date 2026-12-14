@@ -39,7 +39,11 @@ test("only serving restaurants draw up to three nearest idle NPCs each, without 
   const reads=queries.splice(0);
   assert.deepEqual(plain.places.map(p=>p.id),[first.id]);
   const one=market(tracked);
-  assert.deepEqual(queries,reads);
+  // The idle cohort loads menu summaries in one regional query. Adding
+  // neighbors must never load their individual rooms or service history.
+  const summaries=queries.filter(sql=>sql.includes("LEFT JOIN restaurant_menus") && sql.includes("ORDER BY d.cell"));
+  assert.equal(summaries.length,1);
+  assert.deepEqual(queries.filter(sql=>!summaries.includes(sql)),reads);
   const predicted=m=>m.places.filter(p=>p.estimated);
   assert.deepEqual(predicted(one).map(p=>p.id).sort(),nearest(first,[second,...idle]).sort());
   assert.ok(predicted(one).every(p=>p.shift==="" && p.eligible && p.share>0));

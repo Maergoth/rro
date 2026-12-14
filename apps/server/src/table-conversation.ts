@@ -65,7 +65,12 @@ export function planTopping(person:Preferences,party:string,main:string,drink:st
   variety={customOrderChance:25,varietyHappiness:0}){
   const plan=person.plan;
   const seed=createHash("sha256").update("topping/"+party).digest();
-  if(!plan || person.trays || seed[0]!*100>=256*variety.customOrderChance)return;
+  if(!plan || (person.diners?.length??1)>4 || seed[0]!*100>=256*variety.customOrderChance)return;
+  if(person.trays){
+    const first=person.trays[0]!;
+    quantity=first.places.length;
+    person.side=first.places[0]!.side;
+  }
   for(const slot of [plan.pair?"":plan.starter,plan.refill,plan.dessert,plan.after])
     if(slot)remaining-=menuPrice(slot,person.board);
   const slots:[VisitCourse,string][]=[["drink",drink],["starter",plan.starter],["dessert",plan.dessert]];
@@ -126,10 +131,10 @@ export function newPreferences(party:string,table:string,available:string[],bulk
     sides:available,side};
 }
 
-// One main per person on large bookings. Keep a tray to two of the same
+// One main per person on group bookings. Keep a tray to two of the same
 // entree so the cook can fire it together. Sides belong to diners, not trays.
 // Save the plan with the greeting, never in the public order summary.
-export function dinnerTrays(party:string,size:number,mains:string[],stock:Map<string,number>,sides:string[]){
+export function dinnerTrays(party:string,size:number,mains:string[],stock:Map<string,number>,sides:string[],individual=false){
   const seed=createHash("sha256").update("dinner/"+party).digest();
   const seats=Array.from({length:size},(_,i)=>i);
   for(let i=size-1;i>0;i--){
@@ -137,6 +142,23 @@ export function dinnerTrays(party:string,size:number,mains:string[],stock:Map<st
     [seats[i],seats[j]]=[seats[j]!,seats[i]!];
   }
   const trays:DinnerTray[]=[];
+  if(individual){
+    // Reserve a real portion for each guest from today's affordable mains.
+    // The first diner keeps the budget-weighted order. Pair matching plates
+    // for the line, retaining each speaker, seat and side.
+    const left=new Map(stock);
+    for(const [i,index] of seats.entries()){
+      const options=mains.filter(id=>(left.get(id)??0)>0);
+      if(!options.length)return null;
+      const menuId=options[i===0?0:seed[i]!%options.length]!;
+      left.set(menuId,left.get(menuId)!-1);
+      const place={index,side:sides[seed[index+16]!%sides.length]!};
+      const pair=trays.find(t=>t.menuId===menuId && t.places.length<2);
+      if(pair)pair.places.push(place);
+      else trays.push({menuId,places:[place]});
+    }
+    return trays;
+  }
   for(const menuId of mains){
     let count=Math.min(seats.length,stock.get(menuId)??0);
     while(count>0){
@@ -263,9 +285,11 @@ export function saveTone(db:Database,partyId:string,context:Context){
   if(!result.changes)throw new ApiError(409,"This table has already been greeted.");
 }
 
-export function applyPreferences(c:Context,activity:string,serialized:unknown){
-  if(!serialized || c.guestChallenge || c.practice || c.reorderStage)return;
+export function applyPreferences(c:Context,activity:string,serialized:unknown,party?:string|null){
+  if(!serialized || c.guestChallenge || c.practice)return;
   const person:Preferences=JSON.parse(String(serialized));
+  if(person.board)c.board=person.board;
+  if(c.reorderStage)return;
   const takingDinner=activity==="server-seat-order" && (!c.part || c.part==="main");
   if(person.trays && person.positions && (takingDinner || c.dinnerTray)){
     const n=Number(c.dinnerTray??1);
@@ -282,7 +306,8 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown){
     person.bulk=true;
     delete person.trays;
   }
-  if(person.board)c.board=person.board;
+  if(person.plan?.pace && (activity==="server-two-bite-check" || activity==="server-dessert-check-read"))
+    c.mainEatingMs=person.plan.pace.mainMs;
   const isDrink=activity==="server-contextual-greeting" || activity==="server-beverage-discovery" || c.part==="refill" || c.drinkOnly;
   const course=isDrink?"drink":c.part==="starter" || c.tomato?"starter":c.part==="dessert"?"dessert":"main";
   const choice=visitor(person,course,c);
@@ -291,7 +316,18 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown){
   if(inService){
     const meal=recipeItem(c.extra??(c.tomato?"tomato":c.menuId),person.board);
     const drink=recipeItem(c.drinkId,person.board);
+    if(!choice && course==="main" && party && meal?.temperatureIds.length){
+      const cut=mains.find(m=>m.id===c.menuId)!;
+      const temperatures=servingTemps(cut.id,person.board);
+      const ordered=portionFor(meal.protein==="chicken"?"chicken":cut.protein,party+"/"+cut.id+"/"+(c.course??1),
+        cut.sear,cut.grillRate,!!c.standardCut,0,undefined,temperatures.map(t=>t.label));
+      c.orderedTemperature=temperatures.find(t=>t.label===ordered.doneness)?.id;
+    }
     if(!isDrink && meal && !meal.original)c.mealLabel=meal.label;
+    if(activity==="cook-heat-control" && meal){
+      c.artId=meal.id;
+      c.family=meal.family;
+    }
     if((isDrink || c.includeDrink) && drink && !drink.original)c.drinkLabel=drink.label;
     if(!choice && isDrink && drink && drink.temperatureIds.length>1){
       const slot=String(c.drinkId);
@@ -324,6 +360,12 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown){
       }
     }
   }
+  if(c.refillSeat!==undefined && person.positions && person.diners){
+    // A specific diner requested this round. The opening drink's speaker
+    // and the pre-rolled dinner refill may have been different people.
+    const index=person.diners.findIndex(d=>d.seat===Number(c.refillSeat)+1);
+    if(index>=0)person.positions.refill=index;
+  }
   const sideName=(id?:string)=>sides.map(s=>customize(s,person.board)).find(s=>s.id===id)?.label;
   if(!c.tomato && !c.extra){
     const replacing=c.replacing as number[]|undefined;
@@ -342,7 +384,7 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown){
       const pos=person.positions;
       const guest=(i:number)=>person.diners![i]!.seat;
       const main=!c.drinkOnly && !c.tomato && !c.extra;
-      const first=c.drinkOnly?c.part==="refill"?pos.refill:pos.drink:
+      const first=c.drinkOnly?c.part==="refill" || c.refillSeat!==undefined?pos.refill:pos.drink:
         c.tomato || c.part==="starter"?pos.starter:c.part==="dessert"?pos.dessert:pos.main;
       const original=(c.replacing as number[]|undefined)??(c.quantity===2?[1,2]:[1]);
       // The second guest chooses their own side. Replacing just plate 2

@@ -252,6 +252,9 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
       skills: ["server-timing-1"],
     });
     buyStartingCar(db, registry, auth.account.characterId, { sku: "puddlejumper-city-car-00" });
+    assert.equal(getInventoryState(db,auth.account).cashCents,0);
+    // Use later earnings for the inventory and persistence cases.
+    db.prepare("UPDATE characters SET cash_cents=cash_cents+100000 WHERE id=?").run(auth.account.characterId);
 
     const penPurchase = purchaseInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "server", quantity: 1 });
     assert.equal(penPurchase.cashCents, 99_100);

@@ -13,9 +13,13 @@ func run() -> void:
 	tray.load_table="Table 8"
 	tray.load_seats=[3,1,2]
 	tray.load_action="Carry to table"
-	var name:="Butter-basted sirloin steak"
-	var meal:={"name":name,"id":"special","side":"Fries","secondSide":"Salad","quantity":2,"drink":"Cola",
-		"action":"baste","cut":"Steak","course":1,"garnish":[0,1]}
+	var name:="Honey glazed salmon"
+	var meal:={"name":name,"id":"special","artId":"salmon-honey","family":"Fish","modifiers":["lemon-wedge"],
+		"temperature":"medium","side":"Fries","secondSide":"Salad","quantity":2,"drink":"Cola",
+		"sideArt":{"id":"fries","modifiers":[]},"secondSideArt":{"id":"salad","modifiers":["ranch"]},
+		"drinkArt":{"id":"cola","modifiers":[],"temperature":"cold"},
+		"layout":{"main":[16,-24],"side":[-45,55],"garnish":[16,-24],"finish":"Lemon wedge"},
+		"action":"baste","cut":"Salmon","course":1,"garnish":[0,1]}
 	tray.setup({"kind":"tray","recipe":meal,"parts":[{"kind":"plate","label":name,"side":"Fries","plate":1},
 		{"kind":"plate","label":name,"side":"Salad","plate":2},{"kind":"drink","label":"Cola","plate":1}],
 		"balance":{"center":[540,252],"radius":176,"safe":18,"dirty":0,"radii":[70,70,36],"weights":[4,3,1]}},0)
@@ -31,5 +35,19 @@ func run() -> void:
 	assert(not tray.carry.disabled and tray._level(tray.drops)>=90)
 	tray._serve()
 	assert(tray._picks.size()==3 and tray._done and tray.carry.disabled)
+	tray.setup({"kind":"inspect","recipe":meal,"parts":[{"kind":"garnish","label":"Lemon wedge","plate":1},
+		{"kind":"garnish","label":"Lemon wedge","plate":2}]},2)
+	await process_frame
+	await process_frame
+	tray.queue_free()
+	var grill:=preload("res://scripts/kitchen_games.gd").new()
+	root.add_child(grill)
+	for pair in [["salmon","Fish"],["lamb-kebab","Skewer"],["pancakes","Breakfast"],["chicken-skillet","Chicken"],["reuben","Sandwich"]]:
+		var recipe:=meal.merged({"name":pair[0],"action":"grill","artId":pair[0],"family":pair[1]},true)
+		grill.setup({"kind":"sear","seed":1,"variant":1,"recipe":recipe,"target":1490,"tolerance":350},0)
+		grill.grill.append({"focus":true})
+		grill.arrange_grill()
+		await process_frame
+	await process_frame
 	print("Three positions and the table remain on the loading ticket through pickup.")
 	quit()

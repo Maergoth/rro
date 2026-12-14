@@ -9,6 +9,7 @@ const MINT:=Color("a0f1d4")
 const GOLD:=Color("ffd484")
 var buttons: Dictionary={}
 var tickets: Dictionary={}
+var appliance_id:=""
 var list:=VBoxContainer.new()
 var heading: Label
 var footer: Label
@@ -42,6 +43,15 @@ func _button(id: String) -> Button:
 func refresh(game,current: String,blocked: bool) -> void:
 	var snap: Dictionary=game.latest_snapshot
 	var available:=int(snap.get("kitchen",{}).get("available",0))
+	var elsewhere:={}
+	if appliance_id:
+		available=0
+		for unit in snap.get("kitchen",{}).get("appliances",[]):
+			if unit.id==appliance_id:available=int(unit.count)
+		for pan in snap.get("kitchen",{}).get("burners",[]):
+			if pan.applianceId==appliance_id:available-=1
+			else:elsewhere[pan.taskId]=true
+		available=maxi(0,available)
 	var worker: String=game.bootstrap.character.id
 	var board=game.current_task_panel
 	var active: Array=[]
@@ -49,6 +59,7 @@ func refresh(game,current: String,blocked: bool) -> void:
 	tickets.clear()
 	for t in snap.get("tasks",[]):
 		if t.get("challengeKind")!="sear":continue
+		if elsewhere.has(t.id):continue
 		if t.claimedByCharacterId and t.claimedByCharacterId!=worker:continue
 		tickets[t.id]=t
 		if t.context.get("panActive"):active.append(t)
@@ -85,7 +96,6 @@ func refresh(game,current: String,blocked: bool) -> void:
 		if cue and not focus:text=cue+"   ›"
 		button.disabled=blocked or focus or (not hot and not available)
 		button.tooltip_text=assignment+"   /   "+meal+"\n"+text
-		if t.context.get("targetSeconds"):button.tooltip_text+="\n"+Target.hint(t.context)
 		button.get_node("Table").text=assignment
 		button.get_node("Table").add_theme_color_override("font_color",GOLD if focus or cue or t.context.get("recook") else MINT)
 		button.get_node("Meal").text=meal
@@ -97,3 +107,5 @@ func refresh(game,current: String,blocked: bool) -> void:
 				GOLD if focus else Color("529bad"),Color("217780"),16)
 	footer.text="Choose a pan to switch. Claim an order, then start the heat." if available else "All burners in use. Choose a pan to switch."
 	if not tickets:footer.text="Waiting for new grill orders."
+	if appliance_id:
+		footer.text="All burners in use" if not available else "%d free burner%s"%[available,"" if available==1 else "s"]

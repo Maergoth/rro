@@ -2,7 +2,7 @@
 // stroke reports press, midpoint and release on the 1024-stride board.
 export function visualAnswer(challenge) {
   const {kind,sequence,target}=challenge;
-  if(challenge.stains)return sequence.flatMap((dot,i)=>challenge.stains.hp[i]>challenge.stains.power?[dot+262144,dot+262144]:[dot+262144]);
+  if(challenge.stains)return sequence.flatMap((dot,i)=>Array(Math.ceil(challenge.stains.hp[i]/challenge.stains.power)).fill(dot+262144));
   if(challenge.recipe?.serving && !sequence.length)return challenge.parts.map((_,i)=>i%challenge.recipe.serving.seats.length+1);
   if(challenge.conversation && !sequence.length){
     const c=challenge.conversation;

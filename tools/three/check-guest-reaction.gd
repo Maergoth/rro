@@ -83,11 +83,25 @@ func run() -> void:
 	await capture("restored")
 	game.on_command_ack("other",{"taskId":"other","score":88,"success":true,"completed":false})
 	if is_instance_valid(activity.reaction):return fail("Repeated a reaction for a success")
-	game.on_command_ack("other",{"taskId":"other","score":72,"success":false,"completed":true,"guestMistake":{"partyId":"party","seat":1,"kind":"seat"}})
+	activity.waiting=true
+	activity.workspace.hide()
+	activity.command="seat"
+	activity.pending_inputs["seat"]=1
+	game.on_command_ack("seat",{"taskId":"ticket","score":72,"outcome":"Wrong seat","success":false,"completed":true,"guestMistake":{"partyId":"party","seat":1,"kind":"seat"}})
 	cut=game.get_node("GuestReaction")
 	if cut.identity!="party/0":return fail("Seat mismatch")
 	await create_timer(.43).timeout
+	if not activity.finished or is_instance_valid(activity.continue_button):return fail("Result available before the guest reaction ended")
 	await capture("seat")
 	await cut.tree_exited
-	print("PASS guest reaction: correct seat, order, sound once, visible frown, no early speech, unchanged camera and clean return")
+	for frame in 10:
+		if is_instance_valid(activity.continue_button):break
+		await process_frame
+	if not is_instance_valid(activity.continue_button):return fail("Final result has no Continue button")
+	activity.snapshot([])
+	await create_timer(2.5).timeout
+	if not is_instance_valid(activity) or not activity.continue_button.visible or activity.release.visible:return fail("Result disappeared or exposed an early exit")
+	activity.dismiss_result()
+	if is_instance_valid(game.activity_window):return fail("Still in the conversation after Continue")
+	print("PASS guest reaction: correct seat, order, sound once, visible frown, no early speech, unchanged camera, persistent result and clean return")
 	quit()

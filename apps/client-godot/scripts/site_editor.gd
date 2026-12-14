@@ -512,6 +512,11 @@ func draw_toolbar() -> void:
 		elif hover.slot=="indoor":
 			var item: Dictionary=catalog[hover.sku]
 			label=item.name+("   ·   %d shared burners"%item.burners if item.get("burners") else "   ·   Drag or click")
+			if item.get("dishPit"):
+				var active: bool=plan.get("activeDishMachineId",hover.ref)==hover.ref
+				var state: String="Active pit" if active else "Spare"
+				if hover.entry.state=="broken":state="Needs repair"
+				label="%s   ·   %d dirty   ·   %d clean"%[state,item.dishPit.dirtyCapacity,item.dishPit.cleanCapacity]
 		elif hover.sku:label=item_for(hover.sku).name+"   ·   Click to change"
 		elif hover.slot=="space":label="Bay %d   ·   Click to choose a parking type"%(hover.ref+1)
 		elif hover.slot in ["east","south"]:label="Drag outward to expand    ·    A door is included"

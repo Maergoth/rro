@@ -3,6 +3,7 @@ import { visualChallenge, type Challenge } from "./visual-tasks.js";
 import {consumeProtein,proteinFor} from "./protein-stock.js";
 import {portionScale} from "./portions.js";
 import { freeBurner } from "./burners.js";
+import {dirtyHands} from "./hygiene.js";
 import type { ContentRegistry } from "./content.js";
 
 // One rate per recipe, unchanged when the cook steps away. The grill artwork
@@ -61,7 +62,8 @@ export function panReading(challenge:Challenge, started:number, now:number, manu
 
 // A double has two cook tickets. Each one removes one piece when the
 // cook starts heat. Focus, subsequent stages and resuming never spend stock.
-export function takeCut(db:Database,restaurant:string,context:Record<string,unknown>,thickness?:unknown){
+export function takeCut(db:Database,restaurant:string,context:Record<string,unknown>,thickness?:unknown,
+  handler?:{shift:string;worker:string;at:number}){
   const protein=proteinFor(context.menuId,context.course,context.tomato);
   if(!protein || context.proteinUsed)return;
   if(thickness!==undefined && !Number.isInteger(thickness))
@@ -71,9 +73,11 @@ export function takeCut(db:Database,restaurant:string,context:Record<string,unkn
   context.proteinUsed=protein;
   context.proteinCostCents=portion.costCents;
   context.freshness=Math.min(Number(context.freshness??100),portion.quality);
+  if(handler && !context.practice)dirtyHands(db,handler.shift,handler.worker,"Raw meat",handler.at);
 }
 
-export function startPan(db:Database, registry:ContentRegistry, shift:string, worker:string, payload:Record<string,unknown>, inputAt=Date.now()) {
+export function startPan(db:Database, registry:ContentRegistry, shift:string, worker:string, payload:Record<string,unknown>, inputAt=Date.now(),
+    reachable?:Set<string>) {
   const task = db.prepare(`SELECT t.*, p.table_label FROM service_tasks t LEFT JOIN parties p ON t.party_id=p.id
     WHERE t.id=? AND t.service_shift_id=? AND t.state='claimed' AND t.claimed_by_character_id=?`)
     .get(String(payload.taskId??""),shift,worker) as any;
@@ -82,17 +86,18 @@ export function startPan(db:Database, registry:ContentRegistry, shift:string, wo
   let challenge = visualChallenge(task,context);
   if (!context.visual || challenge.kind!=="sear" || context.panAt!=null)
     throw new ApiError(409,"Choose a sear that has not started.");
-  const place = freeBurner(db,registry,shift);
+  const place = freeBurner(db,registry,shift,{applianceId:payload.applianceId,position:payload.position,reachable});
   if(challenge.recipe?.portion){
     const house=db.prepare("SELECT restaurant_id FROM service_shifts WHERE id=?").get(shift)!;
-    takeCut(db,String(house.restaurant_id),context,payload.thicknessPct);
+    takeCut(db,String(house.restaurant_id),context,payload.thicknessPct,{shift,worker,at:inputAt});
     challenge=visualChallenge(task,context);
   }
   const panLabel = "Pan "+place.burner+(task.table_label ? " · "+task.table_label : "");
   const panAt = Math.max(inputAt, Number(context.visualStartedAt));
   db.prepare("UPDATE service_tasks SET context_json=?, updated_at=? WHERE id=?")
     .run(JSON.stringify({...context,panAt,...place,panLabel,panAttended:true}),panAt,task.id);
-  return {taskId:task.id,panActive:true,...(challenge.recipe?.portion?{portion:challenge.recipe.portion}:{}),panScale:panScale(challenge),panLabel,heatedMs:Math.max(0,Date.now()-panAt)};
+  return {taskId:task.id,panActive:true,applianceId:place.burnerObjectId,position:place.burnerPosition,
+    ...(challenge.recipe?.portion?{portion:challenge.recipe.portion}:{}),panScale:panScale(challenge),panLabel,heatedMs:Math.max(0,Date.now()-panAt)};
 }
 
 export function leavePan(db:Database, shift:string, worker:string, payload:Record<string,unknown>) {

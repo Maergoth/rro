@@ -15,6 +15,9 @@ function table(t){
   t.after(()=>{live.stop();db.close()});
   const {account}=signup(db,content,{username:"Diner",displayName:"Diner",email:"visit@example.invalid",password:randomUUID()});
   const [home,venue]=live.listRestaurants(region).filter(r=>r.isNpc);
+  // Pin the bar menu for the exact $10 two-drink receipt.
+  db.prepare("INSERT INTO restaurant_menus(restaurant_id,mains_json) VALUES(?,?)")
+    .run(venue.id,'["house","special","tasting"]');
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
     .run(randomUUID(),account.characterId,home.id,region,"server",Date.now());
   const shift=live.visitNpc(venue.id,account).id;

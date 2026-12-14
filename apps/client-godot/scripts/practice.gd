@@ -199,6 +199,10 @@ func _show_board(challenge:Dictionary,washing:bool) -> void:
 
 func _washed(strokes:Array) -> void:
 	rack_strokes=strokes.duplicate()
+	if workspace.remaining:
+		# A failed wash is graded as-is. Only clean dishes reach sorting.
+		check_inputs([])
+		return
 	workspace.queue_free()
 	_show_board(sample.challenge,false)
 

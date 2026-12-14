@@ -4,6 +4,7 @@ import {ApiError,type Database} from "./types.js";
 import {timerSource} from "./burners.js";
 import {EGG_TIMER_ID} from "./work-gear.js";
 import {wornEditions} from "./gear-stats.js";
+import {requireFit} from "./vitals.js";
 
 // Each physical copy has one owner and at most one borrower. A worker can
 // carry one house tool alongside personal gear, including when covering.
@@ -16,6 +17,8 @@ export function closet(db:Database,reg:ContentRegistry,character:string,body:Rec
       WHERE p.service_shift_id=? AND p.character_id=? AND p.kind='employee' AND p.left_at IS NULL
       AND s.state IN ('crew-call','open','closing') AND r.status='active'`).get(shift,character);
     if(!presence)throw new ApiError(403,"Clock in as an employee to use this closet.");
+    const action=body.action??"list";
+    if(action!=="list" && action!=="return")requireFit(db,shift,character);
     const house=String(presence.house);
     const manage=presence.owner===character || presence.duty==="manager";
     const timer=reg.roleEquipmentById.get(EGG_TIMER_ID)!;
@@ -25,7 +28,6 @@ export function closet(db:Database,reg:ContentRegistry,character:string,body:Rec
       const insert=db.prepare("INSERT INTO house_stock(id,restaurant_id,item_id,acquired_at) VALUES(?,?,?,?)");
       for(const item of stock)if(item.kind==="equipment" && !item.edition)insert.run(newId("stock"),house,item.id,Date.now());
     }
-    const action=body.action??"list";
     const shared=action==="timer" || (action==="buy" && body.itemId===timer.id);
     const item=shared?timer:stock.find(i=>i.id===body.itemId);
     if(action==="buy" || shared){

@@ -81,9 +81,10 @@ func run() -> void:
 		fail("Missing lamp feedback or returned order. "+status.tooltip_text);return
 	var mixed: Dictionary=status.rows[0].duplicate(true)
 	mixed.plates[1]=mixed.plates[0].duplicate(true)
-	mixed.plates[1].readyAt=int(mixed.oldestReadyAt)+40000
+	var cold_at:=int(mixed.oldestReadyAt)+int(mixed.plates[0].lamp.graceMs)+int(mixed.plates[0].lamp.fadeMs)
+	mixed.plates[1].readyAt=cold_at
 	mixed.readyCount=2
-	if preload("res://scripts/pass_status.gd").condition(mixed,int(mixed.oldestReadyAt)+40000)!="−15 quality":
+	if preload("res://scripts/pass_status.gd").condition(mixed,cold_at)!="−15 quality":
 		fail("Double does not show the same average loss as delivery.");return
 	var before:=status.text
 	await capture("career-pass-queue.png")

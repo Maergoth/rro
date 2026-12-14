@@ -1,63 +1,85 @@
 # Can five friends afford to stay open?
 
-Open the [shift budget](economy.html) locally in a browser. Start with **Five friends**. Change **Paid guests** from 24 to 18, then switch off NPC coverage. The apparent saving is only real if the smaller team can still deliver the same number of meals. Try fewer guests and a lower score to represent slow or missed service.
+Open the [shift budget](economy.html) in a browser and choose **Five friends**. Move **Paid guests** from 24 to 25. That extra guest in each shift puts the example restaurant ahead for the month. Then raise the Dishwasher rate to $37 and see who benefits and what it costs.
 
-## What the game pays today
+## Hourly pay
 
-| Event | Personal account | Restaurant |
-| --- | --- | --- |
-| Finish a paid task | The worker who completes it earns $1.50 plus $0.03 per point of average task score. At 80 this pays $3.90. A rush guest task pays $4.29. | Accrue the same amount once, including when the owner works or someone covers a different job. Post the total as crew wages at close. |
-| Clear finished plates between courses | A successful clearing trip pays once. Empty or rejected attempts pay nothing. | Only real work creates an expense. |
-| Finish a visit | The lead server gets a single tip. The server with the most eligible completed service steps leads, with scores and timing breaking ties. | Guest gratuities stay separate from sales and payroll. |
-| Leave a station vacant | No player earns wages for that time. | With NPCs enabled, pay for uncovered position time. With them disabled, the crew must cover the gaps. |
-| Train | Practice and rehearsal give no task wages. | Closed training has no NPC payroll. Open practice can still occupy a table and reduce sales. |
-| Close and settle | The report shows personal wages and tips. | Sales less operating costs, player wages, NPC wages, cleanup and exceptional costs determine operating profit. Cash left after loan payments stays with the business. |
+An owner sets an hourly wage for each role while the restaurant has no active shift. Rates range from $10 to $75 per hour in whole cents. Staff see their rate before clock-in. The settings lock for the shift, including prep and closing. The owner chooses a regular job and earns its posted wage. Ownership carries the debt and control over the business.
 
-The owner selects a regular job. Ownership grants control over the business and carries the debt. An owner who works the floor earns the same pay for that work as anyone else. Selling another meal builds restaurant funds, while the crew keeps personal earnings and pays for its own clothing and transport.
+| Role | Places | Default hourly pay | Cost of filling every place for an hour |
+| --- | ---: | ---: | ---: |
+| Server | 2 | $15 plus tips | $30 |
+| Host / Busser | 2 | $30 | $60 |
+| Cook | 2 | $34 | $68 |
+| Dishwasher | 1 | $34 | $34 |
+| Manager | 1 | $38 | $38 |
+| Chef | 1 | $40 | $40 |
+| **Full crew** | **9** | | **$270** |
 
-**Tips.** A visit weighs service three times as heavily as food. The tip ranges from 0% to 20%, with a 30% exception for friends. Finishing someone else's check alone cannot take credit for their whole table. An eligible server must be working that job. The guest's own account cannot earn the tip. Tip sharing is a calculator experiment only.
+**Time on duty.** Pay starts when an employee clocks in. Each interval uses the posted rate for the job the player clocked into. A Cook who runs a drink keeps Cook pay. Officially changing jobs starts a new interval. Twenty minutes as a Server and thirty minutes as a Cook earn $5 and $17 respectively. The worker collects $22 plus any tips at clock-out. The server carries fractions of a cent across role changes and rejoins. A second clock-out cannot pay twice.
 
-**Time.** Manual shifts use elapsed time, including opening prep. Of the previous $310 hourly allowance, $77.50 remains the operating base and $232.50 represents a fully NPC-staffed hour. Four of nine slots for one hour cost $103.33. The nine positions cover two servers, two host/bussers, two cooks, a chef, a dishwasher and a manager. Closing labor is billed separately. Background days retain their staffing estimate. An outstanding loan can draw up to $250 per manual shift, prorated for less than an hour and capped by available cash and remaining debt.
+**Performance.** Completing a task earns progress toward skills. A perfect sear, an idle minute and time spent carrying dishes all pay the same base wage for someone clocked in as Cook. Scores affect the restaurant’s sales and waste. A rush can improve sales and tip opportunities while leaving hourly rates unchanged. Workers remain on payroll while finishing cleanup. A closed training hour pays the participating players without NPC wages, sales or tips.
+
+**Tips.** The person who takes the opening drink order earns that party’s tip. Later handoffs keep the recipient fixed. An NPC order stays with the NPC, and the guest’s own account cannot collect. Service counts three times as much as food in the calculation. Most tables tip from 0% to 20%. Friends tip 30%. Confirmed tips arrive with wages at clock-out. A table that finishes later credits the eligible worker’s wallet directly. The restaurant pays only the base wage. Tip sharing is an optional calculator experiment.
+
+**Cost of handoffs.** Each new employee who interacts with a party at its table costs 1 satisfaction and 1 point of service evidence. Repeat visits and work at the host stand, pass or bar have no such cost. After the opening order, a teammate other than the tip recipient can choose **Manager check-in** once for that party. It adds 5 satisfaction and 5 points of service evidence without an ordinary visit penalty. This can improve the review and tip. It pays no separate wage or fee.
+
+**NPC coverage.** With relief enabled, NPCs cost the posted role rate for the time that place is uncovered during regular service. If a player arrives halfway through an hour, each side of that handoff costs half the role’s rate. An empty station costs no wages when relief is disabled. Reducing coverage can also cut the number of meals the crew can serve. The planner lets you change guest volume and task scores to test that tradeoff.
+
+## New character budget
+
+The $5,000 grant funds the account once. Each new character, including the first, costs $1,000 on successful creation. An additional character uses the existing shared balance. Canceling a draft costs nothing. The fee is separate from monthly upkeep.
+
+| Choice | Shared balance required | Cash left from $5,000 | Full-month upkeep |
+| --- | ---: | ---: | ---: |
+| Creation and used bike | $1,000 | $4,000 | $0 |
+| Creation, bike and starter outfit | $1,190 | $3,810 | $3.15 |
+| Creation and city car | $5,000 | $0 | $437.50 |
+| Creation, city car and starter outfit | $5,190 | $190 short | $440.65 |
+| Creation and surf wagon | $6,000 | $1,000 short | $281.50 |
+
+Cycling costs 15 Physical Health at clock-in and gives no XP bonus. The planner displays any shortfall before checkout. Change **Shared balance** to try a later character. A monthly wallet projection assumes the worker can complete the proposed purchase and keeps the items for the whole month. In the game, upkeep is prorated.
 
 ## Reference hour
 
-Five friends each complete six paid tasks averaging 80. Four NPCs fill the gaps. Assume an ordinary hour, 24 paying guests, neutral menu pricing, demand 80, cost index 75, supply pressure 35 and $34 cleaning. The owner is one of the five. This is a controlled example for tuning. Real shifts also depend on menu, stock, available seats, visit lengths, equipment, guest care and mistakes.
+Five friends clock in as two Servers, a Host / Busser, a Cook and a Dishwasher. The owner fills one of those jobs. NPCs cover the Manager, Chef, second Cook and second Host / Busser. Assume an ordinary hour with 24 paid guests, a crew score of 80, neutral menu prices, demand 80, cost index 75, supply pressure 35 and $34 cleaning.
 
 | Restaurant | Amount |
 | --- | ---: |
 | Sales | $712.08 |
 | Food, operating costs and cleaning | −$403.45 |
-| Five players | −$117.00 |
-| Four NPCs | −$103.33 |
-| **Operating profit** | **$88.30** |
-| **12 such shifts less $500 example monthly upkeep** | **$559.60** |
+| Five players | −$128.00 |
+| Four NPCs | −$142.00 |
+| **Operating profit** | **$38.63** |
+| **12 such shifts less $500 example monthly upkeep** | **−$36.44** |
 
-Holding the workload constant, 19 guests cover this hour and 22 cover the monthly bills. With at least $3,000 in outstanding debt, it takes 36 guests per shift to fund all 12 full installments plus upkeep. At 24 guests the monthly cash shortfall would be $2,440.40 before any limit on collections. The planner shows the funding gap even when the live business would have to carry debt forward.
+The $77.50 hourly operating base is included in operating costs. **22 guests** cover one shift. **25 guests per shift** cover the monthly bills and leave $173.56. A loan can draw up to $250 per shift, prorated below one hour and capped by remaining principal and available cash. With at least $3,000 outstanding, this example needs 39 guests per shift to cover all 12 full installments and upkeep. The planner shows a funding gap when the business would carry some debt forward.
 
-| Worker with first car and $190 outfit | Earnings per hour | Shifts to fund upkeep | After 12 shifts and upkeep |
+| Worker with the city car | One-hour payout | Hours to cover upkeep | After 12 shifts and upkeep |
 | --- | ---: | ---: | ---: |
-| Worker without tips | $23.40 | 19 | −$159.85 |
-| Server handling half the checks at 4/5 | $69.84 | 7 | +$397.43 |
+| Server handling half the checks at 4/5 | $61.44 including $46.44 tips | 8 | +$299.78 |
+| Host / Busser | $30.00 | 15 | −$77.50 |
+| Cook or Dishwasher | $34.00 | 13 | −$29.50 |
+| Manager | $38.00 | 12 | +$18.50 |
+| Chef | $40.00 | 11 | +$42.50 |
 
-The $5,000 starting balance leaves $810 after that outfit and the $4,000 car. Their combined full-month upkeep is $440.65. The bike preserves cash but costs 15 Physical Health at clock-in and has no XP bonus. The calculator assumes full months of ownership and a fixed average check for tips. In play, upkeep is prorated and tips round per table.
+Switch one NPC place to a player to model that worker’s take-home pay. Filling every slot costs the same $270 at default rates. The difference in a live shift comes from how well the team serves guests. The forecast holds throughput constant when adjusting rates and crew.
 
-## Next balance decisions
+## Next balance checks
 
-1. **Make support jobs viable.** Run the same dinner with the same five workers rotating jobs. Log active minutes, task completions, tips, and income after upkeep. A worker doing a full shift of essential dish or prep work should be able to maintain the entry car in 12 ordinary shifts. At this outfit cost that takes about $36.73 per shift. Measure actual work rates before raising pay.
-2. **Preserve the value of good service.** Try 20% sharing in the calculator. With two equal sections and three support workers, each server would keep $40.87 in tips and each support worker would get $3.72. That alone leaves support pay short. Next compare a small guaranteed minimum for productive staffed time against different rewards for long tasks. Keep individual table performance for loot. Test a player who stays idle for the hour.
-3. **Avoid paying for busywork.** Compare a team that keeps the room clean with one that repeatedly creates and cleans spills. Track earnings per active minute and the house cost of each event. Test handoffs, retries, rejected actions, disconnects and two simultaneous claimants. Separate credit for contributing to a long task from the single completion payment before adding any more bonuses.
-4. **Test financing against actual throughput.** Compare a new financed café, a paid-off diner and an upgraded restaurant over a real calendar month. Include closed days, unattended open days, stock orders, spoilage and the cost of the final cleanup. If a viable café can never service its loan, trial a payment tied to operating surplus with unpaid principal carried forward. Keep missed months and insolvency visible.
-5. **Give the owner one useful decision at a time.** During prep show the cost of filling vacancies and likely break-even guest count. At close compare the forecast with paid guests and highlight the largest difference. Leave detailed figures in the optional plan and report.
+1. **Support pay.** A worker needs $36.46 per hour to maintain the city car over twelve one-hour shifts. At $37, a Dishwasher clears $6.50 after upkeep. The restaurant spends $36 more over the month. Compare a second Host / Busser raise, which affects both places when NPCs fill the gap.
+2. **Server risk.** At the example review score, compare a quiet two-table shift with a busy house. If a server earns no tips, $15 per hour takes 30 shifts to cover the car. Test how table rotation and manager relief distribute the good and bad nights.
+3. **Optional tip sharing.** At 20% sharing between five friends with equal server sections, each Server takes home about $55.87 and the Dishwasher takes home $37.72. Check whether this keeps support work attractive without erasing competition for tables. Live tips round per visit.
+4. **Schedule and debt.** Run financed and paid-off venues through a full calendar month, including closed days, unattended open days, late cleanup, ingredient waste and a training session. Measure how many guests a real crew can serve before raising the default cost of a shift.
 
 ## Reproduce and maintain
 
-The planner runs offline without a save or account. Its examples hold throughput constant when changing wages or staff. It does not simulate a whole region, extra calendar days, or changes in customer demand. Use [settlement](../apps/server/src/settlement.ts), [shift work](../apps/server/src/shift-loot.ts), [tips](../apps/server/src/server-tips.ts) and [service](../apps/server/src/live-service.ts) for the live rules. Rebuild the embedded rules after changing them.
+The planner runs offline. It assumes every worker stays in one role for the shift. Monthly totals repeat the chosen shift on separate dates, with other dates closed. Closed training models a single paid hour for the month. The planner excludes changing regional demand, special guests, incidents, interest, rival challenges and refunds. Use [payroll](../apps/server/src/payroll.ts), [settlement](../apps/server/src/settlement.ts), [tips](../apps/server/src/server-tips.ts), [service](../apps/server/src/live-service.ts) and [character checkout](../apps/server/src/starting-car.ts) for the live rules.
 
 ```sh
 npm run build:server
 node tools/playtest/economy.mjs
 node tools/playtest/economy.mjs --check
-node --test tests/spilled-food.test.mjs tests/host-service.test.mjs tests/server-tips.test.mjs tests/settlement.test.mjs
 ```
 
-Use the first command and the check alone to detect stale embedded rules. The checks compare 30 staffing and guest combinations, debt service and proposed tip splits. The shift tests verify that a worker changing roles retains earned pay and closing twice posts a single charge.
+Run the build and the check alone to detect stale embedded rules. The checks compare 200 combinations of staffing, time, coverage and guest volume. They also exercise rate changes, rounding, creation costs, training, debt service and proposed tip splits.

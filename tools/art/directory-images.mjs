@@ -3,9 +3,10 @@ import fs from "node:fs";
 import {createHash} from "node:crypto";
 import {join} from "node:path";
 const roots=["artwork/characters","artwork/construction","artwork/isometric","artwork/props","apps/client-godot/assets"];
-// Shader inputs and full-screen illustrations stay outside the item catalog.
+// Shader inputs, full-screen illustrations and multi-icon sheets are not individual previews.
 const atlasLayers=new Set(["relief","boundaries"].map(name=>"apps/client-godot/assets/ui/atlas/"+name+".png"));
 atlasLayers.add("apps/client-godot/assets/ui/title.png");
+for(const sheet of ["personal-0","personal-1"])atlasLayers.add("apps/client-godot/assets/items/"+sheet+".png");
 export const files=roots.flatMap(dir=>fs.readdirSync(dir,{recursive:true}).filter(f=>/\.(png|svg)$/i.test(f)).map(f=>join(dir,f).replaceAll("\\","/"))).filter(path=>!atlasLayers.has(path) && !path.startsWith("apps/client-godot/assets/ui/districts/")).sort();
 const cache="run/directory-webp";
 const cacheFile=file=>cache+"/"+createHash("sha256").update(fs.readFileSync(file)).update("max300-q76-v1").digest("hex")+".webp";

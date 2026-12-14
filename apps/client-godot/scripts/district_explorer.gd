@@ -152,13 +152,13 @@ func select_site(cell: int) -> void:
 	var spot: Dictionary=venue.location
 	var figures: Array=[
 		["Reputation",spot.get("reputationGrade","—"),"Guest reviews average %.2f out of 5."%venue.rating],
-		["Property value","%d pts"%int(spot.get("propertyValue",0)),Town.VALUE_HINT],
-		["Price",Town.money(int(spot.get("priceCents",0))),Town.PRICE_HINT]
+		["Est. buyout",Town.buyout(spot),Town.VALUE_HINT],
+		["Menu price",Town.money(int(spot.get("priceCents",0))),Town.PRICE_HINT]
 	]
 	for i in figures.size():
 		var stat: Panel=ui.panel(sidebar,Rect2(31+i*170,177,157,91),PALE,22)
 		ui.label(stat,Rect2(2,8,153,32),figures[i][0],16,MID,660,CENTER)
-		ui.label(stat,Rect2(2,36,153,45),figures[i][1],23,INK,830,CENTER)
+		ui.label(stat,Rect2(2,36,153,45),figures[i][1],19 if figures[i][1].length()>9 else 23,INK,830,CENTER)
 		stat.mouse_filter=Control.MOUSE_FILTER_STOP
 		stat.tooltip_text=figures[i][2]
 	# Use the server's current draw. A clean inspection can clear the

@@ -5,6 +5,7 @@ import {type ContentRegistry} from "./content.js";
 import {type LiveService,ROLE_SLOT_COUNTS,GUEST_SEATS} from "./live-service.js";
 import {signup} from "./auth.js";
 import {foundRestaurant} from "./layout-service.js";
+import {starter} from "./plots.js";
 import {regionalMarket} from "./market.js";
 import {opposition,houseChallenge,district,freeAddress} from "./opponents.js";
 
@@ -57,7 +58,8 @@ export class Rehearsal {
     if(this.house)this.db.prepare("UPDATE restaurants SET owner_character_id=NULL WHERE id=?").run(this.house);
     this.house=this.houses.get(this.region)??"";
     if(!this.house){
-      this.db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(this.reg.startingCashCents,this.landlord.characterId);
+      // The disposable landlord buys each new rehearsal venue outright.
+      this.db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(starter.priceCents,owner.characterId);
       this.house=String(foundRestaurant(this.db,this.reg,this.landlord,{regionId:this.region,site,name:"Olive & Oak"}).id);
       // The three-minute rehearsal omits the normal supply screen. Its
       // landlord places a real opening order before handing off the keys.

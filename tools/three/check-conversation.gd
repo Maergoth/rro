@@ -83,6 +83,13 @@ func choose() -> void:
 	pad.send.pressed.emit()
 	assert(window.waiting and not window.workspace.visible)
 
+func accept_result(part: String) -> bool:
+	var window=game.activity_window
+	if not await ready_for(func():return is_instance_valid(window) and is_instance_valid(window.continue_button),"receive "+part+" result"):return false
+	assert(window.finished and window.continue_button.visible and not window.release.visible)
+	window.dismiss_result()
+	return await ready_for(func():return not is_instance_valid(game.activity_window),"dismiss "+part+" result")
+
 func run() -> void:
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
@@ -95,7 +102,7 @@ func run() -> void:
 	if not await ready_for(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("work"),"home"):return
 	game.career_view.controls.work.pressed.emit()
 	var room=game.career_view.team_room
-	if not await ready_for(func():return is_instance_valid(room.open_button),"forecast"):return
+	if not await ready_for(func():return is_instance_valid(room.open_button) and not room.open_button.disabled,"forecast and wages"):return
 	room.open_button.pressed.emit()
 	if not await ready_for(func():return is_instance_valid(game.current_task_panel) and game.realtime.authenticated,"clock in"):return
 	if not await claim("server-contextual-greeting","tone"):return
@@ -105,7 +112,7 @@ func run() -> void:
 	assert(game.activity_window.waiting and not game.activity_window.workspace.visible)
 	if not await listen("drink"):return
 	choose()
-	if not await ready_for(func():return not is_instance_valid(game.activity_window),"receive drink result"):return
+	if not await accept_result("drink"):return
 	if not await claim("server-seat-order","main"):return
 	if not await listen("main"):return
 	game.activity_window.release.pressed.emit()
@@ -117,7 +124,7 @@ func run() -> void:
 	choose()
 	if not await listen("side"):return
 	choose()
-	if not await ready_for(func():return not is_instance_valid(game.activity_window),"receive order result"):return
+	if not await accept_result("order"):return
 	print("Live conversation verified")
 	game.realtime.close()
 	game.free()

@@ -168,7 +168,10 @@ for(const dirty of [false,true])test(`${dirty?"failed":"clean"} inspection updat
   const billed=Math.round(base*(dirty?1.5:.75));
   t.mock.timers.tick(5000); // Allow the lead's five-second estimate to refresh.
   const projected=s.read().balance;
-  assert.equal(projected.costCents-before.balance.costCents,billed-base);
+  // Payroll accrues over these six seconds independently of the inspection.
+  assert.equal(before.balance.cleaningCents,base);
+  assert.equal(projected.baseCleaningCents,base);
+  assert.equal(projected.cleaningCents,billed);
   assert.deepEqual(s.restart().sanitation.visit,report);
   assert.equal(s.soil("prep"),dirty?56:28,"projecting and reconnecting cannot clean the restaurant");
   const id=s.id;
@@ -178,7 +181,10 @@ for(const dirty of [false,true])test(`${dirty?"failed":"clean"} inspection updat
   assert.equal(s.soil("prep"),dirty?11.2:5.6,"discounts and surcharges change price, not cleaning coverage");
   const entries=s.db.prepare("SELECT amount_cents FROM ledger_entries WHERE reference_id=? AND category='furniture-cleaning'").all(id);
   assert.deepEqual(entries.map(r=>r.amount_cents),[-billed]);
-  assert.equal(s.db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(s.house).treasury_cents,projected.cashAfterCents);
+  // The manager left at the projection. NPC wages continue until closing.
+  const paid=s.db.prepare("SELECT -SUM(amount_cents) cents FROM ledger_entries WHERE reference_id=? AND category IN ('staff-wages','npc-wages')").get(id).cents;
+  const finalCash=projected.cashAfterCents+projected.wagesCents+projected.npcWagesCents-paid;
+  assert.equal(s.db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(s.house).treasury_cents,finalCash);
 });
 
 test("paid cleaning removes 80% of real prep soil, then an in-shift wipe fully clears the remainder",t=>{
@@ -313,7 +319,7 @@ test("a zero quote does nothing and repeated paid cleans eventually clear fracti
   assert.equal(s.soil("grill"),undefined);
 });
 
-test("a chair preview leaves seats open, wiping holds them and occupied tables cannot be cleaned",t=>{
+for(const prefix of ["chairs:","table:"])test(prefix+" preview leaves seats open, wiping holds them and occupied tables cannot be cleaned",t=>{
   const s=houseShift(t,{stock:true});
   s.schedule(null);
   s.tick(PREP_MS);
@@ -321,8 +327,9 @@ test("a chair preview leaves seats open, wiping holds them and occupied tables c
   const available=()=>freeTables(s.db,s.id,room.layout,reg.furnitureById).map(r=>r.tableObjectId);
   const empty=available()[0],booked=room.parties[0].tableObjectId;
   assert.ok(empty && booked && empty!==booked);
-  const surface="chairs:"+empty;
-  s.use(surface,14);
+  const surface=prefix+empty;
+  const uses=prefix==="table:"?1:14;
+  s.use(surface,uses);
   const find=()=>s.read().tasks.find(t=>t.context.surface===surface);
   const wipe=find();
   assert.ok(available().includes(empty));
@@ -331,9 +338,9 @@ test("a chair preview leaves seats open, wiping holds them and occupied tables c
   s.send("task.action",{taskId:wipe.id,phase:0,inputs:visualAnswer(find().challenge)});
   assert.ok(available().includes(empty));
   assert.equal(find(),undefined);
-  s.use("chairs:"+booked,14);
+  s.use(prefix+booked,uses);
   const blocked=s.db.prepare("SELECT id FROM service_tasks WHERE service_shift_id=? AND json_extract(context_json,'$.surface')=?")
-    .get(s.id,"chairs:"+booked).id;
+    .get(s.id,prefix+booked).id;
   assert.ok(!s.read().tasks.some(t=>t.id===blocked));
   assert.throws(()=>s.send("task.claim",{taskId:blocked,visual:true}),/seats are in use/);
 });

@@ -87,7 +87,14 @@ export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
     }
     if (context.panAt!=null) {
       context.panActive=true;
-      if(watching && t.challenge)context.browning=Math.floor(panHeat(t.challenge,context.panAt,now)/250);
+      if(t.challenge){
+        const heat=panHeat(t.challenge,context.panAt,now);
+        if(watching)context.browning=Math.floor(heat/250);
+        // Low-detail appearance for pans in the room. Do not publish the
+        // guest's requested temperature, heat target or precise timing.
+        const {artId,family,action,tomato}=t.challenge.recipe??{};
+        context.panArt={artId,family,action,tomato,heat:Math.min(4,Math.floor(heat/1000))};
+      }
       if (t.claimedByCharacterId===id && t.challenge){
         context.panCue=panReading(t.challenge,context.panAt,now,false);
         if(watching && t.challenge.recipe?.portion)context.portion=t.challenge.recipe.portion;
@@ -128,5 +135,16 @@ export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
     }
     return [result];
   });
-  return {...state,parties,tasks};
+  // Counters are personal perception. Never put unlocks on the shared room.
+  const projection:Snapshot={...state,parties,tasks};
+  delete projection.floorHints;
+  if(state.presences?.some(p=>p.kind==="employee" && p.characterId===id)){
+    const has=(skill:string)=>(learned.get(skill)??0)>0;
+    const hints={
+      dishes:has("dishwasher-flow-1"),trash:has("dishwasher-chemistry-3"),
+      faults:has("dishwasher-reliability-3"),incidents:has("host-busser-support-1")
+    };
+    if(Object.values(hints).some(Boolean))projection.floorHints=hints;
+  }
+  return projection;
 }

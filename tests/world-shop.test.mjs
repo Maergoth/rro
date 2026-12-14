@@ -275,6 +275,8 @@ test("HTTP bids use the authenticated character and reveal only that account's b
     buyStartingCar(db,reg,account.characterId,{bike:true});
   }
   await request(buyer,{id:daily.id,priceCents:1},400);
+  const buyerBalance=(await request(buyer)).cashCents;
+  assert.equal(buyerBalance,daily.cashCents-100_000);
   const beforeBid=await request(other);
   const replies=await Promise.all([request(buyer,payload),request(buyer,payload)]);
   assert.deepEqual(replies[0],replies[1]);
@@ -289,7 +291,7 @@ test("HTTP bids use the authenticated character and reveal only that account's b
   await request(buyer,payload,409);
   const receipt=await request(buyer,null,200,"bootstrap");
   assert.equal(receipt.worldShop.last.paidCents,payload.bidCents);
-  assert.equal(receipt.inventory.cashCents,daily.cashCents-payload.bidCents);
+  assert.equal(receipt.inventory.cashCents,buyerBalance-payload.bidCents);
   assert.deepEqual(receipt.inventory.ownedItems.map(i=>[i.itemId,i.quantity]),[[daily.item.id,1]]);
   assert.equal((await request(other)).last,null);
 });

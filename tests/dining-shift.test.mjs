@@ -32,6 +32,9 @@ function restaurant(t){
   t.after(()=>{live.stop();db.close()});
   const {account}=signup(db,reg,{username:"Visitor",displayName:"Visitor",email:"visitor@test.invalid",password:randomUUID()});
   const [home,venue]=live.listRestaurants(region).filter(r=>r.isNpc);
+  // These timing checks order a specific burger, salad and sundae.
+  db.prepare("INSERT INTO restaurant_menus(restaurant_id,mains_json) VALUES(?,?)")
+    .run(venue.id,'["house","special","tasting"]');
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
     .run(randomUUID(),account.characterId,home.id,region,"server",Date.now());
   const shift=live.visitNpc(venue.id,account).id;

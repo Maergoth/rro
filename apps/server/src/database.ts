@@ -474,6 +474,13 @@ CREATE TABLE IF NOT EXISTS service_shifts (
   version INTEGER NOT NULL DEFAULT 1
 );
 
+CREATE TABLE IF NOT EXISTS restaurant_wages (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL,
+  cents INTEGER NOT NULL CHECK(cents BETWEEN 1000 AND 7500),
+  PRIMARY KEY(restaurant_id,role_id)
+);
+
 CREATE TABLE IF NOT EXISTS egg_timers (
   shift_id TEXT PRIMARY KEY REFERENCES service_shifts(id) ON DELETE CASCADE,
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
@@ -506,6 +513,11 @@ CREATE TABLE IF NOT EXISTS shift_work (
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
   worked_ms INTEGER NOT NULL DEFAULT 0,
   wage_cents INTEGER NOT NULL DEFAULT 0,
+  regular_units INTEGER NOT NULL DEFAULT 0,
+  closing_units INTEGER NOT NULL DEFAULT 0,
+  pending_ms INTEGER NOT NULL DEFAULT 0,
+  pending_tips INTEGER NOT NULL DEFAULT 0,
+  last_pay_json TEXT,
   owner_ms INTEGER NOT NULL DEFAULT 0,
   step_count INTEGER NOT NULL DEFAULT 0,
   points INTEGER NOT NULL DEFAULT 0,
@@ -556,6 +568,12 @@ CREATE TABLE IF NOT EXISTS sanitation_visits (
   visited_at INTEGER,
   result_json TEXT,
   PRIMARY KEY (shift_id,hour)
+);
+CREATE TABLE IF NOT EXISTS shift_trash_cans (
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  can TEXT NOT NULL CHECK(can IN ('sink','prep','pass')),
+  count INTEGER NOT NULL CHECK(count>=0),
+  PRIMARY KEY(shift_id,can)
 );
 CREATE TABLE IF NOT EXISTS shift_cleanup (
   shift_id TEXT PRIMARY KEY REFERENCES service_shifts(id) ON DELETE CASCADE,
@@ -637,6 +655,7 @@ CREATE TABLE IF NOT EXISTS duty_slots (
   service_shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
   role_id TEXT NOT NULL,
   slot_index INTEGER NOT NULL,
+  hourly_cents INTEGER NOT NULL DEFAULT 0,
   label TEXT NOT NULL,
   occupant_character_id TEXT REFERENCES characters(id),
   staffing TEXT NOT NULL DEFAULT 'npc',
@@ -661,9 +680,17 @@ CREATE TABLE IF NOT EXISTS shift_vitals (
   physical_cost REAL NOT NULL, mental_cost REAL NOT NULL,
   PRIMARY KEY(shift_id,worker)
 );
+-- An exhausted character still needs a break after changing jobs or shifts.
+-- Only the running countdown belongs to the current shift.
+CREATE TABLE IF NOT EXISTS worker_recovery (
+  worker TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  body REAL NOT NULL, focus REAL NOT NULL, depleted_at INTEGER NOT NULL,
+  shift_id TEXT, spot TEXT CHECK(spot IN ('walkIn','dumpster')), ready_at INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS shift_hygiene (
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
-  worker TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  worker TEXT NOT NULL,
+  soil INTEGER NOT NULL DEFAULT 0 CHECK(soil BETWEEN 0 AND 100),
   clean_at INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '',
   washing_until INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(shift_id,worker)
@@ -671,6 +698,7 @@ CREATE TABLE IF NOT EXISTS shift_hygiene (
 CREATE TABLE IF NOT EXISTS exposed_orders (
   party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
   course TEXT NOT NULL,
+  soil INTEGER NOT NULL DEFAULT 100,
   PRIMARY KEY(party_id,course)
 );
 
@@ -689,6 +717,14 @@ CREATE TABLE IF NOT EXISTS shift_presences (
   left_at INTEGER,
   PRIMARY KEY(service_shift_id, character_id)
 );
+CREATE TRIGGER IF NOT EXISTS interrupt_recovery AFTER UPDATE OF
+  position_x,position_y,kind,left_at,joined_at ON shift_presences
+WHEN NEW.left_at IS NOT NULL OR NEW.kind<>'employee' OR NEW.joined_at<>OLD.joined_at
+  OR NEW.position_x<>OLD.position_x OR NEW.position_y<>OLD.position_y
+BEGIN
+  UPDATE worker_recovery SET spot=NULL,ready_at=0,shift_id=NULL
+    WHERE worker=OLD.character_id AND shift_id=OLD.service_shift_id;
+END;
 
 CREATE TABLE IF NOT EXISTS character_mutes (
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
@@ -729,6 +765,7 @@ CREATE TABLE IF NOT EXISTS parties (
   state TEXT NOT NULL,
   service_phase TEXT NOT NULL,
   unbussed_covers INTEGER NOT NULL DEFAULT 0,
+  served_soil INTEGER NOT NULL DEFAULT 0,
   table_label TEXT,
   satisfaction INTEGER NOT NULL DEFAULT 70,
   patience INTEGER NOT NULL DEFAULT 100,
@@ -765,6 +802,20 @@ CREATE TABLE IF NOT EXISTS party_tables (
   object_id TEXT NOT NULL REFERENCES object_instances(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS party_table_object ON party_tables(object_id);
+-- Only outstanding pieces live here. The clock starts when the plate
+-- leaves the kitchen, and travels with it through a table, tub and wash.
+CREATE TABLE IF NOT EXISTS shift_dishware (
+  id INTEGER PRIMARY KEY,
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  party_id TEXT,
+  plated_at INTEGER NOT NULL,
+  residue TEXT NOT NULL,
+  location TEXT NOT NULL CHECK(location IN ('table','tub','pit')),
+  worker TEXT,
+  ticket TEXT
+);
+CREATE INDEX IF NOT EXISTS dishware_location ON shift_dishware(shift_id,location,party_id,plated_at);
+CREATE INDEX IF NOT EXISTS dishware_batch ON shift_dishware(shift_id,ticket);
 CREATE TABLE IF NOT EXISTS shift_bus_tubs (
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
@@ -796,6 +847,14 @@ CREATE VIEW IF NOT EXISTS active_table_slides AS
   SELECT a.object_id,a.x,a.y,s.restaurant_id FROM party_table_slides a
   JOIN parties p ON p.id=a.party_id JOIN service_shifts s ON s.id=p.service_shift_id
   WHERE p.departed_at IS NULL AND p.state<>'walked-out' AND s.state='open';
+CREATE TABLE IF NOT EXISTS guest_restroom (
+  party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  seat INTEGER NOT NULL,
+  due_at INTEGER NOT NULL,
+  started_at INTEGER,
+  used_at INTEGER,
+  PRIMARY KEY(party_id,seat)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS guest_standards (
   party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
   seat INTEGER NOT NULL,
@@ -1067,6 +1126,8 @@ CREATE INDEX IF NOT EXISTS service_shifts_state_idx ON service_shifts(state, clo
 CREATE INDEX IF NOT EXISTS employment_restaurant_idx ON employment_applications(restaurant_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS one_live_shift_per_restaurant ON service_shifts(restaurant_id) WHERE state IN ('crew-call', 'open', 'closing');
 CREATE INDEX IF NOT EXISTS duty_slots_shift_idx ON duty_slots(service_shift_id, role_id);
+CREATE INDEX IF NOT EXISTS idx_sales_by_house ON ledger_entries(restaurant_id,created_at)
+  WHERE category IN ('shift-revenue','npc-sales');
 CREATE INDEX IF NOT EXISTS presences_shift_idx ON shift_presences(service_shift_id, left_at);
 CREATE INDEX IF NOT EXISTS tasks_shift_idx ON service_tasks(service_shift_id, state, owner_role_id, priority);
 CREATE INDEX IF NOT EXISTS tasks_party_idx ON service_tasks(party_id,state,owner_role_id);
@@ -1246,6 +1307,24 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
     db.exec("ALTER TABLE parties ADD COLUMN special_guest TEXT NOT NULL DEFAULT 'regular' CHECK(special_guest IN ('regular','critic','friend'))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('parties') WHERE name='unbussed_covers'").get())
     db.exec("ALTER TABLE parties ADD COLUMN unbussed_covers INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('parties') WHERE name='served_soil'").get())
+    db.exec("ALTER TABLE parties ADD COLUMN served_soil INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('exposed_orders') WHERE name='soil'").get())
+    db.exec("ALTER TABLE exposed_orders ADD COLUMN soil INTEGER NOT NULL DEFAULT 100");
+  // NPC coworkers use a stable shift slot key and have no character row.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_hygiene') WHERE name='soil'").get())
+    transaction(db,()=>db.exec(`
+      ALTER TABLE shift_hygiene RENAME TO previous_hygiene;
+      CREATE TABLE shift_hygiene (
+        shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+        worker TEXT NOT NULL, soil INTEGER NOT NULL DEFAULT 0 CHECK(soil BETWEEN 0 AND 100),
+        clean_at INTEGER NOT NULL, reason TEXT NOT NULL DEFAULT '', washing_until INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(shift_id,worker)
+      );
+      INSERT INTO shift_hygiene SELECT shift_id,worker,CASE WHEN reason='' THEN 0 ELSE 100 END,
+        clean_at,reason,washing_until FROM previous_hygiene;
+      DROP TABLE previous_hygiene;
+    `));
   if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_cleanup') WHERE name='pans'").get())
     db.exec("ALTER TABLE shift_cleanup ADD COLUMN pans INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('practice_drills') WHERE name='training_id'").get())
@@ -1267,6 +1346,17 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
     db.exec("ALTER TABLE shift_work ADD COLUMN owner_ms INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_work') WHERE name='wage_cents'").get())
     db.exec("ALTER TABLE shift_work ADD COLUMN wage_cents INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_work') WHERE name='regular_units'").get())
+    transaction(db,()=>db.exec(`ALTER TABLE shift_work ADD COLUMN regular_units INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE shift_work ADD COLUMN closing_units INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE shift_work ADD COLUMN pending_ms INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE shift_work ADD COLUMN pending_tips INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE shift_work ADD COLUMN last_pay_json TEXT;
+      UPDATE shift_work SET regular_units=wage_cents*3600000 WHERE wage_cents>0;`));
+  // Existing task-paid sessions have already paid their workers. Their
+  // last heartbeat is released at startup with no retroactive hourly pay.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('duty_slots') WHERE name='hourly_cents'").get())
+    db.exec("ALTER TABLE duty_slots ADD COLUMN hourly_cents INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('protein_lots') WHERE name='expires_at'").get())
     db.exec("ALTER TABLE protein_lots ADD COLUMN expires_at INTEGER");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('ingredient_lots') WHERE name='whole'").get())

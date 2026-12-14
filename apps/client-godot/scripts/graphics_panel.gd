@@ -9,7 +9,7 @@ const GOLD := Color("ffcc79")
 const CENTER := HORIZONTAL_ALIGNMENT_CENTER
 const PRESETS := ["Performance","Balanced","High","Ultra"]
 const GROUPS := {
-	"Display":["mode","size","vsync","fps"],
+	"Display":["mode","size","vsync","fps","show_fps"],
 	"Quality":Video.QUALITY,
 	"Appearance":Video.APPEARANCE
 }
@@ -17,8 +17,10 @@ const INFO := {
 	"mode":["Display mode",Video.VALUES.mode,"Fullscreen uses the whole display. Windowed fullscreen lets you switch apps more easily."],
 	"size":["Resolution",[],"Choose a window size that fits your desktop."],
 	"fps":["Frame cap",[],"A lower cap saves power. VSync can also limit the frame rate."],
+	"show_fps":["Show FPS",["Off","On"],"Show the current frame rate in the corner of the screen."],
 	"vsync":["VSync",["On","Off"],"Match the monitor’s refresh cycle to reduce tearing."],
 	"scale":["Render scale",[],"100% matches the display. Higher settings render extra pixels for finer edges."],
+	"dlss":["NVIDIA DLSS",["Off","DLAA","Quality","Balanced","Performance"],"Reconstruct the restaurant at display resolution. DLAA smooths edges at native resolution."],
 	"aa":["Antialiasing",["Off","2× MSAA","4× MSAA"],"Smooth the edges of 3D models. Higher settings use more graphics memory."],
 	"cel":["Cel shading",["Soft","Classic","High contrast"],"Change the contrast between bands of light and shadow on characters."],
 	"ink":["Ink outlines",["Off","Fine","Medium","Bold"],"Trace silhouettes and overlapping objects with dark ink."],
@@ -76,6 +78,7 @@ func _ready() -> void:
 			var key: String = GROUPS[group_name][i]
 			if group_name == "Appearance":style_row(key,i)
 			else:step_row(key,i,group_name == "Quality")
+	if Video.dlss_mode>=0:step_row("dlss",Video.QUALITY.size(),true)
 	hint = UI.text(card,Rect2(46,627,638,74),"",18,DIM,530)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	reset = UI.button(card,Rect2(44,719,255,59),"Reset display",restore,19)
@@ -89,8 +92,9 @@ func window_changed() -> void:
 
 func step_row(key: String, index: int, dense: bool) -> void:
 	var row := Control.new()
-	var y := 241 + index*54 if dense else 205 + index*104
-	var h := 52 if dense else 60
+	var pitch := 48 if Video.dlss_mode>=0 else 54
+	var y := 241 + index*pitch if dense else 193 + index*86
+	var h := pitch-2 if dense else 60
 	UI.place(card,row,Rect2(45,y,640,h+2))
 	UI.text(row,Rect2(0,0,272,h),INFO[key][0],21,CREAM,630)
 	UI.block(row,Rect2(0,h+1,638,1),Color("32575c"))
@@ -179,7 +183,9 @@ func _process(delta: float) -> void:
 		monitor_time = .35
 
 func explain(key: String) -> void:
-	if key == "size" and Video.values.mode != "Windowed":
+	if key in ["aa","scale"] and Video.dlss_enabled():
+		hint.text = "NVIDIA DLSS controls resolution and antialiasing in the restaurant."
+	elif key == "size" and Video.values.mode != "Windowed":
 		hint.text = "Both fullscreen modes use your desktop resolution. Change Render scale under Quality to adjust 3D detail."
 	else:
 		hint.text = INFO[key][2]
@@ -210,17 +216,21 @@ func refresh() -> void:
 		if section == "Quality":highlight(presets[preset],active==preset)
 	for key in rows:
 		var row: Dictionary = rows[key]
-		row.wrap.visible = key in GROUPS[section]
+		row.wrap.visible = key in GROUPS[section] or (key=="dlss" and section=="Quality")
 		if not row.wrap.visible:continue
 		if key in Video.APPEARANCE:
 			for i in row.choices.size():
 				highlight(row.choices[i],Video.values[key] == Video.VALUES[key][i])
 			continue
-		var locked: bool = key == "size" and Video.values.mode != "Windowed"
+		var automatic: bool = key in ["scale","aa"] and Video.dlss_enabled()
+		var locked: bool = automatic or (key == "size" and Video.values.mode != "Windowed")
 		row.prev.visible = not locked
 		row.next.visible = not locked
 		row.value.disabled = locked
 		row.value.mouse_default_cursor_shape = CURSOR_ARROW if locked else CURSOR_POINTING_HAND
+		if automatic:
+			row.value.text = "Native" if key=="scale" and Video.values.dlss==1 else ("DLAA" if Video.values.dlss==1 else "DLSS")
+			continue
 		match key:
 			"size":
 				var dims := DisplayServer.screen_get_size(get_window().current_screen) if locked else get_window().size
@@ -259,6 +269,7 @@ func restore() -> void:
 		"Display":
 			Video.values.vsync = true
 			Video.values.fps = 0
+			Video.values.show_fps = false
 			Video.values.mode = "Windowed"
 			Video.window_size = Vector2i(1440,810)
 			hint.text = "Restored windowed mode and VSync with no frame cap."

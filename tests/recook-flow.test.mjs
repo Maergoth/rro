@@ -9,7 +9,7 @@ import {visualChallenge} from "../dist/server/visual-tasks.js";
 import {panScale} from "../dist/server/pans.js";
 import {mealDeadline,mealWait} from "../dist/server/meal-delivery.js";
 import {orderTotals} from "../dist/server/guest-experience.js";
-import {planVisit} from "../dist/server/meal-sequence.js";
+import {nextCourse,planVisit} from "../dist/server/meal-sequence.js";
 import {judgeStep} from "../dist/server/visual-tasks.js";
 import {setMenu} from "../dist/server/menu.js";
 import {chooseCourse,visitMenu} from "../dist/server/visit-menu.js";
@@ -40,6 +40,7 @@ function kitchen(t,hour=16){
   live.join(cook,shiftId,{kind:"employee",roleId:"cook"});
   const snapshot=()=>live.snapshot(shiftId);
   const party=snapshot().parties[0].id;
+  const admissionPlan=JSON.parse(db.prepare("SELECT guest_voice FROM party_orders WHERE party_id=?").get(party).guest_voice).plan;
   // Isolate the two-burger bill from optional courses and random paid toppings.
   db.prepare("UPDATE party_orders SET guest_voice=json_remove(guest_voice,'$.plan','$.npcChoice','$.varietyHappiness') WHERE party_id=?").run(party);
   assert.equal(snapshot().parties[0].order.quantity,2);
@@ -104,7 +105,7 @@ function kitchen(t,hour=16){
     return orders.map(o=>context(o.id));
   }
   const free=()=>availableMains(db,id,shiftId,true).get("house");
-  return {db,live,id,shiftId,party,stock,free,reviews,pass,tasks,play,fire,context,server,cook,send,claim};
+  return {db,live,id,shiftId,party,admissionPlan,stock,free,reviews,pass,tasks,play,fire,context,server,cook,send,claim};
 }
 
 test("drink, appetizer, main, dinner refill, dessert and final drink use separate orders and one bill",t=>{
@@ -190,7 +191,8 @@ test("optional dishes honor the menu and spending room, with more dinner refills
   const menu={starters:["garden"],desserts:["cake"],drinks:["soda"]};
   const samples=Array.from({length:1000},(_,i)=>planVisit(""+i,menu,"house","soda",1800));
   assert.ok(samples.every(p=>!p.starter || p.starter==="garden"));
-  assert.ok(samples.filter(p=>p.refill).length>600);
+  const acceptance=samples.filter(p=>p.refill).length;
+  assert.ok(acceptance>800 && acceptance<900);
   assert.ok(samples.filter(p=>p.after).length>20 && samples.every(p=>!p.after || p.dessert));
   assert.ok(samples.some(p=>!p.starter && !p.dessert && !p.refill));
   for(let i=0;i<40;i++){
@@ -198,6 +200,60 @@ test("optional dishes honor the menu and spending room, with more dinner refills
     assert.ok(!lean.starter && !lean.dessert);
   }
 });
+
+test("a quick meal, a time-sensitive guest and a birthday have different appetites within the same budget",()=>{
+  const menu={starters:["garden"],desserts:["cake"],drinks:["lime"]};
+  const order=(id,occasion,trait="quiet",size=1,main="house",budget=1800)=>
+    planVisit(String(id),menu,main,"lime",budget,{occasion,trait,size});
+  const quick=[],social=[];
+  for(let i=0;i<300;i++){
+    const lunch=order(i,"quick meal"),party=order(i,"birthday");
+    quick.push(lunch);
+    social.push(party);
+    assert.deepEqual(lunch,order(i,"business dinner","time-sensitive"));
+    assert.ok(lunch.pace.mainMs<party.pace.mainMs);
+    assert.ok(order(i,"quick meal","quiet",6,"special").pace.mainMs>lunch.pace.mainMs);
+    const lean=order(i,"birthday","patient",4,"house",0);
+    assert.ok(!lean.dessert && !lean.refill && !lean.starter);
+  }
+  for(const course of ["starter","refill","dessert"])
+    assert.ok(quick.filter(p=>p[course]).length<social.filter(p=>p[course]).length);
+  const late={...social[0],dessert:"cake",after:"soda"};
+  const serveDessert=elapsed=>nextCourse(late,serve,{part:"dessert"},elapsed);
+  assert.equal(serveDessert(0).data.pauseMs,late.pace.dessertMs);
+  assert.equal(serveDessert(0).data.part,"refill");
+  assert.deepEqual(serveDessert(57*60_000),{next:"server-split-payment",data:{pauseMs:60_000}});
+  assert.equal(serveDessert(59*60_000).data.pauseMs,0);
+});
+
+for(const [occasion,late] of [["quick meal",false],["birthday",false],["birthday",true]])
+  test("same burger and kitchen target, different NPC departure · "+occasion+(late?" served late":""),t=>{
+    const {db,party,admissionPlan,play,fire,tasks,reviews}=kitchen(t);
+    assert.ok(admissionPlan.pace.mainMs>=8*60_000 && admissionPlan.pace.mainMs<=22*60_000);
+    const plan=planVisit("same diners",{starters:[],desserts:[],drinks:["soda"]},"house","soda",0,
+      {occasion,trait:"quiet",size:2});
+    plan.refill=""; // isolate the main from free soda refills
+    db.prepare("UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.plan',json(?)) WHERE party_id=?").run(JSON.stringify(plan),party);
+    for(const activity of ["host-busser-arrival-dialogue","server-contextual-greeting","server-beverage-discovery",
+      serve,"server-seat-order","cook-knife-prep"])play(activity);
+    assert.equal(tasks()[0].context.targetSeconds,900);
+    fire();
+    play(inspect);
+    const served=Date.now();
+    if(late)db.prepare("UPDATE parties SET created_at=? WHERE id=?").run(served-52*60_000,party);
+    play(serve);
+    play("server-two-bite-check");
+    const clears=db.prepare("SELECT created_at FROM service_tasks WHERE party_id=? AND state='dining'").get(party);
+    assert.equal(clears.created_at-served,late?5*60_000:plan.pace.mainMs);
+    assert.equal(reviews(),0);
+    play("server-dessert-check-read");
+    play("server-split-payment");
+    play("host-busser-reset-sequence");
+    const visit=db.prepare("SELECT departed_at-created_at elapsed FROM parties WHERE id=?").get(party);
+    t.diagnostic("Admitted through reset in "+Math.round(visit.elapsed/1000)+" seconds");
+    assert.ok(visit.elapsed<3_600_000);
+    assert.equal(reviews(),1);
+  });
 
 function openTable(play){
   for(const activity of ["host-busser-arrival-dialogue","server-contextual-greeting","server-beverage-discovery",

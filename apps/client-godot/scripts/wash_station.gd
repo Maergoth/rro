@@ -10,8 +10,11 @@ var remaining: Array[Vector2]=[]
 var radius:=32
 var stain_data:Dictionary={}
 var hp:Dictionary={}
+var original:Dictionary={}
 var contact:Dictionary={}
 var scour:=false
+var held:=0
+var keyboard_wash:=false
 var new_stroke:=true
 var hp_left:=0
 var hp_start:=0
@@ -40,15 +43,26 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	remaining.clear()
 	stain_data=challenge.get("stains",{})
 	hp={}
+	original={}
 	contact={}
 	scour=false
+	held=0
+	keyboard_wash=false
+	_leave_surface()
 	new_stroke=true
 	hp_start=0
-	for code in _sequence:
-		var dot:=unpack_dot(code)
+	for i in _sequence.size():
+		var dot:=unpack_dot(_sequence[i])
 		if stain_data:
-			hp[dot]=int(stain_data.hp[remaining.size()])
-			hp_start+=int(hp[dot])
+			# Co-located samples always take the same hits. Their visible mark
+			# survives until the toughest one has gone.
+			var strength:=int(stain_data.hp[i])
+			var previous:=int(original.get(dot,0))
+			if strength<=previous:continue
+			hp_start+=strength-previous
+			original[dot]=strength
+			hp[dot]=strength
+			if previous:continue
 		remaining.append(dot)
 	hp_left=hp_start
 	marks.clear()
@@ -59,12 +73,12 @@ func setup(challenge: Dictionary, phase: int) -> void:
 			if not marks.any(func(p):return point.distance_to(p)<64):marks.append(point)
 	instruction="Drag the sponge over the food until the plate is clean." if _kind=="scrub" else "Drag the mop through every puddle to dry the floor."
 	if pan_wash:instruction="Scrub the seared bits out of the pan. The rack can’t remove them."
-	if stain_data:instruction="Sweep across the food. Scrub faded stains again or switch to the scouring pad."
+	if stain_data:
+		instruction="Hold left to sponge or right to scour. Release both to run the washer." if stain_data.has("machine") else "Hold left to sponge or right to scour until every spot is gone."
 	if surface:
 		instruction="Drag the sponge over every stain on the %s."%surface_name.to_lower()
 		if surface=="floor":instruction="Sweep the mop across the footprints and tracked-in dirt."
-	if load_items:
-		instruction="Wash all three pieces before sorting." if wash_together else "Drag across the food. Scrub faded marks again or use the scouring pad."
+	if wash_together:instruction="Scrub all three pieces. Release both buttons to run the washer."
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	focus_mode=Control.FOCUS_ALL
 	if not mouse_exited.is_connected(_leave_surface):mouse_exited.connect(_leave_surface)
@@ -73,19 +87,89 @@ static func unpack_dot(code: int) -> Vector2:
 	return Vector2(code%512,code>>9)
 
 func _leave_surface() -> void:
+	if held or keyboard_wash:return
 	dragging=false
 	brush=Vector2(-100,-100)
 
+func _select_pad(use_scour:bool) -> void:
+	scour=use_scour
+	radius=base_radius-(11 if scour else 0)
+	queue_redraw()
+
+func _run_washer() -> void:
+	# Predict the one machine rinse for the visual only. The receipt contains
+	# just the actual hand strokes, including a deliberate empty submission.
+	_leave_surface()
+	var machine:=int(stain_data.get("machine",0))
+	if not machine and remaining:
+		# Older hand-wash boards have no machine to finish a partial pass.
+		new_stroke=true
+		return
+	for i in range(remaining.size()-1,-1,-1):
+		var spot:=remaining[i]
+		var rinse:=mini(hp[spot],machine)
+		hp[spot]-=rinse
+		hp_left-=rinse
+		if hp[spot]==0:remaining.remove_at(i)
+	_finish()
+
+func _scrub_button(button:int,down:bool,point:Vector2) -> void:
+	if keyboard_wash:return
+	var bit:=MOUSE_BUTTON_MASK_RIGHT if button==MOUSE_BUTTON_RIGHT else MOUSE_BUTTON_MASK_LEFT
+	if down:
+		if held&bit:return
+		if not held:
+			if not FIELD.has_point(point):return
+			brush=point
+			dragging=true
+		held|=bit
+		_select_pad(bit==MOUSE_BUTTON_MASK_RIGHT)
+		_move_brush(point,true)
+	elif held&bit:
+		_move_brush(point,true)
+		held&=~bit
+		if not held:
+			_run_washer()
+			return
+		# The original button regains control without resetting contact.
+		_select_pad(held==MOUSE_BUTTON_MASK_RIGHT)
+		_wipe(point)
+
+func _scrub_key(event:InputEventKey) -> void:
+	if held:return
+	if event.keycode==KEY_SPACE:
+		accept_event()
+		if event.echo:return
+		if event.pressed:
+			if not FIELD.has_point(brush):brush=FIELD.size*.5
+			dragging=true
+			keyboard_wash=true
+			_select_pad(event.shift_pressed)
+			_wipe(brush)
+		elif keyboard_wash:
+			keyboard_wash=false
+			_run_washer()
+	elif keyboard_wash and event.keycode==KEY_SHIFT:
+		_select_pad(event.pressed)
+		_wipe(brush)
+		accept_event()
+	elif event.pressed and event.keycode in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
+		if not FIELD.has_point(brush):brush=FIELD.size*.5
+		var direction:Vector2={KEY_LEFT:Vector2.LEFT,KEY_RIGHT:Vector2.RIGHT,KEY_UP:Vector2.UP,KEY_DOWN:Vector2.DOWN}[event.keycode]
+		_move_brush((brush+direction*18).clamp(Vector2.ZERO,FIELD.size-Vector2.ONE),keyboard_wash)
+		accept_event()
+
 func _gui_input(event: InputEvent) -> void:
 	if _done:return
-	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
-		if event.pressed and stain_data and Rect2(600,323,336,96).has_point(event.position):
-			scour=event.position.x>=768
-			radius=base_radius-(11 if scour else 0)
-			dragging=false
-			queue_redraw()
+	if stain_data:
+		if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
 			accept_event()
-			return
+			_scrub_button(event.button_index,event.pressed,event.position-ORIGIN)
+		elif event is InputEventMouseMotion and not keyboard_wash:
+			_move_brush(event.position-ORIGIN,held!=0)
+		elif event is InputEventKey:_scrub_key(event)
+		return
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 		new_stroke=true
 		dragging=event.pressed
 		brush=event.position-ORIGIN
@@ -127,9 +211,10 @@ func _wipe(point: Vector2) -> void:
 				continue
 			if contact.has(spot):continue
 			var impact:=int(stain_data.scour if scour else stain_data.power)
-			hp_left-=mini(hp[spot],impact)
-			hp[spot]-=impact
-			if not changed:_effects.append({"p":ORIGIN+spot,"time":_time})
+			var hit:=mini(hp[spot],impact)
+			hp_left-=hit
+			hp[spot]-=hit
+			if not changed:_effects.append({"p":ORIGIN+spot,"time":_time,"scour":scour,"stuck":hp[spot]>0})
 			changed=true
 			if hp[spot]>0:contact[spot]=true
 			else:remaining.remove_at(i)
@@ -139,7 +224,6 @@ func _wipe(point: Vector2) -> void:
 		if changed and Time.get_ticks_msec()>=next_sound:
 			get_tree().call_group("rro_audio","play_effect","sponge")
 			next_sound=Time.get_ticks_msec()+130
-		if remaining.is_empty():_finish()
 		return
 	for i in range(before-1,-1,-1):
 		var dot_pos:=remaining[i]
@@ -180,7 +264,7 @@ func _draw() -> void:
 				_oval(pos-Vector2(0,40),28,42,Color("93b2c2"))
 			if not wash_together:
 				if i>_phase:draw_circle(pos,94,Color("385869aa"),true,-1,true)
-				elif i<_phase or _done:
+				elif i<_phase or (_done and not remaining):
 					var tick:=pos+Vector2(57,47)
 					draw_circle(tick,20,SEA,true,-1,true)
 					draw_line(tick+Vector2(-9,0),tick+Vector2(-2,7),PAPER,4,true)
@@ -196,15 +280,24 @@ func _draw() -> void:
 	if surface=="host":paint=Color("71452c")
 	if surface in ["sink","restroom"]:paint=Color("35847f")
 	for mark in remaining:
-		var tint:Color=paint
-		if stain_data:
-			if int(hp[mark])<80:tint.a=.23
-			elif hp[mark]>100:tint=tint.darkened(.34)
-		_stain(ORIGIN+mark,tint,dish)
+		if stain_data:_residue(mark,paint)
+		else:_stain(ORIGIN+mark,paint,dish)
 	for mark in marks:
 		if remaining.has(mark):_detail_mark(ORIGIN+mark)
 	for fx in _effects:
 		var f:=clampf((_time-float(fx.time))/.44,0.,1.)
+		if fx.get("scour",false) or fx.get("stuck",false):
+			# Stubborn scraps chip and flake. A pad leaves a short fan of
+			# wet streaks rather than the sponge's wide bubbly splash.
+			for j in 4:
+				var dir:=Vector2.from_angle(j*1.57+fx.p.x)
+				var flake:Vector2=fx.p+dir*(8+21*f)-Vector2(0,30*f*(1.-f))
+				draw_line(flake,flake+dir*5,Color("71351d" if j%2 else "e9a44c",1.-f),3,true)
+			if fx.get("scour",false):
+				for j in 3:
+					var start:Vector2=fx.p+Vector2(-11,-1+j*5)
+					draw_line(start,start+Vector2(21,-9),Color(.95,1.,1.,1.-f),2,true)
+			if fx.get("stuck",false):continue
 		for j in 4:
 			var q: Vector2=fx.p+Vector2.from_angle(j*1.57+fx.p.x)*f*27-Vector2(0,21*f)
 			draw_circle(q,(1.-f)*9,Color("77d3dce3"),true,-1,true)
@@ -213,9 +306,9 @@ func _draw() -> void:
 	var active:=FIELD.has_point(brush) and not _done
 	if active:
 		var point:=ORIGIN+brush
-		draw_circle(point,radius,Color("00b2b42b"),true,-1,true)
+		draw_circle(point,radius,Color("ffaf252e") if scour else Color("00b2b42b"),true,-1,true)
 		draw_arc(point,radius,0,TAU,64,INK,4,true)
-		draw_arc(point,radius,0,TAU,64,Color("99f5ea"),2,true)
+		draw_arc(point,radius,0,TAU,64,Color("ffcf74") if scour else Color("99f5ea"),2,true)
 		if dragging:
 			for i in 12:
 				var t:=fposmod(_time*2.8+i*.37,1.)
@@ -367,6 +460,51 @@ func _detail_mark(p: Vector2) -> void:
 				_oval(q,3+j%3,5,Color("62843b") if surface=="prep" else Color("ad591f"))
 				_oval(q-Vector2(1,2),2,2,Color("ffe6ab"))
 
+# Shapes are fixed in dish space. As food comes away the patch breaks
+# into smaller translucent islands without moving its contact points.
+const FLAKE:=[Vector2(-1,-.18),Vector2(-.71,-.76),Vector2(-.32,-.68),Vector2(.16,-1),Vector2(.74,-.79),
+	Vector2(1,-.15),Vector2(.78,.11),Vector2(.83,.55),Vector2(.3,.9),Vector2(-.43,.74),Vector2(-.85,.4)]
+
+func _residue(mark:Vector2,paint:Color) -> void:
+	var start:int=original[mark]
+	var fraction:=float(hp[mark])/start
+	# A translucent film is safe to send through the machine. Anything
+	# that needs a further pass keeps an opaque center, even on a rewash.
+	var machine_ready:bool=int(hp[mark])<=int(stain_data.get("machine",0))
+	var opacity:=.22 if machine_ready else .72+.28*fraction
+	var hardness:=smoothstep(88.,310.,start)
+	var p:=ORIGIN+mark
+	var seed_value:=int(p.x*47+p.y*173)
+	var angle:=float(seed_value%127)*.71
+	var r:=(10.+seed_value%4)*(.64+.36*fraction)
+	var peak:=Vector2.from_angle(angle)
+	var tone:=paint.lerp(Color("401f19"),hardness)
+	if start<125:
+		# Wet sauce has curved edges, a shine, and little satellite drops.
+		tone=tone.lightened(.018*(seed_value%5))
+		draw_circle(p,r,Color(tone,opacity),true,-1,true)
+		if seed_value%4==0:
+			draw_circle(p+peak*r*1.34,r*.21,Color(tone,opacity),true,-1,true)
+			draw_arc(p,r*.69,3.55,4.54,9,Color("ffdf9d",opacity*.84),2,true)
+		return
+	# A caramelized edge, uneven charred center and pale cracks also read
+	# on the dark pan. Heavier deposits keep their crust as they fade.
+	var edge:=Color("e09542").lerp(Color("af5b28"),hardness)
+	var poly:=PackedVector2Array()
+	var x:=peak*r
+	var y:=x.orthogonal()*(.72+.09*(seed_value%4))
+	for v in FLAKE:poly.append(p+x*v.x+y*v.y)
+	draw_colored_polygon(poly,Color(edge,opacity))
+	var core:=.52+.32*hardness
+	for i in FLAKE.size():poly[i]=p.lerp(poly[i],core)
+	draw_colored_polygon(poly,Color(tone,.12 if machine_ready else opacity))
+	if seed_value%3==0 or load_items:
+		var speck:=Color("f3ba69",opacity*.85)
+		draw_circle(p-.26*x+.12*y,1.6,speck,true,-1,true)
+		draw_circle(p+1.19*y,r*.17,Color(tone,opacity),true,-1,true)
+		if hardness>.38:
+			draw_polyline(PackedVector2Array([p+.62*x,p+.2*x+.22*y,p+.3*y,p-.48*y]),speck,1.2,true)
+
 func _stain(p: Vector2, paint: Color, dish: bool) -> void:
 	var rot:=fposmod(p.x*13+p.y,TAU)
 	var r:=9+fposmod(p.x*3+p.y,4)
@@ -375,7 +513,7 @@ func _stain(p: Vector2, paint: Color, dish: bool) -> void:
 	var base:=paint.lightened(.025*fposmod(p.x,3))
 	draw_circle(p,r,base,true,-1,true)
 	# Highlights and crumbs are anchored, so they never move during a stroke.
-	if paint.a<.8 or int(p.x+p.y)%4:return
+	if int(p.x+p.y)%4:return
 	draw_arc(p,r*.68,3.45,4.5,8,Color("fff2cdac"),2,true)
 	draw_circle(p+Vector2.from_angle(rot)*r*1.45,2,base,true,-1,true)
 	if dish and surface not in ["host","drinks","sink","restroom"]:
@@ -415,16 +553,16 @@ func _progress(dish: bool) -> void:
 	var subject:=surface_name if surface else "Pan" if pan_wash else "Plate" if dish else "Floor"
 	if load_items:subject="Wash the rack" if wash_together else ["Plate","Cup","Spoon"][int(load_items[_phase])]
 	_label(subject,588,212,360,26 if subject.length()<20 else 20,INK,true)
-	_label("%d%% clean"%(100 if _done else floori(100*portion)),588,267,360,37,SEA,true)
+	_label("%d%% clean"%(100 if not remaining else floori(100*portion)),588,267,360,37,SEA,true)
 	_round(Rect2(628,291,280,16),Color("bfdde0"),8)
 	if portion>0:_round(Rect2(628,291,280*portion,16),SEA,8)
 	if stain_data:
 		for i in 2:
-			var chosen:bool=(i==1)==scour
+			var chosen:bool=dragging and (i==1)==scour
 			var x:=603+168*i
-			_round(Rect2(x,327,160,86),SEA if chosen else Color("d4e8ee"),18)
+			if chosen:_round(Rect2(x,327,160,86),SEA if not scour else INK,18)
 			_label("Scour" if i else "Sponge",x,361,160,20,PAPER if chosen else INK,true)
-			_label("Stuck food" if i else "Wide strokes",x,391,160,16,PAPER if chosen else SEA)
+			_label("Hold right" if i else "Hold left",x,391,160,16,PAPER if chosen else SEA)
 		return
 	var state: String="Ready!" if _done else "Drag to scrub" if dish else "Drag to mop"
 	_label(state,588,363,360,21,INK)

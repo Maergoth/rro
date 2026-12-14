@@ -1,7 +1,8 @@
 import { ApiError, type Database } from "./types.js";
 import {transaction} from "./database.js";
 import {recordMenuUpkeep} from "./menu-upkeep.js";
-import {boardDraft,readBoard,customize,defaultDressings,dressingChoices,menuOffersDressings,menuVariety,type ActiveMenu,type Board} from "./menu-board.js";
+import {boardDraft,customize,defaultDressings,dressingChoices,menuOffersDressings,menuVariety,type ActiveMenu,type Board} from "./menu-board.js";
+import {houseMenu} from "./house-menu.js";
 
 import {bands,type PriceBand} from "./menu-demand.js";
 
@@ -146,7 +147,7 @@ function describeMenu<T extends ActiveMenu>(menu:T){
 }
 
 export function restaurantMenu(db: Database, restaurantId: string) {
-  const row = db.prepare(`SELECT m.mains_json, m.drinks_json, m.sides_json, m.starters_json, m.desserts_json, m.bulk, m.pricing, m.board_json
+  const row = db.prepare(`SELECT r.id,r.is_npc,r.concept,m.mains_json, m.drinks_json, m.sides_json, m.starters_json, m.desserts_json, m.bulk, m.pricing, m.board_json
     FROM restaurants r LEFT JOIN restaurant_menus m ON m.restaurant_id = r.id
     WHERE r.id = ? AND r.status = 'active'`).get(restaurantId);
   if (!row) throw new ApiError(404, "Restaurant not found.");
@@ -156,7 +157,7 @@ export function restaurantMenu(db: Database, restaurantId: string) {
     mains: row.mains_json ? JSON.parse(String(row.mains_json)) as string[] : [...ids],
     bulk: Boolean(row.bulk),
     pricing:(row.pricing??"standard") as PriceBand,
-    ...menuItems(activeSides,activeStarters,readBoard(row.board_json)),
+    ...menuItems(activeSides,activeStarters,houseMenu(row)),
     starters:activeStarters,
     starterTargetSeconds:coursePace.smallPlate,
     desserts:row.desserts_json?JSON.parse(String(row.desserts_json)) as string[]:[...dessertIds],

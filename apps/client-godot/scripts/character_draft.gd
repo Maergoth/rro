@@ -8,6 +8,8 @@ var order: Dictionary
 var leaving: ConfirmationDialog
 var submitting := false
 var initial_name := ""
+var account_cash := 0
+var fee := 0
 
 func start_new() -> void:
 	# The selected career supplies the wallet and public catalogs only.
@@ -22,7 +24,8 @@ func start_new() -> void:
 		role.branch=""
 	var levels: Array=[]
 	for role in profile.roleProgress:levels.append({"roleId":role.roleId,"level":1})
-	wallet={"cashCents":profile.cashCents,"activeRoleId":"host-busser","ownedItems":[],"loadouts":[],"queuedBoosts":[]}
+	fee=int(profile.newCharacterFeeCents)
+	wallet={"cashCents":account_cash-fee,"activeRoleId":"host-busser","ownedItems":[],"loadouts":[],"queuedBoosts":[]}
 	var styles: Dictionary=profile.styleShop
 	styles.merge({"roleId":"host-busser","pending":false,"owned":[],"equipped":[],"carried":[]},true)
 	profile={"name":"","activeRoleId":"host-busser","unlockedSkills":[],"skillPoints":1,"training":training,
@@ -37,6 +40,11 @@ func _init(host) -> void:
 	profile=game.bootstrap.character
 	initial_name=profile.name
 	wallet=game.bootstrap.inventory
+	# Project the fee only in this draft. The shared wallet stays intact until
+	# the server commits the whole checkout, including commute and equipment.
+	account_cash=int(profile.cashCents)
+	fee=int(profile.get("creationFeeCents",0))
+	if fee:charge(fee)
 	order={"revision":profile.draftRevision,"changes":[]}
 
 func changed() -> bool:

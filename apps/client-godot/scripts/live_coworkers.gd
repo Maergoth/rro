@@ -1,4 +1,6 @@
 extends RefCounted
+const Walk=preload("res://scripts/movement.gd")
+var cadence:=preload("res://scripts/pose_cadence.gd").new()
 ## Real shifts follow the host's aisle positions. Older replays and previews
 ## without those positions still choose a nearby working spot locally.
 const STATIONS:={
@@ -10,8 +12,11 @@ const JOBS:={
 	"cook-knife-prep":"prep","cook-heat-control":"range","chef-plate-inspection":"pass",
 	"server-beverage-discovery":"service-station","host-busser-arrival-dialogue":"host-stand"
 }
+const COUNTERS:=["host-stand","service-station","range","prep","pass","dish-machine"]
 var crew:={}
 var stations:={}
+var machine_id:=""
+const Racks=preload("res://scripts/dish_racks.gd")
 var cells:={}
 var signature:=-1
 
@@ -22,6 +27,12 @@ func _build(view,layout: Dictionary) -> void:
 		if not view.placed.has(item.id):continue
 		if not stations.has(item.definitionId):stations[item.definitionId]=[]
 		stations[item.definitionId].append(item.id)
+		if item.definitionId!="dish-machine" and Racks.machine(item.definitionId):
+			if not stations.has("dish-machine"):stations["dish-machine"]=[]
+			stations["dish-machine"].append(item.id)
+		if item.definitionId.ends_with("-expo-pass") or item.definitionId=="expo-pass-heated":
+			if not stations.has("pass"):stations["pass"]=[]
+			stations["pass"].append(item.id)
 		if item.definitionId in ["table-two","table-four","booth","banquette"]:
 			if not stations.has("dining"):stations.dining=[]
 			stations.dining.append(item.id)
@@ -39,9 +50,11 @@ func _target(view,slot: Dictionary) -> String:
 	var table: String=slot.npc.tableObjectId if slot.npc.get("tableObjectId") else ""
 	var home: Array=STATIONS.get(role,["host-stand"])
 	var index:=int(slot.slotIndex)
+	if table and slot.npc.has("leadingPartyId") and view.placed.has(table):return table
 	if table and view.placed.has(table) and role in ["server","host-busser","manager"] and not JOBS.has(job) and not slot.npc.has("pickup") and not slot.npc.has("returnTo"):
 		return table
 	var kind: String=slot.npc.get("returnTo",slot.npc.get("pickup",JOBS.get(job,home[index%home.size()])))
+	if kind=="dish-machine" and view.placed.has(machine_id):return machine_id
 	var choices: Array=stations.get(kind,[])
 	if not choices and role=="server":choices=stations.get("pass" if kind=="service-station" else "service-station",[])
 	if kind=="dining":
@@ -71,6 +84,13 @@ func _spot(view,station: String,role: String,used: Array[Vector3]) -> Vector3:
 	var obj:=view.placed.get(station) as Node3D
 	var focus: Vector3=obj.position if obj else view.focus
 	var front: Vector3=obj.basis.z if obj else Vector3.ZERO
+	var edge:=0.
+	for kind in COUNTERS:
+		if obj and station in stations.get(kind,[]):
+			if kind=="pass" and role=="server":front=-front
+			var footprint: Array=view.library.index[obj.get_meta("model_key")].footprint
+			edge=.25*float(footprint[1])
+			break
 	var camera:=Vector3(sin(view.angle),0,cos(view.angle))
 	var best:=INF
 	var point:=Vector3.ZERO
@@ -80,7 +100,7 @@ func _spot(view,station: String,role: String,used: Array[Vector3]) -> Vector3:
 		var cost:=offset.length_squared()
 		if cost>=best:continue
 		# Prefer an equipment's working side and leave space for teammates.
-		if role in ["cook","chef","dishwasher"] and offset.dot(front)<.1:cost+=1.3
+		if edge>0. and offset.dot(front)<edge:cost+=3.
 		for player in view.actors.values():
 			var relative: Vector3=candidate-player.goal
 			if relative.dot(camera)>0. and relative.length_squared()<5. and absf(relative.cross(camera).y)<.54:
@@ -94,24 +114,27 @@ func _spot(view,station: String,role: String,used: Array[Vector3]) -> Vector3:
 			point=candidate
 	return point
 
-func _route(view,layout: Dictionary,g: Dictionary,next: Vector3) -> void:
-	if next==g.goal:return
-	# Finish the current half-metre segment before taking a new route.
-	var start: Vector3=g.path.front() if g.path else g.goal
+func _route(view,layout: Dictionary,g: Dictionary,next: Vector3,stamp:int) -> void:
+	if next==g.goal:
+		Walk.queue_walk(g,[],stamp)
+		return
+	# Begin at the previous confirmed destination, preserving aisle turns.
+	var start: Vector3=g.goal
 	var from:=Vector2i(start.x*2,start.z*2)
 	var to:=Vector2i(next.x*2,next.z*2)
 	var back: Dictionary=view.diners._flood(layout,from,to)
 	if not back.has(to):return
-	g.path=[start]
-	g.goal=next
+	var waypoints: Array[Vector3]=[]
 	while to!=from:
-		g.path.insert(1,Vector3(to.x+.5,0,to.y+.5)*.5)
+		waypoints.push_front(Vector3(to.x+.5,0,to.y+.5)*.5)
 		to=back[to]
+	Walk.queue_walk(g,waypoints,stamp)
 
 func sync(view,data: Dictionary) -> void:
 	# Crew routes lead to an occupied square (their own authoritative goal).
 	# The host has already resolved pedestrians and the right of way.
 	var layout: Dictionary=data.layout
+	machine_id=str(data.get("cleanup",{}).get("pit",{}).get("machineId",""))
 	if layout.get("collision",{}).has("people"):
 		layout=layout.duplicate()
 		layout.collision=layout.collision.duplicate()
@@ -146,7 +169,7 @@ func sync(view,data: Dictionary) -> void:
 		if fresh:crew[key]=_make(view,identity,slot.npc.get("homeRoleId",slot.roleId),place)
 		var g: Dictionary=crew[key]
 		g.role=role
-		_route(view,layout,g,place)
+		_route(view,layout,g,place,int(data.get("serverTime",0)))
 		if reported and not g.goal.is_equal_approx(place):
 			# A moved table can invalidate the old aisle. Re-anchor at the
 			# host's new free position instead of crossing a wall to reach it.
@@ -161,7 +184,16 @@ func sync(view,data: Dictionary) -> void:
 			aim=Vector3(slot.npc.workSpot.x,0,slot.npc.workSpot.y)*.5-g.goal
 		g.yaw=atan2(aim.x,aim.z)
 		if fresh:g.actor.rotation.y=g.yaw
-		view.serving_trays.sync(view,g,slot.npc.get("tray",{}))
+		var loadout:Dictionary=slot.npc.get("tray",{})
+		if slot.npc.get("cleanLoad"):
+			loadout={"id":slot.npc.cleanTaskId,"cleanLoad":slot.npc.cleanLoad}
+		elif slot.npc.get("trashBag"):
+			loadout={"id":slot.npc.trashTaskId,"trashBag":true}
+			if layout.get("exits"):
+				var door:Dictionary=layout.exits[0]
+				var heading:Vector3=Vector3(door.x,0,door.y)*.5-g.goal
+				if heading.length_squared()>.001:g.yaw=atan2(heading.x,heading.z)
+		view.serving_trays.sync(view,g,loadout)
 	for key in crew.keys():
 		if not seen.has(key):
 			crew[key].actor.free()
@@ -169,32 +201,27 @@ func sync(view,data: Dictionary) -> void:
 
 func animate(view,delta: float) -> void:
 	if crew.is_empty():return
+	cadence.begin(view.lens)
 	var hover: Label3D
 	var closest:=18.
 	var cursor: Vector2=view.get_local_mouse_position()
 	for g in crew.values():
 		var actor=g.actor
 		g.clock+=delta
-		var facing: float=g.yaw
-		var step:=delta*1.55
+		var facing:=Walk.advance_walk(g,delta)
 		g.weight=move_toward(g.weight,0. if g.path.is_empty() else 1.,delta*7.)
-		while g.path and step>0.:
-			var offset: Vector3=g.path[0]-actor.position
-			var travel:=minf(step,offset.length())
-			if travel>0.:facing=atan2(offset.x,offset.z)
-			actor.position=actor.position.move_toward(g.path[0],travel)
-			g.stride=fposmod(g.stride+travel/(view.wardrobe.STRIDE*view.ACTOR_SCALE),1.)
-			step-=travel
-			if travel>=offset.length():g.path.pop_front()
+		g.stride=fposmod(g.stride+g.travelled/(view.wardrobe.STRIDE*view.ACTOR_SCALE),1.)
 		actor.rotation.y=lerp_angle(actor.rotation.y,facing,1.-exp(-delta*14.))
-		var breath:=sin(float(g.clock)*2.3)
-		if g.weight>0.:actor.pose(1,g.stride*TAU,g.weight,breath)
-		elif g.active and g.role in ["chef","cook","dishwasher","server","manager"]:actor.pose(2,g.clock*3.1,1.,breath)
-		else:
-			actor.pose(0,0.,0.,breath)
-			actor.react("nod" if g.active else "turn",fmod(g.clock,3.1 if g.active else 7.7))
-		if g.has("serving"):view.serving_trays.pose(view,g)
+		if cadence.due(g,delta,g.weight>0. or g.active or g.has("serving")):
+			var breath:=sin(float(g.clock)*2.3)
+			if g.weight>0.:actor.pose(1,g.stride*TAU,g.weight,breath)
+			elif g.active and g.role in ["chef","cook","dishwasher","server","manager"]:actor.pose(2,g.clock*3.1,1.,breath)
+			else:
+				actor.pose(0,0.,0.,breath)
+				actor.react("nod" if g.active else "turn",fmod(g.clock,3.1 if g.active else 7.7))
+			if g.has("serving"):view.serving_trays.pose(view,g)
 		g.tag.visible=false
+		if view.lens.is_position_behind(actor.global_position):continue
 		var point: Vector2=view.project_to_floor(actor.to_global(Vector3.UP*1.5))
 		var distance:=point.distance_to(cursor)
 		if distance<closest:

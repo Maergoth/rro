@@ -5,15 +5,18 @@ var current_role_id:="manager"
 var realtime
 var current_shift_id:="test"
 var attempted:=""
+var attempted_body:={}
 var dialog_open:=false
 var clock_offset:=0
 func floor_dialog_open() -> bool:return dialog_open
 func send_command(action:String,_shift:String,_body:Dictionary) -> void:
 	# No acknowledgement. Even a rejected command must give control back.
 	attempted=action
-func key(code:Key) -> void:
+	attempted_body=_body
+func key(code:Key,repeat:=false) -> void:
 	var event:=InputEventKey.new()
 	event.keycode=code
+	event.echo=repeat
 	event.pressed=true
 	hud._input(event)
 
@@ -112,6 +115,53 @@ func run() -> void:
 	hud.refresh(welcomed)
 	assert(hud.picker.find_children("*","Label",true,false).any(func(label):return label.text=="T7   ·   Ada   ·   Cole"))
 	key(KEY_ESCAPE)
+	var empty:=data.duplicate(true)
+	var top:String=empty.parties[0].tableObjectId
+	empty.parties=[]
+	empty.tasks=[{"id":"wipe","label":"Wipe table","challengeKind":"scrub","phaseIndex":0,"context":{"surface":"table:"+top}}]
+	hud.refresh(empty)
+	var cleanup:Array=hud.events.filter(func(e):return e.jobs.any(func(j):return j.id=="wipe"))
+	assert(cleanup.size()==1 and cleanup[0].key=="table-cleaning")
+	approach(cleanup[0])
+	hud._select(cleanup[0])
+	assert(hud.picker.find_children("*","Button",true,false).any(func(b):return b.text=="Wipe table"))
+	key(KEY_ESCAPE)
+	var guests:=data.duplicate(true)
+	var party:Dictionary=guests.parties.front()
+	party.canCheckIn=true
+	hud.refresh(guests)
+	var table:Dictionary=hud.events.filter(func(e):return e.party==party.id).front()
+	approach(table)
+	hud._select(table)
+	var check_in:=func():return hud.picker.find_children("*","Button",true,false).filter(func(b):return b.text=="Manager check-in")
+	assert(check_in.call().size()==1)
+	# The tip lead can change while deciding. A stale click must stay local.
+	party.canCheckIn=false
+	hud.refresh(guests)
+	assert(check_in.call().is_empty())
+	hud._check_in(table)
+	assert(attempted!="table.checkin")
+	await check_look(true)
+	party.canCheckIn=true
+	hud.refresh(guests)
+	hud.focus=table
+	key(KEY_E)
+	assert(root.gui_get_focus_owner()==hud.actions[0])
+	key(KEY_E,true)
+	assert(is_instance_valid(hud.picker) and attempted!="table.checkin")
+	key(KEY_DOWN)
+	assert(root.gui_get_focus_owner()==check_in.call().front())
+	key(KEY_UP)
+	assert(root.gui_get_focus_owner()==hud.actions[0])
+	key(KEY_RIGHT)
+	assert(root.gui_get_focus_owner()==check_in.call().front())
+	key(KEY_E)
+	assert(attempted=="table.checkin" and attempted_body=={"partyId":party.id})
+	party.checkedIn=true
+	hud.refresh(guests)
+	hud._select(hud.events.filter(func(e):return e.party==party.id).front())
+	assert(check_in.call().is_empty())
+	key(KEY_ESCAPE)
 	hud.refresh(data)
 	await check_look(true)
 	await capture("career-floor")
@@ -131,9 +181,21 @@ func run() -> void:
 	await check_look(true)
 	var sinks:=hud.events.filter(func(e):return e.key=="dish-machine")
 	approach(sinks[0])
-	hud._select(sinks[0])
+	var dish_data:Dictionary=data.duplicate(true)
+	dish_data.erase("floorHints")
+	dish_data.cleanup={"dishes":3,"trash":7}
+	hud.refresh(dish_data)
+	var basin:Dictionary=sinks[0].duplicate()
+	basin.jobs=[]
+	hud.focus=basin
+	key(KEY_E)
+	assert(hud.actions.size()==1 and hud.actions[0].text=="Wash hands")
+	assert(hud.picker.get_meta("pit_counts").text=="Dirty dishes   3   ·   Waste   7")
+	dish_data.cleanup.dishes=9
+	hud.refresh(dish_data)
+	assert(hud.picker.get_meta("pit_counts").text=="Dirty dishes   9   ·   Waste   7")
 	await check_look(false)
-	hud._wash_hands()
+	key(KEY_E)
 	assert(attempted=="hygiene.wash")
 	await check_look(true)
 	dialog_open=true

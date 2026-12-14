@@ -4,74 +4,53 @@ import {requireStartingCar} from "./starting-car.js";
 import {itemMonthlyCents} from "./ratings.js";
 import {ApiError, type Database} from "./types.js";
 
-type Purchase = {id:string, label:string, priceCents:number, rating?:{stat:string,value:number},
-  effect:string, applies:"party"|"controlled"|"house"|"controlled-party"|"risk"|"controlled-house", bonus:number};
+import {GEAR_PER_ATTRIBUTE} from "./attributes.js";
+
+type Purchase = {id:string, label:string, priceCents:number, rating:{stat:string,value:number}};
 type Clothing = Purchase & {kind:"clothes", field:"top"|"legs"|"shoes", value:number};
 type Accessory = Purchase & {kind:"accessory", slot:string, w:number, h:number};
 const columns=4, rows=3;
 const bodySlots=new Set(["belt","ears","nose","bracelet","socks","scent","cream"]);
 
-const extra={party:"Guest service",controlled:"Careful work",house:"House tasks",risk:"Risky actions"};
 const clothes:Clothing[] = (["top","legs","shoes"] as const).flatMap(field=>
-  tailoring[field].map(({label,priceCents,stat,rating,bonus,model},index):Clothing=>{
-    const effect="+"+rating+" "+stat[0]!.toUpperCase()+stat.slice(1)+" rating";
-    return {id:field+"-"+(index+1),field,value:index+1,kind:"clothes",label,priceCents,
-      rating:{stat,value:rating},applies:bonus??"house",bonus:bonus?1:0,
-      effect:effect+(bonus?" · "+extra[bonus]:"")+(model==="indigo"?" · Low upkeep":"")};
-  }));
+  tailoring[field].map(({label,priceCents,stat,rating},index):Clothing=>({
+    id:field+"-"+(index+1),field,value:index+1,kind:"clothes",label,priceCents,rating:{stat,value:rating}
+  })));
 const accessories:Accessory[] = [
-  {id:"canvas-belt",kind:"accessory",slot:"belt",label:"Canvas web belt",priceCents:2100,w:1,h:1,
-    applies:"house",bonus:0,rating:{stat:"stamina",value:7},effect:"+7 Stamina rating"},
-  {id:"leather-belt",kind:"accessory",slot:"belt",label:"Saddle leather belt",priceCents:5300,w:1,h:1,
-    applies:"party",bonus:0,rating:{stat:"charisma",value:11},effect:"+11 Charisma rating"},
-  {id:"star-belt",kind:"accessory",slot:"belt",label:"Lucky star buckle",priceCents:8200,w:1,h:1,
-    applies:"house",bonus:0,rating:{stat:"luck",value:14},effect:"+14 Luck rating"},
-  {id:"cologne",kind:"accessory",slot:"scent",label:"Bergamot cologne",priceCents:6200,w:1,h:2,
-    applies:"party",bonus:1,rating:{stat:"charisma",value:12},effect:"+12 Charisma rating · Guest service"},
-  {id:"cedar-cologne",kind:"accessory",slot:"scent",label:"Cedar & sage cologne",priceCents:3700,w:1,h:2,
-    applies:"house",bonus:0,rating:{stat:"intellect",value:9},effect:"+9 Intellect rating"},
-  {id:"socks",kind:"accessory",slot:"socks",label:"Cushioned socks",priceCents:1400,w:1,h:1,
-    applies:"house",bonus:0,rating:{stat:"stamina",value:8},effect:"+8 Stamina rating"},
-  {id:"compression-socks",kind:"accessory",slot:"socks",label:"Marathon socks",priceCents:3100,w:1,h:1,
-    applies:"house",bonus:0,rating:{stat:"stamina",value:13},effect:"+13 Stamina rating"},
-  {id:"charm",kind:"accessory",slot:"bracelet",label:"Clover bracelet",priceCents:4700,w:2,h:1,
-    applies:"house",bonus:0,rating:{stat:"luck",value:12},effect:"+12 Luck rating"},
-  {id:"opal-cuff",kind:"accessory",slot:"bracelet",label:"Silver opal cuff",priceCents:7200,w:2,h:1,
-    applies:"party",bonus:0,rating:{stat:"charisma",value:14},effect:"+14 Charisma rating"},
-  {id:"hand-cream",kind:"accessory",slot:"cream",label:"Grip balm",priceCents:2600,w:1,h:1,
-    applies:"house",bonus:0,rating:{stat:"dexterity",value:8},effect:"+8 Dexterity rating"},
-  {id:"mint-balm",kind:"accessory",slot:"cream",label:"Cooling mint balm",priceCents:1900,w:1,h:1,
-    applies:"house",bonus:0,rating:{stat:"stamina",value:6},effect:"+6 Stamina rating"},
-  {id:"puzzle-book",kind:"accessory",slot:"book",label:"Pocket crosswords",priceCents:2200,w:1,h:2,
-    applies:"house",bonus:0,rating:{stat:"intellect",value:10},effect:"+10 Intellect rating"},
-  {id:"earring-single", kind:"accessory", slot:"ears", label:"Single earring", priceCents:1800, w:1, h:1,
-    applies:"party", bonus:1, effect:"+1 score per guest task phase"},
-  {id:"earring-pair", kind:"accessory", slot:"ears", label:"Earring pair", priceCents:3800, w:2, h:1,
-    applies:"party", bonus:2, effect:"+2 score per guest task phase"},
-  {id:"nose-ring", kind:"accessory", slot:"nose", label:"Nose ring", priceCents:2400, w:1, h:1,
-    applies:"controlled", bonus:1, effect:"+1 score per controlled action"},
-  {id:"towel", kind:"accessory", slot:"towel", label:"Service towel", priceCents:3000, w:2, h:2,
-    applies:"house", bonus:3, effect:"+3 score per house task phase"},
-  {id:"pocket-notebook", kind:"accessory", slot:"notebook", label:"Pocket notebook", priceCents:4200, w:2, h:2,
-    applies:"controlled-party", bonus:3, effect:"+3 on controlled guest actions"},
-  {id:"lucky-coin", kind:"accessory", slot:"coin", label:"Lucky coin", priceCents:1600, w:1, h:1,
-    applies:"risk", bonus:1, effect:"+1 score per risky action"},
-  {id:"timer", kind:"accessory", slot:"timer", label:"Pocket watch", priceCents:5400, w:2, h:1,
-    applies:"controlled-house", bonus:2, effect:"+2 on controlled house actions"},
+  {id:"canvas-belt",kind:"accessory",slot:"belt",label:"Canvas web belt",priceCents:2100,w:1,h:1,rating:{stat:"stamina",value:7}},
+  {id:"leather-belt",kind:"accessory",slot:"belt",label:"Saddle leather belt",priceCents:5300,w:1,h:1,rating:{stat:"charisma",value:11}},
+  {id:"star-belt",kind:"accessory",slot:"belt",label:"Lucky star buckle",priceCents:8200,w:1,h:1,rating:{stat:"luck",value:14}},
+  {id:"cologne",kind:"accessory",slot:"scent",label:"Bergamot cologne",priceCents:6200,w:1,h:2,rating:{stat:"charisma",value:12}},
+  {id:"cedar-cologne",kind:"accessory",slot:"scent",label:"Cedar & sage cologne",priceCents:3700,w:1,h:2,rating:{stat:"intellect",value:9}},
+  {id:"socks",kind:"accessory",slot:"socks",label:"Cushioned socks",priceCents:1400,w:1,h:1,rating:{stat:"stamina",value:8}},
+  {id:"compression-socks",kind:"accessory",slot:"socks",label:"Marathon socks",priceCents:3100,w:1,h:1,rating:{stat:"stamina",value:13}},
+  {id:"charm",kind:"accessory",slot:"bracelet",label:"Clover bracelet",priceCents:4700,w:2,h:1,rating:{stat:"luck",value:12}},
+  {id:"opal-cuff",kind:"accessory",slot:"bracelet",label:"Silver opal cuff",priceCents:7200,w:2,h:1,rating:{stat:"charisma",value:14}},
+  {id:"hand-cream",kind:"accessory",slot:"cream",label:"Grip balm",priceCents:2600,w:1,h:1,rating:{stat:"dexterity",value:8}},
+  {id:"mint-balm",kind:"accessory",slot:"cream",label:"Cooling mint balm",priceCents:1900,w:1,h:1,rating:{stat:"stamina",value:6}},
+  {id:"puzzle-book",kind:"accessory",slot:"book",label:"Pocket crosswords",priceCents:2200,w:1,h:2,rating:{stat:"intellect",value:10}},
+  {id:"earring-single",kind:"accessory",slot:"ears",label:"Single earring",priceCents:1800,w:1,h:1,rating:{stat:"charisma",value:8}},
+  {id:"earring-pair",kind:"accessory",slot:"ears",label:"Earring pair",priceCents:3800,w:2,h:1,rating:{stat:"charisma",value:12}},
+  {id:"nose-ring",kind:"accessory",slot:"nose",label:"Nose ring",priceCents:2400,w:1,h:1,rating:{stat:"luck",value:10}},
+  {id:"towel",kind:"accessory",slot:"towel",label:"Service towel",priceCents:3000,w:2,h:2,rating:{stat:"dexterity",value:14}},
+  {id:"pocket-notebook",kind:"accessory",slot:"notebook",label:"Pocket notebook",priceCents:4200,w:2,h:2,rating:{stat:"intellect",value:14}},
+  {id:"lucky-coin",kind:"accessory",slot:"coin",label:"Lucky coin",priceCents:1600,w:1,h:1,rating:{stat:"luck",value:7}},
+  {id:"timer",kind:"accessory",slot:"timer",label:"Pocket watch",priceCents:5400,w:2,h:1,rating:{stat:"intellect",value:13}},
 ];
 // Suggestions are a shop filter only. All jobs can wear any personal item.
 const preferredRoles:Record<string,string[]>={
   charisma:["server","manager","host-busser"],stamina:["dishwasher","cook","host-busser"],
   dexterity:["cook","chef","dishwasher"],intellect:["manager","chef","server"],
   luck:["manager","cook","dishwasher","chef","server","host-busser"],
-  party:["server","host-busser"],controlled:["chef","cook","dishwasher","server"],
-  house:["dishwasher","manager","host-busser"],"controlled-party":["server","chef","cook"],
-  risk:["manager","chef"],"controlled-house":["dishwasher","manager"],
 };
-export const styleCatalog = [...clothes, ...accessories].map(item=>({...item,
-  preferredRoleIds:preferredRoles[item.rating?.stat??item.applies]!,
-  worn:item.kind==="accessory" && bodySlots.has(item.slot),
-  monthlyCents:item.id==="top-2"?Math.round(itemMonthlyCents(item.priceCents)/2):itemMonthlyCents(item.priceCents)}));
+export const styleCatalog = [...clothes, ...accessories].map(item=>{
+  const {stat,value}=item.rating;
+  const upkeep=itemMonthlyCents(item.priceCents);
+  return {...item,preferredRoleIds:preferredRoles[stat]!,
+    effect:"+"+(value/GEAR_PER_ATTRIBUTE)+" "+stat[0]!.toUpperCase()+stat.slice(1),
+    worn:item.kind==="accessory" && bodySlots.has(item.slot),
+    monthlyCents:item.id==="top-2"?Math.round(upkeep/2):upkeep};
+});
 const byId=new Map(styleCatalog.map(item=>[item.id,item]));
 
 // Run once for pre-shop worlds. Previously selected styles remain available after
@@ -227,21 +206,4 @@ export function styleRatings(db:Database,id:string){
     result[stat]=(result[stat]??0)+value;
   }
   return result;
-}
-
-export function accessoryScore(db:Database,id:string,party:boolean,controlled:boolean):number {
-  // Clothes follow the saved outfit. Body slots and packed bonuses both
-  // require an active, owned item.
-  const owned=db.prepare(`SELECT i.item_id,i.slot,c.creator_json FROM style_items i
-    JOIN characters c ON c.id=i.character_id WHERE i.character_id=?`).all(id);
-  const look=owned[0]?.creator_json ? JSON.parse(String(owned[0].creator_json)) : {};
-  const applies={party,controlled,house:!party,"controlled-party":controlled && party,
-    risk:!controlled,"controlled-house":controlled && !party};
-  let score=0;
-  for (const row of owned) {
-    const item=byId.get(String(row.item_id));
-    if (!item || !applies[item.applies]) continue;
-    if (item.kind==="clothes" ? look[item.field]===item.value : row.slot===item.slot) score+=item.bonus;
-  }
-  return score;
 }

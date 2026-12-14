@@ -3,8 +3,16 @@ import {type restaurantMenu,starters,desserts,drinks} from "./menu.js";
 
 type Menu=ReturnType<typeof restaurantMenu>;
 type Part="starter"|"dessert"|"refill";
-export function planVisit(id:string,menu:Menu,main:string,drink:string,remaining:number){
+type Table={occasion:string,trait:string,size:number};
+const minute=60_000;
+export const TABLE_PAUSE_MS=2*minute;
+export const VISIT_LIMIT_MS=60*minute;
+export function planVisit(id:string,menu:Menu,main:string,drink:string,remaining:number,table?:Table){
   const seed=createHash("sha256").update("courses/"+id).digest();
+  // Roll once at admission. A rushed lunch and a celebration can share a
+  // menu and a ticket target without spending the same time at the table.
+  const quick=table?.occasion==="quick meal" || table?.trait==="time-sensitive";
+  const social=!quick && (table?.occasion==="birthday" || table?.occasion==="date night");
   const pick=(items:{id:string,cents:number}[],active:string[],roll:number)=>{
     const available=items.filter(i=>active.includes(i.id) && i.cents<=remaining);
     const chosen=available[roll%available.length];
@@ -15,12 +23,25 @@ export function planVisit(id:string,menu:Menu,main:string,drink:string,remaining
   // The paired tomato is part of the set price. Optional orders compete
   // for the same remaining budget. No customer gets a hidden surcharge.
   const pair=main==="tasting" && menu.starters.includes("tomato");
-  const starter=pair?"tomato":seed[0]!<83?pick(menu.starterChoices??starters,menu.starters,seed[1]!):"";
+  const starter=pair?"tomato":seed[0]!<(quick?26:social?132:83)?pick(menu.starterChoices??starters,menu.starters,seed[1]!):"";
   const repeat=(roll:number)=>pick(menu.drinkChoices??drinks,[drink],roll)||pick(menu.drinkChoices??drinks,menu.drinks,roll);
-  const refill=seed[2]!<184?repeat(seed[3]!):"";
-  const dessert=seed[4]!<89?pick(menu.dessertChoices??desserts,menu.desserts,seed[5]!):"";
+  // Seat votes are stable through repeat checks, reconnects and handoffs.
+  // Each diner has the same individual allowance for a second drink.
+  const refillSeats=Array.from({length:table?.size??1},(_,i)=>i)
+    .filter(i=>seed[11+i]!<(quick?192:social?236:218));
+  const refill=refillSeats.length?repeat(seed[3]!):"";
+  const dessert=seed[4]!<(quick?18:social?164:89)?pick(menu.dessertChoices??desserts,menu.desserts,seed[5]!):"";
   const after=dessert && seed[6]!<55?repeat(seed[7]!):"";
-  return {starter,refill,dessert,after,pair,starters:menu.starters,desserts:menu.desserts};
+  // A table waits for its last diner. Larger groups and heavier plates take
+  // a little longer. These clocks measure eating, never kitchen performance.
+  const company=Math.min(120,Math.max(0,(table?.size??1)-1)*20);
+  const plate=main==="house"?0:main==="tasting"?90:60;
+  const seconds=(quick?480:social?960:720)+seed[8]!+company+plate;
+  const pace=table?{mainMs:Math.min(22*minute,seconds*1000),
+    dessertMs:Math.min(6*minute,((quick?120:social?240:180)+seed[9]!%121)*1000),
+    lastDrinkMs:minute+(seed[10]!%61)*1000}:undefined;
+  return {starter,refill,refillSeats:refill?refillSeats:[],refillAsked:false,
+    dessert,after,pair,starters:menu.starters,desserts:menu.desserts,pace};
 }
 type Plan=ReturnType<typeof planVisit>;
 type Ctx=Record<string,unknown>;
@@ -32,13 +53,15 @@ export function nextCourse(plan:Plan,activity:string,c:Ctx,elapsed:number):Step|
   const ask=(part:Part,item:string,delay=0,after=false):Step=>({
     next:"server-seat-order",data:{part,item,after,pauseMs:delay,quantity:1}
   });
-  const check=():Step=>({next:"server-split-payment",data:{pauseMs:Math.min(240_000,Math.max(0,3_480_000-elapsed))}});
+  const check=(pause=240_000):Step=>({next:"server-split-payment",
+    data:{pauseMs:Math.min(pause,Math.max(0,VISIT_LIMIT_MS-2*minute-elapsed))}});
   if(activity==="server-beverage-discovery"){
-    if(c.part==="refill")return c.after?check():{next:"server-two-bite-check",data:{mainServedAt:c.mainServedAt}};
-    if(plan.starter)return ask("starter",plan.starter,c.rush?90_000:120_000);
+    if(c.part==="refill")return c.after?check(plan.pace?.lastDrinkMs):{next:"server-two-bite-check",data:{mainServedAt:c.mainServedAt}};
+    if(plan.starter)return ask("starter",plan.starter,TABLE_PAUSE_MS);
   }
   if(activity==="server-seat-order" && c.part==="refill")
-    return {next:"server-beverage-discovery",data:{part:c.part,drinkId:c.item,after:c.after,mainServedAt:c.mainServedAt}};
+    return {next:"server-beverage-discovery",data:{part:c.part,drinkId:c.item,after:c.after,
+      refillSeat:c.refillSeat,mainServedAt:c.mainServedAt}};
   if(activity==="server-seat-order" && (c.part==="starter" || c.part==="dessert")){
     if(c.item==="tomato")return;
     const dish=[...starters,...desserts].find(s=>s.id===c.item)!;
@@ -49,16 +72,20 @@ export function nextCourse(plan:Plan,activity:string,c:Ctx,elapsed:number):Step|
     return {next:"server-delivery-seat-match",data:{extra:c.extra,part:c.part,quantity:1,course:c.course,tomato:false,
       orderedAt:c.orderedAt,targetSeconds:c.targetSeconds,orderCents:c.stakesCents,stakesCents:c.stakesCents}};
   if(activity==="server-delivery-seat-match"){
-    if(c.part==="dessert")return plan.after && elapsed<3_300_000?ask("refill",plan.after,0,true):check();
+    if(c.part==="dessert"){
+      const pause=plan.pace?.dessertMs;
+      return plan.after && elapsed+(pause??0)<VISIT_LIMIT_MS-5*minute
+        ?ask("refill",plan.after,pause,true):check(pause);
+    }
     if(c.part==="starter" || c.tomato)
       return {next:"server-seat-order",data:{part:"main",pauseMs:0,course:2,courses:2,tomato:false}};
-    if(plan.refill && elapsed<3_300_000){
+    if(plan.refill && !plan.refillAsked && elapsed<VISIT_LIMIT_MS-5*minute){
       const request=ask("refill",plan.refill);
       request.data.mainServedAt=Date.now();
       return request;
     }
   }
-  if(activity==="server-dessert-check-read" && plan.dessert && elapsed<3_000_000)return ask("dessert",plan.dessert);
+  if(activity==="server-dessert-check-read" && plan.dessert && elapsed<VISIT_LIMIT_MS-10*minute)return ask("dessert",plan.dessert);
   return;
 }
 

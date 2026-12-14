@@ -6,7 +6,7 @@ var models:={}
 var held:={}
 var dock:=Vector3.ZERO
 
-func sync(view,s:Dictionary) -> void:
+func sync(view,s:Dictionary,viewer:="") -> void:
 	var point=s.layout.get("janitorDock")
 	if not point:return
 	dock=Vector3(point.x,0,point.y)*.5
@@ -24,18 +24,23 @@ func sync(view,s:Dictionary) -> void:
 			if tool=="mop" and view.supply_index.has("string-mop-01"):
 				var mop:Node3D=view.mounted_art(p,"string-mop-01",Vector3(-.08,.13,0))
 				mop.rotation.z=.13
-	update(view)
+	update(view,viewer)
 
-func update(view) -> void:
+func update(view,viewer:="") -> void:
 	for tool in models:
 		var prop:Node3D=models[tool]
 		if not is_instance_valid(prop):continue
 		var carrier:Dictionary=view.actors.get(held.get(tool,""),{})
 		if carrier:
 			var body:Node3D=carrier.actor
-			prop.rotation.y=body.rotation.y
+			# A first-person carrier can strafe and look around independently
+			# of the hidden avatar. Anchor the cart to this exact camera frame.
+			var local:bool=viewer!="" and held[tool]==viewer and view.eye_view
+			var point:Vector3=view.lens.position if local else body.position
+			point.y=0.
+			prop.rotation.y=view.lens.rotation.y+PI if local else body.rotation.y
 			var offset:=Vector3(.35,0,.26 if tool=="mop" else .16)
-			prop.position=body.position+offset.rotated(Vector3.UP,body.rotation.y)
+			prop.position=point+offset.rotated(Vector3.UP,prop.rotation.y)
 		else:
 			prop.rotation.y=0.
 			prop.position=dock+{"mop":Vector3(.235,0,.225),"broom":Vector3(-.2,0,-.2),"vacuum":Vector3(-.22,0,.23)}[tool]

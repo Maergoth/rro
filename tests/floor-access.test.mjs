@@ -77,11 +77,23 @@ function shift(t,roleId="server"){
     go(ticket.stop);
     send("task.claim",{taskId,visual:true});
     let result;
-    for(let phase=0;phase<ticket.phaseCount;phase++){
+    for(let phase=ticket.phaseIndex;phase<ticket.phaseCount;phase++){
       const {challenge}=live.snapshot(id).tasks.find(r=>r.id===taskId);
       if(challenge.kind==="pour")wait(challenge.target);
-      result=send("task.action",{taskId,phase,inputs:visualAnswer(challenge)});
+      if(challenge.seating){
+        const {guests,choices}=challenge.seating;
+        const act=(escort,options={})=>send("task.action",{taskId,phase,escort,...options});
+        assert.ok(act("lead",{tableCode:choices[0].code}).leading);
+        go(job(activity,party).stop);
+        const {escort}=act("seat");
+        for(let seat=0;seat<guests;seat++){
+          wait(escort.sittingAt[seat]+200-Date.now());
+          result=act("menu",{inputs:[seat,40,-35,true]});
+          if(seat<guests-1)assert.ok(result.menuPlaced);
+        }
+      }else result=send("task.action",{taskId,phase,inputs:visualAnswer(challenge)});
       assert.ok(result.success,activity);
+      if(result.waitingForDrinks)break;
     }
     return result;
   };
@@ -110,10 +122,15 @@ test("a hired employee can reach every staffed station, all eight tables and bot
   const otherSide={x:16.5,y:4.5};
   assert.ok(distance(otherSide,restroom)<restroom.reach);
   assert.equal(near(worker(otherSide),restroom,layout),false);
-  const pass=stop("inspect");
-  assert.ok(distance({x:13.5,y:6.5},pass)<=pass.reach);
-  assert.equal(near(worker({x:13.5,y:6.5}),pass,layout),false);
-  assert.equal(near(worker({x:13.5,y:7.5}),pass,layout),true);
+  // The pass sits farther inside some kitchens. A spill just inside the
+  // service door is within reach from both the opening and the adjacent wall.
+  const door=layout.walls.find(w=>w.openingType==="service-door" && w.edge==="east" && w.x<layout.width-1);
+  const openingSide={x:door.x+.5,y:door.y+.5},wallSide={x:door.x+.5,y:door.y-.5};
+  const spill=stop("spill",{worldPosition:{x:openingSide.x+2,y:openingSide.y}});
+  assert.ok(distance(wallSide,spill)<=spill.reach);
+  assert.equal(near(worker(wallSide),spill,layout),false);
+  assert.equal(near(worker(openingSide),spill,layout),true);
+  assert.ok(near(worker({x:openingSide.x+1,y:openingSide.y}),stop("inspect"),layout));
   for(const sink of [restroom,pit]){
     go(sink);
     dirtyHands(db,id,account.characterId,"Dirty dishes",Date.now());
@@ -139,6 +156,62 @@ test("a hired employee can reach every staffed station, all eight tables and bot
   assert.throws(()=>send("hygiene.wash"),/Walk to/);
 });
 
+test("walk the guests over, allow careless piles one at a time, resume at the same table",t=>{
+  const {id,db,live,job,tick,go,send}=shift(t,"host-busser");
+  db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(id);
+  tick(PREP_MS);
+  db.prepare("UPDATE service_shifts SET seating_limit=8 WHERE id=?").run(id);
+  const party=live.createParty(id,"npc",null,2),activity="host-busser-arrival-dialogue";
+  const ticket=()=>job(activity,party),taskId=ticket().id;
+  const act=(escort,options={})=>send("task.action",{taskId,phase:0,escort,...options});
+  go(ticket().stop);
+  send("task.claim",{taskId,visual:true});
+  const choice=ticket().challenge.seating.choices.at(-1);
+  assert.throws(()=>act("menu",{inputs:[0,1]}),/walk the party/);
+  assert.equal(act("lead",{tableCode:choice.code}).table,choice.table);
+  assert.equal(ticket().stop.label,"the table");
+  go(ticket().stop);
+  assert.ok(act("seat").seatingNow);
+  assert.ok(act("menu",{inputs:[0,350,50,false]}).menuPlaced);
+  send("task.release",{taskId});
+  send("task.claim",{taskId,visual:true});
+  assert.equal(ticket().context.escort.menus.length,1);
+  assert.throws(()=>act("menu",{inputs:[0,350,50,false]}),/unserved/);
+  const mood=()=>db.prepare("SELECT satisfaction FROM parties WHERE id=?").get(party).satisfaction;
+  const before=mood();
+  const last=act("menu",{inputs:[1,-350,-50,false]});
+  assert.ok(last.completed && !last.success && last.score<55);
+  assert.ok(mood()<before);
+  assert.ok(job("server-contextual-greeting",party));
+});
+
+test("waiting to greet does not restart the guests' reading time or use up their drink-order window",t=>{
+  const {id,db,live,job,play,tick,wait,go,send}=shift(t);
+  db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(id);
+  tick(PREP_MS);
+  db.prepare("UPDATE service_shifts SET seating_limit=8 WHERE id=?").run(id);
+  const party=live.createParty(id,"npc",null,2);
+  play("host-busser-arrival-dialogue",party);
+  const greeting="server-contextual-greeting",ticket=job(greeting,party),taskId=ticket.id;
+  go(ticket.stop);
+  wait(ticket.createdAt+120_000-Date.now());
+  assert.equal(job(greeting,party).context.drinkReady,true);
+  send("task.claim",{taskId,visual:true});
+  const hello=job(greeting,party).challenge;
+  assert.equal(hello.conversation.part,"tone");
+  const result=send("task.action",{taskId,phase:0,inputs:visualAnswer(hello)});
+  assert.equal(result.nextPhaseIndex,1);
+  const drinks=job(greeting,party);
+  assert.equal(drinks.challenge.conversation.part,"drink");
+  const mood=()=>db.prepare("SELECT satisfaction FROM parties WHERE id=?").get(party).satisfaction;
+  const before=mood();
+  send("task.release",{taskId});
+  assert.equal(mood(),before-4);
+  send("task.claim",{taskId,visual:true});
+  assert.ok(drinks.dueAt>=ticket.createdAt+180_000 && drinks.dueAt<=ticket.createdAt+240_000);
+  assert.ok(send("task.action",{taskId,phase:1,inputs:visualAnswer(drinks.challenge)}).completed);
+});
+
 test("on a joined table, drinks travel from the bar, mixed sides from the pass and empties to the dish pit",t=>{
   const {id,db,house,account,live,view,go,send,job,tick,play}=shift(t,"chef");
   setMenu(db,house,account.characterId,{mains:["house"],sides:["fries","salad"],drinks:["soda"],bulk:false,starters:[],desserts:[]});
@@ -152,7 +225,36 @@ test("on a joined table, drinks travel from the bar, mixed sides from the pass a
     '$.trays[0].places[1].side','salad') WHERE party_id=?`).run(party);
   play("host-busser-arrival-dialogue",party);
   assert.ok(view().layout.tableSlides.length);
-  play("server-contextual-greeting",party);
+  const greeting="server-contextual-greeting",seatTime=Date.now(),ticket=job(greeting,party);
+  assert.equal(ticket.context.drinkReady,false);
+  assert.equal(ticket.context.drinkReadyAt,undefined);
+  const hello=play(greeting,party);
+  assert.ok(hello.waitingForDrinks && !hello.completed);
+  assert.equal(hello.growth,undefined);
+  const paused=db.prepare("SELECT * FROM service_tasks WHERE id=?").get(ticket.id);
+  assert.equal(paused.state,"dining");
+  assert.equal(paused.claimed_by_character_id,null);
+  assert.equal(paused.action_count,1);
+  assert.ok(paused.created_at-seatTime>=60_000 && paused.created_at-seatTime<=120_000);
+  send("floor.check",{spotId:party});
+  assert.match(view().checkResult.message,/still reading/i);
+  tick(paused.created_at-Date.now()-1);
+  assert.equal(job(greeting,party),undefined);
+  assert.equal(job("server-beverage-discovery",party),undefined);
+  assert.throws(()=>send("task.claim",{taskId:ticket.id,visual:true}),/still reading/);
+  tick(1);
+  const order=job(greeting,party);
+  assert.equal(order.id,ticket.id);
+  assert.equal(order.phaseIndex,1);
+  assert.equal(order.context.drinkReady,true);
+  assert.equal(order.dueAt-order.createdAt,120_000);
+  send("floor.check",{spotId:party});
+  assert.match(view().checkResult.message,/order drinks/i);
+  send("task.claim",{taskId:order.id,visual:true});
+  const drinks=job(greeting,party).challenge;
+  assert.equal(drinks.conversation.part,"drink");
+  assert.ok(drinks.conversation.line && drinks.conversation.tone && !drinks.conversation.seen);
+  assert.ok(send("task.action",{taskId:order.id,phase:1,inputs:visualAnswer(drinks)}).completed);
   play("server-beverage-discovery",party);
   const drink=job(delivery,party);
   assert.equal(drink.stop.label,"the drinks station");

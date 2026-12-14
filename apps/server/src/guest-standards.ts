@@ -1,10 +1,12 @@
 import {randomInt} from "node:crypto";
 import {newId} from "./database.js";
-import {chairLoss} from "./sanitation.js";
+import {chairLoss,dirtyTable} from "./sanitation.js";
 import {nextReputation} from "./guest-experience.js";
 import type {Database} from "./types.js";
 
 export const chairComplaint="There were crumbs on my chair.";
+export const tableComplaint="Our table was still dirty when we sat down.";
+const TABLE_LOSS=20;
 export const EXTRAORDINARY=4.7;
 const FAVORABLE_CRITIC=4.2,BASE_FRIEND_BP=100,MAX_FRIEND_BP=1000;
 
@@ -74,26 +76,34 @@ export function arriveGuests(db:Database,party:string,size:number,budgetRoom:num
 // Check the actual seats once as the Host seats the party. Cleaning while
 // they wait still helps. Several diners noticing creates one complaint.
 export function seatGuests(db:Database,party:string) {
-  const seat=db.prepare(`SELECT s.id AS shift,s.restaurant_id,pt.object_id FROM party_tables pt
+  const seat=db.prepare(`SELECT s.id AS shift,s.restaurant_id,pt.object_id,p.size FROM party_tables pt
     JOIN parties p ON p.id=pt.party_id JOIN service_shifts s ON s.id=p.service_shift_id
-    WHERE pt.party_id=? AND p.party_kind='npc' AND p.special_guest<>'friend'`).get(party);
+    WHERE pt.party_id=? AND p.state='waiting' AND p.special_guest<>'friend'`).get(party);
   if(!seat)return;
   const tables=db.prepare("SELECT object_id,seats FROM party_group_tables WHERE party_id=? ORDER BY ordinal").all(party);
   if(!tables.length)tables.push({object_id:seat.object_id!,seats:16});
   // Check the actual row each diner used. Charge the worst notice only once.
   const check=db.prepare(`UPDATE guest_standards SET chair_noticed=(attention_roll < ROUND(?*(3+.06*standards)))
     WHERE party_id=? AND seat>? AND seat<=? AND chair_noticed IS NULL RETURNING chair_noticed`);
-  let offset=0,loss=0;
+  let offset=0,loss=0,tabletop=false;
   for(const table of tables){
+    if(offset>=Number(seat.size))break;
+    tabletop ||= dirtyTable(db,String(seat.restaurant_id),String(table.object_id));
     const penalty=chairLoss(db,String(seat.restaurant_id),String(table.object_id));
     const end=offset+Number(table.seats);
     if(check.all(penalty,party,offset,end).some(r=>r.chair_noticed))loss=Math.max(loss,penalty);
     offset=end;
   }
+  // Food and drink residue from the previous party is hard to miss. Do
+  // not stack a second complaint for the same seating, even on a long row.
+  if(tabletop)loss=TABLE_LOSS;
   if(!loss)return;
-  db.prepare(`INSERT INTO review_evidence(id,service_shift_id,party_id,dimension,delta,fact,created_at)
-    VALUES(?,?,?,'cleanliness',?,?,?)`)
-    .run(newId("evidence"),seat.shift!,party,-loss,chairComplaint,Date.now());
+  const effect=db.prepare(`INSERT INTO review_evidence(id,service_shift_id,party_id,dimension,delta,fact,created_at)
+    SELECT ?,?,?,'cleanliness',?,?,? WHERE NOT EXISTS
+      (SELECT 1 FROM review_evidence WHERE party_id=? AND fact IN (?,?))`)
+    .run(newId("evidence"),seat.shift!,party,-loss,tabletop?tableComplaint:chairComplaint,Date.now(),
+      party,tableComplaint,chairComplaint);
+  if(!effect.changes)return;
   db.prepare("UPDATE parties SET satisfaction=MAX(0,satisfaction-?) WHERE id=?").run(loss,party);
 }
 

@@ -88,7 +88,7 @@ type Anchor = { markerX: number; markerY: number; approaches: number[]; reach:nu
 type Table = Anchor & { seats: number };
 
 // Admissions and floor visits must agree on which table can actually be served.
-function floorAccess(layout: Snapshot["layout"], furnitureById: ReadonlyMap<string, FurnitureDefinition>) {
+export function floorAccess(layout: Snapshot["layout"], furnitureById: ReadonlyMap<string, FurnitureDefinition>) {
   const { width, height, cells, walls, objects, entrance:door } = layout as Layout;
   if (!width || !height) return null;
   const index = (x: number, y: number) => x >= 0 && x < width && y >= 0 && y < height ? y * width + x : -1;
@@ -187,7 +187,14 @@ function floorAccess(layout: Snapshot["layout"], furnitureById: ReadonlyMap<stri
   }
   stations.sort((a, b) => a.rank - b.rank);
   tables.sort((a,b)=>a.markerY-b.markerY || a.markerX-b.markerX);
-  return {width,height,room,index,reached,reachable,tables,stations};
+  return {width,height,room,index,reached,reachable,tables,stations,fixtures,blocked};
+}
+
+export function restroomAccessible(layout:Snapshot["layout"], furnitureById:ReadonlyMap<string,FurnitureDefinition>) {
+  const room=layout.restroom as {x:number;y:number}|undefined;
+  if(!room)return false;
+  const floor=floorAccess(layout,furnitureById);
+  return !!floor && [1,2].every(y=>floor.reached[floor.index(room.x+1,room.y+y)]);
 }
 
 export function diningTables(layout:Snapshot["layout"], furnitureById:ReadonlyMap<string,FurnitureDefinition>) {
@@ -204,9 +211,9 @@ export function freeTables(db:Database,shiftId:string,layout:Snapshot["layout"],
   const training=db.prepare("SELECT object_id,table_label FROM training_tables WHERE service_shift_id=?").all(shiftId);
   // Previewing leaves the table available. While someone is actually wiping
   // the seats, neither a training drill nor a new party can sit on them.
-  const wiping=db.prepare(`SELECT substr(json_extract(context_json,'$.surface'),8) object_id, NULL AS table_label
+  const wiping=db.prepare(`SELECT substr(json_extract(context_json,'$.surface'),instr(json_extract(context_json,'$.surface'),':')+1) object_id, NULL AS table_label
     FROM service_tasks WHERE service_shift_id=? AND state='claimed'
-    AND json_extract(context_json,'$.surface') LIKE 'chairs:%'`).all(shiftId);
+    AND (json_extract(context_json,'$.surface') LIKE 'chairs:%' OR json_extract(context_json,'$.surface') LIKE 'table:%')`).all(shiftId);
   const joined=db.prepare(`SELECT t.object_id,t.table_label FROM party_group_tables t JOIN parties p ON p.id=t.party_id
     WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'`).all(shiftId);
   const occupied=[...parties,...joined,...training,...wiping].filter(row=>row.object_id);

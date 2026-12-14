@@ -50,7 +50,7 @@ static func table_name(row: Dictionary) -> String:
 static func detail(row: Dictionary,now: int) -> String:
 	var lines:=PackedStringArray(["%s · %s · %d/%d cooked · %s under lamp"%[table_name(row),action(row),row.readyCount,row.quantity,age(row,now)]])
 	if row.get("menuId")=="tasting":
-		var dish:="Grilled tomato" if Recipe.is_tomato(row) else "Onion steak"
+		var dish:=str(row.get("name","Grilled tomato" if Recipe.is_tomato(row) else "Onion steak"))
 		if row.get("courses")==2:dish+=" · Course %d"%row.course
 		lines.append("    "+dish)
 	for plate in row.plates:

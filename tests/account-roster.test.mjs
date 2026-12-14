@@ -8,6 +8,7 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase,transaction} from "../dist/server/database.js";
 import {signup,login,addCharacter,authenticateToken,selectCharacter} from "../dist/server/auth.js";
 import {createHttpServer} from "../dist/server/http-server.js";
+import {checkout,draftRevision} from "../dist/server/character-checkout.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {startOver,closeMonths} from "../dist/server/career.js";
 import {personalCosts} from "../dist/server/personal-upkeep.js";
@@ -29,6 +30,34 @@ function money(db,account,amount) {
   assert.equal(db.prepare("SELECT cash_cents FROM account_wallets WHERE account_id=?").get(account.id).cash_cents,amount);
   assert.deepEqual(db.prepare("SELECT DISTINCT cash_cents FROM characters WHERE account_id=?").all(account.id).map(c=>c.cash_cents),[amount]);
 }
+
+test("a creation fee is charged once at checkout, rolled back on failure and never charged on edits",t=>{
+  const db=createDatabase(":memory:",reg);
+  t.after(()=>db.close());
+  const {account,sessionToken}=signup(db,reg,credentials);
+  const save=body=>checkout(db,reg,account,sessionToken,body,()=>{});
+  const revision=()=>draftRevision(db,account.characterId);
+  const first={revision:revision(),training:starter,creator,finishSetup:true,changes:[],
+    car:{sku:"puddlejumper-city-car-00"},creationFeeCents:0};
+  const pen={kind:"purchase",itemId:"server-click-pen",roleId:"server"};
+  assert.throws(()=>save({...first,changes:[pen]}),{status:409},"car plus fee leaves no cash for a pen");
+  money(db,account,500_000);
+  assert.equal(db.prepare("SELECT 1 FROM starting_builds WHERE character_id=?").get(account.characterId),undefined);
+  save(first);
+  money(db,account,0);
+  assert.throws(()=>save(first),{status:409});
+  save({revision:revision(),changes:[],creator});
+  money(db,account,0);
+  const next={...first,newCharacter:true,name:"Jess",revision:revision(),car:{bike:true}};
+  db.prepare("UPDATE characters SET cash_cents=99999 WHERE id=?").run(account.characterId);
+  assert.throws(()=>save(next),/\$1,000/);
+  money(db,account,99_999);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM characters WHERE account_id=?").get(account.id).n,1);
+  db.prepare("UPDATE characters SET cash_cents=100000 WHERE id=?").run(account.characterId);
+  save(next);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM characters WHERE account_id=?").get(account.id).n,2);
+  money(db,account,0);
+});
 
 test("legacy account and character migrate without losing sessions, funds, skill rows, wardrobe or ownership", t=>{
   const dir=mkdtempSync(join(tmpdir(),"rro-roster-")),path=join(dir,"legacy.sqlite");
@@ -91,6 +120,7 @@ test("roster checkout is atomic, binds only this session and rejects another acc
   assert.equal(before.characters.length,1);
   assert.equal(before.selectedId,first.account.characterId);
   assert.equal(before.cashCents,reg.startingCashCents);
+  assert.equal(before.newCharacterFeeCents,100_000);
   const revision=(await request("bootstrap")).character.draftRevision;
   const item=styleCatalog.find(i=>i.id==="towel");
   const draft={newCharacter:true,revision,training:starter,creator,name:"Sean",finishSetup:true,
@@ -100,7 +130,7 @@ test("roster checkout is atomic, binds only this session and rejects another acc
   await request("character/checkout",draft);
   const after=await request("characters");
   assert.equal(after.characters.length,2);
-  assert.equal(after.cashCents,before.cashCents-item.priceCents);
+  assert.equal(after.cashCents,before.cashCents-100_000-item.priceCents);
   assert.equal(after.selectedId,after.characters[1].id);
   assert.equal(after.characters[1].name,"Sean");
   assert.equal(after.characters[0].upkeepCents,0);
@@ -132,7 +162,7 @@ test("one wallet pays both workers' personal costs monthly, receives wages and s
   money(db,first,500_000);
   db.exec("PRAGMA recursive_triggers=ON");
   // Both workers have saved wages for a second car and two months of upkeep.
-  const earnings=600_000;
+  const earnings=800_000;
   db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(earnings,first.characterId);
   const pair=[first,second];
   let cars=0;
@@ -142,7 +172,7 @@ test("one wallet pays both workers' personal costs monthly, receives wages and s
     buyStartingCar(db,reg,who.characterId,car);
     cars+=car.priceCents;
   }
-  money(db,first,reg.startingCashCents+earnings-cars);
+  money(db,first,reg.startingCashCents+earnings-2*100_000-cars);
   purchaseInventoryItem(db,reg,second,{itemId:"server-click-pen",roleId:"server",quantity:1});
   const initial=db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(second.characterId).cash_cents;
   money(db,first,initial);

@@ -1,4 +1,5 @@
 import {transaction} from "./database.js";
+import {dirtyHands} from "./hygiene.js";
 import {earn} from "./mastery.js";
 import {dutyBonus} from "./duty-xp.js";
 import {courseDish,ingredients} from "./menu.js";
@@ -131,6 +132,7 @@ export function prepIngredient(db:Database,house:string,shift:string,worker:stri
     const accuracy=Math.round(hit.accuracy*hit.coverage/100);
     if(hit.coverage<75 || accuracy<40)throw new ApiError(400,"Swipe all the way across each guide. The pack is still whole.");
     const rewards=prepRewards(db,shift,worker,accuracy,edition);
+    dirtyHands(db,shift,worker,"Produce prep",at,12);
     const portions=rewards.quality>=85?5:rewards.quality>=65?4:3;
     const trim=item.yieldCount-portions;
     spend(db,Number(lot.id),1,Number(lot.quantity));

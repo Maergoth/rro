@@ -66,6 +66,7 @@ export interface FurnitureDefinition {
   name: string;
   category: string;
   burners?: number;
+  dishPit?: {dirtyCapacity:number; cleanCapacity:number};
   style: string;
   tier?: string;
   costCents: number;
@@ -92,9 +93,9 @@ export type RoleEquipmentTier = "basic" | "professional" | "specialist" | "premi
 export type WorkRarity = "green" | "blue" | "purple" | "orange";
 
 export type EditionWorkTag = "team" | "money" | "drinks" | "cleaning" | "plates" |
-  "kitchen" | "heat" | "guests" | "tables";
-export type EditionTrigger = "first" | "final" | "opening" | "success" | "guest" |
-  "house" | "rush" | "late" | "miss" | EditionWorkTag;
+  "kitchen" | "heat" | "guests" | "tables" | "dishwashing" | "plating" |
+  "cooking" | "orders" | "payments" | "seating";
+export type EditionTrigger = "rush" | "late" | "miss" | EditionWorkTag;
 export type EditionEffect = {trigger:EditionTrigger,amount:number};
 export interface GearEdition {
   roleId: string;
@@ -120,6 +121,7 @@ export interface RoleEquipmentSlotDefinition {
 
 export interface RoleEquipmentDefinition {
   restaurantOnly: boolean;
+  taskLabel?: string;
   id: string;
   artId: string;
   rarity: WorkRarity;
@@ -245,6 +247,7 @@ export interface Snapshot {
   sanitation?:ReturnType<typeof import("./sanitation.js").sanitationState>;
   support?:{id:string;reason:string};
   managerCallId?:string;
+  floorHints?:{dishes:boolean;trash:boolean;faults:boolean;incidents:boolean};
   vitals?:ReturnType<typeof import("./vitals.js").condition>;
   hygiene?:ReturnType<typeof import("./hygiene.js").hands>;
   managerFloor?:ReturnType<typeof import("./manager-floor.js").managerFloor>;

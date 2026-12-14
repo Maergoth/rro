@@ -52,7 +52,7 @@ test("Door lock dismisses the prep queue. An attended shift outlives the hour an
   tick(85*minute);
   assert.equal(state().state,"open");
   assert.equal(state().doorLocked,true);
-  assert.equal(view().balance.costCents-view().balance.cleaningCents,46500);
+  assert.equal(view().balance.costCents-view().balance.cleaningCents,(7750+27000)*1.5);
   lock(false);
   assert.equal(state().seatingLimit,8);
   assert.equal(state().lastSeatingReached,false);
@@ -67,8 +67,10 @@ test("Door lock dismisses the prep queue. An attended shift outlives the hour an
   tick(minute);
   live.leave(owner,id);
   assert.equal(state().state,"closed");
-  assert.equal(amount("shift-costs"),-46500);
-  assert.equal(amount("closing-labor"),-100);
+  assert.equal(amount("shift-costs"),-7750*1.5);
+  assert.equal(amount("staff-wages"),-3400*1.5);
+  assert.equal(amount("npc-wages"),-(27000-3400)*1.5);
+  assert.equal(amount("closing-labor"),-Math.round(3400/60));
   assert.equal(amount("closing-facility"),-200);
   assert.equal(amount("closing-relief"),-300);
   assert.equal(amount("loan-payment"),-25000);
@@ -113,7 +115,8 @@ test("NPC staff can lock too. Lost connection uses the last clock-out time, not 
   live.leave(owner,id,false);
   tick(2*60*minute,null);
   assert.equal(state().state,"closed");
-  assert.equal(amount("shift-costs"),-Math.round(31000*12.5/60));
+  assert.equal(amount("shift-costs"),-Math.round(7750*12.5/60));
+  assert.equal(amount("staff-wages"),-Math.round(3400*12/60));
   assert.equal(amount("closing-labor"),0);
 });
 
@@ -132,7 +135,8 @@ for(const restart of [false,true])test((restart?"Host restart":"Silent timeout")
     tick(1_000,null);
   }
   assert.equal(state().state,"closed");
-  assert.equal(amount("shift-costs"),-6200);
+  assert.equal(amount("shift-costs"),-1550);
+  assert.equal(amount("staff-wages"),-680);
   assert.equal(amount("closing-labor"),0);
 });
 
@@ -149,6 +153,8 @@ test("A running service can cross New York midnight without booking a closed fut
   assert.equal(state().state,"open");
   tick(minute);
   assert.equal(state().state,"closed");
-  assert.equal(amount("shift-costs"),-31000);
+  assert.equal(amount("shift-costs"),-7750);
+  assert.equal(amount("staff-wages"),-3400);
+  assert.equal(amount("npc-wages"),0);
   assert.throws(()=>live.openShift(house,owner),/Closed on/);
 });

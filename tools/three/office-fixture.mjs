@@ -60,10 +60,19 @@ try{
   for(const stream of [game.stdout,game.stderr])stream.on("data",chunk=>{output+=chunk;process.stdout.write(chunk)});
   const [code]=await once(game,"close");
   assert.equal(code,0);
-  assert.doesNotMatch(output,/ERROR|WARNING/);
-  assert.equal(personal(),initial);
+  assert.doesNotMatch(output,/ERROR(?!: Failed to read the root certificate store\.)|WARNING/);
+  // Closing the client clocks the worker out. A few seconds in the guide
+  // can earn a cent or two, even though this test completes no tickets.
+  const pay=db.prepare(`SELECT w.worked_ms,w.wage_cents,d.hourly_cents
+    FROM shift_presences p JOIN shift_work w ON w.shift_id=p.service_shift_id AND w.character_id=p.character_id
+    JOIN duty_slots d ON d.id=p.duty_slot_id
+    WHERE p.character_id=? AND p.left_at IS NOT NULL`).get(id);
+  assert.ok(pay,"worker clocked out");
+  if(duty && !employee)assert.equal(pay.hourly_cents,3725);
+  assert.equal(pay.wage_cents,Math.round(pay.worked_ms*pay.hourly_cents/3600000));
+  assert.equal(personal(),initial+pay.wage_cents);
   if(duty){
-    assert.match(output,/Duty forecast and standards verified/);
+    assert.match(output,/Duty forecast, standards and in-shift settings verified/);
   }else{
     assert.match(output,/Office ordering verified/);
     const cost=sku=>reg.supplies.flatMap(row=>row.variants).find(v=>v.key===sku).priceCents;

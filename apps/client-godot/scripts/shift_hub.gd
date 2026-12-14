@@ -166,7 +166,7 @@ func edition_row(list: VBoxContainer,item: Dictionary,copies: Dictionary) -> voi
 	var effect: String="Set active" if copies.setActive else ("Borrow to activate" if count==1 and not copies.mine else "Match any two")
 	Gear.icon(tile,item,Rect2(13,18,116,116))
 	label(tile,Rect2(144,7,552,35),item.name+"   ·   Epic",22,tint,810)
-	label(tile,Rect2(144,44,552,26),Gear.bonus(item,role_id)+"   ·   "+Gear.role(role_id),17,SEA,720)
+	Gear._line(tile,Rect2(144,44,552,26),Gear.bonus(item,role_id),17,SEA,720)
 	label(tile,Rect2(144,79,568,25),"%s   ·   %d / 4   ·   %s"%[ed.setName,count,effect],17,tint,800)
 	label(tile,Rect2(144,106,551,23),ed.special,16,BLUE,650)
 	label(tile,Rect2(144,130,551,23),ed.specialty,16,BLUE,650)
@@ -222,7 +222,7 @@ func refresh_stock() -> void:
 		Gear.icon(tile,item,Rect2(15,12,84,84))
 		label(tile,Rect2(113,12,438,40),item.name,20,BLUE,820)
 		var use: String="   ·   Single use" if item.kind=="consumable" else ""
-		label(tile,Rect2(113,52,429,42),Gear.bonus(item,role_id)+use,16,SEA,730)
+		Gear._line(tile,Rect2(113,52,429,42),Gear.bonus(item,role_id)+use,16,SEA,730)
 		label(tile,Rect2(553,12,185,39),"%d / %d available"%[copies.available,copies.total],17,BLUE)
 		var who:=label(tile,Rect2(553,51,190,41),", ".join(copies.holders) if copies.holders else "On shelf" if copies.total else "Out of stock",16,MID)
 		who.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS

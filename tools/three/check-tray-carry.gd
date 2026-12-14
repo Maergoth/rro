@@ -9,6 +9,8 @@ func run() -> void:
 	frame.incidents=[]
 	frame["pass"]=[{"taskId":"food","menuId":"house","side":"Fries","quantity":2,
 		"plates":[{"ready":true},{"ready":true}],"table":"T1"}]
+	var orders:=[{"slot":"house","id":"smash","side":"fries","modifiers":["cheddar"]},{"slot":"special","id":"salmon","side":"salad"}]
+	frame["pass"][0].meals=orders
 	frame.tasks=[{"activityId":"server-delivery-seat-match","id":"food","challengeKind":"tray","phaseIndex":1,
 		"state":"claimed","claimedByCharacterId":"cook","context":{"quantity":2,"seatPlan":{"sides":["Fries","Salad"]}}},
 		{"activityId":"server-delivery-seat-match","id":"glass","challengeKind":"tray","phaseIndex":0,
@@ -26,6 +28,8 @@ func run() -> void:
 	var cook:Dictionary=view.actors.cook
 	var host:Dictionary=view.actors.host
 	if cook.serving.get_child_count()!=2 or host.serving.get_child_count()!=1:return fail("Wrong tray contents")
+	for i in 2:
+		if cook.serving.get_child(i).mesh!=view.serving_trays.serving(orders[i]):return fail("Tray changed a guest's meal")
 	if view.events.props.has("plate0"):return fail("Loaded food still on pass")
 	var original:int=host.serving.get_instance_id()
 	view.update_snapshot(frame)
@@ -44,9 +48,15 @@ func run() -> void:
 	frame.tasks[0].phaseIndex=0
 	view.update_snapshot(frame)
 	if cook.has("serving") or host.has("serving"):return fail("Tray not cleared after return")
+	for i in 2:
+		if view.events.props["plate"+str(i)].mesh!=view.serving_trays.serving(orders[i]):return fail("Wrong meal after return to the pass")
+	frame["pass"][0].plates[0].ready=false
+	frame.tasks[1].context.drinks=[{"id":"orange"},{"id":"latte"}]
 	frame.tasks[1].state="claimed"
 	frame.tasks[1].context.drinkCarried=true
 	view.update_snapshot(frame)
+	if view.events.props.has("plate1") or view.events.props.plate0.mesh!=view.serving_trays.serving(orders[1]):return fail("Wrong member of a partial order")
+	if host.serving.get_child_count()!=2 or host.serving.get_child(1).mesh!=view.serving_trays._glass("latte"):return fail("Lost drink type on tray")
 	await process_frame
 	frame.presences=[]
 	view.update_snapshot(frame)

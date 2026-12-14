@@ -1,6 +1,8 @@
 import {itemMonthlyCents,furnitureUpkeep,furnitureRatings,floorRatings} from "../../apps/server/src/ratings.ts";
-import {compileWorkItems,EGG_TIMER_ID} from "../../apps/server/src/work-gear.ts";
+import {compileWorkItems,EGG_TIMER_ID,personalSlot} from "../../apps/server/src/work-gear.ts";
 import {gearStats} from "../../apps/server/src/gear-stats.ts";
+import {GEAR_PER_ATTRIBUTE} from "../../apps/server/src/attributes.ts";
+import {mapLegacyGear} from "../../apps/server/src/ownership.ts";
 // Run from the project root. Refresh library.js first when catalog definitions change.
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -36,6 +38,7 @@ for(const o of objects){
     keys:[queue[o.n-1].assetId,f.eventId,...f.tags,o.w+"x"+o.d,collection].join(" ")});
 }
 const roleMap=new Map(core("roles").map(role=>[role.id,role]));
+const slotLabels=new Map(slots.map(personalSlot).map(slot=>[slot.id,slot.label]));
 const editions=core("role-equipment").shiftRewards;
 const wardrobe=read("artwork/3d/wardrobe/index");
 const iconPath=id=>"artwork/3d/wardrobe/"+id+".webp";
@@ -43,11 +46,12 @@ const editionIcons=editions.map(i=>iconPath(i.id));
 const mounts={shirt:"Torso with pocket pen",tool:"Loan slot · belt",shoes:"Both feet",charm:"Belt"};
 assert.deepEqual(Object.keys(wardrobe.editions).sort(),editions.map(i=>i.id).sort());
 for(const [index,i] of compileWorkItems(items,editions).entries()){
+  mapLegacyGear(i);
   const consumable=i.kind==="consumable";
   const group=i.restaurantOnly?"Restaurant closet":i.lootOnly?"Limited editions":"Personal shop";
   if(i.id===EGG_TIMER_ID){
     add({code:code("I",index+1),id:i.id,artId:i.artId,name:i.name,kind:"Inventory",group,price:i.priceCents,
-      tier:words(i.qualityTier),tag:"Timing",roles:Object.keys(roles),img:i.icon,wear:false,note:i.description,
+      tier:words(i.qualityTier),tag:"Timing",roles:Object.keys(roles).filter(id=>id!=="owner"),img:i.icon,wear:false,note:i.description,
       fields:{Kitchen:{Source:group,"Paid by":"Restaurant",Upkeep:money(itemMonthlyCents(i.priceCents))+" / month",
         Access:"All staff on shift",Duration:"1 second to 1 hour",Included:"Working Premium or Iconic range or griddle"}},
       keys:[i.iconId,...i.tags,"shared kitchen alarm"].join(" ")});
@@ -55,15 +59,15 @@ for(const [index,i] of compileWorkItems(items,editions).entries()){
   }
   const bonuses=gearStats(i,roleMap);
   const fields={Inventory:{
-    Source:i.lootOnly?"Shift offers and World shop":group,
+    Source:i.rarity==="orange"?"Shift offers":i.lootOnly?"Shift offers and daily auction":group,
     "Paid by":i.restaurantOnly?"Restaurant":"Character",
     Upkeep:money(itemMonthlyCents(i.priceCents))+" / month each",
     Type:consumable?"Consumable":"Equipment",
-    ...(i.restaurantOnly?{Loan:"One item per worker"}:consumable?{"Stack limit":i.stackLimit}:
-      {Slot:i.edition?.slotLabel??[...new Set(i.equipSlots.map(x=>slots.find(s=>s.id===x).label))].join(", ")}),
-  },[consumable?"Next action bonus":"Equipped bonus"]:Object.fromEntries(Object.entries(bonuses).map(([role,stats])=>{
+    ...(i.restaurantOnly?{Loan:"One item per worker",Task:i.taskLabel}:consumable?{"Stack limit":i.stackLimit}:
+      {Slot:i.edition?.slotLabel??[...new Set(i.equipSlots.map(x=>slotLabels.get(x)))].join(", ")}),
+  },[consumable?"Next matching action":"Equipped bonus"]:Object.fromEntries(Object.entries(bonuses).map(([role,stats])=>{
     const [stat,value]=Object.entries(stats)[0];
-    return [words(role),"+"+value+" "+words(stat)];
+    return [words(role),"+"+value/GEAR_PER_ATTRIBUTE+" "+words(stat)];
   }))};
   const model=wardrobe.editions[i.id];
   if(i.edition){
@@ -79,7 +83,7 @@ for(const [index,i] of compileWorkItems(items,editions).entries()){
       ...(e.setName?{Pieces:e.members.map(m=>m.name).join(", "),
         Tool:"Borrow from the supply closet during a shift. The restaurant pays for the tool.",
         Cuffs:"Two pieces add one cuff. All four add a matching pair. Two different sets can share the two arms."}:{}),
-      Limit:"Up to +8 quality per action across all active editions"
+      Limit:"Up to +8 points per action across all active editions"
     };
   }
   // Try-on in the HTML viewer uses the original 2D uniform overlays.

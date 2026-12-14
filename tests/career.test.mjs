@@ -83,7 +83,9 @@ test("whole-hour shifts reserve their dates and replace unattended service witho
   advance("2027-01-02");
   const day=schedule(db,id).recent[0];
   assert.equal(day.source,"crew");
-  assert(day.expenses>=124000 && day.passive===0);
+  // Scheduled service with no human clock-ins uses the $310 hourly estimate.
+  assert(day.expenses>=62000 && day.passive===0);
+  assert.equal(db.prepare("SELECT amount_cents FROM ledger_entries WHERE reference_id=? AND category='shift-costs'").get(s.id).amount_cents,-62000);
   assert.equal(money(id),before+day.revenue-day.expenses-day.passive);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM ledger_entries WHERE restaurant_id=? AND category='npc-sales'").get(id).n,0);
 });

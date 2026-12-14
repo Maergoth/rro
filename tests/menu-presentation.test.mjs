@@ -9,6 +9,33 @@ const bank=readFileSync("apps/client-godot/assets/menu/illustrations.bank");
 const sprites=JSON.parse(bank.subarray(4,4+bank.readUInt32LE()));
 const burgers=catalog.items.filter(i=>i.family==="Burger");
 
+test("the grill and pass show the actual recipe, two different sides and a customized drink",()=>{
+  const board={variations:{house:"salmon",potatoes:"baked-potato",fries:"wedges",soda:"iced-tea"},prices:{}};
+  const order={menuId:"house",course:1,quantity:2,board,drinkId:"soda",includeDrink:true,orderSide:"Baked potato",
+    secondSide:catalog.items.find(i=>i.id==="wedges").label,servingDetails:{course:"main",slot:"house",
+      id:"salmon",temperature:"medium",modifiers:["lemon-wedge"],side:"baked-potato",sideModifiers:["butter"]}};
+  const recipe=(role,id,data)=>visualChallenge({id:"sample",activity_id:id,owner_role_id:role,phase_index:0},data).recipe;
+  const grill=recipe("cook","cook-heat-control",order);
+  const plate=recipe("chef","chef-plate-inspection",order);
+  const tray=recipe("server","server-delivery-seat-match",order);
+  for(const dish of [grill,plate,tray]){
+    assert.equal(dish.artId,"salmon");
+    assert.equal(dish.family,"Fish");
+    assert.deepEqual(dish.modifiers,["lemon-wedge"]);
+    assert.ok(!dish.burger);
+  }
+  for(const dish of [plate,tray]){
+    assert.deepEqual(dish.sideArt,{id:"baked-potato",modifiers:["butter"]});
+    assert.deepEqual(dish.secondSideArt,{id:"wedges",modifiers:[]});
+    assert.ok(!dish.layout.finish.includes("Tomato"));
+  }
+  const cold=recipe("server","server-delivery-seat-match",{...order,drinkOnly:true,includeDrink:false,
+    servingDetails:{course:"drink",slot:"soda",id:"iced-tea",temperature:"cold",modifiers:["lemon-wedge"]}});
+  assert.deepEqual(cold.drinkArt,{id:"iced-tea",temperature:"cold",modifiers:["lemon-wedge"]});
+  const plain={...order,servingDetails:undefined};
+  assert.equal(phaseCount({activity_id:"chef-plate-inspection",owner_role_id:"chef",phase_index:0},plain),2);
+});
+
 test("Every menu choice has its own serving and every legal combination fits on the canvas",()=>{
   const art=new Set();
   for(const item of catalog.items){

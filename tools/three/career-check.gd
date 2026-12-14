@@ -1,5 +1,6 @@
 extends SceneTree
 const STARTING_CASH:=500_000
+const STARTER_BUDGET:=STARTING_CASH-100_000
 var game
 var deadline: int
 func _initialize() -> void:
@@ -31,14 +32,27 @@ func mouse(button: Button,down: bool) -> void:
 func wipe_surface(view,step: Dictionary) -> bool:
 	if view.stain_data:
 		await shot("activity-"+str(step.kind))
-		await move_item(view,Vector2(846,354),Vector2(846,354))
+		var held:=InputEventMouseButton.new()
+		held.button_index=MOUSE_BUTTON_RIGHT
+		held.pressed=true
+		held.button_mask=MOUSE_BUTTON_MASK_RIGHT
+		held.position=view.global_position+view.ORIGIN+Vector2.ONE
+		root.push_input(held,true)
 		if not view.scour:return false
-		for sweep in 2:
+		for sweep in 5:
+			if not view.remaining:break
 			for y in range(22,440,30):
-				await move_item(view,Vector2(51,y+10),Vector2(507,y+10))
-				# Completing the wash replaces its workspace with the sorting rack.
-				if not is_instance_valid(view) or view._done:return true
-		return false
+				for x in [2,458]:
+					var stroke:=InputEventMouseMotion.new()
+					stroke.position=view.global_position+view.ORIGIN+Vector2(x,y)
+					stroke.relative=stroke.position-held.position
+					stroke.button_mask=MOUSE_BUTTON_MASK_RIGHT
+					root.push_input(stroke,true)
+					held.position=stroke.position
+		held.pressed=false
+		held.button_mask=0
+		root.push_input(held,true)
+		return not is_instance_valid(view) or view._done
 	if step.timeLimitMs or step.tolerance or step.scrubRadius<32:return false
 	var positions: Array=step.sequence.duplicate()
 	positions.reverse()
@@ -456,7 +470,7 @@ func run() -> void:
 	for i in game.car_picker.choices.size():
 		if game.car_picker.choices[i].priceCents<game.car_picker.choices[first_pick].priceCents:first_pick=i
 	game.car_picker.buttons[first_pick].pressed.emit()
-	if game.car_picker.wallet!=STARTING_CASH or game.car_picker.choices[first_pick].priceCents!=400_000 or game.car_picker.buy.disabled:
+	if game.car_picker.wallet!=STARTER_BUDGET or game.car_picker.choices[first_pick].priceCents!=400_000 or game.car_picker.buy.disabled:
 		push_error("Unexpected starter car budget")
 		quit(1)
 		return
@@ -465,7 +479,7 @@ func run() -> void:
 	game.car_picker.bike.pressed.emit()
 	if not await check(func():return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout),"starting gear"):return
 	var store=game.current_editor.guide.loadout
-	if store.shop.wallet.cashCents!=STARTING_CASH or store.shop.role!="cook" or not store.pending:quit(1);return
+	if store.shop.wallet.cashCents!=STARTER_BUDGET or store.shop.role!="cook" or not store.pending:quit(1);return
 	await shot("career-start-gear")
 	if store.section!="gear" or store.controls.has("auction"):quit(1);return
 	for id in ["earring-pair","towel","nose-ring"]:
@@ -474,10 +488,7 @@ func run() -> void:
 		store.buttons[id].pressed.emit()
 		store.current_action.pressed.emit()
 		if not await check(func():return not store.busy,"buy "+id):return
-		if id not in store.state.owned or id in store.state.equipped:quit(1);return
-		store.current_action.pressed.emit()
-		if not await check(func():return not store.busy,"equip "+id):return
-		if id not in store.state.equipped:quit(1);return
+		if id not in store.state.owned or id not in store.state.equipped:quit(1);return
 	if store.state.carried.size()!=1 or store.state.carried[0].itemId!="towel":quit(1);return
 	store.place_bonus("towel",2,1)
 	if not await check(func():return not store.busy,"rearrange"):return
@@ -488,9 +499,8 @@ func run() -> void:
 	store.controls.Shirt.pressed.emit()
 	store.buttons["top-1"].pressed.emit()
 	await shot("career-clothes")
-	for action in 2:
-		store.current_action.pressed.emit()
-		if not await check(func():return not store.busy,"buy and wear"):return
+	store.current_action.pressed.emit()
+	if not await check(func():return not store.busy,"buy and wear"):return
 	if store.base.top!=1:quit(1);return
 	store.open_gear("Shoes")
 	if store.buttons.has("cook-fish-turner"):quit(1);return
@@ -501,7 +511,6 @@ func run() -> void:
 	if not is_instance_valid(store.hover_card):quit(1);return
 	store.controls.buy.pressed.emit()
 	if not await check(func():return not store.locked(),"gear purchase"):return
-	store.controls.equip.pressed.emit()
 	if not game.current_editor.bodies[0].active.has("clogs"):push_error("No skinned clogs");quit(1);return
 	await shot("career-clogs")
 	if not await check(func():return not store.locked(),"equip"):return
@@ -734,6 +743,8 @@ func run() -> void:
 			click.button_mask=MOUSE_BUTTON_MASK_LEFT if down else 0
 			root.push_input(click,true)
 			await process_frame
+	if not await check(func():return is_instance_valid(game.activity_window) and is_instance_valid(game.activity_window.continue_button),"ticket result"):return
+	game.activity_window.dismiss_result()
 	if not await check(func():return game.shift_tasks_completed>0 and not is_instance_valid(game.activity_window),"voluntary ticket payout"):return
 	await create_timer(.4).timeout
 	if tickets.selected_task or is_instance_valid(game.activity_window):push_error("Unwanted next ticket");quit(1);return

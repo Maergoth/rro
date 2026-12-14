@@ -28,6 +28,23 @@ output{font-weight:740;color:var(--teal)}
 input[type=range]{width:100%;height:15px;accent-color:var(--teal);margin:0;cursor:ew-resize}
 input[type=checkbox]{accent-color:var(--teal);height:18px;width:18px}
 select{width:100%;padding:9px}
+[hidden]{display:none!important}
+.roster{display:grid;gap:8px;margin:10px 0}
+.roleLine{display:grid;grid-template-columns:minmax(92px,1fr) 56px 90px;align-items:center;gap:8px;font-size:14px;font-weight:600}
+.roleLine:first-child{font-size:12px;font-weight:600;color:#516964}
+.roleLine select,.money input{background:#fffefa;font:inherit;color:var(--ink);border:1px solid #acbdb6;border-radius:8px;padding:7px 5px;min-width:0;width:100%}
+.roleLine select{padding-left:9px}
+.money{position:relative;width:90px}
+.money:before{content:"$";position:absolute;left:8px;top:50%;transform:translateY(-50%);color:#516964}
+.money input{padding-left:19px;font-variant-numeric:tabular-nums}
+.money input:invalid{border-color:var(--red);background:#fff1ec}
+.wagesHead{display:flex;align-items:center;justify-content:space-between;gap:5px;margin:10px 0}
+.wagesHead button{font-size:12px;padding:6px 9px}
+.total{color:var(--teal);font-weight:700}
+.budget{padding:0 0 10px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.budget .cash{margin:0}
+.budget .row{border:0;padding:3px 0}
+.paycheck{font-size:19px;font-weight:700;color:var(--teal)}
 .hero{background:#133e40;color:white;border-color:transparent;overflow:hidden}
 .hero h2{font-size:32px}.hero .kicker{color:#a2ddd1}
 .hero .big{font-size:clamp(32px,4.2vw,58px);font-weight:650;line-height:1.27;letter-spacing:-.04em}
@@ -51,31 +68,45 @@ select{width:100%;padding:9px}
 details{margin-top:18px}summary{cursor:pointer;color:var(--teal)}details p,footer{margin-top:9px;max-width:90ch}
 @media(max-width:870px){main{padding:14px}main>div.layout{grid-template-columns:1fr}article,aside{padding:17px}aside{display:grid;grid-template-columns:1fr 1fr;gap:17px}fieldset+fieldset{margin:0;border:none;padding:0}.hero .flex{flex-wrap:wrap}header .kicker{letter-spacing:.65px}}
 @media(max-width:540px){.pair{grid-template-columns:1fr}.row,label,button,select{font-size:13px}header .sub{display:none}aside{grid-template-columns:1fr}.hero h2{font-size:25px}}
-#mobile{display:none}
-@media(max-width:870px){#mobile{display:flex;position:sticky;z-index:3;top:0;background:#133e40;color:white;padding:8px 14px;border-radius:10px;margin-bottom:12px}#mobile small{color:#a2ddd1;font-size:11px}#mobile strong{font-size:15px}#mobile .neg{color:#ffba9d}}
+#totals{position:sticky;z-index:3;top:0;background:#133e40;color:white;padding:8px 20px;border-radius:12px;margin-bottom:14px}
+#totals small{color:#a2ddd1;font-size:12px}#totals strong{font-size:17px}#totals .neg{color:#ffba9d}
+@media(max-width:540px){#totals{padding:8px 10px}#totals small{font-size:11px}#totals strong{font-size:13px}.roleLine{grid-template-columns:1fr 50px 86px;font-size:13px}.money{width:86px}.paycheck{font-size:16px}}
 </style></head>
 <body><main>
 <header><div class="flex"><span class="mark">R&amp;R</span><span class="kicker">Rush &amp; Revenue Online</span></div><span class="sub">Economy planning · No save required</span></header>
-<div class="flex lead"><div><h1>The shift budget</h1><p>Compare the restaurant’s margin with a worker’s take-home pay.</p></div><nav id="presets" aria-label="One-hour scenarios"></nav></div>
-<div id="mobile" class="flex"><div><small>Shift profit</small><strong id="profitMini"></strong></div><div><small>Worker pay</small><strong id="payMini"></strong></div><div><small>Monthly cash</small><strong id="monthMini"></strong></div></div>
+<div class="flex lead"><div><h1>The shift budget</h1><p>Compare the restaurant’s margin with a worker’s take-home pay.</p></div><nav id="presets" aria-label="Shift scenarios"></nav></div>
+<div id="totals" class="flex"><div><small>Shift profit</small><strong id="profitMini"></strong></div><div><small>At clock-out</small><strong id="payMini"></strong></div><div><small>Monthly treasury</small><strong id="monthMini"></strong></div><div><small>After purchases</small><strong id="startMini"></strong></div></div>
 <div class="layout">
-<aside id="adjust"><fieldset><legend>One hour of service</legend><div id="inputs"></div>
-<label>Fill vacancies with NPCs<input id="relief" type="checkbox" checked></label>
+<aside id="adjust"><fieldset><legend>One shift</legend>
+<label>Closed training<input id="training" type="checkbox"></label>
+<small id="trainingInfo" hidden>One paid hour for players. No sales, tips or NPCs.</small>
+<div id="service"><div id="inputs"></div>
 <label>Rush hour<input id="rush" type="checkbox"></label>
+</div>
+<div id="closing"></div>
+</fieldset>
+<fieldset><legend>Crew &amp; hourly rates</legend>
+<div class="wagesHead"><span id="crewSize" class="total"></span><button id="resetRates" type="button">Reset rates</button></div>
+<div class="roster" id="roster"><div class="roleLine"><span>Role</span><span>Players</span><span>Per hour</span></div></div>
+<small id="rateHint"></small>
+<label id="npcOption">Fill vacancies with NPCs<input id="relief" type="checkbox" checked></label>
 </fieldset>
 <fieldset><legend>One month</legend><div id="expenses"></div></fieldset>
 <fieldset><legend>One worker</legend>
+<label>Clocked in as<select id="role"></select></label>
+<div id="tipFields"><div id="tipRate"></div><div id="sharing"></div><small>Tip sharing is an experiment here. The game pays the lead server.</small></div>
+</fieldset>
+<fieldset><legend>New character</legend>
+<label>Shared balance<span class="money"><input id="cash" type="number" min="0" max="1000000" step=".01" required></span></label>
 <label>Commute<select id="car"></select></label>
-<label>Include starter outfit<input id="kit" type="checkbox" checked></label>
-<label>Earn table tips<input id="server" type="checkbox" checked></label><div id="tipFields"></div>
-<div id="sharing"></div><small>Planning only. The live game pays the lead server directly.</small>
+<label>Include starter outfit<input id="kit" type="checkbox"></label>
 </fieldset></aside>
 <section aria-live="polite">
 <article class="hero">
-<div class="flex"><div><div class="kicker">Operating result · One hour</div><div id="result" class="big"></div><div class="sub" id="margin"></div></div>
+<div class="flex"><div><div class="kicker" id="duration"></div><div id="result" class="big"></div><div class="sub" id="margin"></div></div>
 <div><div class="kicker">Break-even</div><div class="break" id="break"></div><div class="sub">Before debt &amp; monthly upkeep</div></div></div>
-<div id="bars" aria-hidden="true"></div>
-<div class="flex sub"><span>0 guests</span><span id="chosen"></span><span>50 guests</span></div>
+<div id="chart"><div id="bars" aria-hidden="true"></div>
+<div class="flex sub"><span>0 guests</span><span id="chosen"></span><span id="lastBar"></span></div></div>
 </article>
 <article><div class="flex"><h2>Restaurant</h2><b id="sales"></b></div>
 <div id="stack"></div><div id="costs"></div>
@@ -83,15 +114,19 @@ details{margin-top:18px}summary{cursor:pointer;color:var(--teal)}details p,foote
 <div class="mini"><small>Monthly treasury change</small><div class="cash" id="house"></div></div></div>
 <div class="sub" id="staffing"></div><div class="sub" id="target"></div>
 </article>
-<article><div class="flex"><h2>Worker</h2><b id="pay"></b></div>
-<div id="personal"></div><div class="pair"><div><small>Cash after first purchases</small><div id="start" class="cash"></div><small id="kitNote"></small></div>
+<article><div class="flex"><h2 id="roleTitle">Worker</h2><b id="pay" class="paycheck"></b></div>
+<div id="personal"></div><div class="pair"><div><small>At clock-out</small><div class="cash" id="takeHome"></div><small id="payNote"></small></div>
 <div class="mini"><small>Monthly wallet change</small><div id="wallet" class="cash"></div><small id="hours"></small></div></div>
+</article>
+<article><div class="flex"><h2>New character</h2><b id="funds"></b></div>
+<div id="purchases" class="budget"></div><div class="flex"><b id="balanceLabel"></b><span id="start" class="cash"></span></div><small id="kitNote"></small>
 </article></section></div>
 <details><summary>What goes into the estimate?</summary>
-<p>Each shift is one hour. The example region has demand 80, cost index 75 and supply pressure 35. Quality is your assumed average across tasks. The check adjustment changes the menu price per paid guest. The rush switch applies the real sales premium and assumes all paid tasks serve a guest. The staffing model assumes every player works the full hour at the same pace.</p>
-<p>Each bar holds work, staffing and quality fixed and varies paid guests. The gold bar shows your current choice. Menu demand, fatigue, incidents and staffing shortfalls can change how many guests you actually serve. Tips are an approximation from the selected share of guest checks and review score. Live tips round separately by table.</p>
-<p>To test sharing, choose a percentage of the tip money to divide evenly between players. The model assumes the crew earns all table tips, so a worker without tables can receive a share. A solo worker keeps only tips from their own tables. Sharing never changes the restaurant’s cash.</p>
-<p>The monthly view repeats the example shift on separate dates. Other dates are closed. Set upkeep to the sum for the restaurant’s property, menu and equipment. Loan payments are capped at $250 per one-hour shift and the debt you enter, assuming the restaurant can pay. Figures exclude resale, interest, rebates, special guests, remakes and rival challenges. Wardrobe and vehicle upkeep assume a full month of ownership. The game prorates purchases.</p>
+<p>Owners set the rate for each job before opening. This budget assumes each worker stays in the selected role for the entire shift, including prep. In play, actual time on each job determines pay. The rush premium changes sales. Task scores affect the restaurant’s results. Your base wage depends only on your rate and hours.</p>
+<p>Each bar holds staffing, length and quality fixed and varies paid guests. The gold bar shows your selection. The example uses demand 80, cost index 75 and supply pressure 35. Price adjustments change the check per guest. Demand, fatigue, incidents and staffing shortfalls can affect how many guests the crew can serve.</p>
+<p>Tips use the selected share of checks and guest score. Live tips round by table. The optional sharing experiment divides a percentage of player tips evenly. With two player servers, assume they handle all checks together. With one, only that player’s section contributes. Sharing keeps restaurant funds unchanged.</p>
+<p>The monthly view repeats this shift on separate dates. Other dates are closed. Set upkeep to the sum for property, menu and equipment. Loan payments are capped at $250 per shift, prorated below an hour, and limited by outstanding debt. The model assumes enough cash to make each payment. Figures exclude resale, interest, rebates, special guests, remakes and rival challenges. Wardrobe and vehicle upkeep assume a full month of ownership. The game prorates purchases.</p>
+<p>The one-time fee and commute come from the shared wallet when creation succeeds. Monthly wallet change shows earnings minus recurring upkeep. If the proposed purchases exceed the budget, the earnings shown assume the worker later has enough to buy them.</p>
 </details><footer>Change any input to model a different crew. This page reads no accounts and never writes to the game.</footer>
 </main>
 <script id="rules">
@@ -99,18 +134,16 @@ const STAFF_QUALITY=80,
 STAFF_SHARE=0.75,
 STAFF_HOUR_CENTS=23250,
 LIVE_HOUR_CENTS=31000,
-slots=9,
+DEFAULT_RATES={"host-busser":3000,"server":1500,"cook":3400,"dishwasher":3400,"manager":3800,"chef":4000},
+ROLE_SLOT_COUNTS={"manager":1,"server":2,"dishwasher":1,"chef":1,"cook":2,"host-busser":2},
+MIN_RATE_CENTS=1000,
+MAX_RATE_CENTS=7500,
+CHARACTER_CREATION_CENTS=100000,
 startingCashCents=500000,
 cars=[{"sku":"puddlejumper-city-car-00","age":25,"priceCents":400000,"label":"Puddlejumper city car","xpPercent":3,"listCents":450000,"monthlyCents":43750},{"sku":"boardwalk-surf-wagon-00","age":19,"priceCents":500000,"label":"Boardwalk surf wagon","xpPercent":6,"listCents":550000,"monthlyCents":28150}],
-gear=[{"id":"top-2","field":"top","value":2,"kind":"clothes","label":"Spill-resistant denim","priceCents":6500,"rating":{"stat":"charisma","value":8},"applies":"risk","bonus":1,"effect":"+8 Charisma rating · Risky actions · Low upkeep","preferredRoleIds":["server","manager","host-busser"],"worn":false,"monthlyCents":65},{"id":"legs-1","field":"legs","value":1,"kind":"clothes","label":"Chinos","priceCents":5000,"rating":{"stat":"charisma","value":7},"applies":"party","bonus":1,"effect":"+7 Charisma rating · Guest service","preferredRoleIds":["server","manager","host-busser"],"worn":false,"monthlyCents":100},{"id":"shoes-1","field":"shoes","value":1,"kind":"clothes","label":"Court shoes","priceCents":7500,"rating":{"stat":"dexterity","value":9},"applies":"house","bonus":1,"effect":"+9 Dexterity rating · House tasks","preferredRoleIds":["cook","chef","dishwasher"],"worn":false,"monthlyCents":150}];
-function reliefPay(hours, slots, staffedMs, enabled) {
-    if (!enabled || slots <= 0)
-        return 0;
-    return Math.round(STAFF_HOUR_CENTS * Math.max(0, hours - staffedMs / (slots * 3_600_000)));
-}
-function workPay(score, rush) {
-    const regular = 150 + Math.round(score * 3);
-    return rush ? Math.round(regular * 1.10) : regular;
+gear=[{"id":"top-2","field":"top","value":2,"kind":"clothes","label":"Spill-resistant denim","priceCents":6500,"rating":{"stat":"charisma","value":8},"preferredRoleIds":["server","manager","host-busser"],"effect":"+0.32 Charisma","worn":false,"monthlyCents":65},{"id":"legs-1","field":"legs","value":1,"kind":"clothes","label":"Chinos","priceCents":5000,"rating":{"stat":"charisma","value":7},"preferredRoleIds":["server","manager","host-busser"],"effect":"+0.28 Charisma","worn":false,"monthlyCents":100},{"id":"shoes-1","field":"shoes","value":1,"kind":"clothes","label":"Court shoes","priceCents":7500,"rating":{"stat":"dexterity","value":9},"preferredRoleIds":["cook","chef","dishwasher"],"effect":"+0.36 Dexterity","worn":false,"monthlyCents":150}];
+function hourlyPay(rateCents, elapsedMs) {
+    return Math.round(rateCents * Math.max(0, elapsedMs) / 3_600_000);
 }
 function ingredientCost(menu, costIndex, supplyPressure) {
     return .41 * menu * (.75 + STAFF_QUALITY / 200) + 2 * (costIndex - 75) + (supplyPressure - 35);
@@ -144,26 +177,46 @@ function gratuity(check, service, food, friendly = false) {
 }
 </script>
 <script id="forecast">
+const positions=Object.keys(ROLE_SLOT_COUNTS);
+const slots=Object.values(ROLE_SLOT_COUNTS).reduce((sum,v)=>sum+v,0);
+const plans={
+  "Quiet café":{players:{server:1,cook:1},covers:13,quality:88,check:0,clean:20,relief:false,rush:false,share:100},
+  "Five friends":{players:{server:2,cook:1,"host-busser":1,dishwasher:1},covers:24,quality:80,check:0,clean:34,relief:true,rush:false,share:50},
+  "Dinner rush":{players:{server:2,cook:2,"host-busser":1,dishwasher:1,chef:1},covers:36,quality:75,check:2,clean:43,relief:true,rush:true,share:50}
+};
 function forecast(p){
-  const base=operatingResult({covers:p.covers,hours:1,demand:80,costIndex:75,supplyPressure:35,
+  const rates=p.rates??DEFAULT_RATES;
+  const minutes=p.training?60:p.minutes;
+  const hours=minutes/60,ms=minutes*60000,covers=p.training?0:p.covers;
+  const base=operatingResult({covers,hours,demand:80,costIndex:75,supplyPressure:35,
     quality:p.quality,revenueBonus:0,liveService:true,separatePayroll:true});
-  const menu=100*p.check*p.covers;
-  const sales=base.revenue+menu+(p.rush?checkPremium(base.revenue,p.covers,p.covers)+Math.round(.05*menu):0);
-  const npc=reliefPay(1,slots,p.staff*3600000,p.relief);
-  const worker=workPay(p.quality,p.rush)*p.work,wages=p.staff*worker;
+  const menu=100*p.check*covers;
+  const sales=base.revenue+menu+(p.rush && covers?checkPremium(base.revenue,covers,covers)+Math.round(.05*menu):0);
+  let wages=0,staff=0,reliefRate=0;
+  for(const role of positions){
+    const count=p.players[role]??0;
+    staff+=count;
+    wages+=count*hourlyPay(rates[role],ms);
+    reliefRate+=(ROLE_SLOT_COUNTS[role]-count)*rates[role];
+  }
+  const npc=p.relief && !p.training?hourlyPay(reliefRate,ms):0;
+  const worker=hourlyPay(rates[p.role],ms);
   const other=base.operatingCost+p.clean*100;
   const profit=sales-wages-npc-other;
-  const check=p.covers*(2580+100*p.check);
-  const direct=p.server?gratuity(Math.round(check*p.share/100),p.rating,p.rating).amount:0;
-  const pool=p.staff>1?(p.pool||0)/100:0;
-  const tips=Math.round(direct*(1-pool)+gratuity(check,p.rating,p.rating).amount*pool/p.staff);
-  const car=cars[p.car];
-  const owns=p.kit?gear:[];
-  const start=startingCashCents-(car?.priceCents||0)-owns.reduce((s,i)=>s+i.priceCents,0);
-  const upkeep=(car?.monthlyCents||0)+owns.reduce((s,i)=>s+i.monthlyCents,0);
-  const bills=p.monthly*100+Math.min(p.visits*25000,p.loan*100);
-  const personal=p.visits*(worker+tips)-upkeep;
-  return {sales,npc,wages,worker,other,profit,tips,start,upkeep,bills,personal,house:profit*p.visits-bills};
+  const check=covers*(2580+100*p.check);
+  const section=gratuity(Math.round(check*p.share/100),p.rating,p.rating).amount;
+  const allTips=p.players.server===2?gratuity(check,p.rating,p.rating).amount:p.players.server?section:0;
+  const pool=staff>1 && p.players.server && !p.training?(p.pool||0)/100:0;
+  const tips=Math.round((p.role==="server"?section:0)*(1-pool)+allTips*pool/staff);
+  const car=cars[p.car],outfit=p.kit?gear:[];
+  const clothing=outfit.reduce((s,i)=>s+i.priceCents,0);
+  const start=p.cash-CHARACTER_CREATION_CENTS-(car?.priceCents||0)-clothing;
+  const upkeep=(car?.monthlyCents||0)+outfit.reduce((s,i)=>s+i.monthlyCents,0);
+  const visits=p.training?1:p.visits;
+  const bills=p.monthly*100+Math.min(visits*Math.round(25000*Math.min(1,hours)),p.loan*100);
+  const personal=visits*(worker+tips)-upkeep;
+  return {sales,npc,wages,worker,other,profit,tips,start,upkeep,bills,personal,house:profit*visits-bills,
+    minutes,staff,car,clothing,pool,visits};
 }
 </script>
 <script>
@@ -171,33 +224,67 @@ const el=id=>document.getElementById(id);
 const usd=n=>(n<0?"−":"")+"$"+(Math.abs(n)/100).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 function put(id,v){el(id).textContent=usd(v);el(id).classList.toggle("neg",v<0)}
 const fields={};
+const titles={server:"Server","host-busser":"Host / Busser",cook:"Cook",dishwasher:"Dishwasher",chef:"Chef",manager:"Manager"};
+function cents(id){
+  const field=el(id);
+  return Math.round(Math.max(+field.min,Math.min(+field.max,+field.value))*100);
+}
+function normalizeCurrency(field){
+  field.addEventListener("change",()=>{
+    field.value=(cents(field.id)/100).toFixed(2);
+    render();
+  });
+}
+el("cash").value=startingCashCents/100;
+normalizeCurrency(el("cash"));
+for(const [role,title] of Object.entries(titles)){
+  const row=document.createElement("div");
+  row.className="roleLine";
+  row.innerHTML='<span>'+title+'</span><select id="count-'+role+'" aria-label="'+title+' players"></select>'+
+    '<span class="money"><input type="number" required step=".01" min="'+MIN_RATE_CENTS/100+'" max="'+MAX_RATE_CENTS/100+'" id="rate-'+role+'" aria-label="'+title+' hourly wage"></span>';
+  el("roster").append(row);
+  const count=el("count-"+role);
+  for(let i=0;i<=ROLE_SLOT_COUNTS[role];i++)count.add(new Option(String(i),i));
+  el("rate-"+role).value=(DEFAULT_RATES[role]/100).toFixed(2);
+  normalizeCurrency(el("rate-"+role));
+}
+el("rateHint").textContent="Owners set "+usd(MIN_RATE_CENTS)+" to "+usd(MAX_RATE_CENTS)+" per hour before opening. NPCs earn the same rate.";
+el("resetRates").onclick=()=>{
+  for(const role of positions)el("rate-"+role).value=(DEFAULT_RATES[role]/100).toFixed(2);
+  render();
+};
 function slider(group,id,title,min,max,value,step=1,unit=""){
   const label=document.createElement("label");
   label.innerHTML=title+'<output for="'+id+'" id="'+id+'Out"></output><input aria-label="'+title+'" id="'+id+'" type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+value+'">';
   el(group).append(label);
   fields[id]=unit;
 }
+slider("inputs","minutes","Shift length",15,180,60,5," min");
 slider("inputs","covers","Paid guests",0,50,24);
-slider("inputs","staff","Players on duty",1,slots,5);
 slider("inputs","quality","Average task score",40,100,80,1,"%");
-slider("inputs","work","Paid tasks per worker",0,25,6);
 slider("inputs","check","Menu price adjustment",-5,10,0,0.5,"$");
-slider("inputs","clean","Closing cleaning",0,150,34,1,"$");
+slider("closing","clean","Closing cleaning",0,150,34,1,"$");
 slider("expenses","visits","Shifts this month",1,30,12);
 slider("expenses","monthly","Restaurant upkeep",0,5000,500,25,"$");
 slider("expenses","loan","Outstanding debt",0,20000,0,250,"$");
-slider("tipFields","rating","Guest score",1,5,4,.1," / 5");
-slider("tipFields","share","Share of checks served",0,100,50,5,"%");
+slider("tipRate","rating","Guest score",1,5,4,.1," / 5");
+slider("tipRate","share","Server’s share of checks",0,100,50,5,"%");
 slider("sharing","pool","Try sharing tips",0,100,0,5,"%");
-cars.forEach((v,i)=>el("car").add(new Option(v.label,i)));
-el("car").add(new Option("Used bike",2));
-const presets={"Quiet café":[13,2,88,5,0,20,false,false],"Five friends":[24,5,80,6,0,34,true,false],"Dinner rush":[36,7,75,10,2,43,true,true]};
-for(const [name,values] of Object.entries(presets)){
+cars.forEach((v,i)=>el("car").add(new Option(v.label+" · "+usd(v.priceCents),i)));
+el("car").add(new Option("Used bike · Free",cars.length));
+function selectPlan(name){
+  const values=plans[name];
+  for(const key of ["covers","quality","check","clean","share"])el(key).value=values[key];
+  for(const role of positions)el("count-"+role).value=values.players[role]??0;
+  el("minutes").value=60;
+  el("relief").checked=values.relief;
+  el("rush").checked=values.rush;
+  el("training").checked=false;
+  render(name);
+}
+for(const name of Object.keys(plans)){
   const b=document.createElement("button");b.textContent=name;
-  b.onclick=()=>{
-    ["covers","staff","quality","work","check","clean"].forEach((k,i)=>el(k).value=values[i]);
-    el("relief").checked=values[6];el("rush").checked=values[7];render(name);
-  };
+  b.onclick=()=>selectPlan(name);
   el("presets").append(b);
 }
 function rows(data){
@@ -205,43 +292,80 @@ function rows(data){
 }
 function render(preset){
   for(const btn of el("presets").children)btn.setAttribute("aria-pressed",btn.textContent===preset);
-  const p={car:+el("car").value};
-  for(const k of ["relief","rush","kit","server"])p[k]=el(k).checked;
-  el("share").parentNode.hidden=!p.server;
-  el("share").parentNode.style.display=p.server?"flex":"none";
-  el("pool").disabled=el("staff").value==="1";
-  el("tipFields").hidden=!p.server && (el("pool").disabled || +el("pool").value===0);
+  const p={car:+el("car").value,cash:cents("cash"),players:{},rates:{}};
+  for(const k of ["relief","rush","kit","training"])p[k]=el(k).checked;
+  el("service").hidden=el("npcOption").hidden=el("visits").parentNode.hidden=p.training;
+  el("trainingInfo").hidden=!p.training;
+  for(const job of positions){
+    p.players[job]=+el("count-"+job).value;
+    p.rates[job]=cents("rate-"+job);
+  }
+  const workers=Object.values(p.players).reduce((sum,count)=>sum+count,0);
+  for(const job of positions)el("count-"+job).options[0].disabled=workers===1 && p.players[job]===1;
+  const active=Object.keys(titles).filter(job=>p.players[job]);
+  const picker=el("role");
+  if(Array.from(picker.options,o=>o.value).join()!==active.join()){
+    const prior=picker.value;
+    picker.replaceChildren(...active.map(job=>new Option(titles[job],job)));
+    if(active.includes(prior))picker.value=prior;
+  }
+  p.role=picker.value;
+  el("tipFields").hidden=p.training || !p.players.server;
+  el("sharing").hidden=workers===1;
+  el("tipRate").hidden=p.role!=="server" && +el("pool").value===0;
+  el("share").parentNode.hidden=p.role!=="server" && p.players.server!==1;
+  const ceiling=Math.max(50,Math.ceil(+el("minutes").value/60)*50);
+  el("covers").max=ceiling;
   for(const [id,u] of Object.entries(fields)){
     p[id]=+el(id).value;
     el(id+"Out").textContent=u==="$"?usd(p[id]*100):p[id]+u;
   }
   const m=forecast(p);
-  const bars=Array.from({length:51},(_,covers)=>forecast({...p,covers}).profit);
+  const bars=Array.from({length:ceiling+1},(_,covers)=>forecast({...p,covers}).profit);
   const scale=Math.max(1,...bars.map(Math.abs));
+  el("chart").hidden=p.training;
+  el("bars").style.gap=ceiling>50?"1px":"3px";
   el("bars").innerHTML=bars.map((v,i)=>'<div title="'+i+' guests · '+usd(v)+'"><i class="'+(i===p.covers?"sel":v<0?"loss":"")+'" style="'+(v<0?"top":"bottom")+':50%;height:'+Math.max(1,Math.abs(v)*49/scale)+'%"></i></div>').join("");
+  el("lastBar").textContent=ceiling+" guests";
   el("chosen").textContent=p.covers+" guests served";
+  el("duration").textContent=(p.training?"Closed training":"Operating result")+" · "+m.minutes+" min";
   el("margin").textContent=m.sales?(100*m.profit/m.sales).toFixed(1)+"% operating margin":"No sales";
   put("result",m.profit);
-  put("profitMini",m.profit);put("payMini",m.worker+m.tips);put("monthMini",m.house);
+  put("profitMini",m.profit);put("payMini",m.worker+m.tips);put("monthMini",m.house);put("startMini",m.start);
   const first=bars.findIndex(v=>v>=0);
-  el("break").textContent=first===-1?"Over 50 guests":first+" guests";
+  el("break").parentNode.hidden=p.training;
+  el("break").textContent=(first===-1?"Over "+ceiling:first)+" guests";
   el("sales").textContent=usd(m.sales)+" sales";
   const costs=[["Player wages",m.wages,"#007369"],["NPC wages",m.npc,"#d78b44"],["Operating costs & cleaning",m.other,"#577893"]];
   el("stack").innerHTML=costs.map(([,v,c])=>'<i style="background:'+c+';width:'+v*100/(m.sales-m.profit)+'%"></i>').join("");
   el("costs").innerHTML=rows(costs);
   put("bills",m.bills);put("house",m.house);
-  const gaps=slots-p.staff;
-  const sustainable=bars.findIndex(v=>v*p.visits>=m.bills);
-  el("target").textContent="To cover monthly expenses at this pace, serve "+(sustainable<0?"over 50":sustainable)+" paid guests per shift.";
-  el("staffing").textContent=p.staff+" players · "+(p.relief?gaps+" NPCs":"No NPCs · "+gaps+" vacancies")+
+  const gaps=slots-m.staff;
+  const sustainable=bars.findIndex(v=>v*m.visits>=m.bills);
+  el("crewSize").textContent=m.staff+(m.staff===1?" player":" players")+" · "+
+    (p.training?"Training":p.relief?gaps+(gaps===1?" NPC":" NPCs"):gaps+(gaps===1?" vacancy":" vacancies"));
+  el("target").textContent=p.training?"Monthly totals include this single training session and no other shifts.":
+    "To cover monthly expenses at this pace, serve "+(sustainable<0?"over "+ceiling:sustainable)+" paid guests per shift.";
+  el("staffing").textContent=el("crewSize").textContent+
     " · "+(m.house<0?"Sales fall short by "+usd(-m.house)+" this month.":"The restaurant covers its bills.");
-  el("pay").textContent=usd(m.worker+m.tips)+" per shift";
-  el("personal").innerHTML=rows([["Pay for completed tasks",m.worker],[p.pool && p.staff>1?"Tips after sharing":"Guest tips",m.tips],["Monthly personal upkeep",m.upkeep]]);
+  el("roleTitle").textContent=titles[p.role];
+  el("pay").textContent=usd(p.rates[p.role])+" / hr";
+  const payLines=[["Hourly wages · "+m.minutes+" min",m.worker]];
+  if(!p.training && (p.role==="server" || m.pool))payLines.push([m.pool?"Tips after sharing":"Guest tips",m.tips]);
+  el("personal").innerHTML=rows([...payLines,["Monthly personal upkeep",m.upkeep]]);
+  put("takeHome",m.worker+m.tips);
+  el("payNote").textContent=p.role==="server" && !p.training?"Later tips go straight to your wallet.":"Pay accrues while clocked in.";
+  el("funds").textContent=usd(p.cash)+" available";
+  const purchases=[["Character creation",CHARACTER_CREATION_CENTS],[m.car?.label??"Used bike",m.car?.priceCents??0]];
+  if(p.kit)purchases.push(["Starter outfit",m.clothing]);
+  el("purchases").innerHTML=rows(purchases);
+  el("balanceLabel").textContent=m.start<0?"Over budget":"Wallet after checkout";
   put("start",m.start);put("wallet",m.personal);
-  el("kitNote").textContent=m.start<0?"Over budget. Remove the outfit or change commute.":p.kit?gear.map(g=>g.label).join(" · "):p.car===2?"Bike costs 15 Physical Health at clock-in.":"Vehicle only";
+  el("kitNote").textContent=m.start<0?"Save "+usd(-m.start)+" more to complete this purchase.":
+    [p.kit?gear.map(g=>g.label).join(" · "):"",!m.car?"Cycling costs 15 Physical Health at clock-in.":""].filter(Boolean).join(" · ");
   const total=m.worker+m.tips;
   el("hours").textContent=m.upkeep===0?"No upkeep":total?Math.ceil(m.upkeep/total)+" shifts cover upkeep":"No earnings for upkeep";
 }
 el("adjust").addEventListener("input",()=>render());
-render("Five friends");
+selectPlan("Five friends");
 </script></body></html>

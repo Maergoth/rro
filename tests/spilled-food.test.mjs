@@ -117,37 +117,50 @@ function floor(t){
   const bill=()=>checkCents(db,party);
   // Start with an accepted food ticket. Rehearsal and untimed shortcuts are off.
   const wageStart=db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(worker).cash_cents;
-  play("host-busser-arrival-dialogue");
+  const activity="host-busser-arrival-dialogue";
+  const taskId=claim(activity);
+  const seating=task(activity).challenge.seating;
+  const seat=(escort,fields={})=>send("task.action",{taskId,phase:0,escort,...fields});
+  seat("lead",{tableCode:seating.choices[0].code});
+  at(task(activity));
+  const {escort}=seat("seat");
+  const arrivalMs=escort.sittingAt.at(-1)+100-Date.now();
+  t.mock.timers.tick(arrivalMs);
+  for(let i=0;i<seating.guests;i++)seat("menu",{inputs:[i,0,0,true]});
   db.prepare("UPDATE service_tasks SET state='expired' WHERE party_id=? AND state='open'").run(party);
-  return {db,id,house,party,view,live,task,row,ctx,cook,carry,at,act,hit,slip,pass,stock,bill,claim,account,wageStart};
+  return {db,id,house,party,view,live,task,row,ctx,cook,carry,at,act,hit,slip,pass,stock,bill,claim,account,wageStart,arrivalMs};
 }
 
 test("leaving stations vacant removes relief pay without cancelling wages for work done",t=>{
-  const {db,house,view}=floor(t);
+  const {db,house,view,arrivalMs}=floor(t);
   db.prepare("UPDATE restaurants SET npc_staff=0 WHERE id=?").run(house);
-  t.mock.timers.tick(90*60000);
+  t.mock.timers.tick(45*60000-arrivalMs);
   const {balance,rewardProgress}=view();
   assert.equal(balance.npcWagesCents,0);
-  assert.ok(balance.wagesCents>0);
+  assert.equal(balance.wagesCents,1125);
   assert.equal(balance.wagesCents,rewardProgress.wagesCents);
 });
 
 test("a worker covering arrivals earns exactly the wages posted to the restaurant, once",t=>{
-  const {db,id,house,view,live,account,wageStart}=floor(t);
+  const {db,id,house,view,live,account,wageStart,arrivalMs}=floor(t);
   const earned=db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(account.characterId).cash_cents-wageStart;
-  assert.ok(earned>0);
-  assert.equal(view().rewardProgress.wagesCents,earned);
-  t.mock.timers.tick(1800000);
+  assert.equal(earned,0,"finishing an arrival only awards progress");
+  assert.equal(view().rewardProgress.wagesCents,Math.round(1500*arrivalMs/3600000));
+  t.mock.timers.tick(1800000-arrivalMs);
   live.join(account,id,{kind:"employee",roleId:"cook"});
+  const cash=()=>db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(account.characterId).cash_cents;
+  assert.equal(cash(),wageStart,"role switches are not paydays");
   t.mock.timers.tick(1800000);
   const balance=view().balance;
-  assert.equal(balance.wagesCents,earned);
-  assert.equal(balance.npcWagesCents,20667,"8 of 9 positions covered for one hour across a role switch");
-  assert.equal(view().rewardProgress.wagesCents,earned);
+  const wages=750+1700;
+  assert.equal(balance.wagesCents,wages);
+  assert.equal(balance.npcWagesCents,27000-wages,"each vacant duty uses its own hourly rate");
+  assert.equal(view().rewardProgress.wagesCents,wages);
   live.closeShift(id);
   live.closeShift(id);
+  assert.equal(cash(),wageStart+wages);
   const rows=db.prepare("SELECT category, amount_cents cost FROM ledger_entries WHERE reference_id=? AND category LIKE '%-wages' ORDER BY category").all(id);
-  assert.deepEqual(rows.map(r=>[r.category,r.cost]),[["npc-wages",-20667],["staff-wages",-earned]]);
+  assert.deepEqual(rows.map(r=>[r.category,r.cost]),[["npc-wages",wages-27000],["staff-wages",-wages]]);
   assert.equal(db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(house).treasury_cents,balance.cashAfterCents);
 });
 

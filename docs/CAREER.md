@@ -8,6 +8,8 @@ Use [the regional campaign](design/CAMPAIGN.md) to trace how a station task chan
 
 A new account receives $5,000. **Play** opens creation on the first run and [Your characters](../artwork/review/career-characters.png) on return. Switch from home through Settings, after leaving any live shift. Each worker keeps their own appearance, equipment, vehicles, XP, job and property. Every personal purchase, monthly item bill and paycheck changes the account balance. A new character can spend prior earnings. Adding a worker never grants another starting balance. Restaurant funds belong to the business.
 
+**Character creation costs $1,000 per new worker**, including the first. The creator shows your budget after that fee. Confirming **Create character** charges the fee, commute and purchases together. Canceling or failing checkout costs nothing. Editing an existing character or restarting that character’s career carries no creation fee.
+
 Name the character on **Review**. Changes stay on the client through skills, commute and shopping. The amount shown while shopping is a projection. **Create character · Save & continue** submits all choices together. Later customization has its own Save. Rejecting any item, name, draft revision or final appearance rolls back the transaction. A rejected draft stays editable. Leaving without saving restores the prior server state. Display and [sound](../artwork/review/career-sound.png) preferences save separately on the device. F8 mutes only the game.
 
 ## Graphics and display
@@ -36,10 +38,10 @@ For the art build, `node tools/art/relief.mjs` bakes 12 floor maps and six reusa
 1. Open **Play.cmd** and select **Play** on the title screen. A fresh profile opens at character creation. A returning player selects a character or creates another. Repeat on this PC for another local profile in this world. Each active window has its own profile. The next window takes the first available slot. Closing the last window stops the process. The world and profiles persist in `data/career.sqlite`.
 2. **Appearance** previews one category at a time on the live model at 150% head scale. Choose from two builds, 14 skin tones, 20 numbered faces and 24 free hair choices. Hair and casual clothes each have primary and secondary colors. Lock fields to preserve them during randomization. Use **Undo** or edit a row in **Review**. Enter the name on Review. Shopping follows skills. **Back to title** lets you discard unfinished changes or keep editing.
 3. **Starting role** shows six jobs. Choose a role and compare three ways to play it. A path suggests two primary stats and one skill with dotted green outlines. You start with five unspent stat points and one unspent skill point. Allocate both budgets before choosing a commute. These edits stay in the draft until checkout. See [starting builds](#draft-a-starting-build).
-4. **Choose your commute** compares six cars and a free used bike. In **Starting gear**, filter the [shop](#shop-and-daily-auction) by slot, stat or role. Use **Inventory** to equip purchases. Check **Upkeep** and select **Create character** to confirm the draft, even if you bought nothing.
+4. **Choose your commute** compares six cars and a free used bike. In **Starting gear**, filter the [shop](#shop-and-daily-auction) by slot, stat or role. **Buy & equip** puts new gear on immediately. Review your outfit in **Inventory**, check **Upkeep** and confirm the draft with **Create character**.
 5. One person selects **Create crew**, picks a home region, then clicks the invite code to copy it. The other four choose **Join crew** and enter it. Pick the same home region for local work and regular visits. A solo starter can use **Group up** at home later. Joining keeps each person's wallet, vehicle and gear separate.
 6. On **World**, choose a region and open **Explore** or **District map**. Select a building to compare its staff and guest draw. The leader can select a listed home address and use **Explore this site** to buy a property. A furnished rural site costs at most $3,194 down. A financed purchase takes 20% rounded up to a cent. Only the owner signs for the balance. Confirm the address, then check opening days. A vacant plot needs a room before service.
-7. In **Group up**, review the restaurant and select a duty. The [nine seats](../apps/server/src/crew.ts) include two each for Host / Busser, Server and Cook, plus one each for Chef, Dishwasher and Manager. **Ready** accepts a job for a teammate and holds one seat for ten minutes. The owner starts a whole-hour shift. Each ready friend presses **Clock in**. Completing tasks for the chosen job earns [10% more character XP](#clock-in-bonus). Use the [first five minutes](#prepare-for-service) to [stock the kitchen](#prepare-for-service), equip gear and practice before guests arrive. A missing person never blocks the start. A player may clock out and return on a different free duty. **Change duty** releases a reservation. Leaving a group and quitting a job are separate operations.
+7. In **Group up**, review the restaurant and select a duty. The [nine seats](../apps/server/src/crew.ts) include two each for Host / Busser, Server and Cook, plus one each for Chef, Dishwasher and Manager. **Ready** accepts a job for a teammate and holds one seat for ten minutes. The owner starts the shift. Each ready friend presses **Clock in**. Completing tasks for the chosen job earns [10% more character XP](#clock-in-bonus). Use the [first five minutes](#prepare-for-service) to [stock the kitchen](#prepare-for-service), equip gear and practice before guests arrive. A missing person never blocks the start. A player may clock out and return on a different free duty. **Change duty** releases a reservation. Leaving a group and quitting a job are separate operations.
 8. Try an owner cooking, a Server taking orders, a Host handling arrivals, a Chef plating a course and a Manager managing pressure. The owner uses a regular Cook seat. Borrowing, calendar and property controls stay with the titleholder when anyone changes jobs. The owner can enable NPC cover for vacancies. In a two-seat role with one human, the NPC partner waits 15 seconds before taking an unclaimed task.
 9. The queue shows your duty’s work, your claims and calls you spotted. **Cover** adds open jobs from other stations. Select a ticket, spill or dirty rack to preview it. **Start activity** or **Start cover** claims it. **Return ticket** or **Esc** hands work back. While grilling, **Esc** [leaves your pan cooking](#cook-several-orders-at-once).
 
@@ -53,7 +55,7 @@ Open **World** from home. Choose a country and region, then **Explore** followed
 
 **Listings.** Rank unoccupied addresses with a stable seed for the region and Monday’s date. Offer up to one fifth of total capacity, rounded up. A purchase frees the next candidate to appear. At midnight each Monday in New York, refresh the list. Recheck eligibility at preview and purchase. Keep all existing addresses fixed.
 
-**Read the listing.** Lot score covers street appeal, traffic, local supplies and expenses. Property value includes the building, equipment, furnishings and stock. On a restaurant, **Price** estimates the cost of a main and drink before tips. On a listing, it’s the asking price for the property.
+**Read the listing.** A vacant listing shows its asking price and a lot score out of 100 for street appeal, traffic, supplies and expenses. At a restaurant, **Est. buyout** compares the business in dollars. Land, buildings, equipment, furnishings, inventory, guest ratings and recent sales all count. This estimate is for comparison only. **Menu price** estimates one main and a drink before tips.
 
 **Staff** lists jobs. A player house marks the owner alongside their profession and lists active hires. Each NPC house starts with a named Manager, Cook and Server. Its concept and floor area determine additional roles. A human hire replaces a generated employee in the matching role where possible. Quitting restores the original staff when no other hire fills that job. Clocking out or temporarily covering a different duty leaves the public job unchanged. Open **Group up** for reservations and use the shift itself to check live duty coverage.
 
@@ -61,15 +63,32 @@ An unemployed worker can select **Choose a job**, pick an open position and acce
 
 ## Prepare for service
 
-Every new work shift starts with five minutes of crew prep. Clock in, equip gear and use **Training** while the dining room is closed to guests. Prep uses booked time. A normal one-hour booking starting at 6 PM opens to guests at 6:05 PM and ends service at 7 PM. The first two diners [wait outside](../artwork/review/career-opening-line.png). Three more arrive at minute three. The first group can [enter at minute five](../artwork/review/career-opening-admission.png). The second follows at least ten seconds later. Each needs a suitable table, available food and sufficient regional demand. Pausing entry delays admission. A group moves on after a minute past its turn. Training-only clears the line.
+Start a new shift with five minutes of crew prep. Clock in, equip gear and use **Training** while the dining room is closed to guests. If you open at 6 PM, guests can enter at 6:05 PM. Live service continues until [closing](#clear-the-kitchen-and-clock-out).
+
+**Watch the line.** The first two diners [wait outside](../artwork/review/career-opening-line.png). Three more arrive at minute three. The first group can [enter at minute five](../artwork/review/career-opening-admission.png). The second follows at least ten seconds later. Each needs a suitable table, available food and sufficient regional demand. Pausing entry delays admission. A group moves on a minute after its turn. Locking the door or declaring a training-only shift clears the line.
 
 **NPC employment.** Each [NPC shop](../artwork/review/career-district-details.png) posts one or two jobs from Server, Host / Busser, Cook and Dishwasher. Hiring takes the posting and quitting reopens it. Employees can cover any ticket. Earn 200 role XP on real matching tickets while clocked in to that job here and average at least 80% quality on the latest ten, or all if fewer. A promotion permanently unlocks other available employee duties here, including Chef and Manager. Quitting and returning keeps your record. Another NPC employer keeps its own. These restrictions never apply to a player-owned house.
+
+**Hourly pay.** Check the rate beside a role before clocking in. The owner opens **My restaurant → Edit wages**, changes one or more rates and selects **Save wages**. Each must be $10–$75 per hour, in cents. Staff can view rates. Opening a shift locks the rates through closing.
+
+| Role | Starting wage per hour |
+| --- | ---: |
+| Server | $15 plus tips |
+| Host / Busser | $30 |
+| Cook | $34 |
+| Dishwasher | $34 |
+| Manager | $38 |
+| Chef | $40 |
+
+**Clock out to collect.** Your chosen duty sets your rate, including prep, practice and closing. The owner earns the same rate as anyone else on that duty. Helping with a different task keeps the current rate. Changing your duty starts a new interval. Twenty minutes as Server and thirty as Cook pay $22 plus confirmed tips. A tip that arrives after clock-out goes straight to your shared wallet. See [payroll and NPC coverage](ECONOMY.md#hourly-pay).
 
 **Staffing.** NPC restaurants fill vacant stations. A player owner can change the house policy at duty selection or during prep under Shift plan. Skills run from level 1 to 5. Higher skill shortens work, anticipates deadlines and improves quality up to 92%. Cooks watch one burner each, two at level 3 or above. An NPC restaurant's permanent line adds one per cook, subject to installed capacity. A cook can prep between turns and must return to the appliance as the next turn approaches. Replacing the worker preserves the pan, portion and heat clock.
 
 **Floor coverage.** Workers walk to the relevant table, equipment or cleaning site before starting work. Ordinary tables and visiting players use the same recipe clocks. A human sharing a station gets 15 seconds on new and released work. The assigned server gets first chance to greet for 60 seconds. The person who actually greeted the table gets first chance at the next order. Hot pickups call for help sooner. An NPC manager can cover one delayed job at a time, one skill level below their usual level, without joining the server rotation or taking claimed work.
 
 **Covering for another job.** Anyone can step in. Physical and Mental Health costs follow the task. Seating is light. A restroom scrub consumes both reserves and leaves your hands dirty. Stamina and Dexterity reduce the effort, including bonuses on your equipment. If you have a round of drinks to carry, a coworker who just finished seating can often afford the detour. Wash before returning to food service.
+
+**Take a break.** Walk at normal speed or stand still to recover Physical Health. Mental Health starts recovering after five seconds without exertion. If either reaches zero, your unfinished tickets go back to the crew and your hot pans keep cooking. Stand still for five minutes in the walk-in or on the pad by the dumpster. You can look around. Moving or clocking out restarts the countdown. Both reserves refill when the break ends.
 
 **Handoffs.** A player can take over while a coworker is preparing a ticket. Once loaded, the tray stays with its carrier. Clocking in replaces an idle worker first. A blocked runner tries to reach the party for 40 seconds, then carries the tray back to the original counter. The order stays unserved and can be picked up again. Test these cases with `node --test tests/npc-delivery.test.mjs` after the server build.
 
@@ -104,7 +123,7 @@ Every new work shift starts with five minutes of crew prep. Clock in, equip gear
 
 **Training-only shift.** Once per restaurant per calendar month, the titleholder working any duty or a clocked-in Manager can keep a one-hour booking closed for training. During prep choose **Training only…** and then **Confirm training** before the countdown ends. The month follows the shift’s scheduled start in New York time, even when the restaurant’s local date differs. A booking longer than one hour can use its regular prep but cannot become training-only.
 
-**What the crew trades.** Equip gear and practice for the full booked hour. No NPC diners or player guests enter, so there are no live tickets, sales, ticket pay, tips or loot. Drills stay free and the first successful exercise can refill [rested XP](#rested-xp) for a later shift. The restaurant still pays its normal expenses, including the scheduled $310 hourly base for a closed training shift. A short practice during prep or public service leaves the monthly training-only option available.
+**What the crew trades.** Equip gear and practice for the full booked hour. No NPC diners or player guests enter, so there are no live tickets, sales, tips or loot. Drills stay free and the first successful exercise can refill [rested XP](#rested-xp) for a later shift. The restaurant pays $77.50 in hourly overhead plus the wages of players on duty. NPC staffing costs stop for closed training. A short practice during prep or public service leaves the monthly training-only option available.
 
 ## Local service hours
 
@@ -115,9 +134,7 @@ Check the local forecast at clock-in. **Busy**, **Very busy** and **Busiest** ra
 | Local arrival | Outside the three meal periods | 07:00–10:00, 11:00–14:00 or 17:00–20:00 |
 | Regional draw | Every 12 seconds | Every 6 seconds, subject to venue capacity and spacing |
 | Five-minute NPC pool | 24 plus 60% of demand rounded down | Regular pool × 1.35, rounded |
-| NPC table time | Full allowance for each guest trait | 85% of that allowance |
 | Correct, on-time visual table step | +2 score up to 100 | Normal score |
-| Personal pay per completed table ticket | Normal pay | +10% before rivalry bonuses |
 | Base sales per served guest | Normal check | +5% |
 | Reputation change | 5% of an improvement, 15% of a decline | 3⅓% of an improvement, 10% of a decline |
 
@@ -128,6 +145,10 @@ A party seated at 16:59 keeps focused service through all courses, including ord
 The server uses [each hub’s time zone](../apps/server/src/regional-time.ts), including daylight saving changes. A shift still lasts the real hours selected. Opening days, unattended coverage, weekly listings, month-end statements and the 12-month failure rule keep the shared New York calendar.
 
 ## Design the restaurant
+
+**Furnished properties.** Concept and style choose one of [six interiors](../apps/server/src/room-plans.ts). A breakfast counter puts drinks by the entrance. A bakery keeps its coffee bar at the back. A supper club separates two dining alcoves from the central aisle. The bistro, coastal dining room and lunch bar have their own seating and kitchen routes. Every plan fits eight tables and 32 seats into 12 × 8 m, with space to combine tables for up to 16 guests. The host stand, service doors, restroom and cleaning dock stay in familiar positions.
+
+The district values each NPC restaurant’s actual furnishings and finishes before the first visit. An older NPC room with the original layout can update between shifts. The update preserves furniture wear and IDs. Player buildings and custom floors keep their layouts.
 
 The owner opens **My restaurant**. A friend on Manager duty can handle service while the owner cooks. Construction rights and loan controls stay with the owner. Each successful edit affects the restaurant treasury. Dragging a preview costs nothing. Releasing a valid placement commits the edit. **Esc** or right-click cancels a preview.
 
@@ -144,10 +165,11 @@ The owner opens **My restaurant**. A friend on Manager duty can handle service w
 
 **Try a station on shift.** Clock in and open **Training**. Browsing takes no space. Complete or hand off claimed jobs and finish cooking any active pans first. Your first drill reserves the smallest available table and blocks live claims until you leave Training. If every table is busy, try again after a guest leaves. Training is free. Your first successful exercise each shift refills your [rested XP](#rested-xp) to 1,000. The shift keeps running, so leave Training when you finish to let the host seat guests.
 
-1. Walk with **WASD** and look around with the mouse. Aim at a station or table and click or press **E** to see the work there. **Esc** closes a menu or opens **Shift** to free the pointer. Closing the menu returns you to mouse look. Use **C** for your character and **N** for notes. You can wash hands at the dish pit or restroom sink during prep and service. Stay put for five seconds to finish.
+1. Walk with **WASD** and look around with the mouse. Aim at a table or station. Press **E** to open its menu, use the **arrow keys** to move, then press **E** again to choose. You can also click. With one option, just tap **E** twice. **Esc** backs out or opens **Shift** with **Settings**. Closing the menu returns you to mouse look. Use **C** for your character and **N** for notes. You can wash hands at the dish pit or restroom sink during prep and service. Stay put for five seconds to finish.
 2. Choose **Start activity** or **Start cover** to take the ticket. If you already hold the claim, choose **Resume**. You can work one activity while other pans cook, up to the number of working burners installed in the restaurant. An attended pan occupies both the activity and a burner. A coworker who wins the claim race gets the job. The shift continues while the game is open.
-3. A ticket has one to three steps. The recipe determines the workload. **Controlled** is the default for each step. **Risky** lowers the base score, can cause incidents and forfeits a paid defense. Either choice requires playing the step. Check the assistance shown below the game. The server scores the submitted input and advances even on a miss. A completed party ticket names the table and next station or confirms the review.
-4. **Return ticket** or **Esc** releases unfinished work. During a live sear, Esc steps away and leaves the pan cooking. Partial taps in the current step are discarded. Completed steps, scores, the next target and the original deadline stay with the ticket. The next worker brings their own assistance and restarts the unfinished step's clock. An NPC can finish available work. Only a human finisher earns the ticket's XP. Completion and return both leave the board without a selection.
+3. A ticket usually has one to three steps. **Controlled** is the default. **Risky** lowers the base score, can cause incidents and forfeits a paid defense. Most misses advance the ticket. Stubborn stains and mis-sorted loads need another try.
+4. If work is already waiting, the next dish load, conversation at that table or matching prep, plating or pour job can start automatically. The final result waits for you. Click **Continue** or press **E** or **Enter** after any guest reaction or correction. At the grill this returns you to any remaining orders.
+5. **Return ticket** or **Esc** releases unfinished work. During a live sear, Esc steps away and leaves the pan cooking. The ticket keeps completed steps, scores, dishwashing progress and the original deadline. The next worker brings their own assistance and restarts the unfinished step’s clock. An NPC can finish available work. Only a human finisher earns the ticket’s XP.
 
 The 78 activities use 16 minigames. Cook and Chef share **Prep the order**. Each live activity still trains its own primary. See [the input and scoring contract](ACTIVITIES.md) for server fields and validation.
 
@@ -156,17 +178,17 @@ The 78 activities use 16 minigames. Cook and Chef share **Prep the order**. Each
 | Host / Busser | Find a table | Choose an available table that fits the party. For larger groups, check which nearby tables can be combined. |
 | Host / Busser | Clear the table | Bus the dishes still on the table, wipe the settings and return the tub to the dish pit. |
 | Host / Busser | Refill dispensers | Approach the restroom to open its doors. A **Refill** sign means the reserve is in use. Match the soap, towels and paper at the sink. Anyone can cover a refill or clean the sink. Wash hands after cleaning. |
-| Server | Take the order | Choose a greeting tone, remember the fading request and find the item and any changes. Click Laugh or press Space on a joke. |
+| Server | Take the order | Greet guests as soon as they sit. They spend 1–2 minutes reading from the time they sit down. Come back for the drink order when menus go down. Remember each fading request and any changes. Click Laugh or press Space on a joke. |
 | Server | Load the tray | Balance plates and any deferred drink around the center. Serve the matching seats. |
 | Server | Bar · mix drinks | Hold the soda tap or the correct bottle. Release inside the green band. Each recipe takes one to three pours at different rates. |
 | Cook and Chef | Prep the order | Swipe along the marked cut on each missing ingredient in recipe order. A clean cut crosses at least 80% of the guide. |
 | Cook | Work the grill | Start once, drag around the cut to 90° and click **Flip now** at the requested finish. Check with **F**. Baste or finish onions as needed. |
 | Chef | Plate the order | Match the reference picture. Place the prepared main, requested side and finish. Check the table before releasing the tray. |
-| Dishwasher | Scrub | Drag the sponge over every stain. A load handles pans first, then tableware. |
-| Dishwasher | Sort the rack | Drag all three items to matching racks in any order. Several can share a rack. The two-round **Quick rack** can clear a small load of tableware, leaving any pans for scrubbing. |
-| Dishwasher | Sort the trash | Drag each of the three discarded items to its bin. |
-| Dishwasher | Mop a spill | Drag the mop through all the wet patches in any order. Sweep back over any remaining spots. |
-| Dishwasher | Fix the washer | Fit the replacement part, drag the pointer into the green sector and release. |
+| Dishwasher | Wash dishes | Hold left to sponge or right to scour. Move off dark spots and back for another pass. Release both buttons to rinse. Rewash any marks left behind. |
+| Dishwasher | Wash a rack | Wash tableware one piece at a time. Carry the clean stack to the pass and drag each piece into its matching rack. |
+| Dishwasher | Sort waste | Sort the items at the can. Pick up the tied bag and choose **Take out trash** at an exterior door. |
+| Dishwasher | Mop a spill | Bring the mop bucket from the cleaning station, cover every wet patch and return the bucket. |
+| Dishwasher | Service equipment | Fit the replacement part, drag the pointer into the green sector and release. Clean the washer filter when the warning appears. |
 | Manager | Lineup drill | Match the radio request to the coworker who can handle it. Use Call for help on a live ticket to ask for cover. |
 | Manager | Direct the rush | Select the three most urgent stations in order of time left. |
 
@@ -215,9 +237,9 @@ All six roles use the same stats. Your stats stay with you when you switch jobs.
 
 ## Choose a car and gear
 
-**Take the used bike** to keep the full $5,000 for gear or a restaurant down payment. Cycling costs 15 Physical Health at the start of each shift. The bike has no upkeep or commute XP bonus. You can buy a car later in the garage.
+**Take the used bike** to keep $4,000 of a fresh account’s balance for gear or a restaurant down payment. Cycling costs 15 Physical Health at the start of each shift. The bike has no upkeep or commute XP bonus. You can buy a car later in the garage.
 
-**Compare six offers.** The [starter lineup](../apps/server/src/starting-car.ts) includes both budget cars, two of three midrange cars and two of seven premium cars. A new $5,000 account can afford the two budget cars. A server seed keeps the choices stable across reloads. Recheck the offer and the shared balance at checkout.
+**Compare six offers.** The [starter lineup](../apps/server/src/starting-car.ts) includes both budget cars, two of three midrange cars and two of seven premium cars. A new account can buy the city car or take the bike. A server seed keeps the choices stable across reloads. Recheck the offer and the shared balance at checkout.
 
 | Car | Price | Age | Monthly upkeep | First-hour XP |
 | --- | --- | --- | --- | --- |
@@ -234,7 +256,7 @@ All six roles use the same stats. Your stats stay with you when you switch jobs.
 | Vesper wedge supercar | $65,000 | 2 yr | $35 | +10% |
 | Zenith track special | $105,000 | New | $25 | +11% |
 
-**Compare total cost.** The Puddlejumper leaves $1,000 for gear and bills. The Boardwalk spends the full $5,000 but saves $156 a month. After seven full months, purchase plus upkeep comes to $7,062.50 for the city car and $6,970.50 for the wagon.
+**Compare total cost.** A first character with the Puddlejumper starts with $0 left. A new character needs $6,000 in the shared account to cover the fee and Boardwalk. The wagon saves $156 a month. After seven full months, purchase plus upkeep comes to $7,062.50 for the city car and $6,970.50 for the wagon.
 
 **Upkeep.** Age measures condition at purchase. A car aged *y* years costs `$25 + $4 × y + $0.50 × y²` each month. Use the quoted rate for the life of the purchase, including earlier purchases on their original terms. At month-end, prorate each car’s bill for time owned, including time parked.
 
@@ -244,7 +266,9 @@ All six roles use the same stats. Your stats stay with you when you switch jobs.
 
 ### Personal equipment
 
-**Work gear.** The [catalog](../packages/game-data/core/role-equipment.json) contains six regular personal items, 39 base restaurant supplies, 28 limited personal editions and seven Epic house tools. Check your [equipped slots](../artwork/review/career-gear-slots.png) for the duty you plan to work. Save a shirt, pen, shoes and emblem per duty. Ordinary notes share a slot with the shirt or pen where indicated. The house also lends one item. When covering, you keep wearing that outfit. The ticket’s stat weights determine how much its ratings help. Green gear adds 8 rating. Blue gear adds 10, 13 or 16 depending on quality. Ratings leave permanent stats unchanged.
+**Work gear.** The [catalog](../packages/game-data/core/role-equipment.json) contains six regular personal items, 39 base restaurant supplies, 28 limited personal editions and seven Epic house tools. Check your [equipped slots](../artwork/review/career-gear-slots.png) for the duty you plan to work. Save a shirt, pen, shoes and emblem per duty. Ordinary notes share a slot with the shirt or pen where indicated. The house also lends one item. When covering a different job, you keep your outfit and the ticket’s [stat weights](#stat-weights-by-duty) determine how much it helps.
+
+Green gear adds 0.32 to the named stat. Blue gear adds 0.4, 0.52 or 0.64. For example, the Balanced Service Pen raises Intellect from 6 to 6.32 while equipped. Borrowed tools apply only to the tasks listed on the item. A High Tide Sprayer helps you wash dishes even when clocked in as a Server. Putting clean dishes away gets no sprayer bonus.
 
 ### Shift loot
 
@@ -256,7 +280,7 @@ All six roles use the same stats. Your stats stay with you when you switch jobs.
 
 One whole point over 85 gives one percentage point of Epic probability. Each whole point over 95 also gives one percentage point of Legendary probability. A single 0–99 roll allocates orange, then purple, then blue. These outcomes are mutually exclusive. Each hourly blue is 25% off. Green never appears in an hourly slot.
 
-**Target a collection.** Your first qualifying duty determines which three personal Epic pieces and which Legendary item can appear in [hourly offers](../artwork/review/career-gear-set-loot.png). If every item of that rarity for the duty is at the 999-copy limit, the offer can draw from another collection. You can wear the reward on any duty from level 1.
+**Target a collection.** Your first qualifying duty determines which personal Epic pieces and Legendary shoes can appear in [hourly offers](../artwork/review/career-gear-set-loot.png). Manager draws from two collections. Each other duty has one. If every item of that rarity for the duty is at the 999-copy limit, the offer can draw from another collection. You can wear the reward on any duty from level 1.
 
 | Performance score | Blue · Rare | Purple · Epic | Orange · Legendary |
 | ---: | ---: | ---: | ---: |
@@ -266,7 +290,13 @@ One whole point over 85 gives one percentage point of Epic probability. Each who
 | 98 | 84% | 13% | 3% |
 | 100 | 80% | 15% | 5% |
 
-**Who gets the tip.** At departure, count employee steps on completed Server tickets for this party, including earlier steps on a handoff. Count only staff working as Servers. Most steps wins. Break ties by total score on those steps, then earliest service, then worker ID. No tips for walkouts, NPCs or the guest’s own account. Compute the check in cents as party size × (1,700 + 11 × regional demand) plus successfully sold extras, excluding challenge fees. Multiply it by the rounded gratuity percentage, bounded to 0–20, of five times (0.75 × service stars + 0.25 × food stars − 1). Round to cents. One party has one receipt and one recipient. For two guests at demand 86, an $8 extra and four stars each for food and service, the $60.92 check pays a $9.14 tip. The payment goes to the account and leaves the house ledger unchanged.
+**Who gets the tip.** The teammate who finishes taking the opening drink order owns the tip for the whole visit. A teammate can greet, mix drinks, carry food or run the payment without taking that credit. If an NPC took the drink order, no player inherits the tip. Walkouts and the guest’s own account pay no player gratuity. One party gets one receipt even at joined tables.
+
+**Table visits.** Each different employee who serves or checks on the guests at their table costs 1 satisfaction and 1 point of service evidence on first contact. Their return trips cost nothing. Seating at the host stand, pouring at the bar and loading at the pass are free of that penalty. A handoff can still be worth it when guests are waiting.
+
+**Manager check-in.** After the drink order, approach the table and choose **Manager check-in** directly. Anyone except the tip recipient can do it, including someone who already helped. Once per party, this adds 5 satisfaction up to 100 and 5 points of service evidence. An ordinary **Check** reads the table and can answer a request. It leaves the check-in available.
+
+**Tip amount.** Use the actual delivered bill for a menu-book visit. For a standard NPC party, the check in cents is party size × (1,700 + 11 × regional demand + menu price adjustment) plus successfully sold extras. Challenge fees are excluded. The percentage is five times (0.75 × service stars + 0.25 × food stars − 1), rounded to a whole number and bounded to 0–20%. Friends tip 30%. For two guests at demand 86, no price adjustment, an $8 extra and four stars each for food and service, the $60.92 check pays a $9.14 tip. Collect confirmed tips with hourly wages at clock-out. Later tips go straight to the account.
 
 **Buy, pass or wait.** Decide independently on each offer. Buying debits the shared account and grants one item to this character. Passing costs nothing. Close the window to return via [Shift loot at home](../artwork/review/career-loot-home.png) until the next qualifying shift replaces the set. [Duplicates](../artwork/review/career-loot-spare.png) cost monthly upkeep per copy, even in storage. Equipping a spare cannot stack bonuses. The regular shop still enforces its ordinary stock limits. The underlying inventory supports 999 copies per item.
 
@@ -274,7 +304,7 @@ One whole point over 85 gives one percentage point of Epic probability. Each who
 
 ### Shop and daily auction
 
-**Shop** starts on **All**. Browse Shirt, Pants, Belt, Shoes, Jewelry, Grooming or Accessories. Pocket items are in Accessories. Stat and role filters help you find useful bonuses. Every role can browse the same personal items. **Buy** adds to **Inventory**. Choose **Equip** or **Unequip** there, then **Save gear**. The preview lets you try an item without wearing it. Click your balance to see monthly **Upkeep**, including stored items.
+**Shop** starts on **All**. Browse Shirt, Pants, Belt, Shoes, Jewelry, Grooming or Accessories. Pocket items are in Accessories. Stat and role filters help you find useful bonuses. Every role can browse the same personal items. At creation, buying a wearable replaces what you had in that slot. The previous item stays in **Inventory**. Misc items fill the first free space that fits. Overflow and consumables stay stored. After creation, **Buy** adds to **Inventory**. Choose **Equip** or **Unequip** there, then **Save gear**. The preview lets you try an item without wearing it. Click your balance to see monthly **Upkeep**, including stored items.
 
 **Daily auction.** Open **Shop** off the clock on a saved character. One purple item is featured worldwide each day. Enter a sealed whole-dollar bid of at least ten times its catalog price. Each account can raise its bid. At New York midnight the ten highest eligible bids win one copy each. Earlier bids win ties. Winners pay what they bid. Funds stay available until settlement, so an empty wallet can cost you the item. Orange gear comes only from shift offers.
 
@@ -288,21 +318,21 @@ Use [Message](../artwork/review/career-social-chat.png) while both characters ar
 
 ### Limited editions
 
-**Equip for the work you intend to do.** The duty in the tables identifies where to earn the offer. Both bonuses follow the [actual task, including cover](../artwork/review/career-gear-cover.png), regardless of where you spent skill points. For example, a Server wearing Hot Streak Sneakers gets +3 quality while covering kitchen prep and +7 at the grill when the heat and kitchen bonuses both apply. A plate bonus can follow a plate from plating to delivery, clearing and washing.
+**Equip for the work you intend to do.** The tables show which duty earns each offer. Both bonuses follow the [actual task, including cover](../artwork/review/career-gear-cover.png), regardless of where you spent skill points. A Server wearing Hot Streak Sneakers gets +3 points on kitchen prep and +7 at the grill when both bonuses apply. A plate handling bonus can help with plating, delivery, clearing and washing.
 
 **Spot a set.** See the [lineup](../artwork/review/career-rare-lineup.png) and [catalog](../artwork/review/career-rare-catalog.png). A personal shirt carries its own decorative pocket pen. Shoes and an emblem complete the personal trio. The owner or on-duty Manager buys the matching house tool through the [supply closet](../artwork/review/career-social-closet.png). A loan counts toward the pair while checked out. Returning it can break the pair. Two matching pieces show one cuff and all four show two. Two different pairs show a cuff from each set. On older saves, limited notebooks convert to shirts and limited pens convert to emblems. Ordinary pens remain separate.
 
-**Epic sets.** Every purple piece gives +22 rating in one stat. Equip any two different pieces from the same set in the same outfit to activate both effects. A third or fourth piece adds its own rating. The pair bonus applies once. [Check the set card](../artwork/review/career-gear-set.png) or [hover over the members](../artwork/review/career-gear-hover.png) to see which are equipped, owned or missing. Spares and pieces in another duty’s outfit never count toward the pair.
+**Epic sets.** Each purple piece adds 0.88 to one stat. Equip any two different pieces from the same set in the same outfit to activate both effects. A third or fourth piece adds its own stat bonus. The pair bonus applies once. [Check the set card](../artwork/review/career-gear-set.png) or [hover over the members](../artwork/review/career-gear-hover.png) to see which are equipped, owned or missing. Spares and pieces in another duty’s outfit never count toward the pair.
 
-| Shift duty | Epic set | +3 quality on | +2 quality on |
+| Shift duty | Epic set | +3 points on | +2 points on |
 | --- | --- | --- | --- |
-| Manager | Rush Hour | Dinner rush tickets | Team coordination |
-| Manager | Carbon Copy | Final steps | Checks and payments |
-| Server | The Regular | Table orders | Drink orders and pours |
-| Dishwasher | High Tide | Non-table work | Cleaning |
-| Chef | Tasting Flight | Controlled opening steps | Plate handling |
-| Cook | On the Line | Successful minigame steps | Kitchen work |
-| Host / Busser | Gilt Welcome | Opening steps | Guest interactions |
+| Manager | Rush Hour | Teamwork during rushes | Teamwork |
+| Manager | Carbon Copy | Accounts and payments | Payments |
+| Server | The Regular | Taking orders | Drink service |
+| Dishwasher | High Tide | Cleaning | Dishwashing |
+| Chef | Tasting Flight | Plate handling | Plating |
+| Cook | On the Line | Kitchen work | Prep and cooking |
+| Host / Busser | Gilt Welcome | Guest service | Seating |
 
 **Epic list prices and stats**
 
@@ -316,39 +346,39 @@ Use [Message](../artwork/review/career-social-chat.png) while both characters ar
 | On the Line | Line Cook’s Shirt · Dexterity · $45 | Line Cook’s High Tops · Stamina · $65 | Line Cook’s Matchbook · Luck · $26 | Line Cook’s Turner · Dexterity · $86 |
 | Gilt Welcome | Gilt Welcome Shirt · Charisma · $38 | Gilt Welcome Slippers · Stamina · $57 | Gilt Welcome Charm · Luck · $30 | Gilt Seating Tablet · Charisma · $429 |
 
-**Legendary items.** Each [orange item](../artwork/review/career-gear-legendary.png) works alone. Equip it for +30 rating in its listed stat and the two effects below.
+**Legendary items.** Each [orange item](../artwork/review/career-gear-legendary.png) works alone. Equip it for +1.2 in its listed stat and the two effects below.
 
-| Shift duty | Legendary shoes | Stat | +4 quality or recovery | +3 quality on |
+| Shift duty | Legendary shoes | Stat | +4 points or recovery | +3 points on |
 | --- | --- | --- | --- | --- |
-| Manager | Lucky Laces · $142 | Luck | Recover up to 4 quality lost to a miss | Team coordination |
-| Manager | Founder's Oxfords · $185 | Intellect | Non-table work | Checks and payments |
-| Server | Orbit Shoes · $49 | Dexterity | Drink orders and pours | Guest interactions |
+| Manager | Lucky Laces · $142 | Luck | Recover up to 4 points on missed teamwork actions | Teamwork |
+| Manager | Founder's Oxfords · $185 | Intellect | Payments | Accounts and payments |
+| Server | Orbit Shoes · $49 | Dexterity | Drink service | Guest service |
 | Dishwasher | Turbine Shoes · $123 | Dexterity | Cleaning | Plate handling |
-| Chef | Lucky Penny Loafers · $164 | Luck | Final steps | Plate handling |
-| Cook | Hot Streak Sneakers · $27 | Luck | Hot food and timing | Kitchen work |
-| Host / Busser | Cloudstep Shoes · $65 | Stamina | Recover up to 4 quality lost to lateness | Seating and table resets |
+| Chef | Lucky Penny Loafers · $164 | Luck | Plating | Plate handling |
+| Cook | Hot Streak Sneakers · $27 | Luck | Grilling | Kitchen work |
+| Host / Busser | Cloudstep Shoes · $65 | Stamina | Recover up to 4 points on late seating and table resets | Seating and table resets |
 
-**Stacking.** Each effect checks its own condition. Two pairs can work together. The [server](../apps/server/src/gear-stats.ts) limits the combined increase to **+8 quality per action**, separate from item ratings. Recovery can only restore the part of the loss that remains after skill effects. A late step or a miss still counts in the guest’s experience.
+**Stacking.** Each effect checks its own condition. Two pairs can work together. The [server](../apps/server/src/gear-stats.ts) caps the combined score bonus at **+8 points per action**. Stat bonuses apply separately. Recovery can only restore the part of the loss that remains after skill effects. A late step or a miss still counts in the guest’s experience.
 
-Use the exact `id` for ownership, models and thumbnails. The `artId` field names the fallback family. [Compile the catalog](../apps/server/src/work-gear.ts) before filtering it. Skip unowned `lootOnly` entries in normal shops and reject all direct purchase attempts there and in character drafts. The [inventory service](../apps/server/src/inventory-service.ts) charges the offered price once and keeps list-price upkeep. Read `edition.members` for the list and `edition.equippedByRole` for each outfit’s count. Use `edition.activeByRole` for activation. Read `edition` on a completed step for the actual quality bonus.
+Use the exact `id` for ownership, models and thumbnails. The `artId` field names the fallback family. [Compile the catalog](../apps/server/src/work-gear.ts) before filtering it. Skip unowned `lootOnly` entries in normal shops and reject all direct purchase attempts there and in character drafts. The [inventory service](../apps/server/src/inventory-service.ts) charges the offered price once and keeps list-price upkeep. Read `edition.members` for the list and `edition.equippedByRole` for each outfit’s count. Use `edition.activeByRole` for activation. Read `edition` on a completed step for the actual score bonus.
 
 **Supply closet.** Open **Closet** on shift. The owner or on-duty Manager buys each copy with restaurant funds. NPC houses initially stock ordinary loanable equipment. Epic tools require a house purchase. Player houses start empty. Choose a role, check stock and select **Equip** to borrow one item alongside your personal gear. Each copy has one holder. Borrowing another item returns the first. Return it manually or clock out. A borrowed consumable is spent on one matching action. The venue pays monthly prorated upkeep for stock, including borrowed tools. The worker pays none of it.
 
 **Personal consumables.** Using a consumable moves the selected quantity from inventory into a queue for that duty. Each accepted matching action spends one use, oldest first. Wrong-duty actions, rejected inputs and repeated command IDs leave the queue unchanged.
 
-**Worn items.** Clothing, belts, earrings, nose rings, bracelets, socks, cologne and hand care use dedicated slots. Equipping a new piece in the same slot replaces the old one. The basic outfit is free. Choose a $65 spill-resistant shirt for +8 Charisma and lower upkeep, or $78 cargo pants for +12 Stamina. Clothing colors are cosmetic.
+**Worn items.** Clothing, belts, earrings, nose rings, bracelets, socks, cologne and hand care use dedicated slots. Equipping a new piece in the same slot replaces the old one. The basic outfit is free. Choose a $65 spill-resistant shirt for +0.32 Charisma and lower upkeep, or $78 cargo pants for +0.48 Stamina. Clothing colors are cosmetic.
 
 **Misc.** Choose **Equip** to use the first free area of the 4 × 3 grid. Drag to rearrange or choose a spot. **Unequip** returns an item to Inventory and removes its benefit. A rejected placement leaves the original item in place. The [catalog](../apps/server/src/style-shop.ts) defines the bonuses.
 
-| Item | Price | Width × height | Bonus on each qualifying phase |
+| Item | Price | Width × height | Stat bonus while carried |
 | --- | --- | --- | --- |
-| Pocket crosswords | $22 | 1 × 2 | +10 Intellect rating |
-| Service towel | $30 | 2 × 2 | +3 house |
-| Pocket notebook | $42 | 2 × 2 | +3 controlled guest |
-| Lucky coin | $16 | 1 × 1 | +1 risky |
-| Pocket watch | $54 | 2 × 1 | +2 controlled house actions. No shared alarm. |
+| Pocket crosswords | $22 | 1 × 2 | +0.4 Intellect |
+| Service towel | $30 | 2 × 2 | +0.56 Dexterity |
+| Pocket notebook | $42 | 2 × 2 | +0.56 Intellect |
+| Lucky coin | $16 | 1 × 1 | +0.28 Luck |
+| Pocket watch | $54 | 2 × 1 | +0.52 Intellect |
 
-The towel and notebook fill two rows side by side. The watch fits on the last row, but the crosswords need two cells vertically. Decide which bonus is worth the space.
+The towel and notebook fill two rows side by side. The watch fits on the last row, but the crosswords need two cells vertically. The pocket watch boosts Intellect. Set a shared alarm with the kitchen’s egg timer.
 
 **Monthly bill.** At New York midnight on the first of each month, settle the previous month once. The wallet covers every personal item, including spares in storage. The monthly rate is 2% of list price for gear, clothes and accessories, 1% for the denim shirt and the agreed rate for each car. A $9 pen costs 18¢ for a full month or 9¢ for half a month. Use and storage cost the same.
 
@@ -356,7 +386,7 @@ The towel and notebook fill two rows side by side. The watch fits on the last ro
 
 **Receipts.** Settle skipped months in order. Record the items, amount due, amount paid, shortfall and closing wallet. Collect only available cash and let the unpaid balance expire. Keep the restaurant treasury separate.
 
-**Wallet test.** Start with $5,000. Buy the Puddlejumper, a $9 Server pen, the $95 overshirt and the $30 towel at the start of the month. Expect $866 left and $440.18 in monthly charges. Keep the towel stored through the first close. With no other transactions the wallet is $425.82. Restart twice that day. Both the receipt and balance must stay unchanged.
+**Wallet test.** Start with $6,000 in the shared account. Create another character for $1,000. Buy the Puddlejumper, a $9 Server pen, the $95 overshirt and the $30 towel at the start of the month. Expect $866 left and $440.18 in monthly charges. Unequip the towel and keep it stored through the first close. With no other transactions the wallet is $425.82. Restart twice that day. Both the receipt and balance must stay unchanged.
 
 ## Character growth
 
@@ -368,7 +398,7 @@ The towel and notebook fill two rows side by side. The watch fits on the last ro
 | Specialize | Spend one earned skill point to raise the starting passive or buy a linked perk in the same skill. Each passive or active perk caps at three ranks, including the starting rank. A linked perk needs at least one rank in its prerequisite. The six jobs have 168 passive nodes and 12 active abilities in total. During creation, choose one of four starting passives from any duty. |
 | Class label | The role with most skill points invested wins. A tie for the lead gives All-rounder. Within the winning role a unique leading specialization supplies the subtitle. Fundamentals have no subtitle. Changing duty never changes the label by itself. |
 | Live XP | Each completed live ticket also gives ordinary XP of at least 8, normally rounded quality divided by four, plus defense bonuses. The task's role levels every 500 XP to 50. Character levels every 1,000 XP to 100. The [clock-in bonus](#clock-in-bonus) advances your character only. |
-| Personal pay | Gross cents equal 150 plus three times rounded quality plus any defense bonus. The wallet receives the full reward. Item upkeep settles at month-end. The company treasury is separate. |
+| Personal pay | Clocked time at the posted hourly rate plus tips. Pay once at clock-out. A successful paid rivalry defense can add a separate bonus. Item upkeep settles at month-end. |
 
 ### Clock-in bonus
 
@@ -395,7 +425,7 @@ For implementation, match the three path columns to the [primary stats table](#d
 | Host / Busser | Door Book · soften a miss | Warm Arrival · +2 on the first step | Table Graph · +2 on the final step | Room Scan · reduce the cover penalty by 3 |
 | Server | Server Book · soften a miss | Steady Pour · ±40 ms more tolerance | Menu Map · +1 per correct step | Read the Table · spot calls up to 20 seconds sooner |
 | Cook | Cook's Mise · +2 on the first step | Pan Sense · sense browning and get up to 6 seconds of ticket warning | Sharp Start · +1 per correct step | Call Back · +2 on the final step |
-| Dishwasher | Pit Safety · soften a miss | Intake Order · +2 on the first step | Deep Scrub · add 8 px to the sponge radius | Safe Hands · +2 on the final step |
+| Dishwasher | Pit Safety · soften a miss | Intake Order · +2 on the first step | Deep Scrub · +8 px sponge radius and +12 cleaning power | Safe Hands · +2 on the final step |
 | Chef | Chef's Book · restore up to 2 on a miss | Spec Memory · +1 per correct step | Ticket Watch · up to 6 seconds of ticket warning | Line Check · reduce the cover penalty by 3 |
 | Manager | Manager's Notebook · +2 on the first step | Preflight · +1 per correct step | Five-Minute Huddle · reduce the cover penalty by 3 | HACCP Eyes · soften a miss |
 
@@ -403,7 +433,7 @@ For implementation, match the three path columns to the [primary stats table](#d
 
 ### Stat weights by duty
 
-These weights drive live work quality across roles. Keep the formula in the implementation guide. In the creator, describe each stat’s practical benefit and name the other roles that rely on it.
+Use the weights for the job you’re doing, even when you’re covering for a coworker.
 
 | Duty | Stamina | Intellect | Dexterity | Charisma | Luck |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -414,7 +444,7 @@ These weights drive live work quality across roles. Keep the formula in the impl
 | Chef | 10% | 30% | 20% | 20% | 20% |
 | Manager | 10% | 25% | 15% | 30% | 20% |
 
-**Stat bonus.** Use the ticket’s five weights. For each stat, combine its value with the gear rating from equipped items and the next queued use. Compute `round(sum(weight × (5 × (value − 5) + rating / 5)) / sum(weight))`. Round once, with exact halves toward positive infinity. A Server who spends one point in Intellect and four in Stamina starts at Intellect 6 and Stamina 9. The bonus of 3.25 rounds to +3. A pen worth +8 Intellect rating raises it to 3.65 for +4. Unequipping it leaves Intellect at 6.
+**Stat bonus.** For each stat, add the bonuses from your outfit, clothing, accessories, bag, matching borrowed tool and next applicable consumable to your permanent value. Compute `round(5 × sum(weight × (total stat − 5)) / sum(weight))` using the ticket’s weights. Round once, with exact halves toward positive infinity. A Server who spends one point in Intellect and four in Stamina starts at Intellect 6 and Stamina 9. The bonus of 3.25 rounds to +3. Equipping the Balanced Service Pen raises Intellect to 6.32 and the bonus to 3.65, which rounds to +4. Unequipping it returns Intellect to 6.
 
 **Tree bonus.** Match the ticket’s activity to its skill tree, including Fundamentals. Once the worker has learned any perk in that tree, add `max(0, linked stat − 5)` to each live step on that tree. Use `branch.statId` or `role.fundamentalStatId`. Use the permanent value before gear. The secondary recommendation contributes through the duty weights above. Starter passives and active perks both qualify. Apply this bonus once, regardless of perk count or ranks. With Dexterity 8 and Steady Pour, a worker gets +3 on Drinks work. Learning Floater leaves the bonus at +3. A different tree has its own eligibility check.
 
@@ -422,7 +452,7 @@ These weights drive live work quality across roles. Keep the formula in the impl
 
 Start at 87 for Controlled or 42 for Risky. A correct step adds 8 in games other than [sponge cleaning](ACTIVITIES.md#clean-plates-and-spills). For plates and spills, elapsed time affects quality without a cutoff or separate late penalty. A miss costs points according to the [game's scoring rules](../apps/server/src/visual-tasks.ts). Add one per capstone rank. A controlled action gets one extra per speed rank. A risky action gets two per capacity rank. Each stress rank restores up to two points lost to lateness. A starting passive leaves late penalties unchanged. Safety and recovery each offset two points of a negative game result per rank. Mitigation stops at the size of the penalty.
 
-Add the stat and gear bonus, [limited edition effects](#limited-editions), qualifying tree bonus, clothing, bag bonuses and furniture support. Subtract any kitchen backlog penalty and the cost of covering another duty, `max(0,18 - handoff ranks - 3 × cross-training ranks)`. Outside timed meal courses, a late party step loses two points per full second up to 30. A meal has one shared wait assessment at delivery. House work outside the sponge games loses three per full five seconds up to 28. Apply skill mitigation and clamp to 5–100. See [training](../apps/server/src/training.ts), [gear stats](../apps/server/src/gear-stats.ts) and [phase scoring](../apps/server/src/live-service.ts).
+Add the combined stat bonus, [limited edition effects](#limited-editions), qualifying tree bonus and furniture support. Subtract any kitchen backlog penalty and the cost of covering another duty, `max(0,18 - handoff ranks - 3 × cross-training ranks)`. Outside timed meal courses, a late party step loses two points per full second up to 30. A meal has one shared wait assessment at delivery. House work outside the sponge games loses three per full five seconds up to 28. Apply skill mitigation and clamp to 5–100. See [training](../apps/server/src/training.ts), [gear stats](../apps/server/src/gear-stats.ts) and [phase scoring](../apps/server/src/live-service.ts).
 
 ## Choose which order to save
 
@@ -448,7 +478,7 @@ Add the stat and gear bonus, [limited edition effects](#limited-editions), quali
 
 **Choose a workload.** Keep a burger and plain soda to serve small budgets in a rush. Limiting the menu to steak and cocktails asks the crew to do more for fewer potential customers. At Premium a duo and Sunset need $40 above the regular single check. Their $37 of upgrades use $29.60 in extra supplies. The saved IDs are `house` for the burger, `special` for butter-basted steak and `tasting` for the onion steak duo.
 
-**Train a new hire.** During prep, service or a training-only shift, pair a dish and drink from the current menu and try any role. Each trainee uses one table across all attempts. A successful drill can refill [rested XP](#rested-xp) for live work. Drills themselves award no pay, tips, XP, loot or skill points. Leaving Training, clocking out, disconnecting or entering close frees that table. Guests and workers off the clock cannot start drills.
+**Train a new hire.** During prep, service or a training-only shift, pair a dish and drink from the current menu and try any role. Each trainee uses one table across all attempts. A successful drill can refill [rested XP](#rested-xp) for live work. Hourly wages continue. Drills award no tips, immediate XP, loot or skill points. Leaving Training, clocking out, disconnecting or entering close frees that table. Guests and workers off the clock cannot start drills.
 
 | Dish | Heat at standard thickness and medium finish | Default side | Prep |
 | --- | --- | --- | --- |
@@ -461,11 +491,15 @@ Add the stat and gear bonus, [limited edition effects](#limited-editions), quali
 
 **Run the courses.** Serve drinks first. Check for an appetizer such as garden salad or grilled tomato. If ordered, deliver it before taking the main and side. Look for another drink with dinner, then check back after the first bites. Some guests order cake or a sundae and may want one last drink. Others go straight to the check. Their budget and the enabled menu limit the options.
 
+**Watch each glass.** Once a glass is half full or lower, choose **Check on guests & refills**. The lowest eligible glass gets priority. Take the order, pour the drink and deliver it to that seat. Check again for other diners once the first refill arrives.
+
+**Help another server.** After the opening drink order, any teammate except the tip recipient can choose **Manager check-in** at the table. This adds 5 satisfaction and 5 service points once per party. A routine refill check leaves that option available.
+
 **Coordinate the kitchen.** Prep only missing ingredients. A pair of mains needs two grill tickets before plating. Match the reference picture to the prepared food and requested side, then load the finished dishes. The grilled tomato is a starter. When offered with the onion steak it is included in the $25 upgrade. Individual reorders get the steak alone.
 
 **Meal pacing.** Start each clock at that course’s order. Aim for **8 minutes** for appetizers, **15** for mains and **6** for desserts. Delivery grace is 10% or one minute, whichever is longer. Watch the [pass](ACTIVITIES.md#the-table-and-the-plate) independently. Hot food starts losing quality after 12 seconds under the lamp. A diner can send a plate back once. A remake uses fresh stock and keeps the original order time.
 
-**Service targets.** After drinks, check for food orders in two minutes, or 90 seconds in a rush. Check the first bites on the same schedule after the main. Offer a box or clear at 18 minutes, or 15 in a rush. Answer new calls within two minutes.
+**Service targets.** Greet a seated table within two minutes. Return two minutes after drinks to take the food order. Aim for eight minutes from the appetizer order and 15 from the main order. Check back two minutes after the main lands. Answer new calls within two minutes. Watch for finished plates before clearing. Guests stay up to an hour. These targets apply throughout the day.
 
 **Dining out.** Choose **Visit as guest** on the map. Browse [the menu](../artwork/review/career-dining-menu.png) while the host seats you. Pick a drink, starter, entrée with a side, then dessert or the check. Order another drink between courses or during dinner. Drag to look around from your seat and press **Home** to reset. Companions order their own mains. The menu shows your share. [Service and payment rules](design/ALPHA-SERVICE.md#dining-visits).
 
@@ -479,7 +513,7 @@ Add the stat and gear bonus, [limited edition effects](#limited-editions), quali
 
 ### Cook several orders at once
 
-**Choose a cut.** Pick a stocked pile in the protein drawer before **Start grilling**. Check the requested finish and standard sear. A medium butter-basted steak sears in 8:00 at 0%, about 7:02 at −12% or 8:58 at +12%. Basting takes another minute. Watch the crust and juices to decide when to flip.
+**Choose a cut.** Press **E** at the range for an overhead view. **Grill orders** puts your hot pans on that range first. Claim a waiting order, choose a free burner and pick a stocked cut before **Start grilling**. A medium butter-basted steak sears in 8:00 at 0%, about 7:02 at −12% or 8:58 at +12%. Basting takes another minute. Watch the crust and juices to decide when to flip.
 
 **Share the drawer.** Both cooks see the same counts. A selection uses nothing until the pan starts. If a teammate takes the last piece at that thickness, pick another, prepare a spare whole cut or ask the Chef to restock. Each live meat ticket takes one piece, using the earliest expiry at your chosen thickness first. Switching pans, basting and cooking the tomato course use no extra pieces. Practice uses standard medium cuts and leaves kitchen stock alone.
 
@@ -575,13 +609,15 @@ Buying a property makes you its owner. Keep your character’s profession and ch
 
 ## Clear the kitchen and clock out
 
-Use **Show cleanup** to filter to dishes, trash, spills and maintenance. **Show all tickets** restores the full list. While guests eat, the Dishwasher can see how many pieces are still at tables. Those pieces arrive at the sink when someone clears the table. In the meantime you can cover a teammate or take a break.
+**Bring dishes to the pit.** Each ordinary place setting leaves two pieces at the table. Carry the bus tub to the machine and choose **Unload dirty dishes**. The standard machine holds 18 dirty pieces and six clean ones. Extra pieces wait in order.
 
-Pick **Quick rack** for a small load of tableware. If there are pans, **Scrub** can handle both in one go. Large loads let several players help at once. A quicker wash can clear more pieces and relieve the kitchen sooner. There is no deadline on scrubbing or mopping. A spill ticket clears one spill. A backlog lowers Cook and Chef scores by up to 18 points. Look for the deduction on their tickets. See the [cleanup rules](../apps/server/src/cleanup.ts) and [worked examples](ACTIVITIES.md).
+**Wash one to three pieces.** Choose **Scrub dishes** for pans first or **Wash a rack** for tableware only. Scour baked-on food until only faint marks remain, then release both buttons to rinse. Each rinse wears the machine, especially if you leave heavy residue. There is no deadline. [See mouse and keyboard controls](ACTIVITIES.md#clean-plates-and-spills).
 
-At the scheduled end, service stops. Unfinished parties leave without a paid cover. Only outstanding cleanup remains. Each minute past close costs the restaurant $2 for the facility plus $1 per employee still clocked in, prorated by time. Hover over the shift clock to see who is still on duty and the extra cost if everyone leaves now. Clock out when finished. Relief charges $1.50 per unfinished load after the last exit. The facility stays open another 36 seconds per load for up to three minutes. The exit summary is an estimate until the final settlement.
+**Make room for the next load.** Choose **Pick up clean dishes** and carry the stack to the pass, or to Drinks if there is no pass. Choose **Store clean dishes** and sort the pieces to free those slots. A full clean rack blocks new washes. Dirty dishes, waste, spills and equipment faults can cost Cooks and Chefs up to 18 points per step. [Check capacities and penalties](ACTIVITIES.md#cleanup-and-operating-costs).
 
-**Closing test.** Leave one employee clocked in for one minute after service, finish all cleanup, then clock out. Expect $2 in facility cost and $1 in labor. If everyone leaves on time with one batch left, expect $1.20 in facility cost. Verify one settlement on restart.
+Lock the doors to stop admitting guests. Finish seated parties and close the store. Each minute of closing costs $2 for the facility plus the actual wages of workers still clocked in. Clock out when finished. Relief charges $1.50 per unfinished load at the final exit. Live walking shifts settle immediately. Timed simulations allow 36 seconds per load for up to three minutes.
+
+**Closing test.** Have a Server at $15/hour stay for one minute after service. Finish cleanup and clock out. Expect $2 for the facility and $0.25 in wages. Repeat with one unfinished load and everyone leaving immediately. Expect $1.50 in relief. Verify one settlement on restart.
 
 ## Check the operating result
 
@@ -593,8 +629,8 @@ Compare the [shift budget](economy.html) with the [live payroll rules](ECONOMY.m
 | Sales | `round(covers × menu × (0.75 + Q / 200) × furnishing)`. Furnishing is 1 plus the room’s revenue percentage, bounded to 0.75–1.30. Add the live price adjustment locked at seating for each departed guest. The rush premium applies to their adjusted base check. Count upgrades and live bonuses separately. |
 | Supplies and waste per cover | `0.41 × B + 2 × (cost index − 75) + (supply pressure − 35) + 5 × (80 − Q)`. Supply pressure is 100 less the mean of produce, labor and fuel, floored at zero. |
 | Operating cost | `round(hourlyBase × hours + covers × per-cover cost + max(0, covers − 44 × hours) × 0.55 × B)`. Subtract live savings and prepaid regular cuts and ingredients for departed parties. Floor the result at zero. |
-| Hourly base | Player-opened service uses 7,750 per hour plus actual crew and NPC wages. Scheduled live service uses 31,000 inclusive of estimated staffing. Unattended calendar service uses 62,000. |
-| Player-opened service | Pay the person who completes a task 150 plus three times its average score. Apply a 10% premium on rush guest tasks. Bill the business at close. Each of nine positions filled by NPCs costs one ninth of 23,250 per hour, rounded once across total time. |
+| Hourly base | Staffed live service and closed training use 7,750 per hour plus actual payroll. Live service without a player crew uses 31,000 including estimated staffing. The unattended calendar estimate starts at 62,000 and adjusts for the venue’s wage policy. |
+| [Payroll](../apps/server/src/payroll.ts) | Each worker accrues the posted rate for every interval on duty. Keep fractional cents across role changes and rejoins. When NPC staffing is enabled, charge the same hourly rate for the uncovered portion of each position during regular service. Exclude NPC wages during closed training and cleanup. |
 | [Priced requests](../apps/server/src/guest-experience.ts) | Book 80% of base as supplies for every completed priced ticket. Deduct prepaid cuts and prepared ingredients from the supply bill down to zero. Add its full base to sales only for a departed party with score 70+, zero visual misses and zero full seconds overdue on that ticket. Exclude visitor markup. A Manager's remedy never reopens a lost sale. |
 
 **Unattended margin test.** Use 36 covers in one hour, demand 86, cost index 75, supply pressure 35, Q = 80 and neutral furniture. With no bonuses, sales are $1,095.44 and operating cost is $1,069.13. That leaves $26.31 before other charges. One $30 comp turns this into a $3.69 loss. The treasury already paid the comp at the table. Show it once in the day's expenses. Keep incidents, property, upkeep, cleaning, repairs, closing charges and loan repayment separate.

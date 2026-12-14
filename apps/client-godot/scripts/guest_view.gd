@@ -12,7 +12,7 @@ var yaw:=0.
 var pitch:=REST
 var setting:=Node3D.new()
 var plate:=MeshInstance3D.new()
-var glass:=MeshInstance3D.new()
+var glass:=preload("res://scripts/table_glass.gd").new()
 var glove:=MeshInstance3D.new()
 var handoff:Dictionary={}
 var delivered:={"drink":-1,"food":-1}
@@ -163,7 +163,22 @@ func refresh(data: Dictionary) -> void:
 		plate.mesh=view.serving_trays.serving(meal)
 	if glass.visible:
 		if handoff.get("item")!=glass:glass.position=Vector3(glass_side*.212,.755,.55)
-		glass.mesh=view.serving_trays._glass(drink.id,drink.get("modifiers",[]),drink.get("temperature",""))
+		# Use the served glass's timeline even after a reconnect. The diner’s
+		# actual delivered line remains the source of their recipe.
+		var details:=drink
+		for party in data.get("parties",[]):
+			if party.id!=visit.get("partyId"):continue
+			var nearest:=INF
+			for cup in party.get("servedDrinks",[]):
+				if not cup or cup.id!=drink.id or cup.servedAt<drink.get("orderedAt",0):continue
+				# Completion is stamped at the input, the visit receipt on
+				# the following server tick. Match the closest delivery.
+				var gap:=absf(float(cup.servedAt)-float(drink.get("deliveredAt",0)))
+				if gap<nearest:
+					details=drink.merged(cup)
+					nearest=gap
+			break
+		glass.fill_with(drink.id,details,int(data.get("serverTime",0)),view.serving_trays)
 	# Reconnecting to a half-eaten meal or replaying the same snapshot
 	# never summons a second hand. Bring a new drink from the free side.
 	if not returning and absf(yaw)<.48:

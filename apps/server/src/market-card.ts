@@ -1,7 +1,7 @@
 import type {Database} from "./types.js";
 import type {ContentRegistry} from "./content.js";
-import {buildRate} from "./plots.js";
-import {defaultFurnishings} from "./layout-service.js";
+import {buildRate,landValueCents,type Plot} from "./plots.js";
+import {classic,defaultFurnishings,roomPlan} from "./room-plans.js";
 import {menuProfile} from "./meal-periods.js";
 
 export function competitionBand(pressure:number){
@@ -12,9 +12,19 @@ export function reputationGrade(rating:number){
   return rating>=4.5?"A":rating>=4?"B":rating>=3?"C":rating>=2?"D":"F";
 }
 
+type Appraisal={plot:Plot|null,building:number,contents:number,sales:number};
+
+// Game valuation only. Keep cash, debt and operating history private.
+// Goodwill rewards reputation and the last 30 days of settled business.
+// Buying stock or markup alone cannot increase the goodwill component.
+export function estimatedBuyoutCents(value:Appraisal,lot:{featuredPlot:number,lotScore:number},rating:number){
+  const premises=landValueCents(value.plot,lot.featuredPlot,lot.lotScore)+value.building;
+  const reputation=Math.max(0,Math.min(1,(rating-1)/4));
+  const goodwill=value.building?reputation*(.20*premises+Math.min(.30*premises,.10*value.sales)):0;
+  return 100*Math.round((premises+value.contents+goodwill)/100);
+}
+
 // One aggregate per district, independent of the live customer allocator.
-// No individual stock levels, balances, worker details or order history leave
-// the server. The public property score includes only current holdings.
 export function propertyCards(db:Database,reg:ContentRegistry,region:string,demand:number,now:number){
   const surfaces=new Map(reg.content.construction.surfaces.map(v=>[v.id,v.costCents]));
   const walls=new Map(reg.content.construction.wallStyles.map(v=>[v.id,v.costCents]));
@@ -35,24 +45,30 @@ export function propertyCards(db:Database,reg:ContentRegistry,region:string,dema
       :row.source==="floor"?surfaces.get(sku):row.source==="wall"?walls.get(sku):supplies.get(sku);
     values.set(id,(values.get(id)??0)+(cost??0)*Number(row.n));
   }
-  const cards=new Map<string,{propertyPoints:number,profile:ReturnType<typeof menuProfile>}>();
-  const starter=defaultFurnishings(reg);
-  for(const row of db.prepare(`SELECT r.id,r.concept,r.build_width,r.build_height,r.is_npc,
+  const cards=new Map<string,Appraisal&{profile:ReturnType<typeof menuProfile>}>();
+  for(const row of db.prepare(`SELECT r.id,r.concept,r.style,r.build_width,r.build_height,r.is_npc,p.site_json,
       m.mains_json,m.drinks_json,m.pricing,m.board_json,
+      (SELECT TOTAL(amount_cents) FROM ledger_entries WHERE restaurant_id=r.id
+        AND category IN ('shift-revenue','npc-sales') AND created_at>? AND created_at<=?) AS sales,
       (SELECT SUM(portions*unit_cents) FROM protein_lots WHERE restaurant_id=r.id AND (expires_at IS NULL OR expires_at>?)) AS meats,
       (SELECT SUM(units*whole_cents) FROM protein_whole_lots WHERE restaurant_id=r.id AND (expires_at IS NULL OR expires_at>?)) AS cuts,
       (SELECT SUM(quantity*unit_cents) FROM ingredient_lots WHERE restaurant_id=r.id AND (expires_at IS NULL OR expires_at>?)) AS produce
     FROM restaurants r LEFT JOIN restaurant_menus m ON m.restaurant_id=r.id
-    WHERE r.region_id=? AND r.status='active'`).all(now,now,now,region)){
+    LEFT JOIN restaurant_plots p ON p.restaurant_id=r.id
+    WHERE r.region_id=? AND r.status='active'`).all(now-30*86400000,now,now,now,now,region)){
     const id=String(row.id),w=Number(row.build_width),h=Number(row.build_height);
-    let cents=w*h*buildRate+(values.get(id)??0)+Number(row.meats)+Number(row.cuts)+Number(row.produce);
+    let cents=(values.get(id)??0)+Number(row.meats)+Number(row.cuts)+Number(row.produce);
     if(row.is_npc&&!furnished.has(id)&&w&&h){
       const front=Math.floor(w*.62),full=w>=24&&h>=16;
-      cents+=h*(front*(surfaces.get("sealed-concrete")??0)+(w-front)*(surfaces.get("rubber-kitchen")??0));
-      cents+=(walls.get("painted-plaster")??0)*(2*w+2*h+(full?16:0))+(full?starter:0);
+      const plan=full?roomPlan(String(row.concept),String(row.style)):classic;
+      const diningWalls=2*front+h;
+      cents+=h*(front*(surfaces.get(plan.floor)??0)+(w-front)*(surfaces.get("rubber-kitchen")??0));
+      cents+=diningWalls*(walls.get(plan.wall)??0);
+      cents+=(walls.get("painted-plaster")??0)*(2*w+2*h-diningWalls+(full?16:0))+(full?defaultFurnishings(reg,plan):0);
       if(full)cents+=8*(walls.get("subway-tile")??0)+16*((surfaces.get("quarry-tile")??0)-(surfaces.get("rubber-kitchen")??0));
     }
-    cards.set(id,{propertyPoints:Math.round(cents/10000),profile:menuProfile(row,demand)});
+    cards.set(id,{plot:row.site_json?JSON.parse(String(row.site_json)):null,building:w*h*buildRate,
+      contents:cents,sales:Math.max(0,Number(row.sales)),profile:menuProfile(row,demand)});
   }
   return cards;
 }

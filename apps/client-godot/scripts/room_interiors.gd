@@ -475,6 +475,9 @@ func _walls(layout:Dictionary,cells:Dictionary) -> void:
 		if layout.get("restroom"):
 			var r:Dictionary=layout.restroom
 			if Rect2i(r.x,r.y,r.width,r.height).has_point(cell):continue
+		if layout.get("walkIn"):
+			var cooler:Dictionary=layout.walkIn
+			if Rect2i(cooler.x,cooler.y,cooler.width,cooler.height).has_point(cell):continue
 		var section:String=cells.get(cell,"")
 		if section not in ["dining","kitchen"]:continue
 		var key:String=wall.edge+section

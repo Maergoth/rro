@@ -123,14 +123,14 @@ func render_role() -> void:
 	loadout_box.add_child(mod_title)
 	if modifiers.is_empty():
 		var empty := Label.new()
-		empty.text = "See individual items for task bonuses."
+		empty.text = "No equipment bonuses."
 		empty.add_theme_color_override("font_color", Color("687b7d"))
 		loadout_box.add_child(empty)
 	else:
 		var parts: Array[String] = []
 		for key in modifiers.keys():
 			var value := int(modifiers[key])
-			parts.append("%s %s%d" % [str(key).capitalize(), "+" if value >= 0 else "", value])
+			parts.append("+"+Gear.stat_points(value)+" "+str(key).capitalize())
 		var effects := Label.new()
 		effects.text = "  ·  ".join(parts)
 		effects.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -219,11 +219,7 @@ func add_item_card(item: Dictionary) -> void:
 	card.add_child(description)
 	var stats: Array[String] = []
 	if item.get("monthlyCents",0)>0:stats.append("Upkeep $%.2f / month"%(item.monthlyCents/100.))
-	for key in item.get("modifiers", {}).keys():
-		var value := int(item.get("modifiers", {})[key])
-		stats.append("%s %s%d" % [str(key).capitalize(), "+" if value >= 0 else "", value])
-	for key in item.get("useEffects", {}).keys():
-		stats.append("%s %s" % [str(key).capitalize(), str(item.get("useEffects", {})[key])])
+	if item.get("roleStats"):stats.append(Gear.bonus(item,selected_role_id,false))
 	var stats_label := Label.new()
 	stats_label.text = "  ·  ".join(stats)
 	stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -342,7 +338,8 @@ func combined_modifiers() -> Dictionary:
 		var loadout: Dictionary = loadout_value
 		if str(loadout.get("roleId", "")) != selected_role_id: continue
 		var item := item_by_id(str(loadout.get("itemId", "")))
-		for key in item.get("modifiers", {}).keys(): result[key] = int(result.get(key, 0)) + int(item.get("modifiers", {})[key])
+		var boosts:Dictionary=item.get("roleStats",{}).get(selected_role_id,{})
+		for key in boosts:result[key]=int(result.get(key,0))+int(boosts[key])
 	return result
 
 func on_purchase_pressed(button: Button) -> void:

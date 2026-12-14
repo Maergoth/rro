@@ -24,22 +24,129 @@ function floor(t,roleId="manager"){
   const snap=()=>live.view(live.snapshot(id),account.characterId);
   const [party]=snap().parties;
   db.prepare("UPDATE party_orders SET drink_id='soda' WHERE party_id=?").run(party.id);
-  const tick=()=>{
+  const tick=(service=false)=>{
     t.mock.timers.tick(1000);
-    live.simulateNpc(id,Date.now()-1000);
+    if(service){
+      live.heartbeat(account,id);
+      live.tick();
+    }else live.simulateNpc(id,Date.now()-1000);
     return snap();
   };
   return {db,live,id,account,party,tick,snap,venue};
 }
 
+test("an NPC host greets at the stand, walks the waiting party to its table, then seats it",t=>{
+  const {db,live,id,account,venue,party,tick,snap}=floor(t);
+  const ticket=snap().tasks.find(task=>task.partyId===party.id);
+  const record=()=>db.prepare("SELECT state,history_json,completed_at FROM service_tasks WHERE id=?").get(ticket.id);
+  let stand,leader,arrival,level;
+  const positions=new Set();
+  for(let i=0;i<65 && record().state==="open";i++){
+    const state=tick();
+    const slot=state.dutySlots.find(s=>s.npc?.activityId===ticket.activityId && s.npc.tableObjectId===party.tableObjectId);
+    if(!slot)continue;
+    const {npc}=slot;
+    assert.equal(state.parties.find(p=>p.id===party.id).state,"waiting");
+    assert.deepEqual(JSON.parse(record().history_json),[]);
+    const {x,y}=state.layout.crewPositions.find(p=>p.id===slot.id);
+    positions.add(x+","+y);
+    if(!npc.leadingPartyId){
+      assert.ok(state.tasks.some(task=>task.id===ticket.id));
+      if(live.paths.at(id,slot.id,"host-stand"))stand??=Date.now();
+      continue;
+    }
+    assert.equal(npc.leadingPartyId,party.id);
+    assert.equal(state.tasks.some(task=>task.id===ticket.id),false);
+    assert.equal(live.coworkers.leading(id,slot.id),true);
+    if(!leader){
+      const person=state.managerFloor.staff.find(p=>p.slot===slot.id);
+      assert.ok(person.busy && person.leading && !person.carrying);
+      assert.throws(()=>live.handleCommand(account,{id:randomUUID(),shiftId:id,type:"task.claim",
+        payload:{taskId:ticket.id,visual:true}}),/already leading/);
+      assert.throws(()=>live.coworkers.assign(id,venue,slot.id,"server"),/seat the party/);
+    }
+    assert.ok(stand && Date.now()-stand>=workTime(8000,npc.level));
+    leader??=slot.id;
+    level??=npc.level;
+    assert.equal(slot.id,leader);
+    if(npc.seatingAt){
+      arrival??=Date.now();
+      assert.equal(npc.seatingAt,arrival);
+      assert.ok(live.paths.at(id,slot.id,party.tableObjectId));
+    }
+  }
+  const result=record();
+  assert.ok(leader && arrival && positions.size>1);
+  assert.equal(result.state,"completed");
+  assert.ok(result.completed_at-arrival>=workTime(14000,level));
+  assert.ok(JSON.parse(result.history_json).every(row=>row.npc && row.at>=arrival));
+  assert.equal(live.coworkers.carrying(id,ticket.id),false);
+  assert.equal(snap().dutySlots.some(slot=>slot.npc?.leadingPartyId===party.id),false);
+  assert.equal(snap().parties.find(p=>p.id===party.id).servicePhase,"server-contextual-greeting");
+});
+
+test("a clock-in uses the free host slot and cannot replace a coworker mid-escort",t=>{
+  const {db,live,id,account,venue,party,tick,snap}=floor(t);
+  const leader=state=>state.dutySlots.find(s=>s.npc?.leadingPartyId===party.id);
+  let host;
+  for(let i=0;i<30 && !host;i++)host=leader(tick());
+  assert.ok(host);
+  const join=worker=>live.join(worker,id,{kind:"employee",roleId:"host-busser"});
+  join(account);
+  assert.equal(leader(snap()).id,host.id);
+  const {account:second}=signup(db,loadContent(),{username:"secondhost",displayName:"Alex",email:"secondhost@test.invalid",password:randomUUID()});
+  db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) SELECT ?,?,id,region_id,'host-busser',? FROM restaurants WHERE id=?")
+    .run(randomUUID(),second.characterId,Date.now(),venue);
+  assert.throws(()=>join(second),/seating guests/);
+  for(let i=0;i<40;i++)if(!leader(tick()))break;
+  assert.equal(snap().parties.find(p=>p.id===party.id).servicePhase,"server-contextual-greeting");
+  join(second);
+  assert.equal(snap().dutySlots.find(s=>s.id===host.id).occupantCharacterId,second.characterId);
+});
+
+test("a player can take over at the stand and release the escort at a different table",t=>{
+  const {db,live,id,account,party,tick,snap}=floor(t);
+  const ticket=snap().tasks.find(task=>task.partyId===party.id);
+  const leader=state=>state.dutySlots.find(s=>s.npc?.leadingPartyId===party.id);
+  const send=(type,payload={})=>live.handleCommand(account,{id:randomUUID(),shiftId:id,type,
+    payload:{taskId:ticket.id,...payload}});
+  const host=tick().dutySlots.find(s=>s.npc?.activityId===ticket.activityId);
+  assert.ok(host && live.paths.at(id,host.id,"host-stand"));
+  assert.equal(live.coworkers.leading(id,host.id),false);
+  const {challenge}=send("task.claim",{visual:true});
+  const choice=challenge.seating.choices.find(c=>c.object!==party.tableObjectId);
+  send("task.action",{phase:0,escort:"lead",tableCode:choice.code});
+  for(let i=0;i<35;i++){
+    const state=tick();
+    assert.equal(leader(state),undefined);
+    assert.equal(state.tasks.find(task=>task.id===ticket.id).claimedByCharacterId,account.characterId);
+  }
+  send("task.release");
+  const resumed=leader(tick());
+  assert.equal(resumed.npc.tableObjectId,choice.object);
+  let arrived=false;
+  for(let i=0;i<50;i++){
+    const state=tick();
+    if(!leader(state))break;
+    arrived||=live.paths.at(id,resumed.id,choice.object);
+  }
+  assert.ok(arrived);
+  const row=db.prepare("SELECT state,context_json FROM service_tasks WHERE id=?").get(ticket.id);
+  assert.equal(row.state,"completed");
+  assert.equal(JSON.parse(row.context_json).escort.table,choice.table);
+});
+
 test("live servers collect from the bar and pass, carry each order, serve at the table and leave",t=>{
   const {live,id,account,party,tick,db}=floor(t);
+  db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(id);
   let greeter;
+  let menuPause;
   const visit=counter=>{
     let carrier,task,greeted=false,poured=false,loaded=false,arrived=0;
     const path=new Set();
-    for(let i=0;i<190;i++){
-      const state=tick();
+    for(let i=0;i<310;i++){
+      const state=tick(true);
+      if(!menuPause)menuPause=db.prepare("SELECT * FROM service_tasks WHERE party_id=? AND activity_id='server-contextual-greeting' AND state='dining'").get(party.id);
       const entry=state.dutySlots.find(s=>s.npc?.roleId==="server" && s.npc.tableObjectId===party.tableObjectId);
       const guest=state.parties.find(p=>p.id===party.id);
       if(!entry){
@@ -48,6 +155,11 @@ test("live servers collect from the bar and pass, carry each order, serve at the
         assert.ok(arrived>=2);
         if(counter==="service-station"){
           assert.ok(greeted && poured);
+          assert.equal(menuPause.phase_index,1);
+          assert.equal(menuPause.action_count,1);
+          const [hello,order]=JSON.parse(db.prepare("SELECT history_json FROM service_tasks WHERE id=?").get(menuPause.id).history_json);
+          assert.ok(hello.npc && order.npc);
+          assert.ok(hello.at<menuPause.created_at && order.at>=menuPause.created_at);
           assert.equal(guest.drinksServed,true);
           assert.ok(guest.servedDrinkId);
           const pour=db.prepare("SELECT created_at,completed_at FROM service_tasks WHERE party_id=? AND activity_id='server-beverage-discovery'").get(party.id);
@@ -181,6 +293,14 @@ test("a cook tends the actual griddle and cannot turn a burger from the prep boa
   for(let i=0;i<35 && read().state==="open";i++)tick();
   const row=read(),context=JSON.parse(row.context_json);
   assert.equal(context.burnerObjectId,grill.id);
+  const state=snap(),slot=state.kitchen.burners.find(p=>p.taskId===job);
+  assert.equal(slot.applianceId,grill.id);
+  assert.equal(state.kitchen.appliances.find(a=>a.id===grill.id).count,2);
+  const visible=state.tasks.find(t=>t.id===job);
+  assert.equal(visible.context.panArt.action,"grill");
+  assert.equal(visible.context.panArt.heat,0);
+  assert.equal(visible.context.panAt,undefined);
+  assert.equal(visible.challenge,undefined);
   const worker=()=>snap().dutySlots.find(s=>s.id===context.npcSlot);
   const step=visualChallenge(row,context);
   assert.ok(live.paths.at(id,context.npcSlot,grill.id));

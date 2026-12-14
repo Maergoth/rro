@@ -5,18 +5,6 @@ export const LIVE_HOUR_CENTS=31_000;
 export const STAFF_SHARE=.75;
 export const STAFF_HOUR_CENTS=Math.round(LIVE_HOUR_CENTS*STAFF_SHARE);
 
-// A live shift replaces its standard staffing allowance with actual payroll.
-// Sum elapsed relief time across the shift before rounding to cents.
-export function reliefPay(hours:number,slots:number,staffedMs:number,enabled:boolean){
-  if(!enabled || slots<=0)return 0;
-  return Math.round(STAFF_HOUR_CENTS*Math.max(0,hours-staffedMs/(slots*3_600_000)));
-}
-
-export function workPay(score:number,rush:boolean){
-  const regular=150+Math.round(score*3);
-  return rush?Math.round(regular*1.10):regular;
-}
-
 export function supplyPressureFor(resources:Record<string,number>) {
   return Math.max(0,100-((resources.produce??50)+(resources.labor??50)+(resources.fuel??50))/3);
 }

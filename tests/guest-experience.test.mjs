@@ -4,7 +4,7 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {regionalTime} from "../dist/server/regional-time.js";
-import {lateness,nextReputation,orderTotals,serviceWindow,ticketReaction} from "../dist/server/guest-experience.js";
+import {lateness,nextReputation,orderTotals,ticketReaction} from "../dist/server/guest-experience.js";
 
 const registry=loadContent();
 function fixture(t) {
@@ -41,9 +41,6 @@ test("one losing star costs three times an equally large gain and reviews never 
 test("each full second matters at a table, unrelated house work keeps the ordinary clock",()=>{
   assert.deepEqual([999,1000,2999,15000,99999].map(ms=>lateness(ms,true)),[0,2,4,30,30]);
   assert.deepEqual([4999,5000,99999].map(ms=>lateness(ms,false)),[0,3,28]);
-  assert.deepEqual(["patient","quiet","time-sensitive","high-touch","menu-curious"].map(t=>serviceWindow(t,"server")),[90000,75000,45000,60000,55000]);
-  assert.equal(serviceWindow("menu-curious","chef"),75000);
-  assert.equal(serviceWindow("visitor","cook"),75000);
   assert.equal(ticketReaction(96,[],999,0).delta,2);
   assert.equal(ticketReaction(96,[],1000,0).delta,-2);
   assert.equal(ticketReaction(95,[],2000,2500).delta,-8);

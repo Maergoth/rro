@@ -1,5 +1,6 @@
 import { parkedDrivers, reserve } from "./parking.js";
 import { vehicleTerms } from "./vehicle-terms.js";
+import {requireFit} from "./vitals.js";
 import type { ContentRegistry, SupplierItem } from "./content.js";
 import { transaction } from "./database.js";
 import { ApiError, type AuthenticatedAccount, type Database } from "./types.js";
@@ -53,7 +54,7 @@ function dispatch(jobs:ReturnType<typeof offers>,route:unknown,stats:Record<stri
 
 const SHIPPING_MS=60*60*1000;
 
-function supplierAccess(db:Database,id:string,worker:string,now:number){
+function supplierAccess(db:Database,id:string,worker:string,now:number,view:boolean){
   const shop=db.prepare(`SELECT r.name,r.owner_character_id,
     NOT EXISTS(SELECT 1 FROM service_shifts s WHERE s.restaurant_id=r.id AND s.state<>'crew-call') AS initial
     FROM restaurants r WHERE r.id=? AND r.status='active' AND r.is_npc=0`).get(id);
@@ -62,11 +63,12 @@ function supplierAccess(db:Database,id:string,worker:string,now:number){
   if(shop.initial){
     if(!owner)throw new ApiError(403,"Only the owner can stock a new restaurant before its first shift.");
   }else{
-    const presence=db.prepare(`SELECT p.role_id FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id
+    const presence=db.prepare(`SELECT p.role_id,s.id FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id
       WHERE s.restaurant_id=? AND s.state='open' AND s.opened_at<=? AND s.closes_at>?
       AND p.character_id=? AND p.kind='employee' AND p.left_at IS NULL`).get(id,now,now,worker);
     if(!presence||(!owner&&presence.role_id!=="manager"))
       throw new ApiError(403,"Restaurant Supply is available to this restaurant’s owner or manager while on duty.");
+    if(!view)requireFit(db,String(presence.id),worker,now);
   }
   return {name:String(shop.name),initialSetup:Boolean(shop.initial),shippingMs:shop.initial?0:SHIPPING_MS};
 }
@@ -74,7 +76,7 @@ function supplierAccess(db:Database,id:string,worker:string,now:number){
 export function supplier(db: Database, reg: ContentRegistry, account: AuthenticatedAccount, body: Record<string,unknown>, now=Date.now()) {
   return transaction(db,()=>{
     const id=String(body.restaurantId);
-    const access=supplierAccess(db,id,account.characterId,now);
+    const access=supplierAccess(db,id,account.characterId,now,body.action==="view");
     // Ownership, upkeep and the purchase debit begin together. A shipment
     // stays in storage, never displacing the active item or claiming a bay.
     db.prepare("DELETE FROM supply_shipments WHERE restaurant_id=? AND arrives_at<=?").run(id,now);

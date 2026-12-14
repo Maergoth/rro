@@ -1,4 +1,5 @@
 import { itemMonthlyCents, furnitureUpkeep, furnitureRatings, floorRatings } from "./ratings.js";
+import {dishPitModel} from "./dish-machine.js";
 import { mapLegacyGear } from "./ownership.js";
 import { gearStats } from "./gear-stats.js";
 import { compileWorkItems, EGG_TIMER_ID, type ShiftReward } from "./work-gear.js";
@@ -138,6 +139,8 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     }
     item.ratings=furnitureRatings(item.stats);
     item.upkeepCents=furnitureUpkeep(item);
+    const pit=dishPitModel(item.id);
+    if(pit)item.dishPit=pit;
   }
   const iconIds = new Set<string>();
   for (const [roleId, slotIds] of Object.entries(roleEquipmentCatalog.roleSlots)) {

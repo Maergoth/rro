@@ -155,6 +155,8 @@ func run() -> void:
 			view._wipe(view.unpack_dot(int(code)))
 		stage="checking the inspection record"
 		finished+=1
+		while not is_instance_valid(activity.continue_button):await process_frame
+		activity.dismiss_result()
 		while screen.shift_tasks_completed!=finished or is_instance_valid(screen.activity_window):await process_frame
 		while iso.events.targets.has(spot):await process_frame
 		if screen.latest_snapshot.restaurant.sanitation!=before+2+2*finished or screen.latest_snapshot.sanitation.visit.score!=before:

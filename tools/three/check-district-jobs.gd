@@ -13,7 +13,8 @@ var unavailable:=false
 var venue:={"id":"npc1","isNpc":true,"jobOpenings":["host-busser","dishwasher"],"cell":0,"serving":false,
 	"name":"The Row","style":"Bistro","concept":"French","rating":4.2,"sanitation":97,"liveShift":null,
 	"market":{"share":13.1,"covers":0,"estimatedCovers":7,"remaining":73,"budget":80},
-	"location":{"demand":54,"competition":3,"costIndex":82},
+	"location":{"demand":54,"competition":3,"costIndex":82,"propertyValueCents":4321600,
+		"reputationGrade":"B","competitionBand":"Low","priceCents":2625},
 	"staff":[{"roleId":"chef","name":"Riley Gray","npc":true,"level":4},
 		{"roleId":"server","name":"Monica Graham","npc":true,"level":2},
 		{"roleId":"cook","name":"Mel Watts","npc":true,"level":1}]}
@@ -103,6 +104,9 @@ func run() -> void:
 	assert(board.report.text.contains("1 open") and not board.region.sites[0].serving)
 	assert(board.sidebar.get_children().any(func(node):return node is Label and node.text.contains("7 guests estimated")))
 	assert(board.sidebar.get_node("Hiring").get_child(-1).text.contains("Host / Busser"))
+	var summary=District.Town.shop_summary(venue.location)
+	assert(summary[1].contains("$43,216") and summary[1].contains("$26.25") and not summary[1].contains("pts"))
+	assert(board.sidebar.find_children("*","Label",true,false).any(func(node):return node.text=="$43,216"))
 	await save("details")
 	board.controls.work.pressed.emit()
 	assert(board.roles.keys()==["host-busser","dishwasher"])

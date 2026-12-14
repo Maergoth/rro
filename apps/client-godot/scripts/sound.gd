@@ -184,7 +184,9 @@ func receipt(result:Dictionary) -> void:
 	elif result.get("traySpilled"):play_effect("tray_drop")
 	elif result.has("equipment"):play_effect("bucket" if result.equipment=="mop" else "tool")
 	elif result.get("washingUntil",0)>0:play_effect("handwash")
-	elif result.get("pieces",0)>0:play_effect("rack_slide")
+	elif result.get("bagCarried") or result.get("bagRemoved"):play_effect("bin")
+	elif result.get("rewash") or result.get("washed"):play_effect("splash")
+	elif result.get("pieces",0)>0 or result.get("cleanCarried"):play_effect("rack_slide")
 	elif result.get("drinkCarried"):play_effect("glass_load")
 	elif result.has("doorLocked") and not result.has("state"):play_effect("deadbolt")
 

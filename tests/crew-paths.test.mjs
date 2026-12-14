@@ -73,6 +73,7 @@ test("a fresh replacement avoids the player and can never materialize behind a s
 test("an approaching person gets room before contact unless a wall already separates the two",()=>{
   const paths=new CrewPaths(),layout=house(),slot=makeSlot();
   layout.objects[0].x=2;
+  layout.objects[0].rotation=90;
   layout.collision.boxes[0]=site(2,0);
   const [initial]=paths.update(shift,layout,[slot],[],0);
   assert.deepEqual([initial.x,initial.y],[1.5,.5]);
@@ -85,4 +86,60 @@ test("an approaching person gets room before contact unless a wall already separ
   const [after]=paths.update(shift,layout,[slot],[person],2000);
   validMove(layout.collision,initial,after);
   assert.ok(Math.hypot(after.x-person.x,after.y-person.y)>1);
+});
+
+test("the host stands behind the desk sign in all rotations while greeting arrivals",()=>{
+  for(const [rotation,dx,dy] of [[0,0,1],[90,-1,0],[180,0,-1],[270,1,0]]){
+    const paths=new CrewPaths(),w=dy?2:1,h=dx?2:1;
+    const stand={id:"desk",definitionId:"host-stand",x:3,y:3,rotation};
+    const layout={objects:[stand],collision:{width:9,height:9,cells:Array(81).fill(0),speed:2,
+      boxes:[[2.8,2.8,3+w+.2,3+h+.2]]}};
+    const host={...makeSlot(),roleId:"host-busser"};
+    const [idle]=paths.update(shift,layout,[host],[],0);
+    const side=p=>(p.x-3-w/2)*dx+(p.y-3-h/2)*dy;
+    assert.equal(side(idle),1);
+    host.npc.activityId="host-busser-arrival-dialogue";
+    const [working]=paths.update(shift,layout,[host],[idle],1000);
+    assert.equal(side(working),1);
+    assert.notDeepEqual(idle,working);
+    assert.ok(paths.at(shift,host.id,"host-stand"));
+  }
+});
+
+test("an escort can only arrive at its reserved table, even if the table disappears or the aisle closes",()=>{
+  const paths=new CrewPaths(),layout=house(),host={...makeSlot(),roleId:"host-busser"};
+  layout.objects[0].definitionId="host-stand";
+  const [desk,table]=layout.objects;
+  host.npc={activityId:"host-busser-arrival-dialogue",tableObjectId:table.id};
+  const step=t=>paths.update(shift,layout,[host],[],t*500)[0];
+  step(0);
+  assert.ok(paths.at(shift,host.id,"host-stand"));
+  host.npc.leadingPartyId="guests";
+  layout.objects=[desk];
+  for(let i=1;i<=10;i++){
+    step(i);
+    assert.equal(paths.at(shift,host.id,table.id),false);
+  }
+  layout.objects.push(table);
+  layout.collision.cells[4*9+4]=8;
+  for(let i=11;i<=20;i++){
+    assert.ok(step(i).x<4);
+    assert.equal(paths.at(shift,host.id,table.id),false);
+  }
+  layout.collision.cells[4*9+4]=0;
+  for(let i=21;i<=36;i++)step(i);
+  assert.ok(paths.at(shift,host.id,table.id));
+});
+
+test("the chef and runner work opposite sides of the pass, even when the chef is cleaning",()=>{
+  const layout={objects:[{id:"rail",definitionId:"pass",x:2,y:2,rotation:0}],
+    collision:{width:7,height:6,cells:Array(42).fill(0),speed:2,boxes:[[1.8,1.8,5.2,3.2]]}};
+  const paths=new CrewPaths(),chef={...makeSlot("chef"),roleId:"chef"},runner=makeSlot("runner");
+  runner.npc.pickup="pass";
+  const [cook,server]=paths.update(shift,layout,[runner,chef],[],0).reverse();
+  assert.equal(cook.y,3.5);
+  assert.equal(server.y,1.5);
+  chef.npc={stop:"wipe",workSpot:{x:3.5,y:2.5,reach:2}};
+  assert.deepEqual(paths.update(shift,layout,[chef],[],500),[cook]);
+  assert.ok(paths.at(shift,chef.id,"wipe"));
 });

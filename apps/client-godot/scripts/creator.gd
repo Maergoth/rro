@@ -504,6 +504,8 @@ func summary() -> void:
 		controls.shop = button(body, Rect2(0, 404, 568, 62), "Inventory    ·    Upkeep  " + edit.shop.money(edit.session.character.personalUpkeep.totalCents)+" / month", open_store.bind("bag"), Color("ffecbe"), 19)
 	else:
 		hint.text="Your character saves after you finish choosing gear."
+		if checkout.fee:
+			hint.text="Creation fee   "+edit.shop.money(checkout.fee)+"    ·    "+edit.shop.money(edit.session.character.cashCents)+" left for gear and travel"
 		UI.text(body,Rect2(1,391,132,59),"Name",19,BLUE,720)
 		name_field=LineEdit.new()
 		UI.place(body,name_field,Rect2(132,391,434,59))

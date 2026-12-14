@@ -1,14 +1,50 @@
 import { ApiError, type Database,type FurnitureDefinition,type Snapshot } from "./types.js";
 import type {ContentRegistry} from "./content.js";
 import {servicePositions} from "./movement.js";
+import {unloadSettings} from "./dishware.js";
 import {freeTables,diningTables} from "./floor-visits.js";
 import {getLayout} from "./layout-service.js";
-import {chairLoss,useStation} from "./sanitation.js";
+import {chairLoss,dirtyTable,useStation,wipeStation} from "./sanitation.js";
 import {addCovers,collectCovers} from "./cleanup.js";
 
 type Table=ReturnType<typeof freeTables>[number];
-type Choice={table:string,capacity:number,object:string,dirty:boolean,code?:number,members?:Table[]};
+type Choice={table:string,capacity:number,object:string,dirty:boolean,dirtyTable?:boolean,code?:number,members?:Table[]};
 export type Seating={guests:number,capacity:number,table:string,choices?:Choice[]};
+
+// Offsets in millimeters from the place setting, in room axes. A clumsy
+// placement is a completed handoff too. Keep it for the next host to see.
+export type MenuDrop={seat:number,x:number,z:number,at:number,early:boolean};
+export type Escort={ledAt:number,table:string,sittingAt?:number[],menus:MenuDrop[]};
+
+export function sitDown(guests:number,now:number){
+  let at=now+1850;
+  return Array.from({length:guests},()=>at+=500+Math.floor(Math.random()*850));
+}
+
+export function giveMenu(escort:Escort,input:unknown,now:number){
+  const times=escort.sittingAt;
+  if(!times || !Array.isArray(input) || input.length!==4)throw new ApiError(409,"Bring the party to the table first.");
+  const [seat,x,z,seated]=input;
+  if(![seat,x,z].every(Number.isSafeInteger) || seat<0 || seat>=times.length || Math.hypot(x,z)>16000 ||
+      typeof seated!=="boolean" || escort.menus.some(m=>m.seat===seat))
+    throw new ApiError(400,"Choose an unserved guest.");
+  escort.menus.push({seat,x,z,at:now,early:!seated || now<times[seat]!});
+  if(escort.menus.length<times.length)return;
+  let early=0,far=0;
+  const cost=escort.menus.reduce((sum,m)=>{
+    const distance=Math.hypot(m.x,m.z);
+    if(m.early)early++;
+    if(distance>245)far++;
+    // A hand's width and a few seconds of grace. Allow a host working a
+    // long table to catch up. Never make a stack in the middle optimal.
+    const reach=Math.min(44,Math.max(0,distance-85)*.13);
+    const wait=m.early?39:Math.min(24,Math.max(0,m.at-times[m.seat]!-5500)*.002);
+    return sum+wait+reach;
+  },0)/times.length;
+  return {success:cost<20,modifier:8-Math.round(cost),softened:false,
+    outcome:early>0?"Guests were still sitting down.":far>0?"Guests had to reach for their menus.":
+      cost>=20?"Guests waited for their menus.":"Menus within reach."};
+}
 export type Turnover={table:string,guests:number,covers:number,spotless:boolean,piles?:number[],prebus?:boolean};
 
 type Plan={width:number,objects:{id:string,x:number,y:number,rotation:number,definitionId:string}[],
@@ -149,12 +185,22 @@ export function joinRows(db:Database,reg:ContentRegistry,party:string,shift:stri
   }
 }
 
-export function wearChairs(db:Database,party:string,house:string,fallback:Table,offer:Parameters<typeof useStation>[3]){
+// Only persist a mess between parties. A finished wipe also clears any
+// older tabletop job hidden while this party occupied its reservation.
+export function turnTables(db:Database,party:string,house:string,fallback:Table,offer:Parameters<typeof useStation>[3],reset:"clean"|"missed"|"unused"){
   const tables=partyTables(db,party);
   let guests=fallback.seats;
   for(const t of tables.length?tables:[fallback]){
     if(guests<=0)break;
     useStation(db,house,`chairs:${t.tableObjectId}`,offer,Math.min(guests,t.seats),t.label);
+    const surface=`table:${t.tableObjectId}` as const;
+    if(reset==="missed")useStation(db,house,surface,offer,1,t.label);
+    if(reset==="clean" && dirtyTable(db,house,t.tableObjectId)){
+      wipeStation(db,house,surface);
+      db.prepare(`UPDATE service_tasks SET state='expired',updated_at=?
+        WHERE service_shift_id=(SELECT service_shift_id FROM parties WHERE id=?)
+          AND state='open' AND json_extract(context_json,'$.surface')=?`).run(Date.now(),party,surface);
+    }
     guests-=t.seats;
   }
 }
@@ -166,8 +212,9 @@ export function tableChoices(db:Database,house:string,guests:number,options:Tabl
     const table=tableLabel(members);
     const code=members.length===1?Number(table.slice(1)):
       -1-[...table].reduce((v,ch)=>(v*31+ch.charCodeAt(0))%1_000_000_007,0);
+    const tabletop=members.some(t=>dirtyTable(db,house,t.tableObjectId));
     return {table,capacity:Math.min(16,capacity(members)),code,members,object:members[0]!.tableObjectId,
-      dirty:members.some(t=>chairLoss(db,house,t.tableObjectId)>0)};
+      ...(tabletop?{dirtyTable:true}:{}),dirty:tabletop || members.some(t=>chairLoss(db,house,t.tableObjectId)>0)};
   });
   return {table:choices[0]!.table,capacity:choices[0]!.capacity,guests,choices};
 }
@@ -255,6 +302,7 @@ export function dropDishes(db:Database,shift:string,worker:string){
   const tubs=db.prepare("DELETE FROM shift_bus_tubs WHERE shift_id=? AND character_id=? RETURNING covers").all(shift,worker);
   const covers=tubs.reduce((n,row)=>n+Number(row.covers),0);
   if(!covers)throw new ApiError(409,"You aren't carrying any dishes.");
+  unloadSettings(db,shift,worker);
   addCovers(db,shift,covers);
   return covers*2;
 }

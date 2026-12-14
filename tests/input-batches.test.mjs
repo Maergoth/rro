@@ -73,6 +73,7 @@ test("movement uses server travel credit, ordered directions and collision after
   assert.ok(Math.abs(start.y-2.5-content.walkCellsPerSecond*29/60)<.00001);
   assert.equal(start.directionX,0);
   assert.equal(start.directionY,0);
+  assert.deepEqual(start.movePath,[[30,2.5+content.walkCellsPerSecond/2,2.5]]);
   send([move]);
   assert.deepEqual(actor(),start);
   const burst=()=>input("move",{seq:actor().moveSeq+60,runs:[[1,0,60]]});

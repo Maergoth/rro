@@ -15,8 +15,9 @@ import {train,training} from "../dist/server/training.js";
 import {actionNode,abilities,earn,skillWeb,specialize,uses,salesBonuses} from "../dist/server/mastery.js";
 import {startOver} from "../dist/server/career.js";
 import {worldDate} from "../dist/server/calendar.js";
-import {orderTotals,serviceWindow} from "../dist/server/guest-experience.js";
+import {orderTotals} from "../dist/server/guest-experience.js";
 import {setMenu} from "../dist/server/menu.js";
+import {DEFAULT_RATES} from "../dist/server/payroll.js";
 
 const reg=loadContent(),regionId="us-mid-atlantic";
 function starter(role){
@@ -42,6 +43,7 @@ function exchange(socket,body,type){
   });
 }
 test("five friends choose builds before purchase, cover different seats together and earn five independent payouts",async t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,0,7,18)});
   const db=createDatabase(":memory:",reg),live=new ServiceAfterPrep(db,reg,10,5,false,true);
   const server=createHttpServer(db,reg,live),rt=attachRealtime(server,db,live);
   const sockets=[];
@@ -64,11 +66,11 @@ test("five friends choose builds before purchase, cover different seats together
     assert.equal(payload.character.cashCents,500_000);
     await api(i,"character/set-region",{regionId});
     const build=await api(i,"character/train",starter(originals[i]));
-    // The founder bikes to save the down payment. The crew try both starter cars.
-    const car=i===0 ? null : payload.character.firstCars[i%2];
+    // The founder bikes to save the down payment. The rest spend the full starting budget.
+    const car=i===0 ? null : payload.character.firstCars[0];
     const price=car?.priceCents??0;
     const driver=await api(i,"character/starting-car",car?{sku:car.sku}:{bike:true});
-    assert.equal(driver.cashCents,reg.startingCashCents-price);
+    assert.equal(driver.cashCents,reg.startingCashCents-100_000-price);
     if(car)assert.ok(driver.cashCents>=0 && driver.cashCents<=100_000);
     return {...build,price};
   }));
@@ -94,7 +96,7 @@ test("five friends choose builds before purchase, cover different seats together
     const player=(await api(i,"bootstrap")).character;
     assert.equal(player.training.classLabel,init[i].classLabel);
     wallets.push(player.cashCents);
-    assert.equal(player.cashCents,reg.startingCashCents-init[i].price-(i===0?Math.ceil(inn.priceCents/5):0));
+    assert.equal(player.cashCents,reg.startingCashCents-100_000-init[i].price-(i===0?Math.ceil(inn.priceCents/5):0));
     if(i===2)await api(i,"shifts/"+shift.id+"/join",{kind:"employee",roleId:"chef"},"POST",409);
     const joined=await api(i,"shifts/"+shift.id+"/join",{kind:"employee",roleId:roles[i]});
     assert.equal(joined.roleId,roles[i]);
@@ -123,13 +125,18 @@ test("five friends choose builds before purchase, cover different seats together
       if(phase===phaseCount-1)assert.equal(ack.result.growth.node,actionNode.get(task.activityId));
     }
     const person=(await api(i,"bootstrap")).character;
-    assert(person.xp>0&&person.cashCents>wallets[i]);
+    assert(person.xp>0);
+    assert.equal(person.cashCents,wallets[i]);
     assert(person.roleProgress.find(r=>r.roleId===duty).xp>0);
   }
   live.simulateNpc(shift.id);
   assert(db.prepare("SELECT COUNT(*) n FROM service_tasks WHERE service_shift_id=? AND owner_role_id='dishwasher' AND state='completed'").get(shift.id).n>0);
-  await api(0,"shifts/"+shift.id+"/leave",{});
-  assert.equal(live.snapshot(shift.id).dutySlots.filter(d=>d.staffing==="npc").length,5);
+  t.mock.timers.tick(3_600_000);
+  for(let i=0;i<5;i++){
+    await api(i,"shifts/"+shift.id+"/leave",{});
+    assert.equal(live.snapshot(shift.id).dutySlots.filter(d=>d.staffing==="npc").length,5+i);
+    assert.equal((await api(i,"bootstrap")).character.cashCents,wallets[i]+DEFAULT_RATES[roles[i]]);
+  }
 });
 
 function room(t){
@@ -320,8 +327,7 @@ test("all five other duties have two working limited-use examples driven by the 
     assert.equal(active(p).activityId,"cook-heat-control");
   }
   play(active(first),"hot-pass");
-  const trait=JSON.parse(value(first,"traits_json"))[0];
-  assert.equal(active(first).dueAt-active(first).createdAt,serviceWindow(trait,"chef",active(first).context.rush)+20000);
+  assert.equal(active(first).dueAt-active(first).createdAt,75_000+20_000);
   play(active(second),"steady-heat");
   play(active(first),"signature");
   play(active(second),"final-touch");
