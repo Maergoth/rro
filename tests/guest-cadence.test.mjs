@@ -3,12 +3,68 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import {guestCadence} from "../dist/server/guest-cadence.js";
+import {newPreferences,talk,judgeConversation} from "../dist/server/table-conversation.js";
 import {compose,selection} from "../tools/menu/order.mjs";
 
 const speech=JSON.parse(readFileSync("packages/game-data/menu/speech.json"));
 const catalog=JSON.parse(readFileSync("packages/game-data/menu/catalog.json"));
 const fragments=Object.fromEntries(speech.fragments.map(f=>[f.id,f]));
 const choose=id=>selection(catalog.items.find(i=>i.id===id));
+
+test("Short links attach to their nouns across the studio, menu and live timing",()=>{
+  const demo=compose(catalog,speech,{drink:choose("cola")},"m2");
+  assert.equal(demo.text,"Just the cola, thanks.");
+  assert.deepEqual(demo.phrases.map(p=>p.id),["lead.just","bridge.the","item.cola","close.thanks"]);
+  for(const {id} of speech.voices){
+    const line=guestCadence(demo.text,id,"a",1);
+    assert.deepEqual(line.phraseGaps,[60,60,line.pauseMs,0]);
+    for(const words of ["The cola","A cola","An espresso","Some fries"]){
+      assert.deepEqual(guestCadence(words,id,"a",1).phraseGaps,[60,0]);
+    }
+  }
+});
+
+test("A punchline can trigger Laugh before the sign-off. Hesitation and ordinary asides cannot",()=>{
+  const guestVoice=newPreferences("party","T3",["fries"],false,2);
+  guestVoice.board={variations:{soda:"cola"},prices:{}};
+  const context={guestVoice,drinkId:"soda",offeredDrinks:["soda"]};
+  const task={activity_id:"server-contextual-greeting",phase_index:1,party_id:"party",id:""};
+  const greeting=talk({...task,phase_index:0},context).conversation;
+  assert.equal(greeting.line,"");
+  assert.equal(greeting.laughAtMs,0);
+  let jokes=0,asides=0,after=0,articles=0;
+  const chatter=speech.fragments.filter(f=>f.kind==="aside");
+  for(let i=0;i<600;i++){
+    task.id="request-"+i;
+    const {conversation:c,answer,modifier}=talk(task,context);
+    assert.equal(c.choices[answer],"Cola");
+    assert.match(c.line,/\bcola\b/i);
+    assert(c.phraseGaps.length>0,c.line);
+    if(/\bthe cola\b/i.test(c.line))articles++;
+    const aside=chatter.find(f=>c.line.startsWith(f.text));
+    if(aside){
+      asides++;
+      assert.equal(c.laughAtMs,0);
+      assert(c.readMs>aside.lengthMs[c.voice]+fragments["item.cola"].lengthMs[c.voice]);
+    }
+    const joke=speech.fragments.find(f=>f.kind==="joke" && c.line.includes(f.text));
+    if(!joke){assert.equal(c.laughAtMs,0);continue}
+    jokes++;
+    const end=c.line.indexOf(joke.text)+joke.text.length;
+    const throughJoke=guestCadence(c.line.slice(0,end),c.voice,"party",c.speaker.seat-1);
+    assert.equal(c.laughAtMs,throughJoke.readMs-370+100);
+    if(end<c.line.length){after++;assert(c.laughAtMs<c.readMs-370)}
+    const grade=ms=>judgeConversation(c,answer,modifier,[answer,modifier,ms],c.readMs+2000,0).modifier;
+    assert.equal(grade(c.laughAtMs),grade(-1)+5);
+    assert.equal(grade(c.laughAtMs-1),grade(-1));
+    assert.equal(grade(c.laughAtMs+c.laughWindowMs),grade(-1));
+    const retry=talk(task,{...context,voiceReplay:true}).conversation;
+    assert.equal(retry.line,"");
+    assert.equal(retry.laughAtMs,0);
+    assert.deepEqual(retry.phraseGaps,[]);
+  }
+  assert(jokes && after && asides && articles);
+});
 
 test("All six cast members use measured audio lengths, including the longest matching clips",()=>{
   for(const {id} of speech.voices){

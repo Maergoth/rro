@@ -343,7 +343,8 @@ for(const omit of ["","no-tomato","side-sliced-tomato","extra-sliced-tomato"])te
   assert.equal(current().context.drinkLabel,undefined);
   assert.equal(current().context.servingDetails,undefined);
   play("server-contextual-greeting");
-  assert.match(play("server-contextual-greeting").conversation.line,/coffee, sugar/i);
+  assert.match(play("server-contextual-greeting").conversation.line,
+    /coffee(?:, | with (?:a little )?| and add |[.?] could you add )sugar\b/i);
   assert.equal(current().context.drinkLabel,"House coffee");
   play("server-beverage-discovery");
   assert.equal(visit().stage,"waiting");

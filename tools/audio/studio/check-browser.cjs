@@ -20,6 +20,8 @@ const fs=require('node:fs');
   const shot=name=>page.screenshot({path:path.join(out,name+'.png'),fullPage:true});
   await page.goto(pathToFileURL(path.resolve('docs/voice/RRO-Voice-Studio.html')).href);
   await page.waitForSelector('#record:enabled');
+  const count=Number(await page.locator('#bar').getAttribute('max'));
+  assert(count>446);
   await shot('studio');
   await click('session');
   await page.fill('#actor','Studio QA');
@@ -48,25 +50,43 @@ const fs=require('node:fs');
   await page.selectOption('#cleanup','off');
   await page.selectOption('#cleanup','light');
   await click('off');
-  assert.equal(await text('progress'),'2 / 450');
+  assert.equal(await text('progress'),'2 / '+count);
   assert.equal(await page.inputValue('#cleanup'),'light');
   const download=page.waitForEvent('download');
   await click('export');
   const zip=path.join(out,'example.zip');
   await (await download).saveAs(zip);
+  // Plant a retired read in this isolated browser's database. Reopening the
+  // script should keep the bytes but leave that read out of the guest count.
+  await page.evaluate(async()=>{
+    const source=await loadFrom('takes','get',[current.uid,'audio/lead.just.01.wav']);
+    const tx=db.transaction('takes','readwrite');
+    tx.objectStore('takes').put({...source,text:'What can I get you?'},[current.uid,'audio/tone.direct.01.wav']);
+    await new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=reject});
+  });
   await page.reload();
   await page.waitForSelector('#record:enabled');
   assert.equal(await text('name'),'Studio QA');
-  assert.equal(await text('progress'),'2 / 450');
+  assert.equal(await text('progress'),'2 / '+count);
+  assert(await page.evaluate(async()=>(await loadFrom('takes','get',[current.uid,'audio/tone.direct.01.wav'])).bytes.length>44));
+  await click('gapsOnly');
+  assert.equal(await text('gapCount'),String(count-2));
+  assert.equal(await page.locator('#list .lineRow.done').count(),0);
+  assert(await page.locator('#prev').isDisabled());
+  await click('allReads');
+  assert.equal(await page.locator('#list .lineRow.done').count(),2);
   await click('session');await click('new');await page.click('#settings button.solid');
-  assert.equal(await text('progress'),'0 / 450');
+  assert.equal(await text('progress'),'0 / '+count);
   await page.setInputFiles('#upload',zip);
   await page.waitForSelector('#status:text("Backup opened")');
-  assert.equal(await text('progress'),'2 / 450');
-  for(const j of [1,2]){
-    await click('testOrder');await page.locator('#orderLines button').nth(j).click();await record();
+  assert.equal(await text('progress'),'2 / '+count);
+  await click('testOrder');
+  const missing=page.locator('#orderLines button:not(.has)');
+  const reads=await missing.count();
+  for(let j=0;j<reads;j++){
+    await missing.first().click();await record();await click('testOrder');
   }
-  await click('testOrder');await click('listen');
+  await click('listen');
   assert.equal(await text('listen'),'Stop');
   await page.waitForSelector('#listen:text("Play order")',{timeout:9000});
   await page.click('#audition [data-close]');
@@ -77,6 +97,6 @@ const fs=require('node:fs');
   await shot('phone');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth===390));
   assert.deepEqual(errors,[]);
-  console.log('Offline file opened, fake mic captured WAV, retake/undo, play, ZIP, persistence, session restore and variants passed.');
+  console.log('Offline studio, fake mic, retake/undo, play, ZIP, legacy database, unrecorded filter, session restore and variants passed.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

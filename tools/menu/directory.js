@@ -259,7 +259,8 @@ async function clip(bank,p){
   return decodeTake(bank,[start,size]);
 }
 function gap(i){
-  return order.phrases[i+1]?Number(el("pause").value):0;
+  const next=order.phrases[i+1];
+  return next?(fragments[order.phrases[i].id].joinMs??fragments[next.id].joinMs??Number(el("pause").value)):0;
 }
 function showDuration(){
   const entries=banks.get(voice)?.entries;

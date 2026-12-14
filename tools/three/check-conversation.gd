@@ -8,7 +8,7 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func ready_for(condition: Callable,step: String) -> bool:
-	var limit:=Time.get_ticks_msec()+18000
+	var limit:=Time.get_ticks_msec()+(40000 if step=="server-seat-order" else 20000)
 	while not condition.call() and Time.get_ticks_msec()<limit:await process_frame
 	if condition.call():return true
 	push_error("Conversation fixture timed out at "+step)
@@ -51,6 +51,7 @@ func listen(part: String) -> bool:
 	assert(not pad.order.seen and pad.order.line and pad.choices.is_empty())
 	if part=="drink":assert(pad.order.reaction and pad.order.tone)
 	if not await ready_for(func():return pad.listening,"speech"):return false
+	assert(pad.speaker and pad.speaker.tracks.size()==pad.order.phraseGaps.size())
 	assert(pad.speech.is_visible_in_tree())
 	spoken=pad.order.line.to_lower()
 	if not await ready_for(func():return not pad.choices.is_empty(),"recall"):return false

@@ -14,6 +14,8 @@ test('The recording sheet covers every game fragment and supplies two silent cue
   assert.deepEqual(rows.filter(x=>x.take===1).map(x=>x.id).sort(),fragments.map(x=>x.id).sort());
   assert.equal(new Set(rows.map(x=>x.path)).size,rows.length);
   for(const r of rows){
+    assert.equal(r.role,'Guest');
+    assert(!r.id.startsWith('tone.'));
     assert.equal(r.text,fragments.find(x=>x.id===r.id).text);
     assert(r.before.trim() && r.after.trim());
     assert.equal(r.path,'audio/'+r.id+'.0'+r.take+'.wav');
@@ -22,6 +24,11 @@ test('The recording sheet covers every game fragment and supplies two silent cue
   assert.equal(rows.filter(x=>x.id==='bridge.uh').length,3);
   assert.equal(new Set(rows.filter(x=>x.id==='bridge.um').map(x=>x.after)).size,3);
   assert.equal(rows.find(x=>x.id==='lead.just').after,'the burger, please.');
+  const the=rows.find(r=>r.id==='bridge.the');
+  assert.deepEqual([the.before,the.text,the.after],['Just','The','cola, please.']);
+  const samples=Function(read('tools/audio/studio/audition.js').split('let orderAudio')[0]+';return auditions')();
+  for(const [, ...ids] of samples)for(const id of ids)assert(rows.some(row=>row.id===id && row.take===1),id);
+  assert(samples.some(([, ...ids])=>ids.join('/')==='lead.just/bridge.the/item.cola/close.thanks'));
   assert.equal(read('docs/voice/RRO-Voice-Script.csv').replaceAll('\r',''),scriptCsv(rows).replaceAll('\r',''));
   assert(!/src=["']https?:|<link|fetch\(/.test(script));
 });

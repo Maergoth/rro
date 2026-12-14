@@ -1,3 +1,4 @@
+import {customerLines} from "./customer-lines.mjs";
 // A single voice throughout a visit. Punctuation belongs to captions.
 // Connectors and punch lines each have a single stable recording ID.
 export const voices=[
@@ -28,8 +29,6 @@ const glue={
   "close.please":"Please.","close.thanks":"Thanks.","close.thats-all":"That’s all.",
   "joke.sharing":"I’m sharing. With myself.","joke.share":"No, I won’t share.",
   "joke.doctor":"Doctor’s orders. Probably.",
-  "tone.warm":"Welcome in! How’s your day?","tone.playful":"Hungry enough to take on our chef?",
-  "tone.direct":"What can I get you?","tone.formal":"Welcome. May I offer you a drink?",
   "item.tasting-duo":"Onion steak duo"
 };
 // Both clients sample this discrete, truncated normal. Reweight inside the
@@ -46,10 +45,13 @@ function guestPace(){
 }
 export function buildSpeech(items,toppings){
   const cadence=guestPace();
+  // A determiner and its noun belong to the same spoken beat. The pause
+  // slider and each guest's pace still separate complete thoughts.
+  const joiners=new Set(["bridge.the","bridge.a","bridge.an","bridge.some"]);
   const fragments=[];
   function add(id,text){
     const kind=id.split(".")[0];
-    fragments.push({id,kind,text,pauseMs:cadence.center});
+    fragments.push({id,kind,text,pauseMs:cadence.center,...(joiners.has(id)?{joinMs:60}:{})});
   }
   for(const [id,text] of Object.entries(glue))add(id,text);
   for(const entry of items)add("item."+entry.id,entry.id==="tasting"?"Onion steak":entry.label);
@@ -60,5 +62,6 @@ export function buildSpeech(items,toppings){
   const extensions=new Map([["temperature.cold",1],["topping.no-tomato",2]]);
   if(firstExtension>=0)for(const t of toppings.slice(firstExtension+1))extensions.set("topping."+t.id,3);
   fragments.sort((a,b)=>(extensions.get(a.id)??0)-(extensions.get(b.id)??0));
-  return {version:2,cadence,voices,fragments};
+  for(const [id,[text]] of Object.entries(customerLines))add(id,text);
+  return {version:3,cadence,voices,fragments};
 }

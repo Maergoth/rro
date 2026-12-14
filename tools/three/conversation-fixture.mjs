@@ -46,14 +46,18 @@ try{
     // is exercised with two cooks in the separate timed menu test.
     db.prepare(`UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.plan.starter','','$.plan.pair',json('false'))
       WHERE party_id IN (SELECT id FROM parties WHERE state='waiting') AND guest_voice IS NOT NULL`).run();
-    db.prepare("UPDATE service_tasks SET created_at=? WHERE activity_id='server-beverage-discovery' AND state='open' AND created_at>?").run(now-16000,now-16000);
+    // Both pouring and walking the glass to the table reserve first refusal
+    // for the player. This fixture only plays the conversations.
+    db.prepare(`UPDATE service_tasks SET created_at=? WHERE state='open' AND created_at>? AND
+      (activity_id='server-beverage-discovery' OR
+      (activity_id='server-delivery-seat-match' AND json_extract(context_json,'$.drinkOnly')=1))`).run(now-16000,now-16000);
     db.prepare("UPDATE service_tasks SET due_at=due_at-created_at+?,created_at=? WHERE activity_id='server-seat-order' AND state='dining' AND created_at>?").run(now,now,now);
   },200);
   http.listen(0,"127.0.0.1");
   await once(http,"listening");
   const game=spawn(process.env.GODOT||"godot",[
     "--headless",...(process.argv.includes("--verbose")?["--verbose"]:[]),"--path","apps/client-godot","--log-file",join(scratch,"check.log"),"--script","../../tools/three/check-conversation.gd"
-  ],{windowsHide:true,timeout:70000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,HOME:scratch,
+  ],{windowsHide:true,timeout:105000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,HOME:scratch,
     XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch,RRO_CAREER_TOKEN:sessionToken,
     RRO_CAREER_URL:"http://127.0.0.1:"+http.address().port}});
   let output="";

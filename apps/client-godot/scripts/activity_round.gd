@@ -563,6 +563,7 @@ func display_step() -> void:
 	elif challenge.has("service") or challenge.has("seating"):workspace=preload("res://scripts/table_service.gd").new()
 	else:workspace=make_station(challenge.kind)
 	UI.place(panel,workspace,Rect2(42,176,960,460))
+	if last_seen.get("partyId"):workspace.set_meta("party_id",last_seen.partyId)
 	if challenge.kind=="sear":
 		workspace.live_grill=true
 		workspace.pan_pressed.connect(cook_pan)

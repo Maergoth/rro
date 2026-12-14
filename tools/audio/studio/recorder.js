@@ -1,6 +1,7 @@
 const $ = id=>document.getElementById(id);
 const groups = [...new Set(rows.map(r=>r.group))];
 const sectionRows=groups.map(name=>rows.map((r,i)=>r.group===name?i:-1).filter(i=>i>=0));
+const promptsByPath=new Map(rows.map(row=>[row.path,row]));
 const sessions=new Map();
 const filtered=new WeakMap();
 function processed(clip){
@@ -9,6 +10,7 @@ function processed(clip){
 }
 let db, current, at=0, expanded=0, busy=true, recording=false, capture=[], frames=0, peak=0;
 let graph, activeAudio, playbackURL, history, meter=[], stored=true;
+let onlyMissing=false;
 const clips=()=>current.clips;
 const line=()=>rows[at];
 const saved=()=>clips().get(line().path);
@@ -28,14 +30,18 @@ function renderList(scroll=false){
   box.replaceChildren();
   let here;
   groups.forEach((group,g)=>{
-    const all=sectionRows[g], hits=query?all.filter(i=>rows[i].text.toLowerCase().includes(query)||group.toLowerCase().includes(query)):all;
+    const all=sectionRows[g],hits=all.filter(i=>(!onlyMissing||!clips().has(rows[i].path)) &&
+      (!query||rows[i].text.toLowerCase().includes(query)||group.toLowerCase().includes(query)));
     if(!hits.length)return;
     const show=!!query||expanded===g;
     const b=node('button','','section');
     b.innerHTML='<svg><use href="#right"/></svg>';
     b.append(group,node('span',all.filter(i=>clips().has(rows[i].path)).length+' / '+all.length));
     b.setAttribute('aria-expanded',show);
-    b.onclick=()=>{expanded=expanded===g&&!query?-1:g;$('filter').value='';renderList();if(expanded===g)box.scrollTop=box.children[g].offsetTop-box.children[0].offsetTop};
+    b.onclick=()=>{
+      expanded=expanded===g&&!query?-1:g;$('filter').value='';renderList();
+      if(expanded===g)box.scrollTop=box.querySelector('.section[aria-expanded=true]').offsetTop-box.children[0].offsetTop;
+    };
     box.append(b);
     if(show)for(const i of hits){
       const r=rows[i],done=clips().has(r.path);
@@ -47,19 +53,31 @@ function renderList(scroll=false){
       box.append(button);
     }
   });
-  if(!box.children.length)box.append(node('button','No matches'));
+  if(!box.children.length)box.append(node('p',onlyMissing&&clips().size===rows.length?'All lines recorded.':'No matches','empty'));
   box.scrollTop=top;
   if(scroll && here){
     const delta=here.getBoundingClientRect().top-box.getBoundingClientRect().top;
     if(delta<16||delta>box.clientHeight-60)box.scrollTop+=delta-box.clientHeight*.35;
   }
 }
+function adjacent(step){
+  for(let i=at+step;i>=0 && i<rows.length;i+=step){
+    if(!onlyMissing||!clips().has(rows[i].path))return i;
+  }
+  return -1;
+}
+function filterMissing(value){
+  onlyMissing=value;
+  $('filter').value='';
+  if(value && saved() && clips().size<rows.length)nextMissing();
+  else render(true);
+}
 function paintControls(){
   const locked=busy||recording;
-  for(const id of ['guide','session','testOrder','csv','restore','device','off','filter','missing','next','prev','advance','cleanup'])$(id).disabled=locked;
+  for(const id of ['guide','session','testOrder','csv','restore','device','off','filter','allReads','gapsOnly','missing','next','prev','advance','cleanup'])$(id).disabled=locked;
   $('list').inert=locked;
-  $('prev').disabled=locked||at===0;
-  $('next').disabled=locked||at===rows.length-1;
+  $('prev').disabled=locked||adjacent(-1)<0;
+  $('next').disabled=locked||adjacent(1)<0;
   $('missing').disabled=locked||clips().size===rows.length;
   $('export').disabled=locked||!clips().size;
   $('record').disabled=busy;
@@ -80,6 +98,9 @@ function render(scroll=false){
   const r=line();
   $('bar').max=rows.length;$('bar').value=clips().size;
   $('progress').textContent=clips().size+' / '+rows.length;
+  $('allReads').setAttribute('aria-pressed',!onlyMissing);
+  $('gapsOnly').setAttribute('aria-pressed',onlyMissing);
+  $('gapCount').textContent=rows.length-clips().size;
   $('section').textContent=String(at+1).padStart(3,'0')+'   /   '+r.group;
   $('role').textContent=r.role+(r.count>1?' · Version '+r.take+' of '+r.count:'');
   $('read').textContent=r.text;
@@ -87,12 +108,14 @@ function render(scroll=false){
   $('after').textContent=r.after;
   $('read').className=r.text.length>20?'long':'';
   $('note').textContent=r.note;
-  $('upcoming').textContent=rows[at+1]?'Up next · '+rows[at+1].text:'Last line';
+  const next=rows[adjacent(1)];
+  $('upcoming').textContent=next?'Up next · '+next.text:onlyMissing?'':'Last line';
   renderList(scroll);paintControls();draw();
 }
 function go(i){
   if(busy||recording||i<0||i>=rows.length)return;
   stopPlay();at=i;expanded=groups.indexOf(line().group);say('');
+  if(saved())onlyMissing=false;
   if($('filter').value && document.activeElement!==$('filter'))$('filter').value='';
   render(true);
 }
@@ -130,7 +153,7 @@ function save(keys=[]){
     const store=tx.objectStore('takes');
     for(const path of keys){
       const key=[uid,path];
-      if(clips().has(path)) store.put({...clips().get(path),text:rows.find(r=>r.path===path).text},key);
+      if(clips().has(path)) store.put({...clips().get(path),text:promptsByPath.get(path).text},key);
       else store.delete(key);
     }
     tx.onabort=()=>{offDisk();paintControls();say('Local save failed. Export a backup now.')};
@@ -150,8 +173,11 @@ async function switchTo(uid){
     const range=IDBKeyRange.bound([uid,''],[uid,'\uffff']);
     const [values,keys]=await Promise.all([loadFrom('takes','getAll',range),loadFrom('takes','getAllKeys',range)]);
     const loaded=new Map();
+    // Keep the original database and keys. Retired takes remain on disk,
+    // outside the current script's progress count and customer export.
     keys.forEach((key,i)=>{
-      if(rows.some(r=>r.path===key[1]&&r.text===values[i].text))loaded.set(key[1],values[i]);
+      const prompt=promptsByPath.get(key[1]);
+      if(prompt && prompt.text===values[i].text)loaded.set(key[1],values[i]);
     });
     target.clips=loaded;
   }}catch(err){
@@ -162,7 +188,7 @@ async function switchTo(uid){
   }
   current=target;history=null;busy=false;meter=[];
   current.cleanup??=true;$('cleanup').value=current.cleanup?'light':'off';
-  $('filter').value='';$('actor').value=current.actor;
+  onlyMissing=false;$('filter').value='';$('actor').value=current.actor;
   save();go(Math.max(0,rows.findIndex(r=>!clips().has(r.path))));
 }
 function showSessions(){
@@ -310,7 +336,9 @@ function draw(){
   }
 }
 $('filter').oninput=()=>renderList();
-$('prev').onclick=()=>go(at-1);$('next').onclick=()=>go(at+1);$('missing').onclick=nextMissing;
+$('allReads').onclick=()=>filterMissing(false);
+$('gapsOnly').onclick=()=>filterMissing(true);
+$('prev').onclick=()=>go(adjacent(-1));$('next').onclick=()=>go(adjacent(1));$('missing').onclick=nextMissing;
 $('record').onclick=toggleRecord;$('play').onclick=play;
 $('advance').onchange=()=>$('record').focus({preventScroll:true});
 $('cleanup').onchange=()=>{
@@ -358,13 +386,14 @@ $('upload').onchange=async()=>{
     if(file.size>768*1024**2)throw Error('This ZIP exceeds the session size limit.');
     const restored=restoreZip(rows,await file.arrayBuffer());
     await switchTo(newSession(restored.actor,restored.clips,restored.cleanup));save([...clips().keys()]);
-    say('Backup opened in a new session. Your previous session is unchanged.');
+    say('Backup opened in a new session with '+clips().size+' guest reads.'+
+      (restored.skipped?' Retired takes remain in the original ZIP.':' Your previous session is unchanged.'));
   }catch(err){say('Could not open backup. '+err.message)}
   finally{busy=false;paintControls()}
 };
 window.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey||e.target.matches('input,select,textarea')||document.querySelector('dialog[open]'))return;
-  const action={Space:toggleRecord,KeyP:play,ArrowRight:()=>go(at+1),ArrowLeft:()=>go(at-1)}[e.code];
+  const action={Space:toggleRecord,KeyP:play,ArrowRight:()=>go(adjacent(1)),ArrowLeft:()=>go(adjacent(-1))}[e.code];
   if(action){e.preventDefault();if(!e.repeat)action()}
 });
 window.addEventListener('resize',draw);

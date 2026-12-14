@@ -66,6 +66,12 @@ func check_audio() -> void:
 			line.at_time(ceili(line.starts[i]))
 			assert(line.playing and line.cursor==i+1)
 		line.free()
+		var joined:=Speech.new()
+		root.add_child(joined)
+		assert(joined.prepare({"line":"Just the cola, please.","voice":voice,"readMs":4000,"phraseGaps":[60,60,1000,0]}))
+		assert(joined.tracks.size()==4 and joined.word_starts.size()==4)
+		assert(absf(joined.starts[2]-joined.starts[1]-joined.tracks[1].get_length()*1000.-60.)<2.)
+		joined.free()
 		var seen:=Speech.new()
 		data.seen=true
 		assert(not seen.prepare(data))
@@ -86,6 +92,11 @@ func run() -> void:
 	await shot("tone")
 	pad.choices[1].pressed.emit()
 	assert(replies==[[1,-1,-1]])
+	present("main",{"line":"I should’ve looked at the menu sooner. Could I have the butter-basted steak, medium rare, garlic butter, peppercorn sauce on the side, if that’s possible?",
+		"voice":"m2","choices":["Butter-basted steak"],"ids":["special"],"readMs":22000})
+	assert(pad.speaker and pad.spoken.size()>20)
+	for label in pad.spoken:
+		assert(label.position.y>=61 and label.position.y+label.size.y<272)
 	var seats:=[{"seat":1,"label":"Seat 1","color":"#c47132"},{"seat":2,"label":"Seat 2","color":"#437cc4"},{"seat":3,"label":"Seat 3","color":"#3c9861"}]
 	var drink:={"line":"Berry cooler. I’m sharing. With myself.","choices":["Plain soda","Orange fizz","Lime soda","Berry cooler","Sunset cocktail"],
 		"voice":"f2","speaker":seats[1],"diners":seats,

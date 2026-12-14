@@ -10,8 +10,11 @@ export function visualAnswer(challenge) {
     // the public line. A correction supersedes the first item mentioned.
     const remember=list=>list.reduce((best,text,i)=>c.line.toLowerCase().lastIndexOf(text.toLowerCase())>
       (best===-1?-1:c.line.toLowerCase().lastIndexOf(list[best].toLowerCase()))?i:best,-1);
-    const modifier=c.modifiers.findIndex(s=>c.line.toLowerCase().includes(", "+s.toLowerCase()) &&
-      !c.modifiers.some(long=>long.startsWith(s+" ") && c.line.toLowerCase().includes(", "+long.toLowerCase())));
+    // A guest can attach one detail in a separate request. Match the
+    // longest whole phrase so "medium rare" cannot turn into "medium".
+    const request=c.line.toLowerCase().replace(/ (?:with (?:a little )?|and add |could you add )/g,", ");
+    const modifier=c.modifiers.findIndex(s=>request.includes(", "+s.toLowerCase()) &&
+      !c.modifiers.some(long=>long.startsWith(s) && long!==s && request.includes(", "+long.toLowerCase())));
     return [Math.max(0,remember(c.choices)),c.modifiers.length?Math.max(0,modifier):-1,-1];
   }
   if(kind==="sear")return [target,challenge.recipe?.action==="baste"?3:challenge.recipe?.action==="onion"?180:90];

@@ -3,6 +3,7 @@ extends Control
 ## Send only the chosen objects. The shift server resolves the result.
 signal played(inputs: Array)
 const UI=preload("res://scripts/atlas_ui.gd")
+const Voice=preload("res://scripts/guest_voice.gd")
 const INK=Color("103e5d")
 const GREEN=Color("007d7f")
 const MID=Color("496c80")
@@ -109,7 +110,9 @@ func seat() -> void:
 	var count:=2+spin%4
 	var guests:=box(self,Rect2(12,7,936,109),INK)
 	UI.text(guests,Rect2(28,13,400,34),"WALK-IN   /   PARTY OF "+str(count),18,GOLD,790)
-	UI.text(guests,Rect2(28,47,450,44),"“One table together, please.”",23,WHITE,650)
+	var request:="One table together, please."
+	UI.text(guests,Rect2(28,47,450,44),"“"+request+"”",23,WHITE,650)
+	Voice.request(self,request,spin)
 	for i in count:
 		UI.mark(guests,"player",877-64*(count-i),24,57,[WHITE,GOLD,Color("93ebdf")][i%3])
 	for i in 3:
@@ -154,6 +157,7 @@ func order() -> void:
 	var requests:=["Something cold and leafy, no bread.","Something warm I can eat with a spoon.","I’d like something crisp from the toaster."]
 	var need:=spin%3
 	banner("guest","TABLE "+str(1+spin%12)+"    /    SEAT "+str(round_id+1),"“"+requests[need]+"”")
+	Voice.request(self,requests[need],spin,round_id+1)
 	for i in 3:
 		var j: int=(need+offset(i)*(1+spin%2))%3
 		var b:=station(i,FOODS[j],"Send order",PALE)
@@ -171,15 +175,19 @@ func order_from_menu(recipe: Dictionary) -> void:
 		names=["Orange fizz","Berry cooler","Lime soda","Plain soda","Sunset cocktail"] if drinks else ["Tomato","Herb butter","Caramelized onion"] if sides else ["House burger","Butter-basted steak","Onion steak duo"]
 		art_ids=["orange","berry","lime","soda","sunset"] if drinks else ["house","special","tasting"]
 	var sides_menu: bool=sides and art_ids[0] in ["fries","salad","potatoes","vegetables"]
-	var request: String="I’d like the "+str(recipe.get("name",recipe.cut)).to_lower()+"."
+	var request: String="I’d like the "+str(recipe.get("name",recipe.get("cut",""))).to_lower()+"."
 	instruction="Pick the main course the guest requested."
 	if sides:
 		request="Could I have the "+str(recipe.side).to_lower()+", please?"
 		instruction="Pick the side the guest requested." if sides_menu else "Confirm the topping."
 	elif drinks:
-		request="Could I have a "+str(recipe.drink).to_lower()+", please?"
+		var drink:=str(recipe.drink).to_lower()
+		var article:="an" if drink.left(1) in "aeiou" else "a"
+		if drink in ["still water","sparkling water"]:article="some"
+		request="Could I have "+article+" "+drink+", please?"
 		instruction="Take the drink order so the bar can start mixing."
 	banner("guest","GUEST ORDER    /    "+part.to_upper(),"“"+request+"”")
+	Voice.request(self,request,int(trial.seed))
 	var count:=names.size()
 	var width:=minf(302.,(936.-(count-1)*12.)/count)
 	var span:=width+12.

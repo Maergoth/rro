@@ -30,7 +30,10 @@ export function compose(catalog,speech,ticket,voiceId){
       new Set(requested.map(t=>t.baseId??t.id)).size!==extras.length ||
       (item.temperatureIds.length?!item.temperatureIds.includes(temperature):temperature!=null))
       throw Error("Invalid modifier for "+item.label);
-    if(!phrases.length)say(voice.lead);
+    if(!phrases.length){
+      say(voice.lead);
+      if(voice.lead==="lead.just")say("bridge.the");
+    }
     else if(kind==="side" && ticket.main)say(extras.length?"bridge.plus":"bridge.with",", ");
     else say(voice.bridge,", ");
     say(item.fragmentId);

@@ -147,7 +147,9 @@ func prepare_words() -> void:
 		label.hide()
 		spoken.append(label)
 		x+=w+gap
-	for label in spoken:label.position.y+=137.-y*.5
+	# At most two adjacent words are visible. Reuse the three safe rows
+	# when a long aside or several toppings would run into the heading.
+	for label in spoken:label.position.y=137.-minf(y,100.)*.5+fmod(label.position.y,150.)
 
 func speak(ms: int) -> void:
 	# The last word has its own tail. Earlier words overlap for less than

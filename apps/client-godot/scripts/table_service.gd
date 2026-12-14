@@ -2,6 +2,10 @@ extends "res://scripts/pass_station.gd"
 ## Work with the guest and their actual dish after the pass has cleared.
 ## Nothing on this board performs a debit. The server scores the choices.
 const GOLD:=Color("ffcc74")
+const Voice=preload("res://scripts/guest_voice.gd")
+const NEEDS:=["A glass of water?","I need a napkin.","Could I get a fork?"]
+const NUMBERS:=["","one","two","three","four","five","six","seven","eight","nine","ten","eleven","twelve","thirteen","fourteen","fifteen","sixteen"]
+const TOGETHER:="One table together, please."
 const REQUESTS:=["Water","Napkin","Fork"]
 const BINS:=["Leave on table","Clear away","Box to go"]
 var service: Dictionary
@@ -26,6 +30,7 @@ func setup(challenge: Dictionary,phase: int) -> void:
 	set_process(false)
 	set_process_input(false)
 	mouse_default_cursor_shape=CURSOR_POINTING_HAND
+	var seed_value:=int(challenge.get("seed",0))
 	if challenge.has("seating"):
 		stage="arrival"
 		service=challenge.seating.duplicate(true)
@@ -33,24 +38,37 @@ func setup(challenge: Dictionary,phase: int) -> void:
 		instruction="Tap or sweep across the seats to give each guest a menu."
 		if table_options.size()>1:instruction="Choose a table, then sweep across one seat per guest to set menus."
 		_select_table(0)
+		if int(service.guests)>1:Voice.request(self,TOGETHER,seed_value)
 		return
 	ticket=challenge.recipe
 	service=challenge.service
 	stage=service.stage
 	var order: Array=challenge.sequence
+	var diner:=int(service.seats[0]) if service.get("seats") else 1
 	if stage=="payment":
 		instruction="Choose how to divide the bill, then issue the requested receipt."
 		heading="PAYMENT    /    PARTY OF %d"%int(service.guests)
-		var share: String="One check" if order[0]==1 else "Split it %d ways"%int(order[0])
-		message="“"+share+", please. "+("A digital receipt is fine." if order[1] else "Could we get a paper receipt?")+"”"
 		var count:=int(service.guests)
+		var spoken:String
 		if service.has("checks"):
 			count-=1
 			var groups:=PackedStringArray()
+			var ranges:=PackedStringArray()
 			for receipt in service.checks:
-				groups.append("%d–%d"%[receipt.from,receipt.to])
-			message="“Seat groups %s. %s receipt, please.”"%[",  ".join(groups),"Digital" if order.back() else "Paper"]
+				var first:=int(receipt.from)
+				var last:=int(receipt.to)
+				groups.append(str(first) if first==last else "%d–%d"%[first,last])
+				ranges.append(NUMBERS[first] if first==last else "%s through %s"%[NUMBERS[first],NUMBERS[last]])
+			var receipt_line:="Digital receipt, please." if order.back() else "Paper receipt, please."
+			message="“Seat groups %s. %s”"%[",  ".join(groups),receipt_line]
+			spoken="Seat groups %s. %s"%[", ".join(ranges),receipt_line]
 			instruction="Tap the last seat of each group except the final group. Send the requested receipt."
+		else:
+			var ways:=int(order[0])
+			var share:="One check" if ways==1 else "Split it %d ways"%ways
+			message="“"+share+", please. "+("A digital receipt is fine." if order[1] else "Could we get a paper receipt?")+"”"
+			spoken=message.replace(str(ways),NUMBERS[ways])
+		Voice.request(self,spoken,seed_value,diner)
 		var width:=minf(151.,480./mini(8,count))
 		for i in count:
 			sources.append(Rect2(436+(i%8)*width,174+50*floori(i/8.),width-8,44 if count>8 else 63))
@@ -60,11 +78,15 @@ func setup(challenge: Dictionary,phase: int) -> void:
 		heading="FIRST BITES    /    "+str(ticket.name).to_upper()
 		message="“How is everything tasting?”"
 		for i in 3:sources.append(Rect2(17,122+i*108,374,98))
-		for i in service.seats.size():targets.append(Rect2(423,124+161*i if service.seats.size()>1 else 204,519,148))
+		var delay_ms:=0
+		for i in service.seats.size():
+			targets.append(Rect2(423,124+161*i if service.seats.size()>1 else 204,519,148))
+			delay_ms=Voice.request(self,NEEDS[int(order[i])],seed_value,int(service.seats[i]),delay_ms)+260
 	else:
 		instruction="Drag the plate and the drink where the guest wants them."
 		heading="BEFORE DESSERT    /    "+str(ticket.name).to_upper()
 		message="“"+("Box the rest for me" if order[0]==2 else "Take my plate")+" and "+("clear the glass." if order[1] else "leave my drink.")+"”"
+		Voice.request(self,message,seed_value,diner)
 		for i in 2:sources.append(Rect2(17,124+161*i,408,148))
 		for i in 3:targets.append(Rect2(458,122+108*i,484,98))
 	queue_redraw()
@@ -172,8 +194,7 @@ func _draw() -> void:
 			_avatar(Vector2(488,p.y),int(service.seats[i]))
 			_text(Rect2(540,p.y-48,295,32),"SEAT %d"%service.seats[i],17,SEA)
 			var need: int=int(_game.sequence[i])
-			var line: String=["“A glass of water?”","“I need a napkin.”","“Could I get a fork?”"][need]
-			_text(Rect2(540,p.y-14,295,56),line,22)
+			_text(Rect2(540,p.y-14,295,56),"“"+NEEDS[need]+"”",22)
 			if assigned:_prop(drops[i],Vector2(883,p.y))
 			else:draw_arc(Vector2(883,p.y),39,0,TAU,40,Color("80b9c7"),3,true)
 		else:
@@ -271,6 +292,7 @@ func _arrival() -> void:
 		_oval(Vector2(625,223),210,133,Color("f6c387"))
 	_text(Rect2(399,171,452,65),str(service.table),40 if str(service.table).length()<11 else 23)
 	_text(Rect2(479,231,292,45),"%d seats   ·   %d menus left"%[service.capacity,guests-_picks.size()],18)
+	if guests>1:_text(Rect2(441,278,368,32),"“"+TOGETHER+"”",17)
 	for i in targets.size():
 		var p:=targets[i].get_center()
 		var radius:=targets[i].size.x*.5-4

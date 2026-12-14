@@ -73,40 +73,63 @@ function sessionZip(rows,actor,clips,cleaned=null) {
 function restoreZip(rows,buffer) {
   const bytes=new Uint8Array(buffer),v=new DataView(buffer), decode=new TextDecoder();
   const u32=i=>v.getUint32(i,true),u16=i=>v.getUint16(i,true);
-  const ensure=ok=>{if(!ok)throw Error('Choose an intact ZIP exported by this version of the studio.')};
+  const ensure=ok=>{if(!ok)throw Error('Choose an intact Voice Studio ZIP.')};
+  // Released scripts can add or reorder prompts. The recording key has always
+  // been the phrase ID and take number, never the row number or spoken text.
+  const prompts=new Map(rows.map(r=>[r.path,r]));
+  const retired=new Set(['tone.warm','tone.playful','tone.direct','tone.formal']);
+  const maxRows=rows.length+retired.size;
   const end=bytes.length-22;
-  ensure(end>=30 && u32(end)===0x06054b50 && u32(end+16)+u32(end+12)===end);
+  ensure(end>=30 && u32(end)===0x06054b50 && u32(end+16)+u32(end+12)===end &&
+    !u32(end+4) && u16(end+8)===u16(end+10) && !u16(end+20));
   const files = new Map();
-  let at=0;
-  while(at<u32(end+16)){
-    ensure(u32(at)===0x04034b50 && u16(at+8)===0 && u32(at+18)===u32(at+22));
+  const central=u32(end+16);
+  let at=0,entry=central;
+  while(at<central){
+    ensure(at+30<=central && u32(at)===0x04034b50 && u16(at+6)===0x800 && u16(at+8)===0 &&
+      u32(at+18)===u32(at+22) && !u16(at+28));
     const start=at+30+u16(at+26);
     const name=decode.decode(bytes.subarray(at+30,start));
     const finish=start+u32(at+18);
-    ensure(!files.has(name) && finish<=u32(end+16) && files.size<2*rows.length+2);
+    ensure(!files.has(name) && finish<=central && files.size<2*maxRows+2);
+    const next=entry+46+u16(at+26);
+    ensure(next<=end && u32(entry)===0x02014b50 && u32(entry+42)===at &&
+      u32(entry+16)===u32(at+14) && u32(entry+20)===u32(at+18) && u32(entry+24)===u32(at+22) &&
+      u16(entry+28)===u16(at+26) && !u32(entry+30) && decode.decode(bytes.subarray(entry+46,next))===name);
+    entry=next;
     const data=bytes.subarray(start,finish);
     ensure(crc32(data)===u32(at+14));
     files.set(name,data);
     at=finish;
   }
-  ensure(files.size===u16(end+10) && files.has('manifest.json') && files.has('script.csv'));
+  ensure(entry===end && files.size===u16(end+10) && files.has('manifest.json') &&
+    files.get('manifest.json').length<=1024*1024 && files.has('script.csv'));
   const manifest=JSON.parse(decode.decode(files.get('manifest.json')));
-  ensure(manifest.format==='rro-actor-v1' && typeof manifest.actor==='string' && manifest.lines.length===rows.length);
-  const clips=new Map();
+  ensure(manifest.format==='rro-actor-v1' && typeof manifest.actor==='string' &&
+    Array.isArray(manifest.lines) && manifest.lines.length<=maxRows);
+  const clips=new Map(),seen=new Set();
   const cleanup=manifest.noiseReduction==='light';
-  for(const [i,row] of rows.entries()){
-    const line=manifest.lines[i];
-    ensure(line.id===row.id && line.text===row.text && line.take===row.take);
+  let skipped=0;
+  for(const line of manifest.lines){
+    ensure(typeof line?.id==='string' && typeof line.text==='string' && Number.isSafeInteger(line.take));
+    const path='audio/'+line.id+'.'+String(line.take).padStart(2,'0')+'.wav';
+    const row=prompts.get(path);
+    ensure(!seen.has(path) && (row ? line.id===row.id && line.text===row.text && line.take===row.take :
+      retired.has(line.id) && line.take===1));
+    seen.add(path);
     if(line.file===null)continue;
-    ensure(line.file===row.path && files.has(row.path));
-    const wav=files.get(cleanup?row.path.replace('audio/','originals/'):row.path);
-    ensure(wav && wav.length===files.get(row.path).length);
+    ensure(line.file===path && files.has(path));
+    const wav=files.get(cleanup?path.replace('audio/','originals/'):path);
+    ensure(wav && wav.length===files.get(path).length && wav.length>=46);
     const p=wav.byteOffset,rate=u32(p+24);
-    ensure(wav.length>=46 && u32(p)===0x46464952 && u32(p+8)===0x45564157 &&
-      u16(p+20)===1 && u16(p+22)===1 && u16(p+34)===16 && u32(p+40)===wav.length-44 &&
+    ensure(u32(p)===0x46464952 && u32(p+4)===wav.length-8 && u32(p+8)===0x45564157 &&
+      u32(p+12)===0x20746d66 && u32(p+16)===16 && u16(p+20)===1 && u16(p+22)===1 &&
+      u32(p+28)===rate*2 && u16(p+32)===2 && u16(p+34)===16 && u32(p+36)===0x61746164 && u32(p+40)===wav.length-44 &&
       rate>=8000 && rate<=96000 && wav.length<=44+rate*26 && wav.length%2===0);
-    clips.set(row.path,{bytes:wav.slice(),ms:Math.round((wav.length-44)*500/rate)});
+    // Retired takes stay in the original ZIP. Never add them to a guest voice.
+    if(!row){skipped++;continue}
+    clips.set(path,{bytes:wav.slice(),ms:Math.round((wav.length-44)*500/rate)});
   }
-  ensure(clips.size && files.size===clips.size*(cleanup?2:1)+2);
-  return {actor:manifest.actor.slice(0,60),clips,cleanup};
+  ensure(clips.size+skipped>0 && files.size===(clips.size+skipped)*(cleanup?2:1)+2);
+  return {actor:manifest.actor.slice(0,60),clips,cleanup,skipped};
 }

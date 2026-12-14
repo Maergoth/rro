@@ -1,7 +1,10 @@
 extends AudioStreamPlayer
-## Match only the transient words sent by the server. An absent or older
-## sound bank falls back to the same timed text, never a guessed order.
+## Play the guest's exact words from the order pad or service board.
+## Missing clips leave the visible request intact without guessing an order.
 const CAST:=["m1","m2","m3","f1","f2","f3"]
+# Match tableParty() in seat-service.ts, including its alternating speakers.
+const SEAT_VOICES:=["m1","f1","m2","f2","m3","f3"]
+const LINKS:=["the","a","an","some","and","through","ways"]
 const DIRECTORY:="res://assets/sound/guests/"
 var voice_id: String
 var word_starts:=PackedFloat32Array()
@@ -89,8 +92,16 @@ func prepare(order:Dictionary) -> bool:
 	# A new server budgets the recorded take and each phrase break. Older
 	# tickets may only have an estimated total duration.
 	var planned:Array=order.get("phraseGaps",[])
+	# Checkbacks and practice have persistent captions, no timed recall.
+	# Keep articles and number ranges together, with room between sentences.
+	if not order.has("readMs"):
+		planned=[]
+		for i in clips.size():
+			var left:=normalize(clips[i][0])
+			var right:=normalize(clips[i+1][0]) if i+1<clips.size() else ""
+			planned.append(60 if left in LINKS or right in LINKS else 340 if left=="please" else 175)
 	var timed:=planned.size()==clips.size()
-	var budget:=float(order.readMs)-82.
+	var budget:=float(order.get("readMs",audio_ms+gaps+82.))-82.
 	if budget<audio_ms*.64:return false
 	pitch_scale=1. if timed else clampf((audio_ms+gaps*.38)/budget,.96,1.56)
 	var gap_scale:=clampf((budget-audio_ms/pitch_scale)/maxf(1.,gaps),.15,1.9)
@@ -106,7 +117,34 @@ func prepare(order:Dictionary) -> bool:
 	mixer=get_tree().get_first_node_in_group("rro_audio")
 	return true
 
+# Run only when a fresh board opens. The caller can queue the next diner
+# after the returned end time. Never read a missing phrase or a staff cue.
+static func request(board:Control,line:String,seed_value:int,seat:=1,delay_ms:=0) -> int:
+	if not board.is_visible_in_tree():return delay_ms
+	var party:=str(board.get_meta("party_id",""))
+	var first:=int(("table/"+party).sha256_buffer()[7]) if party else seed_value
+	var voice:String=SEAT_VOICES[posmod(first+seat-1,SEAT_VOICES.size())]
+	var reader:=new()
+	board.add_child(reader)
+	if not reader.prepare({"line":line,"voice":voice}):
+		reader.free()
+		return delay_ms
+	var length_ms:=ceili(reader.starts[-1]+reader.tracks[-1].get_length()*1000.)
+	var schedule:=reader.create_tween()
+	if delay_ms:schedule.tween_interval(delay_ms*.001)
+	schedule.tween_method(reader.at_time,0,length_ms,length_ms*.001)
+	schedule.tween_interval(.08)
+	schedule.tween_callback(reader.queue_free)
+	board.visibility_changed.connect(reader.cancel_request)
+	board.connect("played",reader.cancel_request.unbind(1))
+	return delay_ms+length_ms
+
+func cancel_request() -> void:
+	stop()
+	queue_free()
+
 func at_time(ms:int) -> void:
+	if is_queued_for_deletion():return
 	volume_db=mixer.level("effects",.95) if is_instance_valid(mixer) else -4.
 	if cursor>=starts.size() or ms<starts[cursor]:return
 	# A slow frame can skip a beat. Never replay a backlog over the menu.

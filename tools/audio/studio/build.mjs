@@ -9,7 +9,9 @@ const {fragments} = JSON.parse(read('../../../packages/game-data/menu/speech.jso
 const {items,dressings} = JSON.parse(read('../../../packages/game-data/menu/catalog.json'));
 const sections = {
   lead:['Openers','You have the menu in front of you. Start an order and leave your voice open for the dish.'],
+  link:['Joining words','Keep this short and unstressed. Imagine saying the word that follows in the same breath.'],
   bridge:['Pauses & transitions','Find the next item on the menu as you speak. Leave a little lift for what follows.'],
+  filler:['Thinking aloud','You’re scanning the menu. Let the sound fill a small pause, then move on.'],
   drink:['Drinks','Order one drink in your usual voice. Keep it easy and matter of fact.'],
   starter:['Starters','Picture ordering something to share before the main course.'],
   main:['Main courses','Name the dish clearly, as if you might add a side or change a topping.'],
@@ -21,16 +23,14 @@ const sections = {
   separate:['Served separately','Ask for this ingredient separately. Let “on the side” flow naturally.'],
   dessert:['Desserts','You’ve saved room for dessert. Sound pleased with your choice.'],
   close:['Sign-offs','Finish your order with a small, natural drop in pitch.'],
-  joke:['Asides','You’re joking with your server. Let the punchline land without forcing a laugh.'],
-  tone:['Server greetings','Switch to the server. You’ve just walked up to a new table.'],
+  aside:['Asides','You’re chatting with the person taking your order while you decide.'],
+  joke:['Jokes','You’re joking with your server. Let the punchline land without forcing a laugh.'],
+  request:['Table requests','You’re a guest speaking to a member of staff. Keep it casual and direct.'],
+  seat:['Splitting the check','Speak one seat number as part of a group, without a long pause.'],
   reserve:['Reserve lines','These are backup reads for the game. Answer a serving preference in the same voice.']
 };
 const variants = new Set(['bridge.um','bridge.uh','bridge.um-and','bridge.uh-and','bridge.and','bridge.let-me-see','bridge.thought']);
 const cues = {
-  'tone.warm':'Give them a genuine smile and a moment to answer.',
-  'tone.direct':'You’re busy. Sound efficient and attentive.',
-  'tone.playful':'Tease the guest gently. They’re in on the joke.',
-  'tone.formal':'Welcome a guest in a more formal dining room.',
   'bridge.no-extras':'Decline politely. This ends your thought.',
   'bridge.correction':'Catch yourself, then change your order without sounding flustered.',
   'bridge.for-me':'You’re taking your turn at a table of friends.',
@@ -40,6 +40,7 @@ const kinds = new Map(items.map(i=>[i.fragmentId,i.kind]));
 const temps = new Set(items.flatMap(i=>i.temperatureIds));
 function section({id,kind}){
   const key = id.split('.')[1];
+  if(kind==='bridge' && ['the','a','an','some'].includes(key))return 'link';
   if(kind==='item') return kinds.get(id) ?? 'main';
   if(kind==='temperature' && !temps.has(key)) return 'reserve';
   if(kind==='topping'){
@@ -63,7 +64,7 @@ for(const [key,[group,guide]] of Object.entries(sections)){
       const path='audio/'+id+'.'+String(take).padStart(2,'0')+'.wav';
       const [before,after]=context(row,take,items);
       assert(before && after && !/undefined/.test(before+after),id);
-      rows.push({id,text,group,before,after,note,take,count,path,role:key==='tone'?'Server':'Guest'});
+      rows.push({id,text,group,before,after,note,take,count,path,role:'Guest',joinMs:row.joinMs});
     }
   }
 }

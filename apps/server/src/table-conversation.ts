@@ -1,5 +1,6 @@
 import {createHash} from "node:crypto";
 import {guestCadence} from "./guest-cadence.js";
+import {orderLine} from "./guest-order.js";
 import {ApiError,type Database} from "./types.js";
 import type {planVisit} from "./meal-sequence.js";
 import {mains,drinks,sides,starters,desserts} from "./menu.js";
@@ -210,19 +211,15 @@ export function talk(task:Task,c:Context){
     }
     if(modifiers.length)modifier=hash[7]!%modifiers.length;
   }
-  const requested=(part==="refill"?"Another ":"")+item+(modifier>=0?", "+modifiers[modifier]!.toLowerCase():"");
-  const funny=["I’m sharing. With myself.","No, I won’t share.","Doctor’s orders. Probably."];
-  const style=hash[0]!%8;
-  const joke=style<3;
-  const other=choices[(answer+1)%choices.length]!;
-  const bridge=["Uh… ","Um… ","And… ","Also… ","Let me see… ","","","",""][hash[2]!%9]!;
-  const line=hello?"":joke?requested+". "+funny[style]:style===3 && choices.length>1?
-    other+"… wait, make that "+requested+".":style===4?"Just "+requested+"!":requested+", please.";
-  const spoken=hello?"":bridge+line;
+  const detail=modifiers[modifier]??"";
+  const extras=part==="side"?ordered?.sideModifierLabels:ordered?.modifierLabels;
+  const add=extras?.length===1 && extras[0]===detail && !/^no |on the side$/i.test(detail);
+  const spoken=hello?"":orderLine({part,item,detail,other:choices[(answer+1)%choices.length]!,
+    group:(person.diners?.length??1)>1,style:guest.tone,seed:hash,...(add?{singleExtra:detail}:{})});
   const voice=person.speakers?.[index]??"m1";
-  const {readMs,pauseMs,phraseGaps}=guestCadence(spoken,voice,task.party_id??person.table,index);
+  const {readMs,pauseMs,phraseGaps,punchlineEndMs}=guestCadence(spoken,voice,task.party_id??person.table,index);
   const seen=!hello && c.voiceReplay===true;
-  const laughAtMs=joke && !hello && !seen?readMs-250+hash[1]!%5*175:0;
+  const laughAtMs=punchlineEndMs && !seen?punchlineEndMs+100:0;
   const conversation={part,choices,ids,artIds,modifiers,prompt,clue:hello?guest.hints[person.hint]!:"",
     tone:person.tone===undefined?"":voices[person.tone]!.tone,reaction,table:person.table,
     ...(speaker?{speaker,diners:person.diners}:{}),voice,pauseMs,phraseGaps:seen?[]:phraseGaps,
@@ -244,7 +241,7 @@ export function judgeConversation(line:Conversation,target:number,modifier:numbe
       outcome:match===1?"They light up.":match===0?"They nod politely.":"They look away."};
   }
   // A missed cue is optional. A fabricated, early or late tap earns nothing.
-  const laugh=line.laughAtMs>0 && at>=line.laughAtMs && at<=line.laughAtMs+line.laughWindowMs && at<=elapsed+250;
+  const laugh=line.laughAtMs>0 && at>=line.laughAtMs && at<line.laughAtMs+line.laughWindowMs && at<=elapsed+250;
   const late=limit>0 && elapsed>limit;
   const penalty=late?40:choice!==target?38:detail!==modifier?25:0;
   return {success:penalty===0,modifier:(penalty?-penalty:5)+(laugh?5:0),softened:false,

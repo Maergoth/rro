@@ -24,12 +24,12 @@ def tone(rate, hz, length=1):
     return output.getvalue()
 
 
-def session(*, partial=False, silent=False, unsafe=False, mismatch=False):
+def session(*, partial=False, silent=False, unsafe=False, mismatch=False, phrases=None):
     buffer = io.BytesIO()
     main, alt = tone(44100, 0 if silent else 220), tone(48000, 440, 2)
     rows = []
     with zipfile.ZipFile(buffer, "w") as z:
-        for p in script():
+        for p in script() if phrases is None else phrases:
             key = p["id"]
             for n in ([1, 2] if key == "bridge.um" else [1]):
                 name = f"audio/{key}.{n:02d}.wav"
@@ -45,6 +45,34 @@ def session(*, partial=False, silent=False, unsafe=False, mismatch=False):
 
 
 class ImportTest(unittest.TestCase):
+    def test_customer_recordings_survive_old_studio_zips(self):
+        old = [
+            dict(id="tone.warm", text="Welcome in! How’s your day?"),
+            dict(id="bridge.um", text="Um…"),
+            dict(id="tone.playful", text="Hungry enough to take on our chef?"),
+            dict(id="tone.direct", text="What can I get you?"),
+            dict(id="tone.formal", text="Welcome. May I offer you a drink?"),
+        ]
+        current = [dict(id="bridge.the", text="The", pauseMs=1000), dict(old[1], pauseMs=1000)]
+        with patch("import_actor.script", return_value=current), tempfile.TemporaryDirectory() as tmp:
+            for skipped in (False, True):
+                with self.subTest(skipped=skipped), redirect_stdout(io.StringIO()) as report:
+                    old_zip = session(phrases=old, partial=skipped)
+                    review(old_zip, variants=True)
+                    self.assertEqual(report.getvalue().splitlines(), [
+                        "1/2 phrases ready (2 takes)", "Missing or unusable: bridge.the"])
+                    with self.assertRaisesRegex(ValueError, "No such recording"):
+                        review(old_zip, picks=["tone.direct=1"])
+            with redirect_stdout(io.StringIO()):
+                bank = Path(tmp, "customer.bank")
+                review(session(phrases=current), bank, variants=True)
+                raw = bank.read_bytes()
+                entries = json.loads(raw[4:4 + struct.unpack("<I", raw[:4])[0]])
+                self.assertEqual(set(entries), {"bridge.the", "bridge.um"})
+            for bad in [dict(old[0], text="Different greeting"), dict(old[0], id="tone.other"), old[0]]:
+                with self.assertRaisesRegex(ValueError, "script row"):
+                    review(session(phrases=[*old, bad], partial=True))
+
     def test_full_review(self):
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
             bank = Path(tmp, "review.bank")

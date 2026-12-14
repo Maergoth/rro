@@ -110,7 +110,7 @@ ${voices.join("\n\n")}
 
 ## Connecting phrases
 
-The menu book starts at ${speech.cadence.center} ms between fragments. In service, each guest keeps one pace for their visit, drawn from a bell curve between ${speech.cadence.min} and ${speech.cadence.max} ms. There is no trailing gap. Use “on the side” only for a topping or dressing served separately.
+The menu book starts at ${speech.cadence.center} ms between phrases. In service, each guest keeps one pace for their visit, drawn from a bell curve between ${speech.cadence.min} and ${speech.cadence.max} ms. A standalone “the”, “a”, “an” or “some” joins the surrounding words with a 60 ms gap. There is no trailing gap. Use “on the side” only for a topping or dressing served separately.
 
 ${table(["Clip","Words"],speech.fragments.filter(f=>!["item","temperature","topping"].includes(f.kind)).map(f=>[f.id,f.text]))}
 `);

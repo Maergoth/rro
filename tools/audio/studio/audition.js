@@ -18,6 +18,10 @@ function auditionClip(wav){
 }
 const auditions=[
   ['Quick order','lead.just','item.fries','close.please'],
+  ['The cola','bridge.the','item.cola','close.please'],
+  ['Just the cola','lead.just','bridge.the','item.cola','close.thanks'],
+  ['Thinking aloud','aside.lost','filler.oh','bridge.the','item.house','close.for-me'],
+  ['Refill with a joke','lead.one-more','item.cola','joke.leak','close.much'],
   ['Drink','lead.drink','item.black-tea','temperature.hot','close.thanks'],
   ['Burger & fries','lead.have','item.house','temperature.medium','topping.no-tomato','bridge.with','item.fries','close.please'],
   ['Second thought','bridge.um','bridge.thought','lead.dessert','item.apple-pie','close.thanks']
@@ -45,7 +49,7 @@ function showOrder(){
     list.append(b);
   }
   $('listen').disabled=!!missing;
-  $('listenNote').textContent=missing?'Record '+missing+' more '+(missing===1?'line':'lines')+' to hear this order.':'Ready · One second between clips';
+  $('listenNote').textContent=missing?'Record '+missing+' more '+(missing===1?'line':'lines')+' to hear this order.':'Ready · In-game pacing';
 }
 auditions.forEach(([name],i)=>$('sample').add(new Option(name,String(i))));
 $('testOrder').onclick=()=>{
@@ -55,14 +59,17 @@ $('audition').onclose=stopOrder;
 $('sample').onchange=showOrder;
 $('listen').onclick=()=>{
   if(orderAudio){stopOrder();return}
-  const parts=orderRows().map(i=>{
+  const selected=orderRows();
+  const parts=selected.map(i=>{
     const clip=clips().get(rows[i].path);
     return auditionClip(current.cleanup?processed(clip):clip.bytes);
   });
   const rate=parts[0].rate;
-  const samples=new Float32Array(parts.reduce((n,p)=>n+p.pcm.length,rate*(parts.length-1)));
+  const gaps=selected.map((row,i)=>i+1===parts.length?0:
+    Math.round(rate*(rows[row].joinMs??rows[selected[i+1]].joinMs??1000)/1000));
+  const samples=new Float32Array(parts.reduce((n,p,i)=>n+p.pcm.length+gaps[i],0));
   let at=0;
-  for(const part of parts){samples.set(part.pcm,at);at+=part.pcm.length+rate}
+  for(const [i,part] of parts.entries()){samples.set(part.pcm,at);at+=part.pcm.length+gaps[i]}
   orderURL=URL.createObjectURL(new Blob([wave(samples,rate)],{type:'audio/wav'}));
   orderAudio=new Audio(orderURL);orderAudio.onended=stopOrder;
   $('listen').textContent='Stop';

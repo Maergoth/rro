@@ -12,7 +12,9 @@
 
 [Voice Studio](docs/voice/RRO-Voice-Studio.html) · [Actor script](docs/voice/RRO-Voice-Script.csv) · [Producer guide](tools/audio/ACTOR_IMPORT.md)
 
-Send the actor the standalone HTML file. Download it and open it in desktop Chrome or Edge. **Test order** lets you record “Just / fries / please” and hear it together before doing the full session. Read the bold green words. Gray lines supply context. Space starts and stops a take, P plays it back, and the arrows change lines. The script has 436 phrases plus 14 alternate reads. At eight seconds per read, allow an hour before retakes and breaks.
+Send the actor the standalone HTML file. Download it and open it in desktop Chrome or Edge. Record only the guest’s bold green words. Read the gray context silently. **Test order → Just the cola** lets you record the short connecting word and hear the order with your other takes. Space starts and stops a take, P plays it back, and the arrows change lines. The script has 553 customer phrases plus 14 alternate reads. Allow about 76 minutes at eight seconds per read, plus breaks and retakes.
+
+**Continuing a recording session?** Export a backup before switching versions. Reopen the same file in the same browser profile or choose **Resume ZIP**. Use **Unrecorded** to skip completed prompts. The previous script contributes up to 446 customer takes. The four retired greetings stay in the original backup and never enter a customer voice.
 
 Use **Export ZIP** at breaks and at the end. The ZIP includes the script, a manifest and individually named WAVs. **Resume ZIP** opens a backup as a separate session. Browser storage is local to the actor’s device and profile. No audio uploads automatically. **Light** noise reduction keeps the originals in the ZIP. Choose **Off** for original audio only. After changing the game script, run `node tools/audio/studio/build.mjs` and check the actor cues in the CSV before distributing the next version.
 

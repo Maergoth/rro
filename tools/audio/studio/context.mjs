@@ -1,3 +1,4 @@
+import {customerLines} from '../../menu/customer-lines.mjs';
 // Direction for human actors only. These pieces never go into the audio or caption.
 const dialogue = {
   'lead.have':['“What can I get you?”','house burger with fries, please.'],
@@ -22,10 +23,6 @@ const dialogue = {
   'joke.sharing':['I’ll have the banana split.','“One spoon, coming right up.”'],
   'joke.share':['I’m getting the last piece of pie.','“I’ll bring you a fork.”'],
   'joke.doctor':['Extra whipped cream, please.','“I won’t tell.”'],
-  'tone.warm':['“Hi, thanks for seating us.”','“Pretty good, thanks!”'],
-  'tone.playful':['“We’ve been waiting all week for this.”','“We’re starving!”'],
-  'tone.direct':['“We’re ready to order.”','“I’ll have the steak.”'],
-  'tone.formal':['“Good evening.”','“Yes, a glass of the house red.”'],
   'temperature.iced':['“How would you like your tea?”','with a lemon wedge, please.'],
   'temperature.chilled':['“How would you like the glass?”','if that’s possible.'],
   'temperature.ambient':['“How would you like the water?”','would be great, thanks.'],
@@ -48,6 +45,7 @@ const pauses={
 const lower = s=>/^(New York|New Orleans|Greek|Caesar|Denver|Philly|Cobb)\b/.test(s)?s:s[0].toLowerCase()+s.slice(1);
 export function context(row,take,items){
   const {id,kind}=row;
+  if(customerLines[id])return customerLines[id].slice(1);
   if(dialogue[id])return dialogue[id];
   if(pauses[id])return pauses[id][take-1];
   if(kind==='temperature')return ['“How would you like your steak?”','with roasted potatoes, please.'];

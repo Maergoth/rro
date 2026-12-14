@@ -11,6 +11,16 @@ from guest_voices import OUT, script  # Also makes the local run/voice/py packag
 import numpy as np
 
 
+# The first studio exported these rows even if the actor skipped them. Accept
+# only those exact legacy prompts, and never put them in a customer's voice.
+RETIRED_GREETINGS = {
+    "tone.warm": "Welcome in! How’s your day?",
+    "tone.playful": "Hungry enough to take on our chef?",
+    "tone.direct": "What can I get you?",
+    "tone.formal": "Welcome. May I offer you a drink?",
+}
+
+
 def manifest(archive, phrases):
     # Never extract the archive. Only open exact names derived from the game script.
     members = archive.infolist()
@@ -32,12 +42,14 @@ def manifest(archive, phrases):
         raise ValueError("Unknown recording format")
     takes = {}
     files = set()
+    texts = {**RETIRED_GREETINGS, **{key: phrase["text"] for key, phrase in phrases.items()}}
     for row in data["lines"]:
         if not isinstance(row, dict):
             raise ValueError("Invalid script row")
         key, n = row.get("id"), row.get("take")
-        if (not isinstance(key, str) or key not in phrases or row.get("text") != phrases[key]["text"]
-                or type(n) is not int or n not in (1, 2, 3) or (key, n) in takes):
+        if (not isinstance(key, str) or key not in texts or row.get("text") != texts[key]
+                or type(n) is not int or n not in (1, 2, 3) or (key, n) in takes
+                or (key in RETIRED_GREETINGS and n != 1)):
             raise ValueError(f"Unknown, changed or duplicate script row {key!r}")
         filename = f"audio/{key}.{n:02d}.wav"
         if row.get("file") is not None:
@@ -47,7 +59,7 @@ def manifest(archive, phrases):
         takes[key, n] = row
     if files != {name for name in names if name.startswith("audio/") and name != "audio/"}:
         raise ValueError("Unlisted audio in ZIP")
-    return takes
+    return {pair: row for pair, row in takes.items() if pair[0] in phrases}
 
 
 def read_take(raw, row):

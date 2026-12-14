@@ -54,6 +54,10 @@ dialog{max-width:min(515px,94vw);color:var(--ink);padding:26px 28px;box-shadow:0
 #orderLines button{background:#f3f3eb}#orderLines button.has{background:var(--mint);color:#075637}
 #sample{display:block;width:100%;margin-top:6px}
 #note{text-wrap:pretty;text-align:left}
+.scope{display:flex;gap:3px;margin:10px 0 0;background:#f0f2eb;border-radius:9px;padding:3px}
+.scope button{font-size:13px;line-height:1.15;height:32px;min-height:32px;padding:4px 6px;gap:5px;flex:1 1 auto;border-radius:7px;color:var(--text)}
+.scope button[aria-pressed=true]{color:var(--ink);background:var(--white);box-shadow:0 1px 3px #183f371a}
+#gapCount{font-variant-numeric:tabular-nums;color:var(--accent)}.empty{color:var(--text);font-size:14px;padding:14px;text-align:center}
 @media(max-width:810px){#note{text-align:center}.actions{flex-wrap:wrap;justify-content:flex-start}footer .actions{justify-content:flex-start}}
 </style>
 </head>
@@ -77,6 +81,7 @@ dialog{max-width:min(515px,94vw);color:var(--ink);padding:26px 28px;box-shadow:0
 <div class="row"><h2>Script</h2><span id="progress" class="number"></span></div>
 <progress id="bar" value="0" aria-label="Reads recorded"></progress>
 <div class="search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" id="filter" placeholder="Find a line" aria-label="Find a line"></div>
+<div class="scope" role="group" aria-label="Show lines"><button id="allReads" aria-pressed="true" disabled>All lines</button><button id="gapsOnly" aria-pressed="false" disabled>Unrecorded <span id="gapCount"></span></button></div>
 </div><div id="list" aria-label="Script by section"></div></aside>
 <div class="workspace">
 <section class="card"><div class="row top"><span id="section" class="eyebrow"></span><span class="chip" id="state"></span></div>
@@ -110,10 +115,11 @@ dialog{max-width:min(515px,94vw);color:var(--ink);padding:26px 28px;box-shadow:0
 <div id="orderLines"></div><p id="listenNote" role="status"></p><button id="listen" class="solid">Play order</button></dialog>
 <dialog id="help"><div class="row"><h2>Recording guide</h2><button data-close>Close</button></div>
 <h3>One voice, one restaurant visit</h3><p>Imagine ordering at a neighborhood restaurant. Read the gray lines silently for context. Record <strong style="color:#08794e">only the bold green words</strong>. Quotes mark the other person’s lines. Keep a conversational pace. The game adds pauses between clips.</p>
-<h3>Start with a sound check</h3><p>Open this file in desktop Chrome or Edge. Choose Record, allow microphone access and wait for “Recording”. Leave a short breath before and after each read. Try <strong>Test order</strong> to hear three clips together. Use Disconnect to release the mic.</p>
+<h3>Start with a sound check</h3><p>Open this file in desktop Chrome or Edge. Choose Record, allow microphone access and wait for “Recording”. Leave a short breath before and after each read. Try <strong>Test order</strong> to hear your clips together. Use Disconnect to release the mic.</p>
+<h3>Continue an earlier script</h3><p>Reopen the file in the same browser or use <strong>Resume ZIP</strong> to open an earlier backup in a separate session. Your guest recordings follow their lines even if the numbers change. Select <strong>Unrecorded</strong> to skip finished reads and work through any new or missing phrases.</p>
 <h3>Work at your own pace</h3><p>Space starts and stops a take. Each clip can last up to 7¾ seconds. P plays it back. Arrow keys move between lines. Auto-advance moves on after a good recording. Retake replaces the clip and Undo restores the previous one. Each filler variation has its own slot.</p>
 <h3>Listen for background noise</h3><p>Leave a little room tone at the start and end. Light reduces low rumble and steady hiss. Switch to Off to compare the original. This setting applies to playback and export for the entire session. Light includes both cleaned and original files in the ZIP.</p>
-<h3>Send your work</h3><p>Add an optional credit name under Session. Export a ZIP at each break and send the final ZIP to your producer. Resume ZIP opens a backup as a separate session. Audio stays in this browser until you share the file.</p>
+<h3>Send your work</h3><p>Add an optional credit name under Session. Export a ZIP at each break and send the final ZIP to your producer. Audio stays on your device until you share the file.</p>
 <button class="solid" data-close>Back to studio</button></dialog>
 <dialog id="settings"><div class="row"><h2>Session</h2><button data-close>Close</button></div>
 <p>Record one character voice per session. Use a name or alias you’d like included in the ZIP.</p>
