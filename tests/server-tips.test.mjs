@@ -214,7 +214,7 @@ test("table leads follow completed Server steps, including on an older call, wit
     assert.deepEqual(tips(b),none);
   };
   // A helper who handles the greeting doesn't reserve or acquire the table.
-  ticket(id,[{...step(b,100),dutyRoleId:"owner"}],{},"server-contextual-greeting");
+  ticket(id,[{...step(b,100),dutyRoleId:"manager"}],{},"server-contextual-greeting");
   check(null,null);
   ticket(id,[step(a,98)]);
   check(a,"Maya");

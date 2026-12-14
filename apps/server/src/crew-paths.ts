@@ -14,7 +14,7 @@ const jobs:Record<string,string>={
 };
 const homes:Record<string,string[]>={
   "host-busser":["host-stand","dining"],server:["service-station","dining"],manager:["dining"],
-  owner:["host-stand"],dishwasher:["dish-machine"],chef:["pass"],cook:["range","prep"],
+  dishwasher:["dish-machine"],chef:["pass"],cook:["range","prep"],
 };
 const tables=new Set(["table-two","table-four","booth","banquette"]);
 const gap=(a:Point,b:Point)=>(a.x-b.x)**2+(a.y-b.y)**2;

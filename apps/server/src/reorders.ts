@@ -20,14 +20,13 @@ export function orderStatus(db:Database, party:any) {
   return {canReorder: !reorder && available.has(party.service_phase), reorder};
 }
 
-export function callDetails(db:Database, party:any, main:unknown, quantity:unknown) {
-  const order = db.prepare("SELECT offered_json,bulk FROM party_orders WHERE party_id=?").get(party.id);
+export function callDetails(db:Database, party:any, main:unknown, quantity:unknown=1) {
+  const order = db.prepare("SELECT offered_json FROM party_orders WHERE party_id=?").get(party.id);
   const dish=mains.find(choice=>choice.id===main);
   if (!dish) throw new ApiError(400,"Choose a valid main.");
   if (!order || !JSON.parse(String(order.offered_json)).includes(main))
     throw new ApiError(409,"That dish was not offered when you arrived.");
-  if (quantity !== 1 && quantity !== 2) throw new ApiError(400,"Choose a quantity of one or two.");
-  if (quantity === 2 && !order.bulk) throw new ApiError(409,"Double orders are unavailable at this table.");
+  if (quantity !== 1) throw new ApiError(400,"Choose one item per guest.");
   if (!available.has(party.service_phase)) throw new ApiError(409,"Order more after the greeting and before payment.");
   if (pendingOrder(db, party.id)) throw new ApiError(409,"An additional order is already outstanding.");
   const calledAt = Date.now();

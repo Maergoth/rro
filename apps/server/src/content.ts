@@ -1,4 +1,5 @@
 import { itemMonthlyCents, furnitureUpkeep, furnitureRatings, floorRatings } from "./ratings.js";
+import { mapLegacyGear } from "./ownership.js";
 import { gearStats } from "./gear-stats.js";
 import { compileWorkItems, EGG_TIMER_ID, type ShiftReward } from "./work-gear.js";
 import { createHash } from "node:crypto";
@@ -66,9 +67,14 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     for (const event of readOptional<SeasonalEventDefinition[]>(resolve(directory, "events.json"), [])) events.set(event.id, event);
   }
 
+  // Historical art packs still describe a seventh "Owner" job. Ownership
+  // comes solely from a restaurant record, never a selectable profession.
+  for(const [id,raw] of rawRoles)if(id==="owner" || raw.employmentMode==="ownership")rawRoles.delete(id);
+  for(const id of roleEquipmentRoleSlots.get("owner")??[])roleEquipmentSlots.delete(id);
+  roleEquipmentRoleSlots.delete("owner");
   const progression = readJson<{ schemaVersion: number; roles: Array<{ roleId: string; fundamentals: SkillDefinition[]; branches: Record<string, SkillDefinition[]> }> }>(resolve(dataRoot, "core/role-progression.json"));
   const progressionByRole = new Map(progression.roles.map((entry) => [entry.roleId, entry]));
-  const activities = readJson<{ schemaVersion: number; activities: ActivityDefinition[] }>(resolve(dataRoot, "core/activities.json")).activities;
+  const activities = readJson<{ schemaVersion: number; activities: ActivityDefinition[] }>(resolve(dataRoot, "core/activities.json")).activities.filter(a=>a.roleId!=="owner");
   const activitiesByRole = new Map<string, string[]>();
   for (const activity of activities) activitiesByRole.set(activity.roleId, [...(activitiesByRole.get(activity.roleId) ?? []), activity.id]);
 
@@ -100,7 +106,7 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
       fantasy: String(raw.fantasy ?? ""),
       kind: parent ? "subclass" : "base",
       parentRoleId: parentId,
-      employmentMode: raw.employmentMode === "ownership" ? "ownership" : (parent?.employmentMode ?? "job"),
+      employmentMode: "job",
       permissions: [...new Set([...(parent?.permissions ?? []), ...((raw.permissions as string[] | undefined) ?? [])])],
       tags: [...new Set([...(parent?.tags ?? []), ...((raw.tags as string[] | undefined) ?? [])])],
       attributeWeights: (raw.attributeWeights as Record<string, number> | undefined) ?? parent?.attributeWeights ?? {},
@@ -122,9 +128,14 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     items: compileWorkItems([...roleEquipment.values()],shiftRewards),
   };
   for(const item of roleEquipmentCatalog.items){
+    mapLegacyGear(item);
     item.monthlyCents=itemMonthlyCents(item.priceCents);
   }
   for(const item of furniture.values()){
+    if(item.roleEffects?.owner!==undefined){
+      item.roleEffects.manager??=item.roleEffects.owner;
+      delete item.roleEffects.owner;
+    }
     item.ratings=furnitureRatings(item.stats);
     item.upkeepCents=furnitureUpkeep(item);
   }

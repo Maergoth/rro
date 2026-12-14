@@ -3,7 +3,8 @@ import type {ContentRegistry} from "./content.js";
 import type {restaurantMenu} from "./menu.js";
 import {neighborhood} from "./market-sites.js";
 import {marketTerms} from "./market.js";
-import {activeEvents} from "./calendar.js";
+import {activeEvents,worldDate} from "./calendar.js";
+import {menuRates} from "./menu-upkeep.js";
 import {ingredientCost,supplyPressureFor,LIVE_HOUR_CENTS,STAFF_SHARE} from "./settlement.js";
 import {supplementCost} from "./menu-board.js";
 
@@ -87,6 +88,11 @@ export function chooseMeal(menu:Menu,group:Audience,percentile?:number) {
 // labor, fixed costs or failed service, never a promise of net profit.
 export function forecast(menu:Menu,group:Audience,covers=24) {
   const offers=pairs(menu,group);
+  const terms=menuRates(menu);
+  const {menuUpkeepCents}=terms;
+  // Project one service hour per calendar day. This is a share of the
+  // monthly bill for comparison only. No shift or ticket pays it again.
+  const menuShareCents=Math.round(menuUpkeepCents/worldDate().monthDays);
   const budgets=Array.from({length:100},(_,i)=>spendingRoom(group,(i+.5)/100));
   const plans=(Object.keys(bands) as PriceBand[]).map(id=>{
     const change=bands[id];
@@ -110,13 +116,14 @@ export function forecast(menu:Menu,group:Audience,covers=24) {
     const food=reach?Math.round(group.cost+costs/reach):0;
     for(const key of Object.keys(shares))shares[key]=Math.round(1000*shares[key]!/reach)/10;
     const margin=check-food;
-    const overheadCents=Math.round(LIVE_HOUR_CENTS*(1-STAFF_SHARE));
-    const staff=(n:number)=>LIVE_HOUR_CENTS-overheadCents+Math.round(Math.max(0,n-44)*.55*group.base*1.15);
+    const fixed=Math.round(LIVE_HOUR_CENTS*(1-STAFF_SHARE));
+    const overheadCents=fixed+menuShareCents;
+    const staff=(n:number)=>LIVE_HOUR_CENTS-fixed+Math.round(Math.max(0,n-44)*.55*group.base*1.15);
     const laborCents=staff(covers),revenueCents=check*covers,suppliesCents=food*covers;
     const profitCents=revenueCents-suppliesCents-laborCents-overheadCents;
     const breakEven=Array.from({length:80},(_,i)=>i+1).find(n=>n*margin>=staff(n)+overheadCents)??0;
     return {id,change,reach,check,food,margin,shares,base:group.base+change,
-      laborCents,overheadCents,revenueCents,suppliesCents,profitCents,breakEven,covers};
+      laborCents,overheadCents,revenueCents,suppliesCents,profitCents,breakEven,covers,menuUpkeepCents,menuShareCents};
   });
-  return {rating:group.rating,low:group.base+budgets[89]!,high:group.base+budgets[10]!,plans};
+  return {rating:group.rating,low:group.base+budgets[89]!,high:group.base+budgets[10]!,plans,...terms,menuShareCents};
 }

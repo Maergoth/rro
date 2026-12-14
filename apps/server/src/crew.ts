@@ -6,7 +6,7 @@ import {npcStaffSettings} from "./npc-staff.js";
 import type {ContentRegistry} from "./content.js";
 
 export const ROLE_SLOT_COUNTS:Record<string,number>={
-  manager:1, owner:1, server:2, dishwasher:1, chef:1, cook:2, "host-busser":2
+  manager:1, server:2, dishwasher:1, chef:1, cook:2, "host-busser":2
 };
 const TTL=10*60*1000;
 // Until Ready, an automatic choice is a suggestion, never a reservation.
@@ -23,11 +23,11 @@ function occupiedRoles(db:Database,shift:unknown){
 
 function recommend(roles:ReturnType<typeof training>["roles"],counts:Map<string,number>){
   // Prefer the player's trained job among uncovered stations. Double up on
-  // busy stations only after every job has a coworker. The desk is optional.
+  // busy stations only after every job has a coworker.
   const points=new Map(roles.map(role=>[role.id,role.spent]));
   const choices=floor.filter(role=>(counts.get(role)??0)<ROLE_SLOT_COUNTS[role]!)
     .sort((a,b)=>(counts.get(a)??0)-(counts.get(b)??0) || (points.get(b)??0)-(points.get(a)??0));
-  return choices[0]??"owner";
+  return choices[0]??"server";
 }
 
 function soloDuty(db:Database,reg:ContentRegistry,id:string){
@@ -45,9 +45,6 @@ function business(db:Database,leader:string){
   return db.prepare(`SELECT r.id,r.name,r.region_id AS regionId,r.build_width AS width,s.id AS shiftId
     FROM restaurants r LEFT JOIN service_shifts s ON s.restaurant_id=r.id AND s.state='open' AND s.closes_at>?
     WHERE r.owner_character_id=? AND r.status='active'`).get(Date.now(),leader);
-}
-export function onTeam(db:Database,leader:string,id:string){
-  return !!leader&&member(db,id)?.leader_id===leader;
 }
 export function reserved(db:Database,leader:string,id:string,role:string,shift:string){
   if(!leader)return 0;
@@ -105,8 +102,8 @@ export function manageCrew(db:Database,reg:ContentRegistry,id:string,body:Record
         const crew=db.prepare("SELECT leader_id FROM crews WHERE invite=?").get(key);
         if(!crew)throw new ApiError(404,"That code is unavailable in this world.");
         leader=String(crew.leader_id);
-        if(Number(db.prepare("SELECT COUNT(*) n FROM crew_members WHERE leader_id=?").get(leader)!.n)>=10)
-          throw new ApiError(409,"This crew already has ten members.");
+        if(Number(db.prepare("SELECT COUNT(*) n FROM crew_members WHERE leader_id=?").get(leader)!.n)>=Object.values(ROLE_SLOT_COUNTS).reduce((sum,n)=>sum+n,0))
+          throw new ApiError(409,"This crew has filled every available job.");
       }
       db.prepare("INSERT INTO crew_members VALUES(?,?,?,0)").run(id,leader,AUTO);
       db.prepare("INSERT OR IGNORE INTO career_paths VALUES(?,?)").run(id,command);

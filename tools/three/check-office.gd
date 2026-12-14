@@ -51,7 +51,10 @@ func forecast(job: String) -> void:
 		assert(room.duty_buttons.cook.disabled and not room.duty_buttons.server.disabled)
 		room.choose("cook")
 		assert(room.role==job)
-	else:room.duty_buttons[job].pressed.emit()
+	else:
+		assert(room.titleholder and room.duty_buttons.size()==6 and not room.duty_buttons.has("owner"))
+		room.duty_buttons[job].pressed.emit()
+		assert(room.role==job and room.titleholder)
 	await shot(key+"-duty")
 	var period:="lunch" if employee else "breakfast"
 	var time:="12:30" if employee else "07:30"
@@ -82,6 +85,8 @@ func forecast(job: String) -> void:
 	if not await ready_for(func():return is_instance_valid(game.current_task_panel) and game.realtime.authenticated,"clock in"):return
 	assert(game.current_role_id==job and game.current_shift_id!="")
 	assert(is_instance_valid(game.find_child("OfficeComputer",true,false))!=employee)
+	var shift_menu=game.find_child("ShiftMenu",true,false)
+	if shift_menu:shift_menu.pressed.emit()
 	var live=game.find_child("ServiceStandards",true,false)
 	assert(live and live.is_visible_in_tree())
 	live.pressed.emit()
@@ -91,9 +96,16 @@ func forecast(job: String) -> void:
 	if not await ready_for(func():return not is_instance_valid(game.menu_window),"Escape from guide"):return
 	assert(game.current_role_id==job and not game.current_floor.visits_blocked and not is_instance_valid(game.activity_window))
 	print("Duty forecast and standards verified for ",key)
+	await finish()
+
+func finish() -> void:
 	game.realtime.close()
-	game.free()
+	for stream in game.sound.decks+game.sound.voices:
+		stream.stop()
+		stream.stream=null
+	game.queue_free()
 	await process_frame
+	await create_timer(.35).timeout
 	quit()
 
 func traffic_valid(value: String,expected: String) -> bool:
@@ -176,7 +188,4 @@ func run() -> void:
 	if not await ready_for(func():return not is_instance_valid(game.menu_window),"Escape from office"):return
 	assert(game.current_shift_id==shift and not game.current_floor.visits_blocked)
 	print("Office ordering verified. Returned to the same live shift with a single shipment in transit.")
-	game.realtime.close()
-	game.free()
-	await process_frame
-	quit()
+	await finish()

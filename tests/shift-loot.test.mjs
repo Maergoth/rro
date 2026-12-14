@@ -69,9 +69,9 @@ async function setup(t,rehearsal=false) {
   return {db,live,url,owner,worker,open,shift,entry,score};
 }
 
-test("an owner covering another role earns Owner offers at clock-out while the covered role gets its XP",async t=>{
+test("an owner covering another job earns that job’s offers and XP like any employee",async t=>{
   const {db,owner,worker,shift,entry,score}=await setup(t);
-  await owner.join(shift,"owner");
+  await owner.join(shift,"dishwasher");
   await worker.join(shift,"server");
   assert.equal(score(worker).completed,false);
   assert.equal(score(owner,"manager-lineup-deployment",3).completed,true);
@@ -91,7 +91,7 @@ test("an owner covering another role earns Owner offers at clock-out while the c
   assert.deepEqual((await worker.bootstrap()).loot,first,"switching roles cannot reroll a shift");
   await owner.leave(shift);
   const {loot,inventory}=await owner.bootstrap();
-  assert.equal(loot.roleId,"owner");
+  assert.equal(loot.roleId,"manager");
   assert.notEqual(loot.id,first.id);
   const pass=await owner.decide(loot.id,"pass");
   assert.deepEqual(pass.inventory,inventory);
@@ -155,7 +155,7 @@ test("an offer is private to the selected worker and charges the account exactly
 
 test("socket loss defers the roll through cleanup, then settlement delivers it to an offline worker", {timeout:10000},async t=>{
   const {db,live,url,owner,worker,shift,score,entry}=await setup(t);
-  await owner.join(shift,"owner");
+  await owner.join(shift,"dishwasher");
   await worker.join(shift);
   const socket=new WebSocket(url.replace("http:","ws:")+"realtime");
   await once(socket,"open");

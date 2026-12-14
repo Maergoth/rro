@@ -259,46 +259,55 @@ for (const [challenge, intensity, unitPrice, game] of [
   ["special-request", "focused", 1300, "order"],
   ["tasting-menu", "expert", 6000, "inspect"],
 ]) {
-  test(`double ${challenge} keeps the menu at seating and issues two individually priced tickets exactly once`, t => {
+  test(`separate ${challenge} requests use the menu at seating, each paid and issued exactly once`, t => {
     const { live, guest, shift, targetTask, send, state, edit } = menuVisit(t);
     edit(["house"], false);
     const before = state();
-    const payload = { challenge, intensity, quantity: 2 };
-    const receipt = send(payload, "pair");
-    assert.equal(receipt.quantity, 2);
-    assert.equal(receipt.costCents, 2 * unitPrice);
-    assert.equal(receipt.taskIds.length, 2);
-    assert.equal(new Set(receipt.taskIds).size, 2);
+    const payload = { challenge, intensity };
+    const first = send(payload, "first");
+    assert.equal(first.quantity,1);
+    assert.equal(first.costCents,unitPrice);
+    assert.throws(()=>send(payload),/cooldown/);
+    t.mock.timers.tick(RIVALRY_LIMITS.cooldownMs + 1);
+    const receipt = send(payload, "second");
+    assert.equal(receipt.quantity, 1);
+    assert.equal(receipt.costCents, unitPrice);
+    assert.equal(receipt.taskIds.length, 1);
+    assert.notEqual(first.taskId,receipt.taskId);
     assert.equal(receipt.taskId, receipt.taskIds[0]);
     assert.equal(receipt.limits.visitRemaining, 0);
     assert.equal(receipt.limits.partyRemaining, RIVALRY_LIMITS.perParty - 2);
     assert.equal(receipt.limits.shiftRemaining, RIVALRY_LIMITS.perShift - 2);
     const after = state();
     assert.equal(after.cash, before.cash - 2 * unitPrice);
-    assert.equal(after.commands, 1);
+    assert.equal(after.commands, 2);
     assert.equal(after.debits.length, 2);
     assert.equal(after.tasks.length, before.tasks.length + 2);
     assert.deepEqual(after.tasks.find(task => task.id === targetTask.id), targetTask);
-    for (const [index, id] of receipt.taskIds.entries()) {
+    for (const id of [first.taskId, receipt.taskId]) {
       const ticket = after.tasks.find(task => task.id === id);
       assert.equal(ticket.activityId, RIVALRY_CHALLENGES[challenge].activityId);
       assert.equal(ticket.challengeKind, game);
       assert.equal(ticket.context.guestChallenge, challenge);
-      assert.equal(ticket.context.requestNumber, index + 1);
-      assert.equal(ticket.context.requestCount, 2);
+      assert.equal(ticket.context.requestNumber, undefined);
+      assert.equal(ticket.context.requestCount, undefined);
       assert.equal(ticket.context.orderCents, RIVALRY_CHALLENGES[challenge].baseCostCents);
       assert.equal(ticket.rivalry.target.taskId, id);
       assert.equal(ticket.rivalry.costCents, unitPrice);
       assert.equal(after.debits.find(row => row.reference_id === id).amount_cents, -unitPrice);
     }
-    assert.deepEqual(send(payload, "pair"), receipt);
+    assert.deepEqual(send(payload, "first"), first);
+    assert.deepEqual(send(payload, "second"), receipt);
     assert.deepEqual(state(), after);
     t.mock.timers.tick(RIVALRY_LIMITS.cooldownMs + 1);
     assert.throws(() => send({ challenge }), /per visit/);
     live.leave(guest, shift.id);
     live.join(guest, shift.id, { kind: "guest", partySize: 2 });
+    send(payload);
+    t.mock.timers.tick(RIVALRY_LIMITS.cooldownMs + 1);
+    const capped=state();
     assert.throws(() => send(payload), /guest party/);
-    assert.deepEqual(state(), after);
+    assert.deepEqual(state(), capped);
   });
 }
 
@@ -310,17 +319,17 @@ for (const [change, mains, bulk] of [
     const { edit, send, state } = menuVisit(t, mains, bulk);
     edit(["house", "special", "tasting"], true);
     const before = state();
-    assert.throws(() => send({ challenge: "special-request", quantity: 2 }), { status: 409 });
+    assert.throws(() => send({ challenge: "special-request", quantity: 2 }), { status: mains.includes("special")?400:409 });
     assert.deepEqual(state(), before);
   });
 }
 
-test("double requests require two eligible new dishes, enough cash and two remaining visit slots", t => {
+test("a guest cannot set the quantity and must be able to afford the request", t => {
   const { db, guest, targetTask, send, state } = menuVisit(t);
   const pair = { challenge: "special-request", quantity: 2 };
   const before = state();
   for (const invalid of [
-    ...[0, 1.5, 3, "2"].map(quantity => ({ ...pair, quantity })),
+    ...[0, 1.5, 2, 3, "2"].map(quantity => ({ ...pair, quantity })),
     ...["allergy-declaration", "split-check", "impatient-pace"].map(challenge => ({ ...pair, challenge })),
     { ...pair, targetTaskId: targetTask.id },
   ]) {
@@ -328,30 +337,32 @@ test("double requests require two eligible new dishes, enough cash and two remai
     assert.deepEqual(state(), before);
   }
   const setCash = db.prepare("UPDATE characters SET cash_cents = ? WHERE id = ?");
-  setCash.run(1599, guest.characterId);
+  setCash.run(799, guest.characterId);
   const short = state();
-  assert.throws(() => send(pair), /afford/);
+  assert.throws(() => send({challenge:pair.challenge}), /afford/);
   assert.deepEqual(state(), short);
   setCash.run(before.cash, guest.characterId);
   send({ challenge: "special-request", quantity: 1 });
   t.mock.timers.tick(RIVALRY_LIMITS.cooldownMs + 1);
   const oneLeft = state();
-  assert.throws(() => send(pair), /per visit/);
+  assert.throws(() => send(pair), {status:400});
   assert.deepEqual(state(), oneLeft);
 });
 
-test("a failure posting the second visitor charge rolls back the whole double request", t => {
+test("a failure posting a later charge rolls back just that request", t => {
   const { db, send, state } = menuVisit(t);
+  const payload = { challenge: "tasting-menu" };
+  send(payload,"paid");
+  t.mock.timers.tick(RIVALRY_LIMITS.cooldownMs + 1);
   db.exec(`CREATE TEMP TRIGGER fail_pair BEFORE INSERT ON ledger_entries
     WHEN NEW.category = 'rivalry-challenge-spend' AND EXISTS (
       SELECT 1 FROM ledger_entries WHERE category = NEW.category AND character_id = NEW.character_id
     ) BEGIN SELECT RAISE(ABORT, 'second charge failed'); END`);
   const before = state();
-  const payload = { challenge: "tasting-menu", quantity: 2 };
-  assert.throws(() => send(payload, "pair"), /second charge failed/);
+  assert.throws(() => send(payload, "retry"), /second charge failed/);
   assert.deepEqual(state(), before);
   db.exec("DROP TRIGGER fail_pair");
-  assert.equal(send(payload, "pair").costCents, 5000);
+  assert.equal(send(payload, "retry").costCents, 2500);
   assert.equal(state().debits.length, 2);
 });
 

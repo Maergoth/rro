@@ -67,7 +67,8 @@ func _button_skin(b:Button,active:bool) -> void:
 
 func _build_roles() -> void:
 	for role in host.profile.training.roles:
-		var b:=UI.button(profession,Rect2(185*roles.size(),0,175,49),role.label,_role.bind(role.id),18)
+		if role.id=="owner":continue
+		var b:=UI.button(profession,Rect2(216*roles.size(),0,206,49),role.label,_role.bind(role.id),18)
 		for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:b.add_theme_color_override(state,INK)
 		roles[role.id]=b
 		if role.id==host.game.current_role_id:b.tooltip_text="Your current job"

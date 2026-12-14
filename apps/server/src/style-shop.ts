@@ -65,12 +65,12 @@ const accessories:Accessory[] = [
 ];
 // Suggestions are a shop filter only. All jobs can wear any personal item.
 const preferredRoles:Record<string,string[]>={
-  charisma:["server","manager","host-busser","owner"],stamina:["dishwasher","cook","host-busser"],
-  dexterity:["cook","chef","dishwasher"],intellect:["owner","manager","chef","server"],
-  luck:["owner","manager","cook","dishwasher","chef","server","host-busser"],
+  charisma:["server","manager","host-busser"],stamina:["dishwasher","cook","host-busser"],
+  dexterity:["cook","chef","dishwasher"],intellect:["manager","chef","server"],
+  luck:["manager","cook","dishwasher","chef","server","host-busser"],
   party:["server","host-busser"],controlled:["chef","cook","dishwasher","server"],
   house:["dishwasher","manager","host-busser"],"controlled-party":["server","chef","cook"],
-  risk:["owner","manager","chef"],"controlled-house":["dishwasher","manager","owner"],
+  risk:["manager","chef"],"controlled-house":["dishwasher","manager"],
 };
 export const styleCatalog = [...clothes, ...accessories].map(item=>({...item,
   preferredRoleIds:preferredRoles[item.rating?.stat??item.applies]!,

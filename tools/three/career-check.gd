@@ -28,6 +28,16 @@ func mouse(button: Button,down: bool) -> void:
 	await process_frame
 
 func wipe_surface(view,step: Dictionary) -> bool:
+	if view.stain_data:
+		await shot("activity-"+str(step.kind))
+		await move_item(view,Vector2(846,354),Vector2(846,354))
+		if not view.scour:return false
+		for sweep in 2:
+			for y in range(22,440,30):
+				await move_item(view,Vector2(51,y+10),Vector2(507,y+10))
+				# Completing the wash replaces its workspace with the sorting rack.
+				if not is_instance_valid(view) or view._done:return true
+		return false
 	if step.timeLimitMs or step.tolerance or step.scrubRadius<32:return false
 	var positions: Array=step.sequence.duplicate()
 	positions.reverse()
@@ -131,13 +141,17 @@ func load_station(view,step:Dictionary) -> bool:
 
 func all_stations(tree) -> bool:
 	var expected:=["order","pour","tray","rack","trash","scrub","spill","maintenance","prep","sear",
-		"inspect","reset","seat","dispatch","staff","budget","invoice"]
+		"inspect","reset","seat"]
 	var tested:={}
-	for role in ["server","dishwasher","cook","chef","host-busser","manager","owner"]:
+	for role in ["server","dishwasher","cook","chef","host-busser","manager"]:
 		tree.tabs[role].pressed.emit()
 		var drills=tree.drills
 		if not await check(func():return is_instance_valid(drills) and drills.role==role and drills.options.size()>=2,"practice "+role):return false
 		if role=="dishwasher":await shot("career-practice")
+		if role=="manager" and not expected.all(func(kind):return drills.options.has(kind)):
+			push_error("Manager must be able to cross-train at every station")
+			quit(1)
+			return false
 		for kind in drills.stations:
 			if tested.has(kind):continue
 			drills.options[kind].pressed.emit()
@@ -155,6 +169,12 @@ func all_stations(tree) -> bool:
 					quit(1)
 					return false
 			elif kind in ["trash","rack","maintenance"]:
+				if kind=="rack":
+					if not await wipe_surface(view,drills.sample.wash) or drills.rack_strokes.is_empty():
+						push_error("Rack must be washed before sorting")
+						quit(1)
+						return false
+					view=drills.workspace
 				if not await load_station(view,step):
 					push_error("Incomplete cleaning interaction for "+kind)
 					quit(1)
@@ -171,6 +191,9 @@ func all_stations(tree) -> bool:
 					push_error("Releasing Start must leave the practice pan cooking")
 					quit(1)
 					return false
+				# This disposable pan was advanced by the launcher. Mirror its
+				# elapsed heat without changing the actual recipe or server grade.
+				view.show_pan(view.pan_scale,maxi(0,roundi(step.target*view.pan_scale)-3000))
 				var began:=int(view._down_at)
 				var initial:=int(view._elapsed)
 				for i in 9:
@@ -340,7 +363,7 @@ func run() -> void:
 	var train=game.career_view.training_view
 	if train.role_id!="" or train.stat_buttons or train.nodes or train.save:quit(1);return
 	if train.attributes.keys()!=["stamina","intellect","dexterity","charisma","luck"]:push_error("Wrong stat sheet");quit(1);return
-	if train.title_for("owner")!="Owner":push_error("Missing Owner label");quit(1);return
+	if train.role_buttons.has("owner") or train.role_buttons.size()!=6:push_error("Expected six career jobs");quit(1);return
 	for role in train.DIRECTIONS:
 		train.role_buttons[role].pressed.emit()
 		for i in 3:
@@ -643,7 +666,12 @@ func run() -> void:
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("team"),"team home"):return
 	game.career_view.controls.team.pressed.emit()
 	if not await check(func():return is_instance_valid(game.career_view.team_room.ready_button),"ready check"):return
-	game.career_view.team_room.duty_buttons.owner.pressed.emit()
+	var crew_room=game.career_view.team_room
+	if not crew_room.titleholder or crew_room.duty_buttons.has("owner") or crew_room.duty_buttons.size()!=6:
+		push_error("Owners should retain all six regular duties")
+		quit(1)
+		return
+	crew_room.duty_buttons.manager.pressed.emit()
 	game.career_view.team_room.ready_button.pressed.emit()
 	if not await check(func():return game.career_view.team_room.crew.get("ready",false),"confirmed seat"):return
 	await shot("career-seat")
@@ -660,6 +688,10 @@ func run() -> void:
 	game.menu_window.close()
 	game.career_view.team_room.open_button.pressed.emit()
 	if not await check(func():return is_instance_valid(game.current_task_panel) and not game.current_task_panel.staff_only and game.current_task_panel.all_tasks.size()>0,"working"):return
+	if game.current_role_id!="manager" or game.latest_snapshot.restaurant.ownerCharacterId!=game.bootstrap.character.id:
+		push_error("Ownership replaced the selected job")
+		quit(1)
+		return
 	await shot("career-live")
 	var room=game.current_floor.iso
 	room.zoom=room.zoom_limit
@@ -722,7 +754,7 @@ func run() -> void:
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("done"),"earnings"):return
 	await shot("career-recap")
 	if not await check_loot(worked):quit(1);return
-	print("Title, options, resume, creator locks, wheel, 21 paths with manual allocation, separate stats and skills, starter car, inventory, clothes, item cards, upkeep, crew selection, globe, property, schedule, crew seat, map, employee roster, preview, explicit start, release, visual play and payout passed.")
+	print("Title, options, resume, creator locks, wheel, 18 paths with manual allocation, separate stats and skills, starter car, inventory, clothes, item cards, upkeep, crew selection, globe, property, schedule, crew seat, map, employee roster, preview, explicit start, release, visual play and payout passed.")
 	# Finish the last shop transition before disposing the viewport and wait
 	# for the dummy mixer to release its playing streams before engine shutdown.
 	await create_timer(.4).timeout

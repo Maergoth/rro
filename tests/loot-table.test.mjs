@@ -19,7 +19,7 @@ const roll=(items,quality,percentile,index=0)=>{
 };
 
 test("per-hour chances are disjoint and every miss gives a discounted blue at all seven stations",()=>{
-  assert.equal(roles.length,7);
+  assert.equal(roles.length,6);
   for(const role of roles){
     const items=all.filter(item=>item.allowedRoleIds.includes(role) && item.requiredRoleLevel===1);
     assert.ok(items.filter(item=>!item.restaurantOnly && item.rarity==="blue").length>=2,role);

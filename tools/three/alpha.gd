@@ -16,7 +16,6 @@ class Game:
 		"host-busser":["Host / Busser","Seat parties and reset tables"],
 		"dishwasher":["Dishwasher","Keep clean ware moving"],
 		"manager":["Manager","Control queues and recover"],
-		"owner":["Owner","Balance cash and upkeep"],
 		"guest":["Rival guest","Spend cash on harder service"]}
 	var state: Dictionary={}
 	var screen:="boot"

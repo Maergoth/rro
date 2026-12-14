@@ -52,7 +52,7 @@ export class Rehearsal {
     const site=this.startingSites.get(this.region);
     const rivals=opposition(this.db,this.region,this.houses.get(this.region),site).nearby;
     if(!rivals.length)throw new ApiError(409,"Choose a region with a rival.");
-    const owner=team.find(p=>p.role==="owner")?.account??this.landlord;
+    const owner=this.landlord;
     // Each region keeps its own house. Moving an existing row would reassign old arrivals.
     if(this.house)this.db.prepare("UPDATE restaurants SET owner_character_id=NULL WHERE id=?").run(this.house);
     this.house=this.houses.get(this.region)??"";
@@ -111,7 +111,7 @@ export class Rehearsal {
     const count=(role:string)=>[...this.players.values()].filter(p=>p.role===role).length;
     if(!me){
       if(this.phase!=="lobby")throw new ApiError(409,"Service underway. Waiting for the next lobby.");
-      const role=["server","cook","host-busser","chef","dishwasher","manager","owner","guest"].find(r=>count(r)<seats[r]!);
+      const role=["server","cook","host-busser","chef","dishwasher","manager","guest"].find(r=>count(r)<seats[r]!);
       if(!role)throw new ApiError(409,"This group is full.");
       me={account,role,ready:false,seen:Date.now(),cash:this.balance(id)};
       this.db.prepare("UPDATE characters SET home_region_id=? WHERE id=?").run(this.region,id);

@@ -1,6 +1,7 @@
 extends VBoxContainer
 ## Order choices affect execution. Only completed work determines the review.
 const UI=preload("res://scripts/atlas_ui.gd")
+const Art=preload("res://scripts/menu_art.gd")
 const REQUESTS=[
 	["allergy-declaration","Allergy protocol",5,""],
 	["special-request","Butter-basted steak",8,"special"],
@@ -19,9 +20,6 @@ var more: VBoxContainer
 var menu: VBoxContainer
 var progress: VBoxContainer
 var dishes: Dictionary={}
-var units: HBoxContainer
-var single: Button
-var pair_order: Button
 var send_order: Button
 var feedback: Label
 var receipt: Label
@@ -38,10 +36,6 @@ var order_message:=""
 var request: OptionButton
 var target: OptionButton
 var intensity: OptionButton
-var portions: HBoxContainer
-var one: Button
-var two: Button
-var bulk:=false
 var purchase: Button
 var preview: Label
 var heading: Label
@@ -127,14 +121,6 @@ func setup(host) -> void:
 	target=picker("Ticket")
 	intensity=picker("Difficulty")
 	for lv in LEVELS:intensity.add_item("%s    ·    %s× price"%[lv[1],str(lv[2])])
-	portions=HBoxContainer.new()
-	portions.add_theme_constant_override("separation",8)
-	challenges.add_child(portions)
-	var group:=ButtonGroup.new()
-	one=choice(portions,"One dish",group,quote)
-	two=choice(portions,"Two dishes",group,quote)
-	one.button_pressed=true
-	portions.hide()
 	preview=line("",16,UI.MINT,challenges)
 	purchase=Button.new()
 	purchase.custom_minimum_size=Vector2(330,54)
@@ -151,14 +137,10 @@ func build_menu() -> void:
 	for key in DISHES:
 		var dish:=choice(menu,"%s      ·      $%d"%DISHES[key],mains,price_order)
 		dish.custom_minimum_size.y=54
+		dish.icon=Art.texture(key)
+		dish.expand_icon=true
+		dish.add_theme_constant_override("icon_max_width",48)
 		dishes[key]=dish
-	units=HBoxContainer.new()
-	units.add_theme_constant_override("separation",8)
-	menu.add_child(units)
-	var quantity:=ButtonGroup.new()
-	single=choice(units,"One dish",quantity,price_order)
-	pair_order=choice(units,"Two dishes",quantity,price_order)
-	single.button_pressed=true
 	send_order=Button.new()
 	send_order.custom_minimum_size=Vector2(330,54)
 	send_order.pressed.connect(call_server)
@@ -180,31 +162,26 @@ func selected_main() -> String:
 
 func price_order() -> void:
 	var key:=selected_main()
-	var quantity:=2 if pair_order.button_pressed else 1
 	var locked:=pending!="" or waiting_for_order or visit_done or not current.is_empty()
 	for button in dishes.values():button.disabled=locked
-	single.disabled=locked
-	pair_order.disabled=locked or not bulk
-	units.visible=bulk or quantity==2
-	var invalid:=key.is_empty() or (quantity==2 and not bulk)
+	var invalid:=key.is_empty()
 	send_order.disabled=locked or invalid or not may_order
-	send_order.text="Choose a dish" if invalid else "Call server    ·    $%.2f"%(DISHES[key][1]*quantity)
+	send_order.text="Choose a dish" if invalid else "Call server    ·    $%.2f"%DISHES[key][1]
 	if waiting_for_order:feedback.text="Calling your server…"
 	elif not order_message.is_empty():feedback.text=order_message
 	elif not may_order:feedback.text="Your server will take extra orders after the greeting."
-	elif invalid:feedback.text="Pick an available dish and quantity."
+	elif invalid:feedback.text="Pick an available dish."
 	elif delivered:feedback.text="Delivered. Ready for another order?"
 	else:feedback.text="Your server has two minutes to answer."
 
 func call_server() -> void:
 	if send_order.disabled or pending!="" or waiting_for_order:return
 	var key:=selected_main()
-	if key.is_empty() or not may_order or (pair_order.button_pressed and not bulk):return
+	if key.is_empty() or not may_order:return
 	regular_pending=true
 	waiting_for_order=true
 	order_message=""
-	pending=game.realtime.send_command("guest.reorder",game.current_shift_id,{
-		"main":key,"quantity":2 if pair_order.button_pressed else 1})
+	pending=game.realtime.send_command("guest.reorder",game.current_shift_id,{"main":key})
 	price_order()
 	if is_instance_valid(purchase):quote()
 
@@ -275,14 +252,13 @@ func refresh() -> void:
 			notice.text="Only the crew’s work counts toward your review."
 		return
 	heading.text="Your table    /    "+party.tableLabel
-	bulk=party.order.get("bulk",false)
 	update_order(party)
 	if not is_instance_valid(target):return
 	for i in REQUESTS.size():
 		var main: String=REQUESTS[i][3]
 		request.set_item_disabled(i,main!="" and not main in party.order.mains)
 	var available: Array=game.latest_snapshot.tasks.filter(func(t):return t.partyId==party.id and t.state=="open" and int(t.actionCount)==0 and not t.rivalry and not t.context.get("visual") and not t.context.get("reorderStage"))
-	var key:=str([bulk,party.order.mains,available.map(func(t):return [t.id,t.context.get("orderCents",0)])])
+	var key:=str([party.order.mains,available.map(func(t):return [t.id,t.context.get("orderCents",0)])])
 	if key==last_targets:return
 	var must_reselect:=last_targets!="" and target.selected<0
 	last_targets=key
@@ -303,38 +279,22 @@ func refresh() -> void:
 		notice.text="That job changed hands. Choose a ticket again."
 	quote()
 
-func can_pair() -> bool:
-	return bulk and remaining>=2 and target.selected==0 and request.selected in [1,4] and not request.is_item_disabled(request.selected)
-
 func quote(_choice:=0) -> void:
 	var amount: float=REQUESTS[request.selected][2]
 	var unit:=roundf(amount*LEVELS[intensity.selected][2]*2.)/2.
 	if target.selected>0:amount+=float(additions.get(target.get_selected_metadata(),0))/100.
 	var limit:=9.-2.*intensity.selected-(1.5 if amount>=18 else .75 if amount>=8 else 0.)
-	var pair:=two.button_pressed
-	var eligible:=can_pair()
 	var locked:=pending!="" or remaining<=0 or visit_done
 	if target.selected>=0 and remaining==2 and not locked:
-		notice.text="Each dish gets its own timer and score." if pair and eligible else "Two requests per visit. Wait 45 seconds between separate purchases."
-	for control in [request,target,intensity,one]:control.disabled=locked
-	# Keep a pair selected if the guest changes the ticket. Only an explicit
-	# choice of One dish can reduce the quantity.
-	portions.visible=remaining>0 and (eligible or pair)
-	two.disabled=locked or not eligible
+		notice.text="Two requests per visit. Wait 45 seconds between purchases."
+	for control in [request,target,intensity]:control.disabled=locked
 	preview.text="%.2f seconds per step before skills."%limit
 	if request.selected in [2,3]:preview.text+=" Ticket due up to %d seconds sooner."%((intensity.selected+1)*8)
 	purchase.text="Spend $%.2f"%unit
 	if remaining<=0:
 		preview.text=""
 		purchase.text="Both requests used"
-	elif pair:
-		if eligible:
-			preview.text+="\nTwo tickets at $%.2f each use both requests."%unit
-			purchase.text="Confirm two for $%.2f"%(2.*unit)
-		else:
-			preview.text="Choose either steak for two, or switch to one dish."
-			purchase.text="Two dishes unavailable"
-	purchase.disabled=locked or target.selected<0 or request.is_item_disabled(request.selected) or retry_at>Time.get_ticks_msec() or (pair and not eligible)
+	purchase.disabled=locked or target.selected<0 or request.is_item_disabled(request.selected) or retry_at>Time.get_ticks_msec()
 
 func _process(_delta: float) -> void:
 	if not visit_done and not current.is_empty() and not current.answeredAt:update_timer()
@@ -349,9 +309,6 @@ func _process(_delta: float) -> void:
 func order() -> void:
 	if purchase.disabled or pending!="":return
 	var payload:={"challenge":REQUESTS[request.selected][0],"intensity":LEVELS[intensity.selected][0]}
-	if two.button_pressed:
-		if not can_pair():return
-		payload.quantity=2
 	if target.selected>0:payload.targetTaskId=target.get_selected_metadata()
 	pending=game.realtime.send_command("guest.challenge",game.current_shift_id,payload)
 	quote()
@@ -381,7 +338,4 @@ func acknowledge(command_id: String,data: Dictionary) -> void:
 	remaining=int(data.limits.visitRemaining)
 	if remaining>0:retry_at=Time.get_ticks_msec()+int(data.limits.cooldownMs)
 	quote()
-	if data.get("taskIds",[]).size()==2:
-		notice.text="$%.2f spent. Two tickets sent to the crew."%[data.costCents/100.]
-	else:
-		notice.text="$%.2f spent. %d request%s left this visit."%[data.costCents/100.,remaining,"" if remaining==1 else "s"]
+	notice.text="$%.2f spent. %d request%s left this visit."%[data.costCents/100.,remaining,"" if remaining==1 else "s"]

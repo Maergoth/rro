@@ -5,7 +5,6 @@ import {ApiError,type Database,type RoleDefinition} from "./types.js";
 // Each action has one primary. Use stable IDs, never the player's current seat.
 const groups:Record<string,Record<string,string>>={
   manager:{fundamentals:"lineup-deployment operations-board close-control",flow:"seating-throttle labor-breaks",people:"guest-recovery coaching-intervention",compliance:"comp-void-control sanitation-walk incident-command incident-reconstruction"},
-  owner:{fundamentals:"cash-runway policy-desk",hospitality:"menu-engineering brand-watch community-hosting",capital:"capital-portfolio vendor-negotiation purchase-authorization insurance-lease",expansion:"maintenance-portfolio site-expansion"},
   server:{fundamentals:"party-pre-read contextual-greeting course-conductor tray-route delivery-seat-match",timing:"beverage-discovery pour-setup",sales:"menu-interview seat-order dessert-check-read split-payment checkout-handoff",recovery:"allergy-confirmation two-bite-check attention-circuit recovery-conversation"},
   dishwasher:{fundamentals:"intake-triage scrape-waste pit-close",flow:"rack-geometry cycle-cadence pit-priority clean-distribution",chemistry:"soil-treatment clean-inspection specialty-ware",reliability:"machine-setup breakage-containment preventative-maintenance"},
   chef:{fundamentals:"line-check availability-control haccp-decision",cuisine:"plate-inspection taste-calibration refire-recovery",expo:"ticket-rail call-acknowledgment pickup-orchestration",leadership:"yield-order-guide waste-review kitchen-coaching"},
@@ -102,9 +101,6 @@ export const abilities:Record<string,Ability[]>={
   "manager/flow":[
     {id:"rally",label:"Rally",effect:"Finish a flow task for 15 extra seconds on every open, unclaimed house task."},
     {id:"room-read",label:"Read the Room",effect:"Finish a flow task for +3 satisfaction at every active table."}],
-  "owner/capital":[
-    {id:"bulk-order",label:"Bulk Order",effect:"Finish a capital task for $45 off shift costs."},
-    {id:"staff-fund",label:"Staff Fund",effect:"Finish a capital task for 10 extra run XP per employee on duty. No action XP."}]
 };
 export function uses(db:Database,id:string,shift:string){
   const learned=ranks(db,id),result:Record<string,number>={};
@@ -155,8 +151,6 @@ export function resolvePerk(db:Database,task:any,id:string){
     case "deep-rinse":db.prepare("UPDATE restaurants SET sanitation=MIN(100,sanitation+5) WHERE id=(SELECT restaurant_id FROM service_shifts WHERE id=?)").run(shift);break;
     case "rally":db.prepare("UPDATE service_tasks SET due_at=due_at+15000 WHERE service_shift_id=? AND party_id IS NULL AND state='open'").run(shift);break;
     case "room-read":db.prepare("UPDATE parties SET satisfaction=MIN(100,satisfaction+3) WHERE service_shift_id=? AND departed_at IS NULL").run(shift);break;
-    case "staff-fund":db.prepare(`UPDATE characters SET xp=xp+10,level=MIN(100,1+CAST((xp+10)/1000 AS INTEGER))
-      WHERE id IN (SELECT character_id FROM shift_presences WHERE service_shift_id=? AND kind='employee' AND left_at IS NULL)`).run(shift);break;
     case "floater":db.prepare("UPDATE drink_orders SET served=1 WHERE party_id=?").run(party);break;
   }
 }

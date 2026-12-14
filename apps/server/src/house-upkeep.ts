@@ -4,6 +4,8 @@ import {monthBounds} from "./proration.js";
 import {newId} from "./database.js";
 import {property} from "./plots.js";
 import {EGG_TIMER_ID} from "./work-gear.js";
+import {restaurantMenu} from "./menu.js";
+import {recordMenuUpkeep} from "./menu-upkeep.js";
 
 // Changes to ownership start or end an interval. Moving a chair, putting a
 // vehicle in storage or lending out a tool never starts another charge.
@@ -32,6 +34,15 @@ export function installHouseStock(db:Database){
   `);
   // Old timers may be checked out when this version opens a saved shift.
   db.prepare("UPDATE house_stock SET borrower=NULL,shift_id=NULL WHERE item_id=? AND borrower IS NOT NULL").run(EGG_TIMER_ID);
+  // Launch billing at migration for existing boards. Older calendar months
+  // may still be unsettled when a saved restaurant next opens.
+  const now=Date.now();
+  if(db.prepare("INSERT OR IGNORE INTO application_meta VALUES ('menu_upkeep_v1',?)").run(String(now)).changes){
+    for(const r of db.prepare("SELECT id FROM restaurants WHERE is_npc=0 AND status='active'").all()){
+      const id=String(r.id);
+      recordMenuUpkeep(db,id,restaurantMenu(db,id),now);
+    }
+  }
   const first=db.prepare("INSERT OR IGNORE INTO application_meta VALUES ('house_assets_v1',?)").run(String(Date.now())).changes;
   for(const [table,unit,sku] of [
     ["house_stock","@id","@item_id"],["object_instances","@id","@definition_id"],
@@ -69,7 +80,8 @@ export function settleHouseStock(db:Database,reg:ContentRegistry,id:string,perio
   for(const row of db.prepare(`SELECT source,sku,acquired_at,released_at FROM house_assets
     WHERE restaurant_id=? AND acquired_at<? AND (released_at IS NULL OR released_at>?)`).all(id,end,start)){
     const sku=String(row.sku);
-    const price=row.source==="house_stock"?reg.roleEquipmentById.get(sku)?.monthlyCents
+    const price=row.source==="menu"?Number(sku)
+      :row.source==="house_stock"?reg.roleEquipmentById.get(sku)?.monthlyCents
       :row.source==="object_instances"?reg.content.furniture.find(f=>f.id===sku)?.upkeepCents:rates.get(sku);
     const held=Math.min(end,Number(row.released_at??end))-Math.max(start,Number(row.acquired_at));
     accrued+=(price??0)*Math.max(0,held);

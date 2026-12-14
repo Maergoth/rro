@@ -15,8 +15,7 @@ const HINTS={
 	"scrub":"Scrub the plate clean.","rack":"Wash and sort the dishes.","maintenance":"Fit and turn the part.",
 	"trash":"Drag waste into bins.","spill":"Clear the wet floor.","seat":"Fit a party at one table.",
 	"reset":"Bus a used table.","sear":"Rotate the food and match its crust.","prep":"Slice along each guide.",
-	"inspect":"Plate the order.","staff":"Choose a role for each job.","dispatch":"Prioritize urgent calls.",
-	"invoice":"Check a supplier receipt.","budget":"Save enough for payroll."
+	"inspect":"Plate the order.","staff":"Choose a role for each job.","dispatch":"Prioritize urgent calls."
 }
 var ui
 var role: String

@@ -3,6 +3,8 @@ import { assertApplianceIdle, kitchenCapacity } from "./burners.js";
 import { placeHouse } from "./opponents.js";
 import { buildRate, debt, property, purchaseSpec } from "./plots.js";
 import { frontage } from "./supplier.js";
+import {restaurantMenu} from "./menu.js";
+import {recordMenuUpkeep} from "./menu-upkeep.js";
 import { bayOptions, checkBuilding, changeLot, changeMount, lotProps, lotSize, parking } from "./parking.js";
 import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
@@ -342,7 +344,7 @@ export function foundRestaurant(db: Database, registry: ContentRegistry, account
     placeHouse(db,id,regionId,body.site);
     db.prepare("UPDATE careers SET broke_months=0 WHERE character_id=?").run(account.characterId);
     db.prepare("INSERT INTO restaurant_plots VALUES(?,?,?)").run(id,JSON.stringify(plot),borrowed);
-    db.prepare("UPDATE characters SET active_role_id='owner' WHERE id=?").run(account.characterId);
+    recordMenuUpkeep(db,id,restaurantMenu(db,id),now);
     ensureLayout(db,registry,id,true);
   });
   return { id, name, regionId, concept, style, plotId:plot.id, debtCents:borrowed, foundingCostCents: cost };

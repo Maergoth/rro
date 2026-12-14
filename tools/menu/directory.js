@@ -2,9 +2,10 @@
 const el=id=>document.getElementById(id);
 const index=rows=>Object.fromEntries(rows.map(r=>[r.id,r]));
 const items=index(catalog.items),tops=index(catalog.toppings),temps=index(catalog.temperatures);
+const fragments=index(speech.fragments);
 const groups={all:"All",main:"Mains",side:"Sides",drink:"Drinks",starter:"Starters",dessert:"Desserts"};
 const slots={drink:"Drink",starter:"Starter",main:"Main",side:"Side",dessert:"Dessert"};
-const backgrounds={main:"#f5d9b9",drink:"#d1ebe2",starter:"#e4ebc6",side:"#ffe7ac",dessert:"#f5d5cf"};
+const backgrounds={main:"#eed2ae",drink:"#c9e5de",starter:"#dce5c6",side:"#f1dcaf",dessert:"#f3d6d1"};
 const featured="house orange baked-potato cake special garden lime fries sundae tasting tomato sunset".split(" ");
 const normal=s=>s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replaceAll("-"," ");
 const money=c=>"$"+(c/100).toFixed(2);
@@ -26,7 +27,7 @@ function drawCatalog(){
   el("count").textContent=rows.length+" "+(rows.length===1?"item":"items");
   el("empty").hidden=rows.length>0;
   el("cards").innerHTML=rows.map(i=>`<button class="food" data-food="${i.id}" aria-label="${i.label}">
-    <div class="art" style="--bg:${backgrounds[i.kind]}">${illustration(i)}<span class="mark"></span></div>
+    <div class="art" style="--bg:${backgrounds[i.kind]}"><span class="mark"></span></div>
     <div class="info"><h3>${i.label}</h3><div class="row spread"><span>${i.family}</span><b>${i.priceCents?(i.kind==="main"?"+":"")+money(i.priceCents):"Included"}</b></div></div></button>`).join("");
   markPicked();
 }
@@ -34,6 +35,14 @@ function markPicked(){
   for(const card of el("cards").children){
     const i=items[card.dataset.food];
     const picked=ticket[i.kind]?.id===i.id;
+    const row=picked?ticket[i.kind]:undefined;
+    const fingerprint=JSON.stringify(row??null);
+    if(card.dataset.plate!==fingerprint){
+      const surface=card.querySelector(".art");
+      surface.querySelector(".serving")?.remove();
+      surface.insertAdjacentHTML("afterbegin",illustration(i,row));
+      card.dataset.plate=fingerprint;
+    }
     card.classList.toggle("picked",picked);
     card.setAttribute("aria-pressed",String(picked));
     card.querySelector(".mark").textContent=picked?"✓":"+";
@@ -41,23 +50,39 @@ function markPicked(){
 }
 const chip=(key,id,label,selected,locked=false)=>`<button class="chip" data-${key}="${id}" aria-pressed="${selected}" ${locked?"disabled":""}>${label}</button>`;
 const field=(name,contents)=>`<div class="field"><h3>${name}</h3><div class="choices">${contents}</div></div>`;
+const baseOf=id=>tops[id]?.baseId??id;
+const fee=id=>tops[id].priceCents?' <span class="price">+'+money(tops[id].priceCents)+'</span>':"";
+function portions(id){
+  const base=baseOf(id), tomato=base==="sliced-tomato";
+  const variants=[[tomato?"no-tomato":base,tomato?"None":"Regular"],["extra-"+base,"Extra"],["side-"+base,"On the side"]];
+  return '<div class="portion"><strong>'+tops[base].label+fee(id)+'</strong><div role="group" class="choices" aria-label="'+tops[base].label+'">'+
+    variants.map(([value,label])=>chip("portion",value,label,id===value)).join("")+'</div></div>';
+}
 function edit(){
   const row=ticket[active];
   if(!row)return '<p class="description small">Choose a dish or drink to start an order.</p>';
   const i=items[row.id];
-  let prep="Ingredients "+money(i.ingredientCents);
+  let prep="Ingredients "+money(i.ingredientCents+row.toppings.reduce((sum,id)=>sum+tops[id].ingredientCents,0));
   if(i.kind==="main")prep+=" · Heat "+i.stageSeconds.map((seconds,n)=>{
     const s=Math.round(seconds*(n?1:temps[row.temperature]?.multiplier??1));
     return Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
   }).join(" → ");
   if(i.mix)prep+=" · "+i.mix.map(p=>p.ml+" ml "+p.label).join(" + ");
-  let html=`<h2 class="editname">${i.label}</h2><p class="description small">${prep}</p>`;
-  if(i.quantityIds.length>1)html+=field("Quantity",[1,2].map(n=>chip("qty",n,n===1?"One":"Two",row.quantity===n)).join(""));
-  if(i.temperatureIds.length)html+=field(temps[row.temperature].mode==="doneness"?"Doneness":"Serve",i.temperatureIds.map(t=>chip("temp",t,temps[t].label,row.temperature===t)).join(""));
-  if(i.toppingIds.length)html+=field(`Toppings <span>· up to ${i.maxToppings}</span>`,i.toppingIds.map(t=>{
-    const on=row.toppings.includes(t);
-    return chip("top",t,tops[t].label+(tops[t].priceCents?` <span class="price">+${money(tops[t].priceCents)}</span>`:""),on,!on && row.toppings.length>=i.maxToppings);
-  }).join(""));
+  let html=`<div class="dishhead">${illustration(i,row)}<div><h2 class="editname">${i.label}</h2><p class="description small">${prep}</p></div></div>`;
+  if(i.temperatureIds.length>1)html+=field(temps[row.temperature].mode==="doneness"?"Doneness":"Serve",i.temperatureIds.map(t=>chip("temp",t,temps[t].label,row.temperature===t)).join(""));
+  if(i.toppingIds.length){
+    if(i.dressingIds){
+      const selected=baseOf(row.toppings.find(t=>i.dressingIds.includes(baseOf(t))));
+      const full=!selected && row.toppings.length>=i.maxToppings;
+      html+=field("Dressing",'<select aria-label="Dressing" id="dressing" '+(full?"disabled":"")+'><option value="">No dressing</option>'+
+        i.dressingIds.map(t=>'<option value="'+t+'" '+(t===selected?'selected':'')+'>'+tops[t].label+(tops[t].priceCents?' +'+money(tops[t].priceCents):'')+'</option>').join('')+'</select>');
+    }
+    html+=field(`Toppings <span>· ${row.toppings.length} of ${i.maxToppings}${i.dressingIds?" including dressing":""}</span>`,i.toppingIds.filter(t=>!i.dressingIds?.includes(t)).map(t=>{
+      const selected=row.toppings.find(key=>baseOf(key)===baseOf(t));
+      return chip("top",t,tops[selected??t].label+fee(selected??t),!!selected,!selected && row.toppings.length>=i.maxToppings);
+    }).join(""));
+    html+=row.toppings.map(portions).join("");
+  }
   if(i.kind==="main")html+=field("Side",`<select id="side" aria-label="Side"><option value="">Skip side</option>${catalog.items.filter(s=>s.kind==="side").map(s=>`<option value="${s.id}" ${ticket.side?.id===s.id?"selected":""}>${s.label}</option>`).join("")}</select>${ticket.side?'<button class="link" data-edit="side">Edit side</button>':""}`);
   return html;
 }
@@ -65,20 +90,22 @@ function update(){
   stop();
   order=compose(catalog,speech,ticket,voice);
   el("receipt").innerHTML=Object.entries(slots).map(([kind,name])=>{
-    const row=ticket[kind],amount=order.labels.find(l=>l.kind===kind)?.amount;
+    const row=ticket[kind];
     return `<div class="course ${kind===active?"active":""}"><span class="slot">${name}</span>${row?
-      `<button data-edit="${kind}">${amount>1?"2 × ":""}${items[row.id].label}</button><button class="del" aria-label="Remove ${name}" data-del="${kind}">×</button>`:
+      `<button data-edit="${kind}">${items[row.id].label}</button><button class="del" aria-label="Remove ${name}" data-del="${kind}">×</button>`:
       `<button class="missing" data-add="${kind}">+ Choose ${name.toLowerCase()}</button>`}</div>`;
   }).join("")+`<div class="row spread sum"><span>Above regional base</span><strong>+${money(order.cents)}</strong></div>`;
   el("editor").innerHTML=edit();
   el("voices").innerHTML=speech.voices.map(v=>`<button data-voice="${v.id}" aria-pressed="${v.id===voice}" title="${v.gender} · ${v.direction}">${v.id.toUpperCase()}</button>`).join("");
   el("quote").innerHTML=order.phrases.map(p=>p.prefix+"<span>"+p.word+"</span>").join("") || "Your order will appear here.";
   el("play").disabled=!order.phrases.length;
+  showDuration();
   const local=location.protocol==="file:" && !packed && !banks.has(voice);
   el("status").textContent=local?"Load "+voice+".bank from apps/client-godot/assets/sound/guests.":speech.voices.find(v=>v.id===voice).direction+" · "+(voice[0]==="m"?"Male":"Female")+" "+voice[1];
   markPicked();
 }
 function randomOrder(){
+  randomPause();
   const pick=list=>list[Math.floor(Math.random()*list.length)];
   ticket={};
   for(const kind of Object.keys(slots)){
@@ -86,7 +113,7 @@ function randomOrder(){
     const i=pick(catalog.items.filter(i=>i.kind===kind));
     const row=selection(i);
     if(i.temperatureIds.length)row.temperature=pick(i.temperatureIds);
-    if(i.toppingIds.length && Math.random()<.7)row.toppings.push(pick(i.toppingIds));
+    if(i.modifierIds.length && Math.random()<.7)row.toppings.push(pick(i.modifierIds));
     ticket[kind]=row;
   }
   active="main";
@@ -102,10 +129,18 @@ el("search").oninput=drawCatalog;
 el("listen").onclick=()=>el("play").scrollIntoView({block:"center"});
 el("sort").onchange=drawCatalog;
 el("random").onclick=randomOrder;
-el("reset").onclick=()=>{ticket=initial();active="main";update()};
+el("reset").onclick=()=>{ticket=initial();active="main";el("pause").value=speech.cadence.center;update()};
 el("clearTicket").onclick=()=>{ticket={};active="";update()};
 el("clear").onclick=()=>filterFor("all");
 el("editor").onchange=e=>{
+  if(e.target.id==="dressing"){
+    const row=ticket[active];
+    row.toppings=row.toppings.filter(id=>!catalog.dressings.includes(baseOf(id)));
+    if(e.target.value)row.toppings.push(e.target.value);
+    update();
+    el("dressing").focus({preventScroll:true});
+    return;
+  }
   if(e.target.id!=="side")return;
   if(e.target.value)ticket.side=chosen(e.target.value);
   else delete ticket.side;
@@ -130,12 +165,15 @@ document.addEventListener("click",e=>{
     delete ticket[d.del];
     if(d.del===active)active=Object.keys(ticket)[0]??"";
   }else if(d.temp)current.temperature=d.temp;
-  else if(d.qty)current.quantity=Number(d.qty);
-  else if(d.top)current.toppings=current.toppings.includes(d.top)?current.toppings.filter(t=>t!==d.top):[...current.toppings,d.top];
+  else if(d.top){
+    const keep=current.toppings.filter(t=>baseOf(t)!==baseOf(d.top));
+    current.toppings=keep.length<current.toppings.length?keep:[...keep,d.top];
+  }
+  else if(d.portion)current.toppings=current.toppings.map(t=>baseOf(t)===baseOf(d.portion)?d.portion:t);
   else if(d.voice)voice=d.voice;
   else return;
   update();
-  if(d.temp||d.qty||d.top||d.voice||d.edit){
+  if(d.temp||d.top||d.portion||d.voice||d.edit){
     const key=Object.keys(d)[0];
     document.querySelector('[data-'+key+'="'+d[key]+'"]')?.focus({preventScroll:true});
   }
@@ -146,9 +184,10 @@ addEventListener("scroll",()=>{el("mobile").textContent=atOrder()?"Back to menu"
 
 // All banks stay local. Drop stale playback as soon as the ticket changes.
 const banks=new Map();
-let ctx,nonce=0,sources=[],playing=false;
+let ctx,nonce=0,sources=[],playing=false,retime=null;
 function stop(){
   nonce++;
+  retime=null;
   for(const source of sources)source.stop();
   sources=[];
   playing=false;
@@ -199,13 +238,27 @@ el("bank").onchange=async e=>{
   }catch(error){el("status").textContent=error.message}
 };
 async function clip(bank,p){
-  const [,start,size,,pause]=bank.entries[p.id];
+  const [,start,size]=bank.entries[p.id];
   if(!bank.clips.has(p.id)){
     const pos=bank.offset+start;
     bank.clips.set(p.id,await ctx.decodeAudioData(bank.bytes.slice(pos,pos+size)));
   }
-  return {buffer:bank.clips.get(p.id),pause:(pause??p.pauseMs)/1000};
+  return bank.clips.get(p.id);
 }
+function gap(i){
+  return order.phrases[i+1]?Number(el("pause").value):0;
+}
+function showDuration(){
+  const ms=order.phrases.reduce((sum,p,i)=>sum+(fragments[p.id].lengthMs?.[voice]??0)+gap(i),0);
+  el("length").textContent=(ms/1000).toFixed(1)+" s spoken order";
+  el("pauseValue").value=el("pause").value+" ms";
+}
+function randomPause(){
+  const {min,step,cdf}=speech.cadence,roll=Math.random();
+  el("pause").value=min+step*cdf.findIndex(p=>roll<p);
+}
+el("pause").oninput=()=>{showDuration();retime?.()};
+el("rollPause").onclick=()=>{randomPause();showDuration();retime?.()};
 el("play").onclick=async()=>{
   if(playing){stop();return}
   const current=++nonce;
@@ -219,18 +272,28 @@ el("play").onclick=async()=>{
     if(!bank){stop();return}
     const clips=await Promise.all(order.phrases.map(p=>clip(bank,p)));
     if(current!==nonce)return;
-    let t=ctx.currentTime+.06;
     const times=[];
-    for(const {buffer,pause} of clips){
-      const source=ctx.createBufferSource();
-      source.buffer=buffer;
-      source.connect(ctx.destination);
-      source.start(t);
-      sources.push(source);
-      times.push(t);
-      t+=buffer.duration+pause;
-    }
-    sources.at(-1).onended=()=>{if(nonce===current)stop()};
+    // Keep the phrase currently being spoken. Re-schedule only future
+    // clips, so dragging the slider never replays or cuts off a word.
+    retime=()=>{
+      const now=ctx.currentTime;
+      const keep=times.findLastIndex(start=>start<=now+.025)+1;
+      if(keep===clips.length)return;
+      for(const s of sources.splice(keep)){s.onended=null;s.stop()}
+      times.length=keep;
+      let t=keep?Math.max(now+.025,times[keep-1]+clips[keep-1].duration+gap(keep-1)/1000):now+.06;
+      for(let i=keep;i<clips.length;i++){
+        const source=ctx.createBufferSource();
+        source.buffer=clips[i];
+        source.connect(ctx.destination);
+        source.start(t);
+        sources.push(source);
+        times.push(t);
+        t+=clips[i].duration+gap(i)/1000;
+      }
+      sources.at(-1).onended=()=>{if(nonce===current)stop()};
+    };
+    retime();
     const words=el("quote").children;
     const show=()=>{
       if(current!==nonce)return;

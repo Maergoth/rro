@@ -122,7 +122,7 @@ const effectText:Record<EditionTrigger,(n:number)=>string>={
   guest:n=>"+"+n+" quality on table orders",
   house:n=>"+"+n+" quality on non-table tasks",
   team:n=>"+"+n+" quality on team coordination",
-  money:n=>"+"+n+" quality on budgets and payments",
+  money:n=>"+"+n+" quality on checks and payments",
   drinks:n=>"+"+n+" quality on drink orders and pours",
   cleaning:n=>"+"+n+" quality on cleaning tasks",
   plates:n=>"+"+n+" quality while handling plates",

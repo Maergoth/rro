@@ -43,7 +43,8 @@ function worker(t, skill, strengths) {
 test("the skill web identifies the linked stat for every action, including fundamentals", t => {
   const {db,id} = worker(t,"server-timing-1",Array(5).fill("stamina"));
   const nodes = skillWeb(db,reg,id);
-  assert.equal(nodes.length,28);
+  assert.equal(nodes.length,24);
+  assert.equal(nodes.some(n=>n.role==="owner"),false);
   const stats = new Set(["stamina","intellect","dexterity","charisma","luck"]);
   for (const node of nodes) {
     const role = reg.roleById.get(node.role);
@@ -92,7 +93,10 @@ test("Luck protects every role, stacks with local safety, and cannot rescue a bu
   join();
   const assist=(roleId,kind)=>practice(db,reg,id,{roleId,kind,shiftId:shift.id,requestId:randomUUID()}).challenge.assist;
   assert.match(assist("server","pour"),/4% chance/);
-  assert.match(assist("dishwasher","rack"),/3% chance/);
+  const rack=practice(db,reg,id,{roleId:"dishwasher",kind:"rack",shiftId:shift.id,requestId:randomUUID()});
+  assert.equal(rack.wash.kind,"scrub");
+  assert.equal(rack.challenge.kind,"rack");
+  assert.equal(db.prepare("SELECT safety FROM practice_drills WHERE example=?").get(rack.example).safety,3);
   assert.doesNotMatch(assist("dishwasher","scrub"),/chance/);
   practice(db,reg,id,{shiftId:shift.id,leave:true});
   assert.deepEqual(play("server-tray-route").map(s=>s.proficiency),[3,3,3]);

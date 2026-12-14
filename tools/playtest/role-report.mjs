@@ -39,7 +39,7 @@ function session(label,name){
       assert.ok(row,name+" has an unissued finish for "+id);
       row.scripted+=n;
       assert.ok(row.scripted<=row.completed,name+" has excess finishes for "+id);
-      if(byId.get(id).role!==worker)cover+=n;
+      if(byId.get(id).role!==(summary.duties?.[worker]??worker))cover+=n;
     }
   }
   return {name,label,records,cover,care:summary.outcomes.manager.apologies??0};
@@ -78,7 +78,7 @@ function series(rows){
 const columns=[...runs.map(run=>run.label),"Total"];
 const groups=catalog.map(row=>({...row,...tally([row])}));
 const labels=rows=>rows.map(({id})=>code(id)).join(", ");
-lines.push("# Seven-role activity coverage","",
+lines.push("# Seven-player activity coverage","",
   "**"+totals.seen+" of "+catalog.length+" activity IDs** and **"+observed+" of "+games.length+
   " games** appeared in four one-hour shifts. The scripts finished "+count(totals.scripted)+" of "+count(totals.issued)+
   " issued tickets across "+groups.filter(row=>row.scripted).length+" distinct activities.","",

@@ -36,7 +36,7 @@ test("idle world simulates no shifts, then the first worker sees one real openin
   arrive();
   const first=read().shift.openingQueue;
   assert.deepEqual(first.map(r=>r.size),[2]);
-  assert.equal(read().dutySlots.filter(s=>s.npc).length,9);
+  assert.equal(read().dutySlots.filter(s=>s.npc).length,8);
   for(let i=0;i<5;i++){step(59000);live.heartbeat(account,shift.id);}
   step(4999);
   const waiting=read();
@@ -70,7 +70,7 @@ test("an owner who declines NPC cover gets empty stations and real outstanding w
   const {db,live,venue,account,step}=world(t);
   db.prepare("UPDATE restaurants SET is_npc=0,owner_character_id=? WHERE id=?").run(account.characterId,venue.id);
   const shift=live.openShift(venue.id,account);
-  live.join(account,shift.id,{kind:"employee",roleId:"owner"});
+  live.join(account,shift.id,{kind:"employee",roleId:"manager"});
   setMenu(db,venue.id,account.characterId,{mains:["house"],drinks:["soda"],pricing:"value",bulk:false});
   orderProteins(db,venue.id,account.characterId,{requestId:randomUUID(),firstOrder:true,items:[{protein:"patty",portions:10}]});
   setNpcStaff(db,venue.id,account.characterId,{enabled:false});
@@ -78,7 +78,7 @@ test("an owner who declines NPC cover gets empty stations and real outstanding w
   for(let i=0;i<45;i++)step(1000);
   const state=live.snapshot(shift.id);
   assert.equal(state.restaurant.npcStaffEnabled,false);
-  assert.equal(state.dutySlots.filter(d=>d.staffing==="vacant" && !d.npc).length,9);
+  assert.equal(state.dutySlots.filter(d=>d.staffing==="vacant" && !d.npc).length,8);
   assert.ok(state.tasks.some(t=>t.ownerRoleId==="host-busser"));
   assert.equal(db.prepare("SELECT count(*) n FROM service_tasks WHERE state='completed'").get().n,0);
   live.leave(account,shift.id);
@@ -97,7 +97,7 @@ test("coworkers have consistent skill, work visibly, hand off to players and res
   live.join(account,id,{kind:"employee",roleId:"server"});
   assert.equal(read().dutySlots.find(s=>s.id===regular.id).npc,null);
   const staffed=read().dutySlots.filter(s=>s.npc).map(s=>s.npc.name);
-  assert.equal(new Set(staffed).size,9);
+  assert.equal(new Set(staffed).size,8);
   for(let i=0;i<6;i++){step(50000);live.heartbeat(account,id);}
   step(1000);
   const host=read().dutySlots.find(s=>s.roleId==="host-busser" && s.npc.activityId);

@@ -40,16 +40,18 @@ func start_hub(host,school: bool) -> void:
 		label(sheet,Rect2(47,282,1100,49),"Or train at a station",24,BLUE,830)
 		var i:=0
 		for role in data.character.training.roles:
-			var b:=button(sheet,Rect2(45+285*(i%4),352+165*floori(i/4.),270,147),"",practice_role.bind(role.id),PALE)
-			mark(b,106,16,58,role.id,AMBER if role.id==role_id else WHITE,SEA)
-			label(b,Rect2(5,84,260,41),Gear.role(role.id),21,BLUE,820,CENTER)
+			if role.id=="owner":continue
+			var b:=button(sheet,Rect2(45+381*(i%3),352+165*floori(i/3.),366,147),"",practice_role.bind(role.id),PALE)
+			mark(b,154,16,58,role.id,AMBER if role.id==role_id else WHITE,SEA)
+			label(b,Rect2(5,84,356,41),Gear.role(role.id),21,BLUE,820,CENTER)
 			tabs[role.id]=b
 			i+=1
 	else:
 		balance=label(sheet,Rect2(520,26,422,54),"",20,SEA,790,HORIZONTAL_ALIGNMENT_RIGHT)
 		var i:=0
 		for role in data.character.training.roles:
-			tabs[role.id]=button(sheet,Rect2(43+i*163,145,154,50),Gear.role(role.id),list_duty.bind(role.id),PALE,BLUE,16)
+			if role.id=="owner":continue
+			tabs[role.id]=button(sheet,Rect2(43+i*190,145,182,50),Gear.role(role.id),list_duty.bind(role.id),PALE,BLUE,16)
 			i+=1
 		request("list","")
 

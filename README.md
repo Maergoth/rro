@@ -6,7 +6,13 @@
 
 **[Gameplay implementation guide](docs/GAME_DESIGN_DOCUMENT.md)** · [Design book](output/pdf/RRO-Game-Design.pdf) · [34 system contracts](docs/design/SERVICE.md) · [47 acceptance cases](docs/design/DRILLS.md) · [Run the builds](docs/OPERATIONS.md)
 
-**[Restaurant flow study](docs/design/RESTAURANT_FLOW.md)** follows a full day from receiving to clock-out, with operational sources, decisions for seven roles and tests for the next build. Use [the 17 visual games](docs/ACTIVITIES.md) for the current inputs, scoring and release rules.
+**[Restaurant flow study](docs/design/RESTAURANT_FLOW.md)** follows a full day from receiving to clock-out, with operational sources, decisions for each station and tests for the next build. Use [the 15 visual games](docs/ACTIVITIES.md) for the current inputs, scoring and release rules.
+
+## Menu and guest voices
+
+[Browse the menu](docs/menu/index.html) · [Plate examples](artwork/review/menu-customizations.png) · [Menu and speech handoff](packages/game-data/menu/IMPLEMENTATION.md)
+
+Run `node tools/menu/serve.mjs` and open [the local menu book](http://127.0.0.1:4977/docs/menu/). Select a dish, change its toppings, choose a voice and press **Play order**. Adjust **Pause length** during playback or roll a new guest's pace. Use `node tools/menu/generate.mjs --portable` for a single offline file that includes all six voices.
 
 ## Visit a restaurant
 
@@ -24,9 +30,9 @@ Check the local rush forecast and **Service Standards** before clocking in. The 
 
 For the server handoff, start Career normally. Idle NPC competition uses [regional estimates](apps/server/src/market.ts) and writes one counter per rival. `ensureNpcShifts()` explicitly stages full restaurants for test scenarios. Only call it when a fixture needs populated rivals. [Opening and hiring tests](tests/npc-shift.test.mjs) cover the new-player path.
 
-## Seven-role playtest
+## Crew playtest
 
-[Role decisions and replay instructions](docs/playtests/ROLE-AUDIT.md) · [All 89 activity IDs](docs/playtests/ACTIVITY-COVERAGE.md) · [Kitchen](docs/playtests/KITCHEN-AUDIT.md) · [Front of house](docs/playtests/FRONT-OF-HOUSE-AUDIT.md) · [Leadership](docs/playtests/LEADERSHIP-AUDIT.md)
+[Role decisions and replay instructions](docs/playtests/ROLE-AUDIT.md) · [Current activities](docs/ACTIVITIES.md#activity-directory) · [Kitchen](docs/playtests/KITCHEN-AUDIT.md) · [Front of house](docs/playtests/FRONT-OF-HOUSE-AUDIT.md) · [Leadership](docs/playtests/LEADERSHIP-AUDIT.md)
 
 Build with `npm run build:server` and run the focused checks in the role report. Keep dish targets in [menu.ts](apps/server/src/menu.ts), visit order in [meal-sequence.ts](apps/server/src/meal-sequence.ts), heat and tolerance curves in [plate-timing.ts](apps/server/src/plate-timing.ts) and delivery decisions in [meal-delivery.ts](apps/server/src/meal-delivery.ts). The client can show plate age and quality. Keep diner standards private.
 
@@ -34,7 +40,7 @@ Check each course’s own order time and the [separate clock for cooling](docs/A
 
 ## Test a full shift
 
-- **Working owner** | Pick a floor job in Choose duty. Keep the menu, purchasing and seating controls. The Manager can [request cover](artwork/review/career-manager-call.png) for 20 seconds. The recipient chooses whether to help.
+- **Working owner** | Choose Host / Busser, Server, Cook, Dishwasher, Chef or Manager. Your shift work earns the same XP as any other player's. You keep menu, purchasing and seating controls at the restaurant you own. See [the ownership and migration tests](tests/working-owner.test.mjs). The Manager can [request cover](artwork/review/career-manager-call.png) for 20 seconds. The recipient chooses whether to help.
 - **Cook or Chef** | Check the [recipe target](artwork/review/career-recipe-target-menu.png), then watch [both plates](artwork/review/career-pass-progress.png). The first can lose quality while you finish the second. A diner can send their own plate back once. The original order clock keeps running.
 - **Host / Busser** | [Clear what remains](artwork/review/career-host-turnover.png) after the Server’s last visit. A late reset no longer cancels an already paid check.
 
@@ -60,11 +66,11 @@ On a fresh account **Play** opens the creator. On return, [Your characters](artw
 - [Sound](artwork/review/career-sound.png) has separate music and effects levels. **F8** toggles game audio.
 
 1. **Make your character.** Follow one appearance category at a time. Try a tile to see the change and a short reaction. Lock favorites before **Randomize**. **Undo** restores the previous look. Open any row on **Review** to change it. Hair is free. Clothing purchases come after training.
-2. **Choose a direction.** Pick a [role](artwork/review/career-direction.png) and [path](artwork/review/career-presets.png). Everyone starts with 5 each in Stamina, Intellect, Dexterity, Charisma and Luck. You get five stat points and one skill point to spend yourself. Dotted green outlines suggest two [stats](artwork/review/career-dish-stats.png) and one [skill](artwork/review/career-training.png). Use + and − to [adjust your build](artwork/review/career-dish-example.png). Reset refunds the points on that page. Switching paths clears both choices. Choosing Owner teaches the role. Buying property is a separate decision.
+2. **Choose a direction.** Pick a [role](artwork/review/career-direction.png) and [path](artwork/review/career-presets.png). Everyone starts with 5 each in Stamina, Intellect, Dexterity, Charisma and Luck. You get five stat points and one skill point to spend yourself. Dotted green outlines suggest two [stats](artwork/review/career-dish-stats.png) and one [skill](artwork/review/career-training.png). Use + and − to [adjust your build](artwork/review/career-dish-example.png). Reset refunds the points on that page. Switching paths clears both choices. Anyone can buy or finance a restaurant later. The character who pays for that address keeps control of its borrowing and building decisions on any duty.
 
    Your stats travel with you. Learn a skill and its linked stat helps more with that tree’s work. For example, Dexterity helps a Cook time a pan. Learn Steady Pour as well and that same Dexterity helps with drinks when you cover for a Server. Every point invested in Luck adds a 1% chance to halve a minigame mistake penalty in any role.
 
-   Finish a task to earn 10 XP in its tree, or 20 XP when working for a guest. Every 100 XP gives one skill point usable only there. For example, five guest drink tickets earn one Drinks point. Invest it in [Steady Pour](artwork/review/career-skill-info.png) to increase your starter bonus from 40 to 80 milliseconds on either side of the target. See the [28 starting skills and effects](docs/CAREER.md#draft-a-starting-build) for exact values.
+   Finish a task to earn 10 XP in its tree, or 20 XP when working for a guest. Every 100 XP gives one skill point usable only there. For example, five guest drink tickets earn one Drinks point. Invest it in [Steady Pour](artwork/review/career-skill-info.png) to increase your starter bonus from 40 to 80 milliseconds on either side of the target. See the [24 starting skills and effects](docs/CAREER.md#draft-a-starting-build) for exact values.
 3. **Choose a commute and gear.** Compare [six starter cars](docs/CAREER.md#choose-a-car-and-gear) or walk for free. The city car costs $2,800 and gives +3% personal XP for the first hour of each shift. The $4,250 wagon gives +6% and saves $156 in monthly upkeep. **Shop** shows every role. Filter by slot, stat or role. Purchases go to **Inventory**. Choose **Equip** or **Unequip** there. Misc items share a 4 × 3 grid. Check total **Upkeep** before selecting **Create character**.
 4. **Create a crew, join with a code or continue solo.** Choose your home region on the globe. Gray countries are unavailable. A crew leader can buy a restaurant. Pick a furnished property for the fastest opening. Only the owner pays the deposit and signs for the loan.
 5. **Group up.** Check the [local service clock](docs/CAREER.md#local-service-hours) before opening. Share the code with friends in the same world. Each picks a duty and presses Ready. The owner chooses the number of hours and opens. Friends [choose a job at clock-in](artwork/review/career-stock-duty.png). Completing work for that job gives 10% more character XP. Fractions carry over. You can still cover for a teammate and earn regular XP. Player owners can enable NPC cover for gaps. Open Play again for another local profile. On separate PCs, configure [a shared world](docs/CAREER.md#play-a-five-person-opening). A crew code alone cannot connect different servers.
@@ -87,7 +93,7 @@ On a fresh account **Play** opens the creator. On return, [Your characters](artw
 
 **Play through the server tick.** Walk with WASD or click a destination. The client already knows the walls, furniture and openings. It samples walking at 60 Hz and sends all pending inputs together once a second. The [action bar](artwork/review/career-network.png) shows pending work. You can play the next step while the server verifies your claim. Two players can split two tickets in one batch. The earliest valid click on each ticket wins. Exact ties use arrival order. A 150 ms allowance covers packets in transit. Once settled, a result stands.
 
-**Earn action ranks.** The 89 activities feed 28 primary skills. Every 100 XP on a primary earns one skill point for that path. The 196 passives and 14 active examples all have three ranks. Try five drink orders, then open Skills → Server → Drinks. Drink Forgiveness delays drinks until the mains without a penalty. Floater upgrades every drink and adds $4 per guest on departure. Activate before the first input. A rank buys one use per shift.
+**Earn action ranks.** The 78 activities feed 24 primary skills. Every 100 XP on a primary earns one skill point for that path. The 168 passives and 12 active examples all have three ranks. Try five drink orders, then open Skills → Server → Drinks. Drink Forgiveness delays drinks until the mains without a penalty. Floater upgrades every drink and adds $4 per guest on departure. Activate before the first input. A rank buys one use per shift.
 
 **Claim a site.** Choose among 13 regions in six countries, with 130 initial NPC rivals across 650 addresses. Each 12 × 9 km district uses real streets. Switch between **Traffic**, **Competition** and **Expenses** to compare streets. Nearby rivals compete for the same customers. Only listed sites are for sale. The selection rotates on Mondays at midnight New York time. Restaurants stay put. The three nearest unbeaten opponents ask for quality 70, 75 and 80. Each win needs three completed human tickets and one reviewed party. Later opponents require 85. Three wins unlock paid PvP challenges. All restaurants compete for a finite regional pool immediately.
 
@@ -105,13 +111,13 @@ On a fresh account **Play** opens the creator. On return, [Your characters](artw
 
 ### Set the menu and defend a review
 
-Select [**Edit menu**](artwork/review/career-menu-full.png) as the owner before opening, or as the owner or Chef on duty. Keep at least one main, side and drink. Appetizers and desserts are optional. The forecast compares customer reach, average check and money left after ingredients. Your rating and neighborhood affect which meals guests can afford and how likely they are to choose a specialty. A guest priced out of your menu can go to a rival.
+Select [**Edit menu**](artwork/review/career-menu-full.png) as the owner before opening, or as a working owner, Chef or Manager. Keep at least one main, side and drink. Appetizers and desserts are optional. The forecast compares customer reach, average check and money left after ingredients. Your rating and neighborhood affect which meals guests can afford and how likely they are to choose a specialty. A guest priced out of your menu can go to a rival.
 
 - **Value** takes $2 off each guest's base price and gives your restaurant 15% more weight in the regional draw.
 - **Standard** uses the regional base price. Keep a burger and plain soda on the menu to welcome the widest range of budgets.
 - **Premium** adds $3 per guest. [Try the steak and cooler alone](artwork/review/career-menu-editor.png) and compare the change in reach before saving.
 
-Changes only affect new tables. If doubles are on, one in five groups who can afford the second plate will order it. Two cooks can split the work. Wait for both plates before sending the course.
+Changes only affect new tables. Each diner orders one plate at a time. When the kitchen groups matching orders for two guests, both plates share a ticket. Two cooks can split the work. Wait for both plates before sending the course.
 
 **First dinner.** Save your menu, open Kitchen stock and choose **Fill cart for opening**. Adjust the suggested 25 portions and press **Place order**. The first delivery arrives instantly. Until you have a main available, new guests stay away. The owner or manager can [limit seating to three tables or pause arrivals](artwork/review/career-stock-pace.png) while the kitchen catches up. Watch the stock forecast and prep whole cuts before the drawer runs dry.
 
@@ -180,7 +186,7 @@ A $25 onion steak duo commits $20 in supplies. Serve it on time, average at leas
 - [Repeat orders](apps/server/src/reorders.ts) handle the seated menu and first response. [Perception](apps/server/src/perception.ts) gives each worker a separate view. Preserve the filter on join, subscription, broadcasts and snapshot requests. Run `node --test tests/reorders.test.mjs` after compiling the server. Test a handoff with a trained and an untrained character.
 - For the local Windows ZIP, import `apps/client-godot` with Godot 4.4.1 after staging the art. Set `GODOT` to the Windows executable and run `python tools/three/pack-alpha.py` after the server build and PDF export. The packer checks the source and compiled hashes for every texture and font. Extract the result to a new writable folder and launch `Play.cmd` there. Keep saves, editor settings and local credentials out of the archive.
 
-- [Career](docs/CAREER.md) documents the player flow, item ownership and calendar. [Activity directory](docs/ACTIVITIES.md) links the 89 ticket identifiers to their 17 games. Follow [visual-tasks.ts](apps/server/src/visual-tasks.ts) for server targets and judgments, [activity_round.gd](apps/client-godot/scripts/activity_round.gd) for station controls and [cleanup.ts](apps/server/src/cleanup.ts) for costs and kitchen pressure.
+- [Career](docs/CAREER.md) documents the player flow, item ownership and calendar. [Activity directory](docs/ACTIVITIES.md) links the 78 ticket identifiers to their 15 games. Follow [visual-tasks.ts](apps/server/src/visual-tasks.ts) for server targets and judgments, [activity_round.gd](apps/client-godot/scripts/activity_round.gd) for station controls and [cleanup.ts](apps/server/src/cleanup.ts) for costs and kitchen pressure.
 - For everyday changes, test the affected systems and their handoffs. Reserve the full Career playthrough and character creation checks for releases or changes that touch those flows. For a full release check, run `npm run verify` and `npm run smoke:server`. Stage the runtime with `node tools/three/stage.mjs`, import `apps/client-godot` in Godot 4.4.1, then point `GODOT` at that executable. Use `node tools/three/career.mjs --test --render` for a disposable full playthrough. Use `node tools/three/closing-fixture.mjs --render` for a server covering the last dishes. Check that costs still rise with an empty sink until Clock out. Both write captures to `run/models`.
 - Build the server before running `python tools/design/book.py` with ReportLab and the Windows fonts. The design book reads the same gear modifiers as live play. Pages 59–69 separate current behavior from the next experiments. For the next pass, carry one pictured order across stations and test simultaneous claims before introducing another mechanic. Run the `order-fixture.mjs`, `recovery-fixture.mjs`, `sense-fixture.mjs` and `guest-fixture.mjs` scripts under `tools/three` with Node and the `--render` switch for isolated end-to-end checks. Add `--walk` to the sense fixture to force a missed cue, then run `node tools/three/pan-fixture.mjs --render` for the three-pan check. Run `node tools/three/pan-fixture.mjs --shared --render` to check a full stove, repairs and multiple appliances. Run `node tools/three/career.mjs --test --render --graphics` to verify the three settings tabs and creator exit. Add `--4k` to check the 4K creator and pointer mapping. From the staged Godot project, run `godot --resolution 1600x900 --script ../../tools/three/check-lighting.gd` to compare the same pose across nine lighting and camera configurations.
 
@@ -334,8 +340,8 @@ The server, Windows controls, content packs, comprehensive design document and 2
 | World | 3D globe, 13 real street maps, weekly listings, 650 addresses, 130 initial NPC restaurants, local dinner rush and distance-based competition |
 | Persistence | New V1 SQLite schema; accounts, sessions, characters, attributes, role progress, personal inventory/loadouts/audits, restaurants, layouts, live shifts, tasks, incidents, reviews, and ledgers |
 | Multiplayer | Authenticated WebSocket snapshots/commands, shared live shifts, public employee/guest entry, NPC vacancy coverage, duty handoff, recorded command IDs |
-| Roles | Seven duties, on-shift drills, monthly training hours, 28 primaries, 196 passive skills and 14 limited-use abilities |
-| Work | 89 activities across 17 playable games, three steps per ticket, elective cover and role assistance |
+| Roles | Six duties, on-shift drills, monthly training hours, 24 primaries, 168 passive skills and 12 limited-use abilities |
+| Work | 78 activities across 15 playable games, recipe-specific steps, elective cover and role assistance |
 | Consequences | Late pressure, partial failure, spills, sanitation loss/recovery, party patience/satisfaction, evidence-based reviews, wages and XP |
 | Guest competition | Five paid requests with three intensity budgets, real input deadlines, automatic scoring, limited recovery and personal defense payouts |
 | Building | Generated plots, funded clearing, an editable shell bounded by the parcel, connected additions, free placement, floor painting, room tags, snapped walls/doors/arches, drag/move, four-way art rotation, collision, resale, wear and repair |

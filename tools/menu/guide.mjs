@@ -8,9 +8,14 @@ function table(headers,rows){
   const join=fields=>"| "+fields.join(" | ")+" |";
   return [join(headers),join(headers.map(()=>"---")),...rows.map(join)].join("\n");
 }
-function sets(list,max){
+export function sets(item){
   const result=[[]];
-  for(const id of list)for(const group of [...result])if(group.length<max)result.push([...group,id]);
+  for(const id of item.toppingIds){
+    const base=id==="no-tomato"?"sliced-tomato":id;
+    for(const group of [...result])if(group.length<item.maxToppings &&
+        !(item.dressingIds?.includes(id) && group.some(t=>item.dressingIds.includes(t.replace(/^(extra|side)-/,"")))))
+      for(const choice of [id,"extra-"+base,"side-"+base])result.push([...group,choice]);
+  }
   return result;
 }
 export function guide(catalog,speech,emit){
@@ -25,17 +30,17 @@ export function guide(catalog,speech,emit){
     for(const item of entries){
       let combinations=0;
       for(const temperature of item.temperatureIds.length?item.temperatureIds:[null])
-        for(const add of sets(item.toppingIds,item.maxToppings))
-          for(const count of item.quantityIds){
-            const draft={id:item.id,temperature,toppings:add,quantity:count==="one"?1:2};
+        for(const add of sets(item)){
+            const draft={id:item.id,temperature,toppings:add};
             const order=compose(catalog,speech,{[kind]:draft},"m1");
-            assert.equal(order.cents,(item.priceCents+add.reduce((n,id)=>n+toppings.find(x=>x.id===id).priceCents,0))*draft.quantity);
+            assert.equal(order.cents,item.priceCents+add.reduce((n,id)=>n+toppings.find(x=>x.id===id).priceCents,0));
             combinations++;
           }
       total+=combinations;
-      const modifier=item.maxToppings?"0–"+item.maxToppings+" of "+names(toppings,item.toppingIds):"None";
+      const modifier=item.maxToppings?"0–"+item.maxToppings+" of "+names(toppings,item.toppingIds.filter(t=>!item.dressingIds?.includes(t)))+
+        (item.dressingIds?", one [dressing](#dressings)":""):"None";
       const instructions=item.mix?item.mix.map(p=>p.label+" "+p.ml+" ml").join(" → "):
-        item.stageSeconds.length?item.stageSeconds.map((seconds,i)=>["Grill","Baste","Onions"][i]+" "+time(seconds)).join(" → "):
+        item.stageSeconds.length?"Heat "+item.stageSeconds.map(time).join(" → "):
         kind==="side"?"Plate with main":"Plate at pass";
       lines.push([item.label+"<br>`"+item.id+"`",item.family,money(item.priceCents),money(item.ingredientCents),instructions,
         names(temperatures,item.temperatureIds)||"Fixed",modifier,...(kind==="main"?[names(items,[item.defaultSideId])]:[]),combinations]);
@@ -43,7 +48,6 @@ export function guide(catalog,speech,emit){
         const row=selection(item);
         if(item.temperatureIds.length)row.temperature=item.temperatureIds[i%item.temperatureIds.length];
         row.toppings=item.toppingIds.slice(0,i%(item.maxToppings+1));
-        if(i===5 && kind==="main")row.quantity=2;
         return compose(catalog,speech,{[kind]:row},voice.id).text;
       })]);
     }
@@ -56,11 +60,11 @@ export function guide(catalog,speech,emit){
 
 ${toc} · [Temperatures](#temperatures) · [Toppings](#toppings)
 
-The catalog holds ${items.length} choices, including ${items.filter(i=>i.original).length} from the original menu. Its ${total.toLocaleString("en-US")} individual order variations count distinct topping combinations, temperature choices and eligible quantities. Each variation counts once regardless of voice, topping order or which side goes with the main.
+The catalog holds ${items.length} choices, including ${items.filter(i=>i.original).length} from the original menu. Its ${total.toLocaleString("en-US")} individual order variations count distinct topping combinations and temperatures. Each variation counts once regardless of voice, topping order or which side goes with the main.
 
 Mains cost the regional cover plus the listed charge. Drink upgrades and side supplements add to that cover. Starters and desserts show their full extra charge. A paired tomato comes with the onion steak duo. Ingredient costs are design estimates in dollars before local supply adjustments.
 
-Each main takes one side from the active side menu. Double orders use two identical plates when the restaurant offers doubles. Sides inherit the main quantity. Guests order individual drinks, refills, starters and desserts. A zero topping count means plain. A listed extra can be added once per portion.
+Each diner orders their own main and side. Each added ingredient takes one slot. Regular and on the side cost the same. Extra doubles the ingredient and its listed charge. Burgers come with tomato unless the guest asks for it removed or served separately.
 
 ${blocks.join("\n\n")}
 
@@ -68,7 +72,13 @@ ${blocks.join("\n\n")}
 
 The times above use a standard cut. Only the first grill stage changes with doneness. Chicken always uses its fixed cook. Serving temperatures for drinks, starters and desserts change the request at the pass. No heat adjustment applies to those choices.
 
-${table(["Choice","Use","First grill stage"],temperatures.map(t=>[t.label,t.mode,t.mode==="serving"?"Unchanged":Math.round(t.multiplier*100)+"%"]))}
+${table(["Choice","Use","First grill stage"],temperatures.filter(t=>items.some(i=>i.temperatureIds.includes(t.id))).map(t=>[t.label,t.mode,t.mode==="serving"?"Unchanged":Math.round(t.multiplier*100)+"%"]))}
+
+## Dressings
+
+Choose up to one from the house selection. Each comes in regular, extra or on the side.
+
+${names(toppings,catalog.dressings)}
 
 ## Toppings
 
@@ -100,9 +110,9 @@ ${voices.join("\n\n")}
 
 ## Connecting phrases
 
-These are separate clips. Use the same voice for each one. The next clip begins after the listed pause. An optional short hesitation can precede an item, and a correction replaces the previous choice before the guest confirms.
+The menu book starts at ${speech.cadence.center} ms between fragments. In service, each guest keeps one pace for their visit, drawn from a bell curve between ${speech.cadence.min} and ${speech.cadence.max} ms. There is no trailing gap. Use “on the side” only for a topping or dressing served separately.
 
-${table(["Clip","Words","Gap after clip"],speech.fragments.filter(f=>!["item","temperature","topping"].includes(f.kind)).map(f=>[f.id,f.text,f.pauseMs+" ms"]))}
+${table(["Clip","Words"],speech.fragments.filter(f=>!["item","temperature","topping"].includes(f.kind)).map(f=>[f.id,f.text]))}
 `);
   console.log(total+" legal variations tested.");
 }

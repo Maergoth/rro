@@ -9,8 +9,13 @@ import {setMenu} from "../dist/server/menu.js";
 import {audience} from "../dist/server/menu-demand.js";
 import {catalog} from "../dist/server/menu-board.js";
 import {visitMenu,chooseCourse} from "../dist/server/visit-menu.js";
-import {newPreferences,applyPreferences} from "../dist/server/table-conversation.js";
-import {visualChallenge} from "../dist/server/visual-tasks.js";
+import {newPreferences,applyPreferences,planTopping} from "../dist/server/table-conversation.js";
+import {visualChallenge,phaseCount} from "../dist/server/visual-tasks.js";
+import {produce,storeIngredient} from "../dist/server/pantry.js";
+import {servicePass} from "../dist/server/service-pass.js";
+import {compose,selection} from "../tools/menu/order.mjs";
+import {buildSpeech} from "../tools/menu/speech.mjs";
+import {readFileSync} from "node:fs";
 import {recipeForClient} from "../dist/server/perception.js";
 import {ServiceAfterPrep} from "./serving.mjs";
 import {visualAnswer} from "./visual-inputs.mjs";
@@ -39,9 +44,10 @@ test("Menu honors the posted recipes, active courses, regional price and owner's
   assert.deepEqual(menu.map(x=>x.id),["coffee","garden","chicken-club","special","fries","baked-potato"]);
   assert.ok(menu.every(x=>x.description && !x.description.includes("undefined")));
   const chosen=chooseCourse(menu,{...steak,priceCents:1,label:"Injected",slot:"house"});
-  assert.equal(chosen.priceCents,audience(db,id,reg).base+300+750);
+  assert.equal(chosen.priceCents,audience(db,id,reg).base+300+750+100);
   assert.equal(chosen.bandCents,300);
-  assert.equal(chosen.supplementCents,750);
+  assert.equal(chosen.supplementCents,850);
+  assert.equal(chosen.modifierCents,100);
   assert.equal(chosen.label,"Butter-basted steak");
   assert.equal(chosen.slot,"special");
   assert.equal(chosen.sideSlot,"potatoes");
@@ -84,7 +90,8 @@ test("Each catalog item works in the slot advertised to the diner",t=>{
     // The standalone directory includes potential side supplements. The
     // current playable board includes one side in every main.
     const price=row.kind==="side"?0:row.priceCents+(row.kind==="main"?audience(db,id,reg).base+300:0);
-    assert.equal(quote.priceCents,price,row.id);
+    const extras=row.toppingIds.slice(0,row.maxToppings).reduce((sum,key)=>sum+item.modifierPrices[key],0);
+    assert.equal(quote.priceCents,price+extras,row.id);
   }
 });
 
@@ -110,7 +117,8 @@ test("Only the visitor's tray uses their spoken finish and side. The pan, prep a
   assert.match(side.trial.conversation.line,/baked potato, butter, sour cream, chives/i);
   const other=ticket(guest,"server-seat-order",0,{dinnerTray:2});
   assert.equal(other.trial.conversation.speaker.seat,2);
-  assert.equal(other.trial.conversation.prompt,"How many plates?");
+  assert.equal(other.trial.conversation.prompt,"How would they like it cooked?");
+  assert.doesNotMatch(other.trial.conversation.line,/one plate|two plates/i);
   const details={temperature:"Medium rare",modifiers:["Garlic butter"],sideModifiers:["Butter","Sour cream","Chives"]};
   for(const activity of ["cook-knife-prep","cook-heat-control","chef-plate-inspection","server-delivery-seat-match"]){
     const {context,trial}=ticket(guest,activity,0,{dinnerTray:1,thicknessPct:6});
@@ -128,15 +136,171 @@ test("Only the visitor's tray uses their spoken finish and side. The pan, prep a
   }
 });
 
+test("Drink and dessert temperature choices match their recipe, and frozen visit menus keep their original choices",t=>{
+  const {menu}=venue(t);
+  for(const item of catalog){
+    if(item.kind==="drink"){
+      const brewed=["coffee","black-tea","mint-tea","latte","mocha"].includes(item.id);
+      const hot=["espresso","hot-cocoa"].includes(item.id);
+      assert.deepEqual(item.temperatureIds,brewed?["hot","cold"]:hot?["hot"]:["cold"],item.id);
+      assert.equal(!!item.askTemperature,["black-tea","mint-tea"].includes(item.id),item.id);
+    }
+    if(item.kind==="dessert")assert.ok(!item.temperatureIds.includes("ambient"),item.id);
+  }
+  const order={course:"drink",id:"coffee",temperature:"warm"};
+  assert.throws(()=>chooseCourse(menu,order),{status:400});
+  const earlier=menu.map(m=>m.id==="coffee"?{...m,temperatures:["warm"],temperatureLabels:{warm:"Warm"}}:m);
+  assert.equal(chooseCourse(earlier,order).temperatureLabel,"Warm");
+});
+
+test("One choice per guest, brewed tea calls out its temperature and ordinary drinks use the house default",t=>{
+  const {board,menu,id,db,save}=venue(t);
+  const data=JSON.parse(readFileSync("packages/game-data/menu/catalog.json","utf8"));
+  const speech=buildSpeech(data.items,data.toppings);
+  const say=(id,temperature)=>compose(data,speech,{drink:{id,temperature}},"m1").text;
+  assert.throws(()=>compose(data,speech,{main:{id:"house",quantity:2}},"m1"),/Invalid modifier/);
+  assert.throws(()=>chooseCourse(menu,{...steak,quantity:2}),{status:400});
+  assert.equal(chooseCourse(menu,{id:"coffee",course:"drink"}).temperature,"hot");
+  for(const drink of ["coffee","latte","mocha","espresso","hot-cocoa","soda","iced-tea"]){
+    assert.doesNotMatch(say(drink),/\b(hot|cold)\b/i);
+  }
+  for(const drink of ["coffee","latte","mocha"])assert.match(say(drink,"cold"),/\bcold\b/i);
+  for(const drink of ["black-tea","mint-tea"]){
+    assert.match(say(drink),/tea, hot/i);
+    assert.match(say(drink,"cold"),/tea, cold/i);
+  }
+  const teaBoard=save({variations:{...board.variations,soda:"black-tea"}});
+  const teaMenu=visitMenu(db,id,reg);
+  assert.equal(teaMenu.find(x=>x.id==="black-tea").askTemperature,true);
+  for(const [active,item,options] of [[teaBoard,"black-tea",teaMenu],[board,"coffee",menu]]){
+    const variants=new Set();
+    for(let i=0;i<64;i++){
+      const guest={...newPreferences("party-"+i,"T1",board.sides,true,2),board:active,plan:{}};
+      if(i<2)guest.playerChoice=chooseCourse(options,{id:item,course:"drink",temperature:i?"cold":"hot"});
+      const {trial}=ticket(guest,"server-contextual-greeting",1);
+      const bar=ticket(guest,"server-beverage-discovery");
+      const temp=bar.context.servingDetails.temperature;
+      assert.equal(temp,ticket(guest,"server-delivery-seat-match",0,{drinkOnly:true}).context.servingDetails.temperature);
+      if(i<2)assert.equal(temp,guest.playerChoice.temperature);
+      else variants.add(temp);
+      if(temp==="hot" && item==="coffee"){
+        assert.doesNotMatch(trial.conversation.line,/\b(hot|cold)\b/i);
+        assert.deepEqual(trial.conversation.modifiers,[]);
+      }else{
+        assert.ok(trial.conversation.line.includes(", "+temp));
+        assert.equal(trial.conversation.modifiers[trial.sequence[1]].toLowerCase(),temp);
+      }
+    }
+    assert.deepEqual(variants,new Set(["hot","cold"]));
+  }
+});
+
+test("A burger omission is spoken separately from additions and never raises the price or ingredient cost",()=>{
+  const data=JSON.parse(readFileSync("packages/game-data/menu/catalog.json","utf8"));
+  const speech=buildSpeech(data.items,data.toppings);
+  for(const row of data.items)assert.equal(row.toppingIds.includes("no-tomato"),row.family==="Burger",row.id);
+  const burger=selection(data.items.find(x=>x.id==="house"));
+  const say=toppings=>compose(data,speech,{main:{...burger,toppings}},"m1");
+  assert.match(say(["no-tomato"]).text,/medium, no tomato, please/i);
+  assert.match(say(["no-tomato","bacon"]).text,/with bacon, no tomato/i);
+  assert.equal(say(["no-tomato"]).cents,say([]).cents);
+  assert.equal(say(["no-tomato"]).cost,say([]).cost);
+  assert.throws(()=>say(["no-tomato","no-tomato"]));
+  assert.throws(()=>say(["no-tomato","extra-sliced-tomato"]));
+  assert.throws(()=>say(["mushroom","side-mushroom"]));
+  const mixed=say(["side-sliced-tomato","extra-cheddar"]);
+  assert.match(mixed.text,/with extra cheddar, tomato on the side/i);
+  assert.equal(mixed.cents,150);
+  assert.equal(mixed.cost,say([]).cost+62+13);
+});
+
+test("One portion per topping per dish. Dressings, side charges and posted prices survive other menu edits",t=>{
+  const {db,id,save}=venue(t);
+  save({variations:{},sides:["fries","salad"]});
+  const menu=visitMenu(db,id,reg);
+  const burger={course:"main",id:"house",side:"salad"};
+  const plain=chooseCourse(menu,burger);
+  const descriptor=menu.find(t=>t.id==="house");
+  assert.equal(descriptor.modifierBases["no-tomato"],"sliced-tomato");
+  assert.equal(descriptor.modifierPortions["no-tomato"],"none");
+  assert.equal(descriptor.modifierPortions["side-sliced-tomato"],"side");
+  assert.equal(descriptor.modifierPortions.bacon,"normal");
+  assert.equal(descriptor.modifierPrices["extra-bacon"],250);
+  for(const [key,fee] of [["bacon",125],["extra-bacon",250],["side-bacon",125]]){
+    const order=chooseCourse(menu,{...burger,modifiers:[key],sideModifiers:["side-ranch","extra-bacon"],modifierCents:-1000});
+    assert.deepEqual(order.sideModifierLabels,["Ranch on the side","Extra bacon"]);
+    assert.equal(order.priceCents,plain.priceCents+fee+250);
+  }
+  for(const modifiers of [["no-tomato","side-sliced-tomato"],["extra-sliced-tomato","side-sliced-tomato"],
+    ["sliced-tomato"],["cheddar","extra-cheddar"],["extra-no-tomato"],["side-ranch","extra-ranch"]])
+    assert.throws(()=>chooseCourse(menu,{...burger,modifiers}),{status:400});
+  assert.throws(()=>chooseCourse(menu,{...burger,sideModifiers:["ranch","side-ranch"]}),{status:400});
+  const old=menu.map(({modifierPrices,...item})=>item);
+  assert.equal(chooseCourse(old,{...burger,modifiers:["bacon"]}).priceCents,plain.priceCents);
+});
+
+test("An NPC's budgeted portion request survives from conversation to the matching plate",t=>{
+  const {save}=venue(t),board=save({variations:{},sides:["salad"],bulk:false});
+  const seen=new Set();
+  for(let i=0;i<800;i++){
+    const guest={...newPreferences("diner"+i,"T1",board.sides,false,2),board,plan:{starter:"",dessert:"",refill:"",after:""}};
+    planTopping(guest,"diner"+i,"house","soda",1,0);
+    const choice=guest.npcChoice;
+    if(!choice)continue;
+    assert.equal(choice.modifierCents,0);
+    if(choice.course!=="main")continue;
+    const side=choice.sideModifiers.length>0;
+    const line=ticket(guest,"server-seat-order",Number(side),{menuId:"house"}).trial;
+    const label=[...choice.modifierLabels,...choice.sideModifierLabels][0];
+    assert.ok(line.conversation.line.toLowerCase().includes(label.toLowerCase()),label);
+    assert.ok(line.conversation.modifiers.length<=5);
+    const pass=ticket(guest,"chef-plate-inspection",0,{menuId:"house"}).context;
+    assert.deepEqual(pass.servingDetails.modifiers,choice.modifiers);
+    assert.deepEqual(pass.servingDetails.sideModifiers,choice.sideModifiers);
+    if(label.startsWith("Extra "))seen.add("extra");
+    if(label.endsWith(" on the side"))seen.add("side");
+  }
+  assert.deepEqual(seen,new Set(["extra","side"]));
+});
+
+test("Only the burger diner who declines tomato skips the finishing slice",t=>{
+  const {db,id,save}=venue(t);
+  const board=save({variations:{house:"smash"}});
+  const menu=visitMenu(db,id,reg);
+  const burger={course:"main",id:"smash",modifiers:["no-tomato"]};
+  const choice=chooseCourse(menu,burger);
+  assert.equal(choice.priceCents,chooseCourse(menu,{course:"main",id:"smash"}).priceCents);
+  assert.throws(()=>chooseCourse(menu,{...burger,id:"special"}));
+  assert.throws(()=>chooseCourse(menu,{...burger,modifiers:[],sideModifiers:["no-tomato"]}));
+  const guest={...newPreferences("party","T1",board.sides,false,2),playerChoice:choice,board,
+    trays:[0,1].map(index=>({menuId:"house",places:[{index,side:"fries"}]}))};
+  const order=ticket(guest,"server-seat-order").trial.conversation;
+  assert.match(order.line,/no tomato/i);
+  assert.equal(order.artIds[order.ids.indexOf("house")],"smash");
+  for(const dinnerTray of [1,2]){
+    const {context,trial}=ticket(guest,"chef-plate-inspection",1,{dinnerTray});
+    assert.equal(!!trial.recipe.omitTomato,dinnerTray===1);
+    assert.equal(trial.recipe.layout.finish,dinnerTray===1?"":"Tomato");
+    assert.equal(trial.parts[0].kind,"side");
+    assert.equal(phaseCount({activity_id:"chef-plate-inspection",owner_role_id:"chef",phase_index:1},context),dinnerTray===1?2:3);
+    assert.equal(trial.recipe.phaseCounts.inspect,dinnerTray===1?2:3);
+    const tray=ticket(guest,"server-delivery-seat-match",0,{dinnerTray,recook:true});
+    assert.equal(!!tray.trial.recipe.omitTomato,dinnerTray===1);
+  }
+});
+
 test("Single diner coffee temperature reaches the server, bartender and delivery station",t=>{
   const {board,menu}=venue(t);
-  const coffee=chooseCourse(menu,{course:"drink",id:"coffee",temperature:"hot",modifiers:["sugar"]});
+  const coffee=chooseCourse(menu,{course:"drink",id:"coffee",temperature:"cold",modifiers:["sugar"]});
   const guest={...newPreferences("party","T1",board.sides,true,1),playerChoice:coffee,board,plan:{}};
   const {trial}=ticket(guest,"server-contextual-greeting",1);
-  assert.match(trial.conversation.line,/coffee, hot, sugar/i);
+  assert.match(trial.conversation.line,/coffee, cold, sugar/i);
+  assert.equal(trial.conversation.artIds[trial.conversation.ids.indexOf("soda")],"coffee");
   const bar=ticket(guest,"server-beverage-discovery");
   assert.equal(bar.context.deliverGlass,true);
-  assert.equal(bar.trial.recipe.servingRequest.temperature,"Hot");
+  assert.deepEqual(bar.context.servingDetails,{course:"drink",id:"coffee",slot:"soda",temperature:"cold",modifiers:["sugar"],
+    side:"",sideSlot:"",sideModifiers:[]});
+  assert.equal(bar.trial.recipe.servingRequest.temperature,"Cold");
   assert.deepEqual(bar.trial.recipe.servingRequest.modifiers,["Sugar"]);
   const publicDrink=recipeForClient(bar.trial).recipe;
   assert.deepEqual(publicDrink.servingRequest,bar.trial.recipe.servingRequest);
@@ -145,8 +309,10 @@ test("Single diner coffee temperature reaches the server, bartender and delivery
   assert.deepEqual(pickup.context.seatPlan.targets,[1]);
 });
 
-test("Live guest order reaches the crew in the right sequence and sets the actual pan time",t=>{
-  const {id,db,account,menu}=venue(t);
+for(const omit of ["","no-tomato","side-sliced-tomato","extra-sliced-tomato"])test(omit?"A live "+omit+" request uses the right stock on the original and remake":
+  "Live guest order reaches the crew in the right sequence and sets the actual pan time",t=>{
+  const {id,db,account,menu,save}=venue(t);
+  if(omit)save({variations:{soda:"coffee"}});
   const live=new ServiceAfterPrep(db,reg,10,5,false,true);
   const guest=signup(db,reg,{username:"Seated",displayName:"Seated",email:"guest@example.invalid",password:randomUUID()}).account;
   db.prepare(`INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at)
@@ -173,10 +339,11 @@ test("Live guest order reaches the crew in the right sequence and sets the actua
   const balance=visit().balance;
   play("host-busser-arrival-dialogue");
   assert.equal(visit().stage,"drink");
-  order({course:"drink",id:"coffee",temperature:"hot",modifiers:["sugar"]});
+  order({course:"drink",id:"coffee",modifiers:["sugar"]});
   assert.equal(current().context.drinkLabel,undefined);
+  assert.equal(current().context.servingDetails,undefined);
   play("server-contextual-greeting");
-  assert.match(play("server-contextual-greeting").conversation.line,/coffee, hot, sugar/i);
+  assert.match(play("server-contextual-greeting").conversation.line,/coffee, sugar/i);
   assert.equal(current().context.drinkLabel,"House coffee");
   play("server-beverage-discovery");
   assert.equal(visit().stage,"waiting");
@@ -184,6 +351,33 @@ test("Live guest order reaches the crew in the right sequence and sets the actua
   assert.equal(visit().stage,"starter");
   order({skip:true});
   assert.equal(visit().stage,"main");
+  if(omit){
+    const needed=omit==="no-tomato"?0:omit==="side-sliced-tomato"?1:2;
+    storeIngredient(db,id,null,produce.find(p=>p.ingredient==="tomato"),0,5,Date.now());
+    const slices=()=>db.prepare("SELECT SUM(quantity) n FROM ingredient_lots WHERE restaurant_id=? AND ingredient='tomato' AND expires_at IS NOT NULL").get(id).n;
+    assert.equal(slices(),5);
+    order({course:"main",id:"house",modifiers:[omit,"extra-cheddar"]});
+    assert.equal(current().context.servingDetails,undefined);
+    assert.match(play("server-seat-order").conversation.line,/tomato.*extra cheddar/i);
+    play("server-seat-order");
+    assert.equal(current().activityId,"cook-heat-control");
+    assert.equal(!!current().context.omitTomato,needed!==2);
+    assert.equal(current().context.orderCents,387+150);
+    assert.equal(slices(),5-needed);
+    const heat=db.prepare("SELECT * FROM service_tasks WHERE id=?").get(current().id);
+    db.prepare("UPDATE service_tasks SET state='completed',completed_at=? WHERE id=?").run(Date.now(),heat.id);
+    const row=servicePass(db,shiftId).find(o=>o.partyId===partyId);
+    assert.equal(!!row.omitTomato,needed!==2);
+    assert.deepEqual(row.servingDetails.modifiers,[omit,"extra-cheddar"]);
+    assert.equal(row.servingDetails.priceCents,undefined);
+    live.remake(heat,JSON.parse(heat.context_json),[1],0);
+    assert.equal(current().activityId,"cook-heat-control");
+    assert.equal(current().context.recook,true);
+    assert.equal(current().context.orderCents,0);
+    assert.equal(!!current().context.omitTomato,needed!==2);
+    assert.equal(slices(),5-2*needed);
+    return;
+  }
   order(steak);
   const price=210+chooseCourse(menu,steak).priceCents;
   assert.equal(visit().balance,balance-price);

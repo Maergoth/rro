@@ -1,6 +1,7 @@
 extends "res://scripts/practice.gd"
 ## Choose a pairing from this restaurant. Reuse live stations in a table drill.
-const Art=preload("res://scripts/menu_editor.gd")
+const Picture=preload("res://scripts/menu_picture.gd")
+const Target=preload("res://scripts/recipe_target.gd")
 const STAGES={"order":"Server","prep":"Cook","sear":"Cook","inspect":"Chef","pour":"Server","tray":"Server"}
 const SHORT={"order":"Order","prep":"Prep","sear":"Grill","inspect":"Plate","pour":"Make a drink","tray":"Tray"}
 var restaurant: String
@@ -86,24 +87,17 @@ func menu() -> void:
 		for entry in choices:
 			if entry.id not in items:continue
 			var tile: Button=ui.button(area,Rect2(i*span,row*114,span-12,106),"",select.bind("menuId" if is_main else "drinkId",entry.id),PALE,INK)
-			var art
+			var art:=Picture.new(catalog.get("variations",{}).get(entry.id,entry.id))
 			if is_main:
-				art=Art.Plate.new()
-				art.dish=entry.id
+				art.first_course=catalog.get("variations",{}).get("tomato","tomato")
 				art.paired=entry.has("firstCourse")
-				UI.place(tile,art,Rect2(13,14,100,100))
-				art.scale=Vector2(.78,.78)
-			else:
-				art=Art.Glass.new()
-				art.drink=entry.id
-				UI.place(tile,art,Rect2((span-12-48)/2.,2,80,80))
-				art.scale=Vector2(.60,.60)
-			art.mouse_filter=Control.MOUSE_FILTER_IGNORE
+				UI.place(tile,art,Rect2(6,12,85,82))
+			else:UI.place(tile,art,Rect2((span-12-66)/2.,1,66,52))
 			if is_main:
 				ui.label(tile,Rect2(94,8,span-110,32),entry.label,19,INK,830)
 				ui.label(tile,Rect2(94,39,span-110,28),entry.difficulty+"   ·   "+("2 courses" if entry.courses>1 else entry.crust),16,MID,680)
-				ui.label(tile,Rect2(94,67,span-110,30),Art.Target.card(entry),15 if entry.has("firstCourse") else 16,GREEN,820)
-				tile.tooltip_text=Art.Target.hint(entry)
+				ui.label(tile,Rect2(94,67,span-110,30),Target.card(entry),15 if entry.has("firstCourse") else 16,GREEN,820)
+				tile.tooltip_text=Target.hint(entry)
 			else:
 				ui.label(tile,Rect2(2,51,span-16,26),entry.label,18,INK,820,CENTER)
 				ui.label(tile,Rect2(2,77,span-16,23),"%s  ·  %d pour%s"%[entry.difficulty,entry.steps,"" if entry.steps==1 else "s"],14,GREEN,680,CENTER)
@@ -116,8 +110,7 @@ func menu() -> void:
 		for entry in catalog.sideChoices:
 			if entry.id not in catalog.sides:continue
 			var tile: Button=ui.button(area,Rect2(140+side_cards.size()*span,227,span-8,50),"",select.bind("sideId",entry.id),PALE,INK)
-			var art:=Art.SidePlate.new()
-			art.dish=entry.id
+			var art:=Picture.new(catalog.get("variations",{}).get(entry.id,entry.id))
 			UI.place(tile,art,Rect2(7,5,39,39))
 			var label: Label=ui.label(tile,Rect2(46,0,span-62,50),entry.label,16,INK,780,CENTER)
 			label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -161,7 +154,7 @@ func select(field: String,id: String) -> void:
 	if selection.course==2:dish=dish.secondCourse
 	elif paired:dish=dish.firstCourse
 	if dish.get("targetSeconds"):
-		caption.text="Table target   ·   "+Art.Target.duration(dish.targetSeconds)+"\nPick a station to practice."
+		caption.text="Table target   ·   "+Target.duration(dish.targetSeconds)+"\nPick a station to practice."
 	var layers:=PackedStringArray()
 	for ingredient in dish.garnish:layers.append(catalog.ingredients[int(ingredient)])
 	var step:="Course %d   "%selection.course if course_switch.visible else ""
@@ -174,7 +167,7 @@ func select(field: String,id: String) -> void:
 		pairing.text+="   ·   "+side
 	if not course_switch.visible:pairing.text+="     "+" › ".join(layers)
 	tip.text=dish.method
-	var guide:=Art.Target.grill_guide(dish)
+	var guide:=Target.grill_guide(dish)
 	if selection.course==2 and dish.get("id")=="tasting" and guide:
 		tip.text="Prep onion, cheese and basil. Baste 3 times. Stir onions half a turn."
 	if guide:tip.text+="\n"+("Live   ·   " if dish.get("tomato") or dish.get("protein")==null else "Standard medium   ·   ")+guide
@@ -211,7 +204,7 @@ func feedback(ok: bool,data: Dictionary,code: int,view) -> void:
 			"pour":recipe.note,
 			"tray":recipe.cut+"   ›   "+recipe.side+("   ›   "+recipe.drink if recipe.includeDrink else ""),
 		}[kind]
-		if kind in ["inspect","tray"] and Art.Target.is_tomato(recipe):
+		if kind in ["inspect","tray"] and Target.is_tomato(recipe):
 			explanation=recipe.cut+(" + "+recipe.drink if kind=="tray" and recipe.includeDrink else "")
 		note.text=assessment(data)+"    ·    "+explanation
 		var index:=int(selection.get("phase",0))

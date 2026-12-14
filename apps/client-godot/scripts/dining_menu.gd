@@ -1,7 +1,7 @@
 extends VBoxContainer
 ## One paper menu throughout the visit. Only the server advances service.
 const UI=preload("res://scripts/atlas_ui.gd")
-const Art=preload("res://scripts/menu_art.gd")
+const Picture=preload("res://scripts/menu_picture.gd")
 const PAPER=Color("fff9ec")
 const INK=Color("203f38")
 const MID=Color("586657")
@@ -23,7 +23,6 @@ var side:Dictionary={}
 var temp:=""
 var extras:Array=[]
 var sides:Array=[]
-var textures:Dictionary={}
 var fingerprint:=0
 var scroll:ScrollContainer
 var paper:VBoxContainer
@@ -32,6 +31,7 @@ var can_finish:=false
 var submit:Button
 var banner:Label
 var previous_revision:=-1
+var dressing_list:=""
 
 func setup(host) -> void:
 	game=host
@@ -99,18 +99,9 @@ func _button(parent:Control,caption:String,action:Callable,active:=false,pt:=17)
 func _price(cents:int) -> String:
 	return "$%d"%int(cents/100.) if cents%100==0 else "$%.2f"%(cents/100.)
 
-func _art(parent:Control,id:String,width:int) -> void:
-	if not Art.LOOKUP.has(id):return
-	var index:int=Art.LOOKUP[id]
-	if not textures.has(index):
-		var image:=Image.new()
-		if image.load_svg_from_string(Art.ICONS[index],2.)!=OK:return
-		textures[index]=ImageTexture.create_from_image(image)
-	var picture:=TextureRect.new()
-	picture.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	picture.texture=textures[index]
+func _art(parent:Control,id:String,width:int,toppings:Array=[],temperature:="") -> void:
+	var picture:=Picture.new(id,toppings,temperature)
+	picture.name="DishArt"
 	picture.custom_minimum_size=Vector2(width,width*.83)
 	parent.add_child(picture)
 
@@ -149,12 +140,14 @@ func _status() -> String:
 	return "Your server is on the way."
 
 func _open(section:String) -> void:
+	dressing_list=""
 	page=section
 	chosen={}
 	warning=""
 	_draw_page()
 
 func _pick(item:Dictionary) -> void:
+	dressing_list=""
 	chosen=item
 	side=_find(item.defaultSide)
 	temp=item.defaultTemperature
@@ -163,10 +156,10 @@ func _pick(item:Dictionary) -> void:
 	warning=""
 	_draw_page()
 
-func _picture_row(parent:Control,item:Dictionary,desc:String,price:String,width:int) -> void:
+func _picture_row(parent:Control,item:Dictionary,desc:String,price:String,width:int,toppings:Array=[],temperature:="") -> void:
 	var row:=_row(parent,12)
 	row.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	_art(row,item.id,width)
+	_art(row,item.id,width,toppings,temperature if temperature else item.get("defaultTemperature",""))
 	var text:=_stack(row,3)
 	text.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -193,31 +186,142 @@ func _items() -> void:
 		_rule(paper)
 
 func _pick_side(item:Dictionary) -> void:
+	dressing_list=""
 	side=item
 	sides=[]
 	_draw_page(true)
 
-func _toggle(item:Dictionary,selection:Array,key:String) -> void:
-	if key in selection:selection.erase(key)
-	elif item.maxModifiers==1:selection.assign([key])
-	elif selection.size()<item.maxModifiers:selection.append(key)
+func _portion_cost(item:Dictionary,key:String) -> int:
+	return int(item.get("modifierPrices",{}).get(key,0))
+
+func _total() -> int:
+	var cents:=int(chosen.priceCents)
+	for key in extras:cents+=_portion_cost(chosen,key)
+	for key in sides:cents+=_portion_cost(side,key)
+	return cents
+
+func _base(item:Dictionary,key:String) -> String:
+	return item.get("modifierBases",{}).get(key,key)
+
+func _slot(item:Dictionary,selection:Array,base:String) -> int:
+	for i in selection.size():
+		if _base(item,selection[i])==base:return i
+	return -1
+
+func _toggle(item:Dictionary,selection:Array,base:String) -> void:
+	var i:=_slot(item,selection,base)
+	if i>=0:selection.remove_at(i)
+	elif item.maxModifiers==1:selection.assign([base])
+	elif selection.size()<item.maxModifiers:selection.append(base)
 	_draw_page(true)
+
+func _portion(selection:Array,index:int,key:String) -> void:
+	# A default ingredient is already on the plate. Returning to its
+	# standard portion frees that modifier slot again.
+	if not key:
+		if index>=0:selection.remove_at(index)
+	elif index>=0:selection[index]=key
+	else:selection.append(key)
+	_draw_page(true)
+
+func _portions(item:Dictionary,selection:Array,base:String,prefix:String) -> void:
+	var included:=base=="sliced-tomato"
+	var i:=_slot(item,selection,base)
+	var selected: String=selection[i] if i>=0 else ""
+	var row:=_row(paper,4)
+	var title:=_text(row,"Tomato" if included else item.modifierLabels[base],15,GREEN,HORIZONTAL_ALIGNMENT_LEFT,760)
+	title.custom_minimum_size.x=64
+	var options:=["","no-tomato"] if included else [base]
+	options.append_array(["extra-"+base,"side-"+base])
+	for key in options:
+		if key and key not in item.modifiers:continue
+		var caption: String="Regular"
+		match item.get("modifierPortions",{}).get(key):
+			"none":caption="None"
+			"extra":caption="Extra"
+			"side":caption="On the side"
+		var cost:=_portion_cost(item,key)
+		if cost and (included or key.begins_with("extra-")):caption+=" "+_price(cost)
+		var b:=_button(row,caption,_portion.bind(selection,i,key),key==selected,14)
+		b.name=prefix+("normal-"+base if not key or key==base else key)
+		b.custom_minimum_size.y=34
+		b.disabled=i<0 and key!="" and selection.size()>=item.maxModifiers
+		if key:b.tooltip_text=item.modifierLabels[key]+"   ·   "+_price(cost)
+
+func _show_dressings(id:String) -> void:
+	dressing_list="" if dressing_list==id else id
+	_draw_page(true)
+
+func _pick_dressing(selection:Array,index:int,id:String) -> void:
+	dressing_list=""
+	_portion(selection,index,id)
+
+func _dressings(item:Dictionary,selection:Array,prefix:String) -> void:
+	var index:=-1
+	for i in selection.size():
+		if _base(item,selection[i]) in item.dressings:index=i
+	var active:=index>=0
+	var current:=_base(item,selection[index]) if active else ""
+	var label: String=item.modifierLabels[current] if active else "None"
+	var opened: bool=dressing_list==item.id
+	var row:=_row(paper)
+	var button:=_button(row,"Dressing   ·   "+label+("   −" if opened else "   +"),_show_dressings.bind(item.id),active,15)
+	button.name=prefix+"Dressings"
+	button.disabled=not active and selection.size()>=item.maxModifiers
+	if active:_button(row,"Remove",_pick_dressing.bind(selection,index,""),false,14).size_flags_horizontal=Control.SIZE_SHRINK_END
+	if opened and not button.disabled:
+		var grid:=GridContainer.new()
+		grid.columns=2
+		paper.add_child(grid)
+		for id in item.dressings:
+			var caption: String=item.modifierLabels[id]
+			var cents:=_portion_cost(item,id)
+			if cents:caption+="  +"+_price(cents)
+			var key: String=selection[index] if current==id else id
+			var b:=_button(grid,caption,_pick_dressing.bind(selection,index,key),current==id,14)
+			b.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			b.name=prefix+id
 
 func _mods(item:Dictionary,selection:Array) -> void:
 	if not item or not item.modifiers or not item.maxModifiers:return
-	_text(paper,"Extras   ·   Choose up to %d"%item.maxModifiers,16,MID)
+	var what: String="Side toppings" if item.course=="side" else "Customize" if "no-tomato" in item.modifiers else "Toppings"
+	var prefix: String="SideExtra_" if item.course=="side" else "Extra_"
+	_text(paper,what+"   ·   Choose up to %d"%item.maxModifiers,16,MID)
+	var included: bool="no-tomato" in item.modifiers and _base(item,"no-tomato")=="sliced-tomato"
+	if included:_portions(item,selection,"sliced-tomato",prefix)
+	var dressings: Array=item.get("dressings",[])
+	if dressings:_dressings(item,selection,prefix)
 	var flow:=HFlowContainer.new()
 	paper.add_child(flow)
-	for key in item.modifiers:
-		var b:=_button(flow,"  "+str(item.modifierLabels[key])+"  ",_toggle.bind(item,selection,key),key in selection,15)
-		b.name=("SideExtra_" if item.course=="side" else "Extra_")+key
-		b.disabled=key not in selection and item.maxModifiers>1 and selection.size()>=item.maxModifiers
+	for base in item.modifiers:
+		if _base(item,base)!=base or base in dressings:continue
+		var i:=_slot(item,selection,base)
+		var cents:=_portion_cost(item,selection[i] if i>=0 else base)
+		var caption: String=item.modifierLabels[base]
+		if cents:caption+="  +"+_price(cents)
+		var b:=_button(flow,"  "+caption+"  ",_toggle.bind(item,selection,base),i>=0,15)
+		b.name=prefix+base
+		b.disabled=i<0 and item.maxModifiers>1 and selection.size()>=item.maxModifiers
+	for key in selection:
+		var base:=_base(item,key)
+		if base!="sliced-tomato" and "extra-"+base in item.modifiers:
+			_portions(item,selection,base,prefix)
+
+func _show_temperature(item:Dictionary,key:String) -> bool:
+	return not key.is_empty() and (item.get("course")!="drink" or item.get("askTemperature",false) or key!=item.get("defaultTemperature"))
+
+func _preview() -> void:
+	# Keep the selected dish in view while browsing longer lists of extras.
+	var labels:=PackedStringArray()
+	if _show_temperature(chosen,temp):labels.append(chosen.temperatureLabels[temp])
+	for key in extras:labels.append(chosen.modifierLabels[key])
+	var details: String=" · ".join(labels) if labels else chosen.description
+	_picture_row(_margin(self,22,2),chosen,details,_price(_total()),139,extras,temp)
+	_rule(self)
 
 func _options() -> void:
-	_picture_row(paper,chosen,chosen.description,_price(chosen.priceCents),104)
-	_rule(paper)
 	if chosen.temperatures.size()>1:
-		_text(paper,"How would you like it?",18)
+		_text(paper,"Drink temperature" if chosen.course=="drink" else "How would you like it?",18)
 		var flow:=HFlowContainer.new()
 		paper.add_child(flow)
 		for key in chosen.temperatures:
@@ -234,10 +338,17 @@ func _options() -> void:
 		paper.add_child(grid)
 		for item in visit.menu:
 			if item.course!="side":continue
-			var b:=_button(grid,item.label,_pick_side.bind(item),side.get("id")==item.id,16)
+			var active: bool=side.get("id")==item.id
+			var b:=_button(grid,"",_pick_side.bind(item),active,16)
 			b.name="Side_"+item.id
-			b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-			b.custom_minimum_size.y=48
+			b.custom_minimum_size.y=53
+			var pad:=_margin(b,5,1)
+			pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			pad.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			var row:=_row(pad,3)
+			row.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			_art(row,item.id,56,sides if active else [])
+			_text(row,item.label,15,PAPER if active else GREEN,CENTER,720)
 		_mods(side,sides)
 
 func _receipt() -> void:
@@ -245,12 +356,19 @@ func _receipt() -> void:
 		_text(paper,"Nothing ordered yet.",19,MID,CENTER)
 	for line in visit.lines:
 		var options:Array=[]
-		if line.temperatureLabel:options.append(line.temperatureLabel)
-		if line.sideLabel:options.append(line.sideLabel)
+		if line.temperatureLabel and _show_temperature(_find(line.id),line.temperature):options.append(line.temperatureLabel)
 		options.append_array(line.modifierLabels)
-		options.append_array(line.sideModifierLabels)
 		if not line.delivered:options.append("Refunded" if line.get("refunded",false) else "Ordered")
-		_picture_row(paper,line," · ".join(options),"—" if line.get("refunded",false) else _price(line.priceCents),66)
+		_picture_row(paper,line," · ".join(options),"—" if line.get("refunded",false) else _price(line.priceCents),88,line.modifiers,line.temperature)
+		if line.side:
+			var side_row:=_row(paper)
+			var spacer:=Control.new()
+			spacer.custom_minimum_size.x=29
+			side_row.add_child(spacer)
+			_art(side_row,line.side,58,line.sideModifiers)
+			var detail: String=line.sideLabel
+			if line.sideModifierLabels:detail+="   ·   "+", ".join(line.sideModifierLabels)
+			_text(side_row,detail,16,MID)
 		_rule(paper)
 	if visit.lines:
 		var row:=_row(paper)
@@ -279,8 +397,9 @@ func _actions(foot:Control) -> void:
 		var row:=_row(foot)
 		_button(row,"Back",_open.bind(page))
 		if _can_order(page):
-			var afford:bool=visit.balance>=chosen.priceCents
-			submit=_button(row,("Order   "+_price(chosen.priceCents) if chosen.priceCents else "Order") if afford else "Over budget",_order,true)
+			var total:=_total()
+			var afford:bool=visit.balance>=total
+			submit=_button(row,("Order   "+_price(total) if total else "Order") if afford else "Over budget",_order,true)
 			submit.name="PlaceOrder"
 			submit.disabled=not afford or chosen.id in visit.soldOut
 		return
@@ -313,6 +432,7 @@ func _draw_page(keep_scroll:=false) -> void:
 	service.add_theme_stylebox_override("panel",UI.box(PALE,Color.TRANSPARENT,0))
 	add_child(service)
 	banner=_text(_margin(service,18,10),_status(),17,RUST if warning else INK,CENTER,680)
+	if chosen and page!="bill":_preview()
 	scroll=ScrollContainer.new()
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -344,6 +464,7 @@ func refresh() -> void:
 	party_id=visit.partyId
 	if previous_revision!=int(v.revision):
 		previous_revision=int(v.revision)
+		dressing_list=""
 		page=v.stage if v.stage in ["drink","starter","main","dessert"] else "drink" if v.stage=="seating" else "bill"
 		chosen={}
 		warning=""

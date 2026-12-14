@@ -18,14 +18,14 @@ import {train} from "../dist/server/training.js";
 import {visualAnswer} from "./visual-inputs.mjs";
 
 const reg=loadContent(),HOUR=3600000;
-function houseShift(t,{hours=1,role="owner",stock=false}={}){
+function houseShift(t,{hours=1,role="manager",stock=false}={}){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
   const db=createDatabase(":memory:",reg);
   let live=new LiveService(db,reg,1,1,false,true);
   t.after(()=>{live.stop();db.close()});
   const {account}=signup(db,reg,{username:"FloorLead",displayName:"FloorLead",email:"lead@test.invalid",password:randomUUID()});
   const me=account.characterId;
-  train(db,reg,me,{starter:true,points:1,skills:[reg.roleById.get("owner").skills[4].id],
+  train(db,reg,me,{starter:true,points:1,skills:[reg.roleById.get("manager").skills[4].id],
     strengths:["intellect","charisma","stamina","dexterity","luck"]});
   const house=foundRestaurant(db,reg,account,{regionId:"us-mid-atlantic",name:"Busy Corner",finance:true}).id;
   if(stock){
@@ -339,7 +339,7 @@ test("a chair preview leaves seats open, wiping holds them and occupied tables c
 });
 
 test("show one optional offer only when there is time and no claimed or hidden work",()=>{
-  const me={kind:"employee",roleId:"owner",characterId:"lead"};
+  const me={kind:"employee",roleId:"manager",characterId:"lead"};
   const task={id:"w",state:"open",createdAt:0,context:{surface:"grill"},ownerRoleId:"dishwasher"};
   const s={presences:[me],shift:{state:"open"},trainingTables:[],tasks:[task],serverTime:3999,
     cleanup:{penalty:0},sanitation:{stations:[{key:"grill",loss:4,mess:"Grease"}]}};

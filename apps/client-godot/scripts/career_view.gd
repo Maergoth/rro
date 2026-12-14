@@ -647,11 +647,11 @@ func open_training() -> void:
 	UI.place(parent,training_view,Rect2(0,0,1600,900))
 	training_view.setup(self)
 
-func open_team(house:="",initial:="server",owner:=false,duration:=1) -> void:
+func open_team(house:="",initial:="server",duration:=1) -> void:
 	var parent:=overlay()
 	team_room=preload("res://scripts/team_room.gd").new()
 	UI.place(parent,team_room,Rect2(0,0,1600,900))
-	team_room.setup(self,house,initial,owner,duration)
+	team_room.setup(self,house,initial,duration)
 
 func start_steps(parent) -> void:
 	game=parent

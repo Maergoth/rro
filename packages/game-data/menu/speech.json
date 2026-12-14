@@ -1,5 +1,165 @@
 {
-  "version": 1,
+  "version": 2,
+  "cadence": {
+    "min": 500,
+    "max": 2000,
+    "step": 10,
+    "center": 1000,
+    "sigma": 285,
+    "cdf": [
+      0.0031240826,
+      0.0064444734,
+      0.0099691658,
+      0.0137061268,
+      0.017663265,
+      0.0218483974,
+      0.0262692139,
+      0.0309332415,
+      0.035847806,
+      0.0410199939,
+      0.0464566125,
+      0.0521641498,
+      0.0581487338,
+      0.0644160918,
+      0.0709715092,
+      0.0778197893,
+      0.0849652133,
+      0.092411501,
+      0.1001617729,
+      0.1082185136,
+      0.1165835367,
+      0.1252579524,
+      0.1342421364,
+      0.1435357017,
+      0.1531374739,
+      0.1630454684,
+      0.1732568719,
+      0.1837680269,
+      0.1945744198,
+      0.2056706739,
+      0.2170505451,
+      0.2287069232,
+      0.2406318362,
+      0.2528164602,
+      0.2652511331,
+      0.2779253729,
+      0.2908279003,
+      0.3039466662,
+      0.3172688828,
+      0.3307810596,
+      0.344469043,
+      0.3583180596,
+      0.3723127638,
+      0.3864372881,
+      0.4006752968,
+      0.4150100427,
+      0.4294244259,
+      0.4439010549,
+      0.4584223098,
+      0.4729704061,
+      0.4875274607,
+      0.502075557,
+      0.5165968119,
+      0.5310734409,
+      0.5454878241,
+      0.55982257,
+      0.5740605787,
+      0.588185103,
+      0.6021798072,
+      0.6160288238,
+      0.6297168072,
+      0.643228984,
+      0.6565512006,
+      0.6696699665,
+      0.6825724939,
+      0.6952467337,
+      0.7076814066,
+      0.7198660307,
+      0.7317909437,
+      0.7434473217,
+      0.7548271929,
+      0.765923447,
+      0.7767298399,
+      0.7872409949,
+      0.7974523984,
+      0.8073603929,
+      0.8169621651,
+      0.8262557304,
+      0.8352399144,
+      0.8439143301,
+      0.8522793532,
+      0.8603360939,
+      0.8680863658,
+      0.8755326535,
+      0.8826780775,
+      0.8895263576,
+      0.896081775,
+      0.902349133,
+      0.908333717,
+      0.9140412543,
+      0.9194778729,
+      0.9246500608,
+      0.9295646253,
+      0.9342286529,
+      0.9386494694,
+      0.9428346018,
+      0.94679174,
+      0.950528701,
+      0.9540533934,
+      0.9573737842,
+      0.9604978668,
+      0.9634336307,
+      0.9661890333,
+      0.9687719733,
+      0.9711902662,
+      0.9734516215,
+      0.9755636219,
+      0.977533705,
+      0.9793691459,
+      0.9810770425,
+      0.9826643025,
+      0.984137632,
+      0.985503526,
+      0.9867682608,
+      0.9879378873,
+      0.989018227,
+      0.9900148679,
+      0.9909331634,
+      0.9917782311,
+      0.9925549535,
+      0.9932679798,
+      0.9939217281,
+      0.9945203889,
+      0.9950679298,
+      0.9955680996,
+      0.9960244345,
+      0.9964402641,
+      0.9968187174,
+      0.9971627301,
+      0.9974750517,
+      0.9977582528,
+      0.9980147326,
+      0.9982467266,
+      0.9984563141,
+      0.9986454263,
+      0.9988158536,
+      0.9989692531,
+      0.9991071562,
+      0.9992309758,
+      0.9993420134,
+      0.9994414661,
+      0.9995304328,
+      0.9996099213,
+      0.999680854,
+      0.9997440739,
+      0.9998003503,
+      0.9998503842,
+      0.9998948133,
+      0.999934217,
+      0.9999691206,
+      1
+    ]
+  },
   "voices": [
     {
       "id": "m1",
@@ -55,1501 +215,6105 @@
       "id": "lead.have",
       "kind": "lead",
       "text": "I’ll have the",
-      "pauseMs": 60
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 859,
+        "m2": 742,
+        "m3": 996,
+        "f1": 739,
+        "f2": 708,
+        "f3": 869
+      }
     },
     {
       "id": "lead.just",
       "kind": "lead",
       "text": "Just",
-      "pauseMs": 60
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 586,
+        "m2": 533,
+        "m3": 595,
+        "f1": 535,
+        "f2": 510,
+        "f3": 666
+      }
     },
     {
       "id": "lead.could",
       "kind": "lead",
       "text": "Could I get the",
-      "pauseMs": 60
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 911,
+        "m2": 876,
+        "m3": 1227,
+        "f1": 882,
+        "f2": 839,
+        "f3": 1002
+      }
     },
     {
       "id": "lead.like",
       "kind": "lead",
       "text": "I’d like the",
-      "pauseMs": 60
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 838,
+        "m2": 757,
+        "m3": 973,
+        "f1": 739,
+        "f2": 679,
+        "f3": 904
+      }
     },
     {
       "id": "lead.can",
       "kind": "lead",
       "text": "Can I have the",
-      "pauseMs": 60
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1002,
+        "m2": 901,
+        "m3": 1202,
+        "f1": 891,
+        "f2": 864,
+        "f3": 1063
+      }
     },
     {
       "id": "lead.mine",
       "kind": "lead",
       "text": "Make mine the",
-      "pauseMs": 60
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 905,
+        "m2": 863,
+        "m3": 1153,
+        "f1": 848,
+        "f2": 806,
+        "f3": 1060
+      }
     },
     {
       "id": "lead.another",
       "kind": "lead",
       "text": "Another",
-      "pauseMs": 60
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 613,
+        "m2": 554,
+        "m3": 653,
+        "f1": 554,
+        "f2": 508,
+        "f3": 715
+      }
     },
     {
       "id": "lead.start",
       "kind": "lead",
       "text": "To start, I’ll have the",
-      "pauseMs": 60
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1377,
+        "m2": 1133,
+        "m3": 1658,
+        "f1": 1322,
+        "f2": 1390,
+        "f3": 1445
+      }
     },
     {
       "id": "lead.dessert",
       "kind": "lead",
       "text": "For dessert, I’d like the",
-      "pauseMs": 60
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1429,
+        "m2": 1119,
+        "m3": 1778,
+        "f1": 1345,
+        "f2": 1317,
+        "f3": 1454
+      }
     },
     {
       "id": "lead.drink",
       "kind": "lead",
       "text": "To drink, I’ll have the",
-      "pauseMs": 60
-    },
-    {
-      "id": "lead.side",
-      "kind": "lead",
-      "text": "On the side, I’d like the",
-      "pauseMs": 60
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1315,
+        "m2": 1123,
+        "m3": 1693,
+        "f1": 1348,
+        "f2": 1376,
+        "f3": 1426
+      }
     },
     {
       "id": "bridge.uh-and",
       "kind": "bridge",
       "text": "Uh, and…",
-      "pauseMs": 240
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 697,
+        "m2": 612,
+        "m3": 915,
+        "f1": 662,
+        "f2": 636,
+        "f3": 818
+      }
     },
     {
       "id": "bridge.um",
       "kind": "bridge",
       "text": "Um…",
-      "pauseMs": 240
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 471,
+        "m2": 479,
+        "m3": 644,
+        "f1": 467,
+        "f2": 424,
+        "f3": 607
+      }
     },
     {
       "id": "bridge.uh",
       "kind": "bridge",
       "text": "Uh…",
-      "pauseMs": 240
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 449,
+        "m2": 428,
+        "m3": 554,
+        "f1": 405,
+        "f2": 359,
+        "f3": 453
+      }
     },
     {
       "id": "bridge.and",
       "kind": "bridge",
       "text": "And…",
-      "pauseMs": 240
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 485,
+        "m2": 494,
+        "m3": 562,
+        "f1": 454,
+        "f2": 410,
+        "f3": 513
+      }
     },
     {
       "id": "bridge.um-and",
       "kind": "bridge",
       "text": "Um, and…",
-      "pauseMs": 240
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 711,
+        "m2": 617,
+        "m3": 915,
+        "f1": 745,
+        "f2": 746,
+        "f3": 842
+      }
     },
     {
       "id": "bridge.also",
       "kind": "bridge",
       "text": "Also…",
-      "pauseMs": 240
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 639,
+        "m2": 602,
+        "m3": 677,
+        "f1": 615,
+        "f2": 598,
+        "f3": 629
+      }
     },
     {
       "id": "bridge.let-me-see",
       "kind": "bridge",
       "text": "Let me see…",
-      "pauseMs": 240
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 834,
+        "m2": 756,
+        "m3": 921,
+        "f1": 761,
+        "f2": 718,
+        "f3": 931
+      }
     },
     {
       "id": "bridge.with",
       "kind": "bridge",
       "text": "With",
-      "pauseMs": 90
-    },
-    {
-      "id": "bridge.side",
-      "kind": "bridge",
-      "text": "On the side",
-      "pauseMs": 90
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 537,
+        "m2": 490,
+        "m3": 598,
+        "f1": 478,
+        "f2": 453,
+        "f3": 552
+      }
     },
     {
       "id": "bridge.plus",
       "kind": "bridge",
       "text": "Plus",
-      "pauseMs": 90
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 574,
+        "m2": 547,
+        "m3": 641,
+        "f1": 554,
+        "f2": 532,
+        "f3": 640
+      }
     },
     {
       "id": "bridge.correction",
       "kind": "bridge",
       "text": "Wait, make that",
-      "pauseMs": 90
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 940,
+        "m2": 860,
+        "m3": 1190,
+        "f1": 951,
+        "f2": 901,
+        "f3": 1089
+      }
     },
     {
       "id": "bridge.for-me",
       "kind": "bridge",
       "text": "For me",
-      "pauseMs": 90
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 678,
+        "m2": 616,
+        "m3": 811,
+        "f1": 624,
+        "f2": 576,
+        "f3": 900
+      }
     },
     {
       "id": "bridge.no-extras",
       "kind": "bridge",
       "text": "No extras",
-      "pauseMs": 90
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 977,
+        "m2": 874,
+        "m3": 1093,
+        "f1": 911,
+        "f2": 877,
+        "f3": 992
+      }
     },
     {
       "id": "bridge.thought",
       "kind": "bridge",
       "text": "Actually…",
-      "pauseMs": 240
-    },
-    {
-      "id": "quantity.one",
-      "kind": "quantity",
-      "text": "One plate",
-      "pauseMs": 125
-    },
-    {
-      "id": "quantity.two",
-      "kind": "quantity",
-      "text": "Two plates",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 652,
+        "m2": 637,
+        "m3": 761,
+        "f1": 634,
+        "f2": 652,
+        "f3": 1073
+      }
     },
     {
       "id": "close.please",
       "kind": "close",
       "text": "Please.",
-      "pauseMs": 320
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 636,
+        "m2": 575,
+        "m3": 696,
+        "f1": 605,
+        "f2": 608,
+        "f3": 846
+      }
     },
     {
       "id": "close.thanks",
       "kind": "close",
       "text": "Thanks.",
-      "pauseMs": 320
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 612,
+        "m2": 520,
+        "m3": 630,
+        "f1": 547,
+        "f2": 522,
+        "f3": 763
+      }
     },
     {
       "id": "close.thats-all",
       "kind": "close",
       "text": "That’s all.",
-      "pauseMs": 320
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 794,
+        "m2": 662,
+        "m3": 867,
+        "f1": 631,
+        "f2": 620,
+        "f3": 1072
+      }
     },
     {
       "id": "joke.sharing",
       "kind": "joke",
       "text": "I’m sharing. With myself.",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1456,
+        "m2": 1335,
+        "m3": 1935,
+        "f1": 1453,
+        "f2": 1481,
+        "f3": 1543
+      }
     },
     {
       "id": "joke.share",
       "kind": "joke",
       "text": "No, I won’t share.",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1049,
+        "m2": 898,
+        "m3": 1457,
+        "f1": 954,
+        "f2": 1033,
+        "f3": 1228
+      }
     },
     {
       "id": "joke.doctor",
       "kind": "joke",
       "text": "Doctor’s orders. Probably.",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1622,
+        "m2": 1540,
+        "m3": 1676,
+        "f1": 1560,
+        "f2": 1592,
+        "f3": 1559
+      }
     },
     {
       "id": "tone.warm",
       "kind": "tone",
       "text": "Welcome in! How’s your day?",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1596,
+        "m2": 1277,
+        "m3": 1924,
+        "f1": 1514,
+        "f2": 1647,
+        "f3": 1542
+      }
     },
     {
       "id": "tone.playful",
       "kind": "tone",
       "text": "Hungry enough to take on our chef?",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1998,
+        "m2": 1684,
+        "m3": 2071,
+        "f1": 1758,
+        "f2": 1806,
+        "f3": 1817
+      }
     },
     {
       "id": "tone.direct",
       "kind": "tone",
       "text": "What can I get you?",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1107,
+        "m2": 970,
+        "m3": 1228,
+        "f1": 1014,
+        "f2": 910,
+        "f3": 1163
+      }
     },
     {
       "id": "tone.formal",
       "kind": "tone",
       "text": "Welcome. May I offer you a drink?",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1902,
+        "m2": 1538,
+        "m3": 2091,
+        "f1": 1738,
+        "f2": 1845,
+        "f3": 1842
+      }
     },
     {
       "id": "item.tasting-duo",
       "kind": "item",
       "text": "Onion steak duo",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1161,
+        "m2": 1078,
+        "m3": 1477,
+        "f1": 1105,
+        "f2": 1074,
+        "f3": 1342
+      }
     },
     {
       "id": "item.house",
       "kind": "item",
       "text": "House burger",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 946,
+        "m2": 833,
+        "m3": 1043,
+        "f1": 864,
+        "f2": 820,
+        "f3": 925
+      }
     },
     {
       "id": "item.special",
       "kind": "item",
       "text": "Butter-basted steak",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1178,
+        "m2": 1082,
+        "m3": 1284,
+        "f1": 1103,
+        "f2": 1078,
+        "f3": 1249
+      }
     },
     {
       "id": "item.tasting",
       "kind": "item",
       "text": "Onion steak",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 938,
+        "m2": 853,
+        "m3": 1118,
+        "f1": 869,
+        "f2": 843,
+        "f3": 1044
+      }
     },
     {
       "id": "item.smash",
       "kind": "item",
       "text": "Double smash burger",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1303,
+        "m2": 1146,
+        "m3": 1504,
+        "f1": 1184,
+        "f2": 1172,
+        "f3": 1329
+      }
     },
     {
       "id": "item.smokehouse",
       "kind": "item",
       "text": "Smokehouse burger",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1092,
+        "m2": 1063,
+        "m3": 1299,
+        "f1": 1081,
+        "f2": 1052,
+        "f3": 1132
+      }
     },
     {
       "id": "item.mushroom-swiss",
       "kind": "item",
       "text": "Mushroom Swiss burger",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1367,
+        "m2": 1206,
+        "m3": 1520,
+        "f1": 1253,
+        "f2": 1191,
+        "f3": 1412
+      }
     },
     {
       "id": "item.green-chile",
       "kind": "item",
       "text": "Green chile burger",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1188,
+        "m2": 1098,
+        "m3": 1543,
+        "f1": 1171,
+        "f2": 1134,
+        "f3": 1266
+      }
     },
     {
       "id": "item.patty-melt",
       "kind": "item",
       "text": "Rye patty melt",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1119,
+        "m2": 939,
+        "m3": 1331,
+        "f1": 1081,
+        "f2": 1038,
+        "f3": 1207
+      }
     },
     {
       "id": "item.pepper-steak",
       "kind": "item",
       "text": "Peppercorn steak",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1093,
+        "m2": 1009,
+        "m3": 1107,
+        "f1": 1019,
+        "f2": 972,
+        "f3": 1092
+      }
     },
     {
       "id": "item.strip",
       "kind": "item",
       "text": "New York strip",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1003,
+        "m2": 920,
+        "m3": 1139,
+        "f1": 912,
+        "f2": 919,
+        "f3": 1101
+      }
     },
     {
       "id": "item.ribeye",
       "kind": "item",
       "text": "Garlic ribeye",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1065,
+        "m2": 951,
+        "m3": 1111,
+        "f1": 969,
+        "f2": 933,
+        "f3": 1103
+      }
     },
     {
       "id": "item.filet",
       "kind": "item",
       "text": "Filet with pearl onions",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1530,
+        "m2": 1233,
+        "m3": 1706,
+        "f1": 1354,
+        "f2": 1326,
+        "f3": 1505
+      }
     },
     {
       "id": "item.flat-iron",
       "kind": "item",
       "text": "Flat iron steak",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1183,
+        "m2": 976,
+        "m3": 1382,
+        "f1": 1115,
+        "f2": 1068,
+        "f3": 1209
+      }
     },
     {
       "id": "item.skirt",
       "kind": "item",
       "text": "Chimichurri skirt steak",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1384,
+        "m2": 1286,
+        "m3": 1524,
+        "f1": 1266,
+        "f2": 1297,
+        "f3": 1436
+      }
     },
     {
       "id": "item.short-rib",
       "kind": "item",
       "text": "Glazed short rib",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1180,
+        "m2": 976,
+        "m3": 1292,
+        "f1": 1072,
+        "f2": 1006,
+        "f3": 1237
+      }
     },
     {
       "id": "item.beef-skewers",
       "kind": "item",
       "text": "Beef and onion skewers",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1678,
+        "m2": 1329,
+        "m3": 1908,
+        "f1": 1374,
+        "f2": 1505,
+        "f3": 1545
+      }
     },
     {
       "id": "item.steak-sandwich",
       "kind": "item",
       "text": "Steak sandwich",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1109,
+        "m2": 945,
+        "m3": 1075,
+        "f1": 953,
+        "f2": 919,
+        "f3": 1095
+      }
     },
     {
       "id": "item.chicken-club",
       "kind": "item",
       "text": "Chicken club",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 932,
+        "m2": 824,
+        "m3": 1042,
+        "f1": 829,
+        "f2": 783,
+        "f3": 971
+      }
     },
     {
       "id": "item.chicken-skillet",
       "kind": "item",
       "text": "Lemon chicken skillet",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1243,
+        "m2": 1120,
+        "m3": 1558,
+        "f1": 1234,
+        "f2": 1193,
+        "f3": 1403
+      }
     },
     {
       "id": "item.chicken-quarters",
       "kind": "item",
       "text": "Barbecue chicken quarters",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1532,
+        "m2": 1446,
+        "m3": 1572,
+        "f1": 1455,
+        "f2": 1419,
+        "f3": 1552
+      }
     },
     {
       "id": "item.chicken-fajitas",
       "kind": "item",
       "text": "Chicken fajitas",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1085,
+        "m2": 1028,
+        "m3": 1168,
+        "f1": 1065,
+        "f2": 991,
+        "f3": 1094
+      }
     },
     {
       "id": "item.jerk-chicken",
       "kind": "item",
       "text": "Jerk chicken",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 961,
+        "m2": 867,
+        "m3": 1090,
+        "f1": 845,
+        "f2": 815,
+        "f3": 1019
+      }
     },
     {
       "id": "item.chicken-kebab",
       "kind": "item",
       "text": "Chicken kebab",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1047,
+        "m2": 972,
+        "m3": 1202,
+        "f1": 942,
+        "f2": 916,
+        "f3": 1070
+      }
     },
     {
       "id": "item.chicken-burger",
       "kind": "item",
       "text": "Grilled chicken burger",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1259,
+        "m2": 1190,
+        "m3": 1559,
+        "f1": 1226,
+        "f2": 1140,
+        "f3": 1365
+      }
     },
     {
       "id": "item.chicken-and-onions",
       "kind": "item",
       "text": "Honey chicken and onions",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1691,
+        "m2": 1346,
+        "m3": 1982,
+        "f1": 1432,
+        "f2": 1322,
+        "f3": 1588
+      }
     },
     {
       "id": "item.pork-chop",
       "kind": "item",
       "text": "Bone-in pork chop",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1214,
+        "m2": 1117,
+        "m3": 1298,
+        "f1": 1213,
+        "f2": 1161,
+        "f3": 1261
+      }
     },
     {
       "id": "item.pork-apple",
       "kind": "item",
       "text": "Apple-glazed pork chop",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1536,
+        "m2": 1358,
+        "m3": 1540,
+        "f1": 1430,
+        "f2": 1387,
+        "f3": 1559
+      }
     },
     {
       "id": "item.pork-medallions",
       "kind": "item",
       "text": "Pork medallions and shallots",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1791,
+        "m2": 1450,
+        "m3": 1993,
+        "f1": 1616,
+        "f2": 1541,
+        "f3": 1664
+      }
     },
     {
       "id": "item.ham-steak",
       "kind": "item",
       "text": "Maple ham steak",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1183,
+        "m2": 1077,
+        "m3": 1413,
+        "f1": 1100,
+        "f2": 1060,
+        "f3": 1244
+      }
     },
     {
       "id": "item.pork-skewers",
       "kind": "item",
       "text": "Pineapple pork skewers",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1454,
+        "m2": 1301,
+        "m3": 1506,
+        "f1": 1357,
+        "f2": 1345,
+        "f3": 1418
+      }
     },
     {
       "id": "item.lamb-chops",
       "kind": "item",
       "text": "Rosemary lamb chops",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1461,
+        "m2": 1252,
+        "m3": 1535,
+        "f1": 1352,
+        "f2": 1302,
+        "f3": 1400
+      }
     },
     {
       "id": "item.lamb-burger",
       "kind": "item",
       "text": "Minted lamb burger",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1258,
+        "m2": 1090,
+        "m3": 1584,
+        "f1": 1196,
+        "f2": 1080,
+        "f3": 1381
+      }
     },
     {
       "id": "item.lamb-kebab",
       "kind": "item",
       "text": "Lamb kebab with onions",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1569,
+        "m2": 1278,
+        "m3": 2017,
+        "f1": 1380,
+        "f2": 1335,
+        "f3": 1484
+      }
     },
     {
       "id": "item.salmon",
       "kind": "item",
       "text": "Cedar salmon",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 894,
+        "m2": 810,
+        "m3": 997,
+        "f1": 858,
+        "f2": 829,
+        "f3": 1024
+      }
     },
     {
       "id": "item.salmon-honey",
       "kind": "item",
       "text": "Honey mustard salmon",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1285,
+        "m2": 1126,
+        "m3": 1502,
+        "f1": 1231,
+        "f2": 1137,
+        "f3": 1333
+      }
     },
     {
       "id": "item.tuna",
       "kind": "item",
       "text": "Sesame tuna steak",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1281,
+        "m2": 1147,
+        "m3": 1539,
+        "f1": 1202,
+        "f2": 1161,
+        "f3": 1405
+      }
     },
     {
       "id": "item.swordfish",
       "kind": "item",
       "text": "Lemon swordfish",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1123,
+        "m2": 1037,
+        "m3": 1119,
+        "f1": 1085,
+        "f2": 1057,
+        "f3": 1088
+      }
     },
     {
       "id": "item.trout",
       "kind": "item",
       "text": "Trout with browned butter",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1375,
+        "m2": 1167,
+        "m3": 1642,
+        "f1": 1236,
+        "f2": 1223,
+        "f3": 1407
+      }
     },
     {
       "id": "item.fish-sandwich",
       "kind": "item",
       "text": "Blackened fish sandwich",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1412,
+        "m2": 1226,
+        "m3": 1598,
+        "f1": 1265,
+        "f2": 1260,
+        "f3": 1449
+      }
     },
     {
       "id": "item.shrimp",
       "kind": "item",
       "text": "Garlic shrimp skewers",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1354,
+        "m2": 1198,
+        "m3": 1458,
+        "f1": 1179,
+        "f2": 1225,
+        "f3": 1290
+      }
     },
     {
       "id": "item.scallops",
       "kind": "item",
       "text": "Seared scallops with leeks",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1462,
+        "m2": 1327,
+        "m3": 1739,
+        "f1": 1403,
+        "f2": 1405,
+        "f3": 1488
+      }
     },
     {
       "id": "item.lobster-tail",
       "kind": "item",
       "text": "Butter-poached lobster tail",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1595,
+        "m2": 1381,
+        "m3": 1721,
+        "f1": 1517,
+        "f2": 1469,
+        "f3": 1507
+      }
     },
     {
       "id": "item.portobello",
       "kind": "item",
       "text": "Portobello burger",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1114,
+        "m2": 1076,
+        "m3": 1323,
+        "f1": 1113,
+        "f2": 1056,
+        "f3": 1152
+      }
     },
     {
       "id": "item.cauliflower",
       "kind": "item",
       "text": "Cauliflower steak",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1092,
+        "m2": 1031,
+        "m3": 1134,
+        "f1": 1110,
+        "f2": 1029,
+        "f3": 1086
+      }
     },
     {
       "id": "item.tofu",
       "kind": "item",
       "text": "Ginger glazed tofu",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1536,
+        "m2": 1264,
+        "m3": 1727,
+        "f1": 1300,
+        "f2": 1292,
+        "f3": 1536
+      }
     },
     {
       "id": "item.bean-burger",
       "kind": "item",
       "text": "Black bean burger",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1091,
+        "m2": 1058,
+        "m3": 1348,
+        "f1": 1073,
+        "f2": 1025,
+        "f3": 1201
+      }
     },
     {
       "id": "item.veg-fajitas",
       "kind": "item",
       "text": "Garden fajitas",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1097,
+        "m2": 1028,
+        "m3": 1210,
+        "f1": 1060,
+        "f2": 1018,
+        "f3": 1088
+      }
     },
     {
       "id": "item.eggplant",
       "kind": "item",
       "text": "Miso eggplant",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1106,
+        "m2": 986,
+        "m3": 1219,
+        "f1": 1014,
+        "f2": 980,
+        "f3": 1089
+      }
     },
     {
       "id": "item.halloumi",
       "kind": "item",
       "text": "Halloumi and onion skewers",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1820,
+        "m2": 1532,
+        "m3": 1988,
+        "f1": 1608,
+        "f2": 1601,
+        "f3": 1698
+      }
+    },
+    {
+      "id": "item.pancakes",
+      "kind": "item",
+      "text": "Buttermilk pancakes",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1161,
+        "m2": 1088,
+        "m3": 1255,
+        "f1": 1089,
+        "f2": 1079,
+        "f3": 1183
+      }
+    },
+    {
+      "id": "item.french-toast",
+      "kind": "item",
+      "text": "Brioche French toast",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1371,
+        "m2": 1153,
+        "m3": 1479,
+        "f1": 1160,
+        "f2": 1176,
+        "f3": 1384
+      }
+    },
+    {
+      "id": "item.omelet",
+      "kind": "item",
+      "text": "Denver omelet",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1020,
+        "m2": 900,
+        "m3": 1086,
+        "f1": 919,
+        "f2": 853,
+        "f3": 1056
+      }
+    },
+    {
+      "id": "item.breakfast-burrito",
+      "kind": "item",
+      "text": "Breakfast burrito",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1091,
+        "m2": 1100,
+        "m3": 1179,
+        "f1": 1115,
+        "f2": 1068,
+        "f3": 1131
+      }
+    },
+    {
+      "id": "item.egg-muffin",
+      "kind": "item",
+      "text": "Egg and sausage muffin",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1486,
+        "m2": 1227,
+        "m3": 2015,
+        "f1": 1437,
+        "f2": 1406,
+        "f3": 1478
+      }
+    },
+    {
+      "id": "item.avocado-toast",
+      "kind": "item",
+      "text": "Avocado toast",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1080,
+        "m2": 1081,
+        "m3": 1269,
+        "f1": 1096,
+        "f2": 1055,
+        "f3": 1127
+      }
+    },
+    {
+      "id": "item.breakfast-hash",
+      "kind": "item",
+      "text": "Skillet breakfast hash",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1394,
+        "m2": 1211,
+        "m3": 1509,
+        "f1": 1274,
+        "f2": 1239,
+        "f3": 1412
+      }
+    },
+    {
+      "id": "item.steak-eggs",
+      "kind": "item",
+      "text": "Steak and eggs",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1102,
+        "m2": 895,
+        "m3": 1316,
+        "f1": 958,
+        "f2": 944,
+        "f3": 1096
+      }
+    },
+    {
+      "id": "item.fish-tacos",
+      "kind": "item",
+      "text": "Blackened fish tacos",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1447,
+        "m2": 1287,
+        "m3": 1522,
+        "f1": 1316,
+        "f2": 1240,
+        "f3": 1424
+      }
+    },
+    {
+      "id": "item.quesadilla",
+      "kind": "item",
+      "text": "Chicken quesadilla",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1088,
+        "m2": 1089,
+        "m3": 1227,
+        "f1": 1103,
+        "f2": 1007,
+        "f3": 1104
+      }
+    },
+    {
+      "id": "item.buffalo-wrap",
+      "kind": "item",
+      "text": "Buffalo chicken wrap",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1306,
+        "m2": 1166,
+        "m3": 1540,
+        "f1": 1226,
+        "f2": 1197,
+        "f3": 1357
+      }
+    },
+    {
+      "id": "item.cubano",
+      "kind": "item",
+      "text": "Pressed Cuban sandwich",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1395,
+        "m2": 1231,
+        "m3": 1533,
+        "f1": 1302,
+        "f2": 1310,
+        "f3": 1434
+      }
+    },
+    {
+      "id": "item.reuben",
+      "kind": "item",
+      "text": "Deli Reuben",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 920,
+        "m2": 809,
+        "m3": 1049,
+        "f1": 849,
+        "f2": 807,
+        "f3": 967
+      }
+    },
+    {
+      "id": "item.cheesesteak",
+      "kind": "item",
+      "text": "Philly cheesesteak",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1080,
+        "m2": 946,
+        "m3": 1145,
+        "f1": 1004,
+        "f2": 950,
+        "f3": 1087
+      }
+    },
+    {
+      "id": "item.teriyaki-bowl",
+      "kind": "item",
+      "text": "Chicken teriyaki bowl",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1490,
+        "m2": 1322,
+        "m3": 1548,
+        "f1": 1364,
+        "f2": 1361,
+        "f3": 1440
+      }
+    },
+    {
+      "id": "item.salmon-bowl",
+      "kind": "item",
+      "text": "Salmon rice bowl",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1222,
+        "m2": 1075,
+        "m3": 1419,
+        "f1": 1101,
+        "f2": 1121,
+        "f3": 1256
+      }
     },
     {
       "id": "item.fries",
       "kind": "item",
       "text": "Fries",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 636,
+        "m2": 593,
+        "m3": 745,
+        "f1": 631,
+        "f2": 629,
+        "f3": 848
+      }
     },
     {
       "id": "item.salad",
       "kind": "item",
       "text": "Side salad",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 978,
+        "m2": 834,
+        "m3": 1071,
+        "f1": 851,
+        "f2": 841,
+        "f3": 1011
+      }
     },
     {
       "id": "item.potatoes",
       "kind": "item",
       "text": "Roasted potatoes",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1240,
+        "m2": 1123,
+        "m3": 1404,
+        "f1": 1077,
+        "f2": 1090,
+        "f3": 1224
+      }
     },
     {
       "id": "item.vegetables",
       "kind": "item",
       "text": "Seasonal vegetables",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1286,
+        "m2": 1133,
+        "m3": 1362,
+        "f1": 1152,
+        "f2": 1136,
+        "f3": 1235
+      }
     },
     {
       "id": "item.baked-potato",
       "kind": "item",
       "text": "Baked potato",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1097,
+        "m2": 950,
+        "m3": 1115,
+        "f1": 1020,
+        "f2": 959,
+        "f3": 1095
+      }
     },
     {
       "id": "item.sweet-potato",
       "kind": "item",
       "text": "Baked sweet potato",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1346,
+        "m2": 1127,
+        "m3": 1486,
+        "f1": 1181,
+        "f2": 1200,
+        "f3": 1395
+      }
     },
     {
       "id": "item.wedges",
       "kind": "item",
       "text": "Potato wedges",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1093,
+        "m2": 1066,
+        "m3": 1388,
+        "f1": 1098,
+        "f2": 1071,
+        "f3": 1129
+      }
     },
     {
       "id": "item.shoestring",
       "kind": "item",
       "text": "Shoestring fries",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1096,
+        "m2": 1034,
+        "m3": 1170,
+        "f1": 1085,
+        "f2": 1043,
+        "f3": 1095
+      }
     },
     {
       "id": "item.sweet-fries",
       "kind": "item",
       "text": "Sweet potato fries",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1514,
+        "m2": 1208,
+        "m3": 1534,
+        "f1": 1365,
+        "f2": 1279,
+        "f3": 1529
+      }
     },
     {
       "id": "item.mash",
       "kind": "item",
       "text": "Mashed potatoes",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1103,
+        "m2": 1025,
+        "m3": 1215,
+        "f1": 1075,
+        "f2": 1040,
+        "f3": 1110
+      }
     },
     {
       "id": "item.gratin",
       "kind": "item",
       "text": "Potato gratin",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1082,
+        "m2": 984,
+        "m3": 1307,
+        "f1": 1104,
+        "f2": 1051,
+        "f3": 1108
+      }
     },
     {
       "id": "item.onion-rings",
       "kind": "item",
       "text": "Onion rings",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 973,
+        "m2": 870,
+        "m3": 1105,
+        "f1": 895,
+        "f2": 863,
+        "f3": 1038
+      }
     },
     {
       "id": "item.fried-pickles",
       "kind": "item",
       "text": "Fried pickles",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1024,
+        "m2": 904,
+        "m3": 1094,
+        "f1": 936,
+        "f2": 899,
+        "f3": 1096
+      }
     },
     {
       "id": "item.corn",
       "kind": "item",
       "text": "Corn on the cob",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1180,
+        "m2": 955,
+        "m3": 1416,
+        "f1": 953,
+        "f2": 916,
+        "f3": 1128
+      }
     },
     {
       "id": "item.asparagus",
       "kind": "item",
       "text": "Charred asparagus",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1093,
+        "m2": 1035,
+        "m3": 1274,
+        "f1": 1032,
+        "f2": 1016,
+        "f3": 1096
+      }
     },
     {
       "id": "item.green-beans",
       "kind": "item",
       "text": "Green beans",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 997,
+        "m2": 877,
+        "m3": 1092,
+        "f1": 870,
+        "f2": 867,
+        "f3": 1020
+      }
     },
     {
       "id": "item.brussels",
       "kind": "item",
       "text": "Roasted Brussels sprouts",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1536,
+        "m2": 1386,
+        "m3": 1607,
+        "f1": 1484,
+        "f2": 1452,
+        "f3": 1545
+      }
     },
     {
       "id": "item.peas",
       "kind": "item",
       "text": "Minted peas",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1012,
+        "m2": 877,
+        "m3": 1092,
+        "f1": 883,
+        "f2": 859,
+        "f3": 1081
+      }
     },
     {
       "id": "item.cabbage",
       "kind": "item",
       "text": "Braised cabbage",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1110,
+        "m2": 943,
+        "m3": 1081,
+        "f1": 936,
+        "f2": 900,
+        "f3": 1118
+      }
     },
     {
       "id": "item.slaw",
       "kind": "item",
       "text": "Creamy coleslaw",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1056,
+        "m2": 968,
+        "m3": 1146,
+        "f1": 931,
+        "f2": 883,
+        "f3": 1092
+      }
     },
     {
       "id": "item.cucumber",
       "kind": "item",
       "text": "Cucumber salad",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1119,
+        "m2": 982,
+        "m3": 1120,
+        "f1": 989,
+        "f2": 949,
+        "f3": 1124
+      }
     },
     {
       "id": "item.caesar-side",
       "kind": "item",
       "text": "Side Caesar",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 951,
+        "m2": 858,
+        "m3": 1120,
+        "f1": 853,
+        "f2": 846,
+        "f3": 1018
+      }
     },
     {
       "id": "item.fruit",
       "kind": "item",
       "text": "Fresh fruit cup",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1063,
+        "m2": 909,
+        "m3": 1235,
+        "f1": 967,
+        "f2": 895,
+        "f3": 1129
+      }
     },
     {
       "id": "item.rice",
       "kind": "item",
       "text": "Steamed rice",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1000,
+        "m2": 844,
+        "m3": 1074,
+        "f1": 888,
+        "f2": 867,
+        "f3": 1056
+      }
     },
     {
       "id": "item.wild-rice",
       "kind": "item",
       "text": "Wild rice",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 932,
+        "m2": 821,
+        "m3": 1032,
+        "f1": 871,
+        "f2": 847,
+        "f3": 1008
+      }
     },
     {
       "id": "item.coconut-rice",
       "kind": "item",
       "text": "Coconut rice",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1099,
+        "m2": 933,
+        "m3": 1085,
+        "f1": 971,
+        "f2": 957,
+        "f3": 1076
+      }
     },
     {
       "id": "item.pilaf",
       "kind": "item",
       "text": "Rice pilaf",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 927,
+        "m2": 807,
+        "m3": 1076,
+        "f1": 841,
+        "f2": 818,
+        "f3": 973
+      }
     },
     {
       "id": "item.risotto",
       "kind": "item",
       "text": "Parmesan risotto",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1252,
+        "m2": 1092,
+        "m3": 1564,
+        "f1": 1071,
+        "f2": 1087,
+        "f3": 1178
+      }
     },
     {
       "id": "item.black-beans",
       "kind": "item",
       "text": "Black beans",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 967,
+        "m2": 858,
+        "m3": 1072,
+        "f1": 874,
+        "f2": 849,
+        "f3": 1013
+      }
     },
     {
       "id": "item.mac",
       "kind": "item",
       "text": "Mac and cheese",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1031,
+        "m2": 871,
+        "m3": 1239,
+        "f1": 954,
+        "f2": 950,
+        "f3": 1088
+      }
     },
     {
       "id": "item.biscuits",
       "kind": "item",
       "text": "Buttermilk biscuits",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1114,
+        "m2": 1025,
+        "m3": 1156,
+        "f1": 1094,
+        "f2": 1096,
+        "f3": 1129
+      }
     },
     {
       "id": "item.cornbread",
       "kind": "item",
       "text": "Skillet cornbread",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1095,
+        "m2": 1034,
+        "m3": 1158,
+        "f1": 1018,
+        "f2": 976,
+        "f3": 1102
+      }
     },
     {
       "id": "item.garlic-toast",
       "kind": "item",
       "text": "Garlic toast",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 985,
+        "m2": 895,
+        "m3": 1124,
+        "f1": 960,
+        "f2": 928,
+        "f3": 1046
+      }
+    },
+    {
+      "id": "item.hash-browns",
+      "kind": "item",
+      "text": "Hash browns",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 978,
+        "m2": 846,
+        "m3": 1112,
+        "f1": 891,
+        "f2": 887,
+        "f3": 1031
+      }
+    },
+    {
+      "id": "item.grits",
+      "kind": "item",
+      "text": "Stone-ground grits",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1137,
+        "m2": 1072,
+        "m3": 1251,
+        "f1": 1086,
+        "f2": 1086,
+        "f3": 1160
+      }
+    },
+    {
+      "id": "item.oatmeal",
+      "kind": "item",
+      "text": "Steel-cut oatmeal",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1091,
+        "m2": 1024,
+        "m3": 1331,
+        "f1": 1102,
+        "f2": 1021,
+        "f3": 1145
+      }
+    },
+    {
+      "id": "item.yogurt",
+      "kind": "item",
+      "text": "Granola parfait",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1109,
+        "m2": 1123,
+        "m3": 1427,
+        "f1": 1094,
+        "f2": 1095,
+        "f3": 1111
+      }
+    },
+    {
+      "id": "item.soup-beans",
+      "kind": "item",
+      "text": "Smoky baked beans",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1438,
+        "m2": 1239,
+        "m3": 1552,
+        "f1": 1293,
+        "f2": 1227,
+        "f3": 1429
+      }
+    },
+    {
+      "id": "item.plantains",
+      "kind": "item",
+      "text": "Sweet plantains",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1089,
+        "m2": 1071,
+        "m3": 1144,
+        "f1": 1081,
+        "f2": 1049,
+        "f3": 1092
+      }
+    },
+    {
+      "id": "item.noodles",
+      "kind": "item",
+      "text": "Sesame noodles",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1118,
+        "m2": 946,
+        "m3": 1106,
+        "f1": 997,
+        "f2": 948,
+        "f3": 1118
+      }
+    },
+    {
+      "id": "item.pasta-salad",
+      "kind": "item",
+      "text": "Pesto pasta salad",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1389,
+        "m2": 1182,
+        "m3": 1593,
+        "f1": 1229,
+        "f2": 1184,
+        "f3": 1398
+      }
     },
     {
       "id": "item.tomato",
       "kind": "item",
       "text": "Grilled tomato",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1037,
+        "m2": 952,
+        "m3": 1206,
+        "f1": 967,
+        "f2": 929,
+        "f3": 1095
+      }
     },
     {
       "id": "item.garden",
       "kind": "item",
       "text": "Garden salad",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1018,
+        "m2": 874,
+        "m3": 1082,
+        "f1": 897,
+        "f2": 867,
+        "f3": 1041
+      }
     },
     {
       "id": "item.wedge",
       "kind": "item",
       "text": "Blue cheese wedge",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1185,
+        "m2": 982,
+        "m3": 1420,
+        "f1": 1021,
+        "f2": 984,
+        "f3": 1172
+      }
     },
     {
       "id": "item.caprese",
       "kind": "item",
       "text": "Tomato and mozzarella",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1545,
+        "m2": 1238,
+        "m3": 1780,
+        "f1": 1360,
+        "f2": 1354,
+        "f3": 1474
+      }
     },
     {
       "id": "item.beet",
       "kind": "item",
       "text": "Beet and goat cheese salad",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1699,
+        "m2": 1420,
+        "m3": 1827,
+        "f1": 1512,
+        "f2": 1546,
+        "f3": 1548
+      }
     },
     {
       "id": "item.shrimp-cocktail",
       "kind": "item",
       "text": "Shrimp cocktail",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1040,
+        "m2": 913,
+        "m3": 1089,
+        "f1": 954,
+        "f2": 925,
+        "f3": 1062
+      }
     },
     {
       "id": "item.smoked-fish",
       "kind": "item",
       "text": "Smoked trout toast",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1277,
+        "m2": 1106,
+        "m3": 1419,
+        "f1": 1152,
+        "f2": 1146,
+        "f3": 1348
+      }
     },
     {
       "id": "item.hummus",
       "kind": "item",
       "text": "Hummus and flatbread",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1258,
+        "m2": 1093,
+        "m3": 1478,
+        "f1": 1208,
+        "f2": 1155,
+        "f3": 1321
+      }
     },
     {
       "id": "item.melon",
       "kind": "item",
       "text": "Melon and ham",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 967,
+        "m2": 830,
+        "m3": 1258,
+        "f1": 890,
+        "f2": 852,
+        "f3": 1058
+      }
     },
     {
       "id": "item.bruschetta",
       "kind": "item",
       "text": "Tomato bruschetta",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1100,
+        "m2": 1097,
+        "m3": 1394,
+        "f1": 1112,
+        "f2": 1036,
+        "f3": 1152
+      }
     },
     {
       "id": "item.leek-soup",
       "kind": "item",
       "text": "Chilled leek soup",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1057,
+        "m2": 964,
+        "m3": 1183,
+        "f1": 937,
+        "f2": 924,
+        "f3": 1161
+      }
     },
     {
       "id": "item.gazpacho",
       "kind": "item",
       "text": "Gazpacho",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 801,
+        "m2": 756,
+        "m3": 950,
+        "f1": 723,
+        "f2": 731,
+        "f3": 1188
+      }
     },
     {
       "id": "item.zucchini",
       "kind": "item",
       "text": "Grilled zucchini",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1103,
+        "m2": 997,
+        "m3": 1158,
+        "f1": 951,
+        "f2": 895,
+        "f3": 1094
+      }
     },
     {
       "id": "item.peppers",
       "kind": "item",
       "text": "Blistered peppers",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1068,
+        "m2": 935,
+        "m3": 1091,
+        "f1": 1002,
+        "f2": 950,
+        "f3": 1127
+      }
     },
     {
       "id": "item.cheese-toast",
       "kind": "item",
       "text": "Grilled cheese toast",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1220,
+        "m2": 1112,
+        "m3": 1508,
+        "f1": 1125,
+        "f2": 1104,
+        "f3": 1264
+      }
     },
     {
       "id": "item.pineapple",
       "kind": "item",
       "text": "Charred pineapple",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1066,
+        "m2": 962,
+        "m3": 1149,
+        "f1": 989,
+        "f2": 955,
+        "f3": 1092
+      }
     },
     {
       "id": "item.stuffed-mushrooms",
       "kind": "item",
       "text": "Stuffed mushrooms",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1119,
+        "m2": 999,
+        "m3": 1176,
+        "f1": 1056,
+        "f2": 1032,
+        "f3": 1088
+      }
+    },
+    {
+      "id": "item.wings",
+      "kind": "item",
+      "text": "Buffalo wings",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1089,
+        "m2": 966,
+        "m3": 1093,
+        "f1": 944,
+        "f2": 915,
+        "f3": 1118
+      }
+    },
+    {
+      "id": "item.nachos",
+      "kind": "item",
+      "text": "Skillet nachos",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1092,
+        "m2": 1025,
+        "m3": 1251,
+        "f1": 1065,
+        "f2": 1063,
+        "f3": 1083
+      }
+    },
+    {
+      "id": "item.mozzarella-sticks",
+      "kind": "item",
+      "text": "Mozzarella sticks",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1092,
+        "m2": 1081,
+        "m3": 1173,
+        "f1": 1086,
+        "f2": 1112,
+        "f3": 1097
+      }
+    },
+    {
+      "id": "item.calamari",
+      "kind": "item",
+      "text": "Crispy calamari",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1085,
+        "m2": 1005,
+        "m3": 1080,
+        "f1": 1019,
+        "f2": 983,
+        "f3": 1092
+      }
+    },
+    {
+      "id": "item.dumplings",
+      "kind": "item",
+      "text": "Pan-fried dumplings",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1184,
+        "m2": 1085,
+        "m3": 1436,
+        "f1": 1095,
+        "f2": 1087,
+        "f3": 1251
+      }
+    },
+    {
+      "id": "item.crab-cakes",
+      "kind": "item",
+      "text": "Crab cakes",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 885,
+        "m2": 781,
+        "m3": 992,
+        "f1": 827,
+        "f2": 786,
+        "f3": 912
+      }
+    },
+    {
+      "id": "item.spinach-dip",
+      "kind": "item",
+      "text": "Spinach artichoke dip",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1522,
+        "m2": 1308,
+        "m3": 1587,
+        "f1": 1378,
+        "f2": 1346,
+        "f3": 1588
+      }
+    },
+    {
+      "id": "item.pretzel",
+      "kind": "item",
+      "text": "Soft pretzel",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 999,
+        "m2": 894,
+        "m3": 1128,
+        "f1": 940,
+        "f2": 936,
+        "f3": 1048
+      }
+    },
+    {
+      "id": "item.tomato-soup",
+      "kind": "item",
+      "text": "Tomato basil soup",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1377,
+        "m2": 1306,
+        "m3": 1531,
+        "f1": 1330,
+        "f2": 1252,
+        "f3": 1436
+      }
+    },
+    {
+      "id": "item.onion-soup",
+      "kind": "item",
+      "text": "French onion soup",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1257,
+        "m2": 957,
+        "m3": 1488,
+        "f1": 1142,
+        "f2": 994,
+        "f3": 1304
+      }
+    },
+    {
+      "id": "item.chowder",
+      "kind": "item",
+      "text": "Clam chowder",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 943,
+        "m2": 865,
+        "m3": 1072,
+        "f1": 853,
+        "f2": 816,
+        "f3": 1003
+      }
+    },
+    {
+      "id": "item.chicken-noodle",
+      "kind": "item",
+      "text": "Chicken noodle soup",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1269,
+        "m2": 1108,
+        "m3": 1483,
+        "f1": 1135,
+        "f2": 1102,
+        "f3": 1272
+      }
+    },
+    {
+      "id": "item.cobb",
+      "kind": "item",
+      "text": "Cobb salad",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 929,
+        "m2": 801,
+        "m3": 923,
+        "f1": 776,
+        "f2": 734,
+        "f3": 918
+      }
+    },
+    {
+      "id": "item.greek",
+      "kind": "item",
+      "text": "Greek salad",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 940,
+        "m2": 840,
+        "m3": 1007,
+        "f1": 825,
+        "f2": 789,
+        "f3": 949
+      }
+    },
+    {
+      "id": "item.southwest",
+      "kind": "item",
+      "text": "Southwest chicken salad",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1501,
+        "m2": 1283,
+        "m3": 1556,
+        "f1": 1356,
+        "f2": 1318,
+        "f3": 1525
+      }
+    },
+    {
+      "id": "item.pear-salad",
+      "kind": "item",
+      "text": "Pear and walnut salad",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1445,
+        "m2": 1202,
+        "m3": 1725,
+        "f1": 1336,
+        "f2": 1230,
+        "f3": 1471
+      }
     },
     {
       "id": "item.cake",
       "kind": "item",
       "text": "Chocolate cake",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 985,
+        "m2": 872,
+        "m3": 1030,
+        "f1": 903,
+        "f2": 853,
+        "f3": 994
+      }
     },
     {
       "id": "item.sundae",
       "kind": "item",
       "text": "Berry sundae",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 932,
+        "m2": 816,
+        "m3": 1101,
+        "f1": 857,
+        "f2": 826,
+        "f3": 973
+      }
     },
     {
       "id": "item.apple-pie",
       "kind": "item",
       "text": "Apple pie",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 868,
+        "m2": 779,
+        "m3": 1053,
+        "f1": 802,
+        "f2": 776,
+        "f3": 907
+      }
     },
     {
       "id": "item.pecan-pie",
       "kind": "item",
       "text": "Pecan pie",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 920,
+        "m2": 868,
+        "m3": 1036,
+        "f1": 833,
+        "f2": 836,
+        "f3": 952
+      }
     },
     {
       "id": "item.lime-pie",
       "kind": "item",
       "text": "Key lime pie",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1048,
+        "m2": 953,
+        "m3": 1323,
+        "f1": 964,
+        "f2": 933,
+        "f3": 1114
+      }
     },
     {
       "id": "item.lemon-tart",
       "kind": "item",
       "text": "Lemon tart",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 947,
+        "m2": 832,
+        "m3": 1058,
+        "f1": 867,
+        "f2": 827,
+        "f3": 1019
+      }
     },
     {
       "id": "item.cheesecake",
       "kind": "item",
       "text": "Vanilla cheesecake",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1090,
+        "m2": 1078,
+        "m3": 1344,
+        "f1": 1070,
+        "f2": 1036,
+        "f3": 1156
+      }
     },
     {
       "id": "item.carrot-cake",
       "kind": "item",
       "text": "Carrot cake",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 834,
+        "m2": 782,
+        "m3": 963,
+        "f1": 800,
+        "f2": 761,
+        "f3": 911
+      }
     },
     {
       "id": "item.brownie",
       "kind": "item",
       "text": "Fudge brownie",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 973,
+        "m2": 837,
+        "m3": 1120,
+        "f1": 881,
+        "f2": 837,
+        "f3": 1021
+      }
     },
     {
       "id": "item.bread-pudding",
       "kind": "item",
       "text": "Bread pudding",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 848,
+        "m2": 782,
+        "m3": 1010,
+        "f1": 777,
+        "f2": 775,
+        "f3": 951
+      }
     },
     {
       "id": "item.rice-pudding",
       "kind": "item",
       "text": "Cinnamon rice pudding",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1263,
+        "m2": 1142,
+        "m3": 1515,
+        "f1": 1236,
+        "f2": 1195,
+        "f3": 1346
+      }
     },
     {
       "id": "item.mousse",
       "kind": "item",
       "text": "Dark chocolate mousse",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1288,
+        "m2": 1126,
+        "m3": 1339,
+        "f1": 1167,
+        "f2": 1126,
+        "f3": 1201
+      }
     },
     {
       "id": "item.banana-split",
       "kind": "item",
       "text": "Banana split",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1023,
+        "m2": 898,
+        "m3": 1103,
+        "f1": 972,
+        "f2": 886,
+        "f3": 1084
+      }
     },
     {
       "id": "item.vanilla-scoop",
       "kind": "item",
       "text": "Vanilla ice cream",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1287,
+        "m2": 1023,
+        "m3": 1464,
+        "f1": 1060,
+        "f2": 1034,
+        "f3": 1256
+      }
     },
     {
       "id": "item.lemon-sorbet",
       "kind": "item",
       "text": "Lemon sorbet",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 972,
+        "m2": 913,
+        "m3": 1083,
+        "f1": 947,
+        "f2": 916,
+        "f3": 1085
+      }
     },
     {
       "id": "item.peaches",
       "kind": "item",
       "text": "Peaches and cream",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1194,
+        "m2": 1032,
+        "m3": 1502,
+        "f1": 1068,
+        "f2": 1053,
+        "f3": 1194
+      }
     },
     {
       "id": "item.waffle",
       "kind": "item",
       "text": "Caramel waffle",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1040,
+        "m2": 979,
+        "m3": 1093,
+        "f1": 991,
+        "f2": 980,
+        "f3": 1109
+      }
     },
     {
       "id": "item.churros",
       "kind": "item",
       "text": "Cinnamon churros",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1087,
+        "m2": 1062,
+        "m3": 1118,
+        "f1": 1072,
+        "f2": 1026,
+        "f3": 1097
+      }
+    },
+    {
+      "id": "item.tiramisu",
+      "kind": "item",
+      "text": "Tiramisu",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 734,
+        "m2": 715,
+        "m3": 917,
+        "f1": 681,
+        "f2": 639,
+        "f3": 816
+      }
+    },
+    {
+      "id": "item.creme-brulee",
+      "kind": "item",
+      "text": "Crème brûlée",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 939,
+        "m2": 855,
+        "m3": 1079,
+        "f1": 882,
+        "f2": 834,
+        "f3": 1004
+      }
+    },
+    {
+      "id": "item.flan",
+      "kind": "item",
+      "text": "Caramel flan",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1030,
+        "m2": 882,
+        "m3": 1090,
+        "f1": 904,
+        "f2": 895,
+        "f3": 1081
+      }
+    },
+    {
+      "id": "item.lava-cake",
+      "kind": "item",
+      "text": "Molten chocolate cake",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1412,
+        "m2": 1293,
+        "m3": 1531,
+        "f1": 1361,
+        "f2": 1311,
+        "f3": 1434
+      }
+    },
+    {
+      "id": "item.beignets",
+      "kind": "item",
+      "text": "New Orleans beignets",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1322,
+        "m2": 1118,
+        "m3": 1467,
+        "f1": 1213,
+        "f2": 1181,
+        "f3": 1329
+      }
+    },
+    {
+      "id": "item.sugar-cookie",
+      "kind": "item",
+      "text": "Chocolate chip cookies",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1332,
+        "m2": 1233,
+        "m3": 1385,
+        "f1": 1263,
+        "f2": 1214,
+        "f3": 1276
+      }
+    },
+    {
+      "id": "item.cannoli",
+      "kind": "item",
+      "text": "Pistachio cannoli",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1163,
+        "m2": 1091,
+        "m3": 1347,
+        "f1": 1082,
+        "f2": 1072,
+        "f3": 1143
+      }
+    },
+    {
+      "id": "item.cobbler",
+      "kind": "item",
+      "text": "Blueberry cobbler",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1065,
+        "m2": 999,
+        "m3": 1091,
+        "f1": 1010,
+        "f2": 930,
+        "f3": 1113
+      }
     },
     {
       "id": "item.orange",
       "kind": "item",
       "text": "Orange fizz",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 942,
+        "m2": 800,
+        "m3": 1123,
+        "f1": 872,
+        "f2": 873,
+        "f3": 977
+      }
     },
     {
       "id": "item.berry",
       "kind": "item",
       "text": "Berry cooler",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 927,
+        "m2": 795,
+        "m3": 1006,
+        "f1": 773,
+        "f2": 759,
+        "f3": 979
+      }
     },
     {
       "id": "item.lime",
       "kind": "item",
       "text": "Lime soda",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 855,
+        "m2": 801,
+        "m3": 1101,
+        "f1": 829,
+        "f2": 793,
+        "f3": 992
+      }
     },
     {
       "id": "item.soda",
       "kind": "item",
       "text": "Plain soda",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 886,
+        "m2": 813,
+        "m3": 1082,
+        "f1": 826,
+        "f2": 787,
+        "f3": 1003
+      }
     },
     {
       "id": "item.sunset",
       "kind": "item",
       "text": "Sunset cocktail",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1084,
+        "m2": 1056,
+        "m3": 1277,
+        "f1": 1097,
+        "f2": 1072,
+        "f3": 1123
+      }
     },
     {
       "id": "item.water",
       "kind": "item",
       "text": "Still water",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 906,
+        "m2": 810,
+        "m3": 1086,
+        "f1": 783,
+        "f2": 741,
+        "f3": 979
+      }
     },
     {
       "id": "item.sparkling",
       "kind": "item",
       "text": "Sparkling water",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1098,
+        "m2": 1006,
+        "m3": 1189,
+        "f1": 1019,
+        "f2": 962,
+        "f3": 1139
+      }
     },
     {
       "id": "item.cola",
       "kind": "item",
       "text": "Cola",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 564,
+        "m2": 542,
+        "m3": 661,
+        "f1": 532,
+        "f2": 494,
+        "f3": 750
+      }
     },
     {
       "id": "item.diet-cola",
       "kind": "item",
       "text": "Diet cola",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 926,
+        "m2": 821,
+        "m3": 1086,
+        "f1": 852,
+        "f2": 810,
+        "f3": 1012
+      }
     },
     {
       "id": "item.root-beer",
       "kind": "item",
       "text": "Root beer",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 761,
+        "m2": 727,
+        "m3": 946,
+        "f1": 735,
+        "f2": 708,
+        "f3": 829
+      }
     },
     {
       "id": "item.ginger-ale",
       "kind": "item",
       "text": "Ginger ale",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 998,
+        "m2": 853,
+        "m3": 1099,
+        "f1": 867,
+        "f2": 818,
+        "f3": 1031
+      }
     },
     {
       "id": "item.cherry-cola",
       "kind": "item",
       "text": "Cherry cola",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 930,
+        "m2": 847,
+        "m3": 1059,
+        "f1": 825,
+        "f2": 794,
+        "f3": 1000
+      }
     },
     {
       "id": "item.vanilla-cola",
       "kind": "item",
       "text": "Vanilla cola",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1017,
+        "m2": 897,
+        "m3": 1124,
+        "f1": 927,
+        "f2": 872,
+        "f3": 1091
+      }
     },
     {
       "id": "item.lemonade",
       "kind": "item",
       "text": "Lemonade",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 717,
+        "m2": 641,
+        "m3": 824,
+        "f1": 639,
+        "f2": 640,
+        "f3": 808
+      }
     },
     {
       "id": "item.pink-lemonade",
       "kind": "item",
       "text": "Raspberry lemonade",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1091,
+        "m2": 1055,
+        "m3": 1351,
+        "f1": 1107,
+        "f2": 1063,
+        "f3": 1151
+      }
     },
     {
       "id": "item.orange-juice",
       "kind": "item",
       "text": "Orange juice",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 997,
+        "m2": 865,
+        "m3": 1087,
+        "f1": 939,
+        "f2": 935,
+        "f3": 1052
+      }
     },
     {
       "id": "item.apple-juice",
       "kind": "item",
       "text": "Apple juice",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 938,
+        "m2": 808,
+        "m3": 1061,
+        "f1": 875,
+        "f2": 848,
+        "f3": 969
+      }
     },
     {
       "id": "item.peach-tea",
       "kind": "item",
       "text": "Peach tea",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 790,
+        "m2": 771,
+        "m3": 930,
+        "f1": 762,
+        "f2": 740,
+        "f3": 1104
+      }
     },
     {
       "id": "item.iced-tea",
       "kind": "item",
       "text": "Iced tea",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 802,
+        "m2": 709,
+        "m3": 955,
+        "f1": 753,
+        "f2": 772,
+        "f3": 1076
+      }
     },
     {
       "id": "item.half-and-half",
       "kind": "item",
       "text": "Tea and lemonade",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1168,
+        "m2": 923,
+        "m3": 1447,
+        "f1": 1040,
+        "f2": 982,
+        "f3": 1185
+      }
     },
     {
       "id": "item.black-tea",
       "kind": "item",
       "text": "Black tea",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 846,
+        "m2": 756,
+        "m3": 924,
+        "f1": 766,
+        "f2": 734,
+        "f3": 1084
+      }
     },
     {
       "id": "item.mint-tea",
       "kind": "item",
       "text": "Mint tea",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 803,
+        "m2": 753,
+        "m3": 941,
+        "f1": 731,
+        "f2": 715,
+        "f3": 1070
+      }
     },
     {
       "id": "item.coffee",
       "kind": "item",
       "text": "House coffee",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 973,
+        "m2": 865,
+        "m3": 1084,
+        "f1": 844,
+        "f2": 812,
+        "f3": 916
+      }
     },
     {
       "id": "item.espresso",
       "kind": "item",
       "text": "Espresso",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 751,
+        "m2": 680,
+        "m3": 904,
+        "f1": 680,
+        "f2": 639,
+        "f3": 723
+      }
     },
     {
       "id": "item.latte",
       "kind": "item",
       "text": "Vanilla latte",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1096,
+        "m2": 932,
+        "m3": 1168,
+        "f1": 927,
+        "f2": 895,
+        "f3": 1098
+      }
     },
     {
       "id": "item.mocha",
       "kind": "item",
       "text": "Mocha",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 645,
+        "m2": 624,
+        "m3": 720,
+        "f1": 626,
+        "f2": 577,
+        "f3": 784
+      }
     },
     {
       "id": "item.cold-brew",
       "kind": "item",
       "text": "Cold brew",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 852,
+        "m2": 782,
+        "m3": 1018,
+        "f1": 801,
+        "f2": 754,
+        "f3": 914
+      }
     },
     {
       "id": "item.hot-cocoa",
       "kind": "item",
       "text": "Cocoa",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 638,
+        "m2": 653,
+        "m3": 727,
+        "f1": 617,
+        "f2": 594,
+        "f3": 831
+      }
     },
     {
       "id": "item.vanilla-shake",
       "kind": "item",
       "text": "Vanilla shake",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 980,
+        "m2": 836,
+        "m3": 1081,
+        "f1": 852,
+        "f2": 826,
+        "f3": 1039
+      }
     },
     {
       "id": "item.chocolate-shake",
       "kind": "item",
       "text": "Chocolate shake",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1006,
+        "m2": 882,
+        "m3": 1035,
+        "f1": 916,
+        "f2": 865,
+        "f3": 947
+      }
     },
     {
       "id": "item.berry-shake",
       "kind": "item",
       "text": "Strawberry shake",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1002,
+        "m2": 908,
+        "m3": 1089,
+        "f1": 978,
+        "f2": 913,
+        "f3": 1096
+      }
     },
     {
       "id": "item.banana-shake",
       "kind": "item",
       "text": "Banana caramel shake",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1411,
+        "m2": 1195,
+        "m3": 1542,
+        "f1": 1275,
+        "f2": 1232,
+        "f3": 1440
+      }
     },
     {
       "id": "item.ginger-spark",
       "kind": "item",
       "text": "Ginger pear sparkler",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1374,
+        "m2": 1230,
+        "m3": 1518,
+        "f1": 1253,
+        "f2": 1220,
+        "f3": 1391
+      }
     },
     {
       "id": "item.melon-cooler",
       "kind": "item",
       "text": "Watermelon cooler",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1089,
+        "m2": 1017,
+        "m3": 1289,
+        "f1": 1106,
+        "f2": 1065,
+        "f3": 1092
+      }
     },
     {
       "id": "item.sunrise",
       "kind": "item",
       "text": "Pineapple sunrise",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1128,
+        "m2": 1126,
+        "m3": 1249,
+        "f1": 1073,
+        "f2": 1096,
+        "f3": 1150
+      }
     },
     {
       "id": "item.hibiscus",
       "kind": "item",
       "text": "Hibiscus spritz",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1092,
+        "m2": 925,
+        "m3": 1127,
+        "f1": 1054,
+        "f2": 1018,
+        "f3": 1089
+      }
     },
     {
       "id": "item.lager",
       "kind": "item",
       "text": "Draft lager",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 939,
+        "m2": 880,
+        "m3": 1074,
+        "f1": 876,
+        "f2": 832,
+        "f3": 1020
+      }
     },
     {
       "id": "item.amber-ale",
       "kind": "item",
       "text": "Amber ale",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 814,
+        "m2": 737,
+        "m3": 948,
+        "f1": 742,
+        "f2": 709,
+        "f3": 906
+      }
     },
     {
       "id": "item.red-wine",
       "kind": "item",
       "text": "House red",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 848,
+        "m2": 751,
+        "m3": 986,
+        "f1": 750,
+        "f2": 750,
+        "f3": 899
+      }
     },
     {
       "id": "item.white-wine",
       "kind": "item",
       "text": "House white",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 870,
+        "m2": 753,
+        "m3": 991,
+        "f1": 789,
+        "f2": 771,
+        "f3": 955
+      }
     },
     {
       "id": "item.rum-cola",
       "kind": "item",
       "text": "Rum and cola",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1000,
+        "m2": 847,
+        "m3": 1247,
+        "f1": 866,
+        "f2": 803,
+        "f3": 1063
+      }
     },
     {
       "id": "item.peach-bellini",
       "kind": "item",
       "text": "Peach bellini",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 937,
+        "m2": 860,
+        "m3": 1126,
+        "f1": 883,
+        "f2": 855,
+        "f3": 1007
+      }
     },
     {
       "id": "item.citrus-sour",
       "kind": "item",
       "text": "Citrus sour",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 970,
+        "m2": 858,
+        "m3": 1101,
+        "f1": 906,
+        "f2": 897,
+        "f3": 1015
+      }
     },
     {
       "id": "item.ginger-mule",
       "kind": "item",
       "text": "Ginger mule",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 971,
+        "m2": 865,
+        "m3": 1085,
+        "f1": 894,
+        "f2": 868,
+        "f3": 988
+      }
     },
     {
       "id": "item.island",
       "kind": "item",
       "text": "Island punch",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 989,
+        "m2": 790,
+        "m3": 1119,
+        "f1": 845,
+        "f2": 818,
+        "f3": 1070
+      }
     },
     {
       "id": "temperature.rare",
       "kind": "temperature",
       "text": "Rare",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 552,
+        "m2": 503,
+        "m3": 646,
+        "f1": 480,
+        "f2": 457,
+        "f3": 712
+      }
     },
     {
       "id": "temperature.medium-rare",
       "kind": "temperature",
       "text": "Medium rare",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 984,
+        "m2": 802,
+        "m3": 1066,
+        "f1": 882,
+        "f2": 816,
+        "f3": 985
+      }
     },
     {
       "id": "temperature.medium",
       "kind": "temperature",
       "text": "Medium",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 657,
+        "m2": 637,
+        "m3": 723,
+        "f1": 638,
+        "f2": 620,
+        "f3": 1044
+      }
     },
     {
       "id": "temperature.medium-well",
       "kind": "temperature",
       "text": "Medium well",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 912,
+        "m2": 789,
+        "m3": 1048,
+        "f1": 824,
+        "f2": 788,
+        "f3": 1011
+      }
     },
     {
       "id": "temperature.well-done",
       "kind": "temperature",
       "text": "Well done",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 754,
+        "m2": 673,
+        "m3": 890,
+        "f1": 684,
+        "f2": 661,
+        "f3": 763
+      }
     },
     {
       "id": "temperature.iced",
       "kind": "temperature",
       "text": "Iced",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 587,
+        "m2": 533,
+        "m3": 641,
+        "f1": 554,
+        "f2": 524,
+        "f3": 695
+      }
     },
     {
       "id": "temperature.chilled",
       "kind": "temperature",
       "text": "Chilled",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 584,
+        "m2": 558,
+        "m3": 637,
+        "f1": 561,
+        "f2": 540,
+        "f3": 740
+      }
     },
     {
       "id": "temperature.ambient",
       "kind": "temperature",
       "text": "Room temperature",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1065,
+        "m2": 981,
+        "m3": 1203,
+        "f1": 984,
+        "f2": 936,
+        "f3": 1095
+      }
     },
     {
       "id": "temperature.warm",
       "kind": "temperature",
       "text": "Warm",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 615,
+        "m2": 554,
+        "m3": 633,
+        "f1": 532,
+        "f2": 551,
+        "f3": 763
+      }
     },
     {
       "id": "temperature.hot",
       "kind": "temperature",
       "text": "Hot",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 601,
+        "m2": 539,
+        "m3": 577,
+        "f1": 538,
+        "f2": 504,
+        "f3": 642
+      }
     },
     {
       "id": "temperature.extra-hot",
       "kind": "temperature",
       "text": "Extra hot",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 872,
+        "m2": 833,
+        "m3": 1033,
+        "f1": 859,
+        "f2": 809,
+        "f3": 964
+      }
     },
     {
       "id": "temperature.frozen",
       "kind": "temperature",
       "text": "Frozen",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 674,
+        "m2": 652,
+        "m3": 759,
+        "f1": 658,
+        "f2": 628,
+        "f3": 1045
+      }
     },
     {
       "id": "temperature.soft",
       "kind": "temperature",
       "text": "Softened",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 677,
+        "m2": 644,
+        "m3": 734,
+        "f1": 642,
+        "f2": 633,
+        "f3": 688
+      }
     },
     {
       "id": "topping.butter",
       "kind": "topping",
       "text": "Butter",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 549,
+        "m2": 536,
+        "m3": 630,
+        "f1": 552,
+        "f2": 480,
+        "f3": 705
+      }
     },
     {
       "id": "topping.sour-cream",
       "kind": "topping",
       "text": "Sour cream",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 930,
+        "m2": 780,
+        "m3": 1029,
+        "f1": 809,
+        "f2": 781,
+        "f3": 972
+      }
     },
     {
       "id": "topping.cheddar",
       "kind": "topping",
       "text": "Cheddar",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 610,
+        "m2": 578,
+        "m3": 647,
+        "f1": 569,
+        "f2": 544,
+        "f3": 643
+      }
     },
     {
       "id": "topping.bacon",
       "kind": "topping",
       "text": "Bacon",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 640,
+        "m2": 617,
+        "m3": 700,
+        "f1": 623,
+        "f2": 602,
+        "f3": 943
+      }
     },
     {
       "id": "topping.chives",
       "kind": "topping",
       "text": "Chives",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 653,
+        "m2": 642,
+        "m3": 740,
+        "f1": 658,
+        "f2": 636,
+        "f3": 877
+      }
     },
     {
       "id": "topping.broccoli",
       "kind": "topping",
       "text": "Broccoli",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 669,
+        "m2": 639,
+        "m3": 697,
+        "f1": 640,
+        "f2": 625,
+        "f3": 924
+      }
     },
     {
       "id": "topping.chili",
       "kind": "topping",
       "text": "Chili",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 593,
+        "m2": 572,
+        "m3": 625,
+        "f1": 571,
+        "f2": 520,
+        "f3": 601
+      }
     },
     {
       "id": "topping.parmesan",
       "kind": "topping",
       "text": "Parmesan",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 713,
+        "m2": 650,
+        "m3": 844,
+        "f1": 651,
+        "f2": 628,
+        "f3": 782
+      }
     },
     {
       "id": "topping.cinnamon",
       "kind": "topping",
       "text": "Cinnamon",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 642,
+        "m2": 637,
+        "m3": 686,
+        "f1": 600,
+        "f2": 577,
+        "f3": 690
+      }
     },
     {
       "id": "topping.honey",
       "kind": "topping",
       "text": "Honey",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 576,
+        "m2": 524,
+        "m3": 632,
+        "f1": 538,
+        "f2": 491,
+        "f3": 764
+      }
     },
     {
       "id": "topping.gravy",
       "kind": "topping",
       "text": "Gravy",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 627,
+        "m2": 600,
+        "m3": 686,
+        "f1": 596,
+        "f2": 548,
+        "f3": 832
+      }
     },
     {
       "id": "topping.garlic",
       "kind": "topping",
       "text": "Garlic",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 660,
+        "m2": 635,
+        "m3": 638,
+        "f1": 613,
+        "f2": 586,
+        "f3": 635
+      }
     },
     {
       "id": "topping.lime-zest",
       "kind": "topping",
       "text": "Lime zest",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 870,
+        "m2": 782,
+        "m3": 1042,
+        "f1": 791,
+        "f2": 770,
+        "f3": 950
+      }
     },
     {
       "id": "topping.chili-flakes",
       "kind": "topping",
       "text": "Chili flakes",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 965,
+        "m2": 832,
+        "m3": 1090,
+        "f1": 901,
+        "f2": 906,
+        "f3": 1023
+      }
     },
     {
       "id": "topping.croutons",
       "kind": "topping",
       "text": "Croutons",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 760,
+        "m2": 663,
+        "m3": 780,
+        "f1": 639,
+        "f2": 642,
+        "f3": 745
+      }
     },
     {
       "id": "topping.cucumber-dice",
       "kind": "topping",
       "text": "Diced cucumber",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1042,
+        "m2": 949,
+        "m3": 1119,
+        "f1": 996,
+        "f2": 958,
+        "f3": 1092
+      }
     },
     {
       "id": "topping.olive-oil",
       "kind": "topping",
       "text": "Olive oil",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 862,
+        "m2": 735,
+        "m3": 988,
+        "f1": 775,
+        "f2": 742,
+        "f3": 908
+      }
     },
     {
       "id": "topping.mint",
       "kind": "topping",
       "text": "Mint",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 591,
+        "m2": 521,
+        "m3": 657,
+        "f1": 533,
+        "f2": 505,
+        "f3": 831
+      }
     },
     {
       "id": "topping.scallions",
       "kind": "topping",
       "text": "Scallions",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 726,
+        "m2": 660,
+        "m3": 853,
+        "f1": 674,
+        "f2": 644,
+        "f3": 774
+      }
     },
     {
       "id": "topping.breadcrumbs",
       "kind": "topping",
       "text": "Toasted crumbs",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1062,
+        "m2": 959,
+        "m3": 1083,
+        "f1": 988,
+        "f2": 959,
+        "f3": 1112
+      }
     },
     {
       "id": "topping.cream",
       "kind": "topping",
       "text": "Cream",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 609,
+        "m2": 569,
+        "m3": 661,
+        "f1": 538,
+        "f2": 536,
+        "f3": 842
+      }
     },
     {
       "id": "topping.pickle",
       "kind": "topping",
       "text": "Pickles",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 645,
+        "m2": 622,
+        "m3": 720,
+        "f1": 632,
+        "f2": 607,
+        "f3": 647
+      }
     },
     {
       "id": "topping.onion",
       "kind": "topping",
       "text": "Red onion",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 821,
+        "m2": 704,
+        "m3": 1059,
+        "f1": 744,
+        "f2": 732,
+        "f3": 914
+      }
     },
     {
       "id": "topping.mushroom",
       "kind": "topping",
       "text": "Sautéed mushrooms",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1083,
+        "m2": 1040,
+        "m3": 1302,
+        "f1": 1092,
+        "f2": 1094,
+        "f3": 1109
+      }
     },
     {
       "id": "topping.garlic-butter",
       "kind": "topping",
       "text": "Garlic butter",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 941,
+        "m2": 875,
+        "m3": 1107,
+        "f1": 852,
+        "f2": 841,
+        "f3": 995
+      }
     },
     {
       "id": "topping.peppercorn",
       "kind": "topping",
       "text": "Peppercorn sauce",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1127,
+        "m2": 1012,
+        "m3": 1087,
+        "f1": 1089,
+        "f2": 1053,
+        "f3": 1089
+      }
     },
     {
       "id": "topping.salsa",
       "kind": "topping",
       "text": "Salsa",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 617,
+        "m2": 624,
+        "m3": 732,
+        "f1": 636,
+        "f2": 606,
+        "f3": 657
+      }
     },
     {
       "id": "topping.lemon-wedge",
       "kind": "topping",
       "text": "A lemon wedge",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1046,
+        "m2": 889,
+        "m3": 1195,
+        "f1": 939,
+        "f2": 886,
+        "f3": 1062
+      }
     },
     {
       "id": "topping.lime-wedge",
       "kind": "topping",
       "text": "A lime wedge",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1042,
+        "m2": 846,
+        "m3": 1168,
+        "f1": 886,
+        "f2": 877,
+        "f3": 1054
+      }
     },
     {
       "id": "topping.sprinkles",
       "kind": "topping",
       "text": "Sprinkles",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 757,
+        "m2": 677,
+        "m3": 830,
+        "f1": 660,
+        "f2": 646,
+        "f3": 795
+      }
     },
     {
       "id": "topping.cherry",
       "kind": "topping",
       "text": "A cherry",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 731,
+        "m2": 671,
+        "m3": 882,
+        "f1": 632,
+        "f2": 602,
+        "f3": 752
+      }
     },
     {
       "id": "topping.fudge",
       "kind": "topping",
       "text": "Hot fudge",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 925,
+        "m2": 775,
+        "m3": 933,
+        "f1": 788,
+        "f2": 788,
+        "f3": 1083
+      }
     },
     {
       "id": "topping.caramel",
       "kind": "topping",
       "text": "Caramel",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 620,
+        "m2": 595,
+        "m3": 723,
+        "f1": 567,
+        "f2": 541,
+        "f3": 964
+      }
     },
     {
       "id": "topping.whipped-cream",
       "kind": "topping",
       "text": "Whipped cream",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 902,
+        "m2": 806,
+        "m3": 990,
+        "f1": 821,
+        "f2": 785,
+        "f3": 956
+      }
     },
     {
       "id": "topping.berries",
       "kind": "topping",
       "text": "Fresh berries",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 992,
+        "m2": 826,
+        "m3": 1095,
+        "f1": 857,
+        "f2": 842,
+        "f3": 991
+      }
     },
     {
       "id": "topping.scoop",
       "kind": "topping",
       "text": "A scoop of vanilla",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1164,
+        "m2": 991,
+        "m3": 1484,
+        "f1": 1005,
+        "f2": 951,
+        "f3": 1186
+      }
     },
     {
       "id": "topping.sugar",
       "kind": "topping",
       "text": "Sugar",
-      "pauseMs": 125
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 587,
+        "m2": 552,
+        "m3": 629,
+        "f1": 564,
+        "f2": 515,
+        "f3": 620
+      }
+    },
+    {
+      "id": "temperature.cold",
+      "kind": "temperature",
+      "text": "Cold",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 610,
+        "m2": 569,
+        "m3": 641,
+        "f1": 576,
+        "f2": 547,
+        "f3": 798
+      }
+    },
+    {
+      "id": "topping.no-tomato",
+      "kind": "topping",
+      "text": "No tomato",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 967,
+        "m2": 884,
+        "m3": 1094,
+        "f1": 929,
+        "f2": 862,
+        "f3": 1062
+      }
+    },
+    {
+      "id": "topping.sliced-tomato",
+      "kind": "topping",
+      "text": "Tomato",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 674,
+        "m2": 645,
+        "m3": 829,
+        "f1": 657,
+        "f2": 636,
+        "f3": 1039
+      }
+    },
+    {
+      "id": "topping.ranch",
+      "kind": "topping",
+      "text": "Ranch",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 630,
+        "m2": 567,
+        "m3": 633,
+        "f1": 561,
+        "f2": 556,
+        "f3": 774
+      }
+    },
+    {
+      "id": "topping.caesar",
+      "kind": "topping",
+      "text": "Caesar dressing",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1036,
+        "m2": 944,
+        "m3": 1114,
+        "f1": 959,
+        "f2": 935,
+        "f3": 1080
+      }
+    },
+    {
+      "id": "topping.balsamic",
+      "kind": "topping",
+      "text": "Balsamic vinaigrette",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1119,
+        "m2": 1088,
+        "m3": 1493,
+        "f1": 1128,
+        "f2": 1105,
+        "f3": 1252
+      }
+    },
+    {
+      "id": "topping.honey-mustard",
+      "kind": "topping",
+      "text": "Honey mustard",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 986,
+        "m2": 860,
+        "m3": 1072,
+        "f1": 889,
+        "f2": 843,
+        "f3": 1012
+      }
+    },
+    {
+      "id": "topping.blue-cheese",
+      "kind": "topping",
+      "text": "Blue cheese",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 939,
+        "m2": 782,
+        "m3": 1021,
+        "f1": 771,
+        "f2": 763,
+        "f3": 903
+      }
+    },
+    {
+      "id": "topping.italian",
+      "kind": "topping",
+      "text": "Italian herb",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1008,
+        "m2": 904,
+        "m3": 1105,
+        "f1": 953,
+        "f2": 937,
+        "f3": 1094
+      }
+    },
+    {
+      "id": "topping.thousand-island",
+      "kind": "topping",
+      "text": "Thousand Island",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1095,
+        "m2": 909,
+        "m3": 1135,
+        "f1": 947,
+        "f2": 928,
+        "f3": 1087
+      }
+    },
+    {
+      "id": "topping.french",
+      "kind": "topping",
+      "text": "French",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 638,
+        "m2": 555,
+        "m3": 635,
+        "f1": 593,
+        "f2": 594,
+        "f3": 697
+      }
+    },
+    {
+      "id": "topping.green-goddess",
+      "kind": "topping",
+      "text": "Green goddess",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 979,
+        "m2": 926,
+        "m3": 1095,
+        "f1": 956,
+        "f2": 885,
+        "f3": 974
+      }
+    },
+    {
+      "id": "topping.raspberry",
+      "kind": "topping",
+      "text": "Raspberry vinaigrette",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1130,
+        "m2": 1118,
+        "m3": 1427,
+        "f1": 1094,
+        "f2": 1125,
+        "f3": 1207
+      }
+    },
+    {
+      "id": "topping.sesame",
+      "kind": "topping",
+      "text": "Toasted sesame",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1073,
+        "m2": 1022,
+        "m3": 1208,
+        "f1": 1018,
+        "f2": 974,
+        "f3": 1087
+      }
+    },
+    {
+      "id": "topping.ginger",
+      "kind": "topping",
+      "text": "Carrot ginger",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 984,
+        "m2": 882,
+        "m3": 1082,
+        "f1": 877,
+        "f2": 820,
+        "f3": 1041
+      }
+    },
+    {
+      "id": "topping.chipotle-ranch",
+      "kind": "topping",
+      "text": "Chipotle ranch",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1082,
+        "m2": 1035,
+        "m3": 1154,
+        "f1": 1044,
+        "f2": 1011,
+        "f3": 1099
+      }
+    },
+    {
+      "id": "topping.lemon-tahini",
+      "kind": "topping",
+      "text": "Lemon tahini",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1010,
+        "m2": 952,
+        "m3": 1123,
+        "f1": 985,
+        "f2": 942,
+        "f3": 1106
+      }
+    },
+    {
+      "id": "topping.poppy-seed",
+      "kind": "topping",
+      "text": "Poppy seed",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 896,
+        "m2": 804,
+        "m3": 1011,
+        "f1": 824,
+        "f2": 803,
+        "f3": 956
+      }
+    },
+    {
+      "id": "topping.citrus",
+      "kind": "topping",
+      "text": "Citrus vinaigrette",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1083,
+        "m2": 1055,
+        "m3": 1277,
+        "f1": 1128,
+        "f2": 1060,
+        "f3": 1127
+      }
+    },
+    {
+      "id": "topping.avocado-lime",
+      "kind": "topping",
+      "text": "Avocado lime",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1098,
+        "m2": 982,
+        "m3": 1193,
+        "f1": 1027,
+        "f2": 998,
+        "f3": 1098
+      }
+    },
+    {
+      "id": "topping.chili-crisp",
+      "kind": "topping",
+      "text": "Chili crisp",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 927,
+        "m2": 820,
+        "m3": 1054,
+        "f1": 825,
+        "f2": 800,
+        "f3": 953
+      }
+    },
+    {
+      "id": "topping.pesto",
+      "kind": "topping",
+      "text": "Basil pesto",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1024,
+        "m2": 943,
+        "m3": 1114,
+        "f1": 988,
+        "f2": 945,
+        "f3": 1102
+      }
+    },
+    {
+      "id": "topping.maple-dijon",
+      "kind": "topping",
+      "text": "Maple Dijon",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1090,
+        "m2": 1001,
+        "m3": 1086,
+        "f1": 1000,
+        "f2": 971,
+        "f3": 1084
+      }
+    },
+    {
+      "id": "topping.maple-syrup",
+      "kind": "topping",
+      "text": "Maple syrup",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 981,
+        "m2": 884,
+        "m3": 1072,
+        "f1": 908,
+        "f2": 868,
+        "f3": 1097
+      }
+    },
+    {
+      "id": "topping.extra-butter",
+      "kind": "topping",
+      "text": "Extra butter",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 906,
+        "m2": 838,
+        "m3": 1094,
+        "f1": 849,
+        "f2": 830,
+        "f3": 993
+      }
+    },
+    {
+      "id": "topping.side-butter",
+      "kind": "topping",
+      "text": "Butter on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1136,
+        "m2": 940,
+        "m3": 1376,
+        "f1": 988,
+        "f2": 989,
+        "f3": 1168
+      }
+    },
+    {
+      "id": "topping.extra-sour-cream",
+      "kind": "topping",
+      "text": "Extra sour cream",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1274,
+        "m2": 1129,
+        "m3": 1439,
+        "f1": 1156,
+        "f2": 1138,
+        "f3": 1261
+      }
+    },
+    {
+      "id": "topping.side-sour-cream",
+      "kind": "topping",
+      "text": "Sour cream on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1433,
+        "m2": 1163,
+        "m3": 1918,
+        "f1": 1306,
+        "f2": 1264,
+        "f3": 1394
+      }
+    },
+    {
+      "id": "topping.extra-cheddar",
+      "kind": "topping",
+      "text": "Extra cheddar",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 952,
+        "m2": 911,
+        "m3": 1075,
+        "f1": 890,
+        "f2": 858,
+        "f3": 1043
+      }
+    },
+    {
+      "id": "topping.side-cheddar",
+      "kind": "topping",
+      "text": "Cheddar on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1176,
+        "m2": 1010,
+        "m3": 1461,
+        "f1": 1062,
+        "f2": 1033,
+        "f3": 1217
+      }
+    },
+    {
+      "id": "topping.extra-bacon",
+      "kind": "topping",
+      "text": "Extra bacon",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 995,
+        "m2": 944,
+        "m3": 1077,
+        "f1": 964,
+        "f2": 937,
+        "f3": 1067
+      }
+    },
+    {
+      "id": "topping.side-bacon",
+      "kind": "topping",
+      "text": "Bacon on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1252,
+        "m2": 1038,
+        "m3": 1586,
+        "f1": 1122,
+        "f2": 1071,
+        "f3": 1214
+      }
+    },
+    {
+      "id": "topping.extra-chives",
+      "kind": "topping",
+      "text": "Extra chives",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1046,
+        "m2": 954,
+        "m3": 1092,
+        "f1": 1011,
+        "f2": 989,
+        "f3": 1092
+      }
+    },
+    {
+      "id": "topping.side-chives",
+      "kind": "topping",
+      "text": "Chives on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1187,
+        "m2": 1035,
+        "m3": 1487,
+        "f1": 1086,
+        "f2": 1037,
+        "f3": 1242
+      }
+    },
+    {
+      "id": "topping.extra-broccoli",
+      "kind": "topping",
+      "text": "Extra broccoli",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1064,
+        "m2": 991,
+        "m3": 1204,
+        "f1": 1023,
+        "f2": 955,
+        "f3": 1108
+      }
+    },
+    {
+      "id": "topping.side-broccoli",
+      "kind": "topping",
+      "text": "Broccoli on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1348,
+        "m2": 1119,
+        "m3": 1592,
+        "f1": 1185,
+        "f2": 1141,
+        "f3": 1278
+      }
+    },
+    {
+      "id": "topping.extra-chili",
+      "kind": "topping",
+      "text": "Extra chili",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 932,
+        "m2": 900,
+        "m3": 1082,
+        "f1": 875,
+        "f2": 821,
+        "f3": 1011
+      }
+    },
+    {
+      "id": "topping.side-chili",
+      "kind": "topping",
+      "text": "Chili on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1132,
+        "m2": 987,
+        "m3": 1414,
+        "f1": 1026,
+        "f2": 978,
+        "f3": 1192
+      }
+    },
+    {
+      "id": "topping.extra-parmesan",
+      "kind": "topping",
+      "text": "Extra parmesan",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1093,
+        "m2": 1054,
+        "m3": 1255,
+        "f1": 1099,
+        "f2": 1022,
+        "f3": 1094
+      }
+    },
+    {
+      "id": "topping.side-parmesan",
+      "kind": "topping",
+      "text": "Parmesan on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1419,
+        "m2": 1137,
+        "m3": 1844,
+        "f1": 1267,
+        "f2": 1203,
+        "f3": 1461
+      }
+    },
+    {
+      "id": "topping.extra-cinnamon",
+      "kind": "topping",
+      "text": "Extra cinnamon",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1024,
+        "m2": 917,
+        "m3": 1087,
+        "f1": 944,
+        "f2": 923,
+        "f3": 1074
+      }
+    },
+    {
+      "id": "topping.side-cinnamon",
+      "kind": "topping",
+      "text": "Cinnamon on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1247,
+        "m2": 1075,
+        "m3": 1569,
+        "f1": 1165,
+        "f2": 1116,
+        "f3": 1301
+      }
+    },
+    {
+      "id": "topping.extra-honey",
+      "kind": "topping",
+      "text": "Extra honey",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 854,
+        "m2": 854,
+        "m3": 1075,
+        "f1": 823,
+        "f2": 790,
+        "f3": 966
+      }
+    },
+    {
+      "id": "topping.side-honey",
+      "kind": "topping",
+      "text": "Honey on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1104,
+        "m2": 960,
+        "m3": 1366,
+        "f1": 1038,
+        "f2": 1002,
+        "f3": 1188
+      }
+    },
+    {
+      "id": "topping.extra-gravy",
+      "kind": "topping",
+      "text": "Extra gravy",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 967,
+        "m2": 955,
+        "m3": 1078,
+        "f1": 945,
+        "f2": 890,
+        "f3": 1074
+      }
+    },
+    {
+      "id": "topping.side-gravy",
+      "kind": "topping",
+      "text": "Gravy on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1272,
+        "m2": 1056,
+        "m3": 1558,
+        "f1": 1098,
+        "f2": 1067,
+        "f3": 1222
+      }
+    },
+    {
+      "id": "topping.extra-garlic",
+      "kind": "topping",
+      "text": "Extra garlic",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 990,
+        "m2": 942,
+        "m3": 1124,
+        "f1": 958,
+        "f2": 916,
+        "f3": 1115
+      }
+    },
+    {
+      "id": "topping.side-garlic",
+      "kind": "topping",
+      "text": "Garlic on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1261,
+        "m2": 1007,
+        "m3": 1494,
+        "f1": 1102,
+        "f2": 1071,
+        "f3": 1209
+      }
+    },
+    {
+      "id": "topping.extra-lime-zest",
+      "kind": "topping",
+      "text": "Extra lime zest",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1214,
+        "m2": 1122,
+        "m3": 1507,
+        "f1": 1151,
+        "f2": 1098,
+        "f3": 1304
+      }
+    },
+    {
+      "id": "topping.side-lime-zest",
+      "kind": "topping",
+      "text": "Lime zest on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1407,
+        "m2": 1155,
+        "m3": 1921,
+        "f1": 1271,
+        "f2": 1246,
+        "f3": 1556
+      }
+    },
+    {
+      "id": "topping.extra-chili-flakes",
+      "kind": "topping",
+      "text": "Extra chili flakes",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1321,
+        "m2": 1170,
+        "m3": 1531,
+        "f1": 1272,
+        "f2": 1239,
+        "f3": 1358
+      }
+    },
+    {
+      "id": "topping.side-chili-flakes",
+      "kind": "topping",
+      "text": "Chili flakes on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1491,
+        "m2": 1288,
+        "m3": 1776,
+        "f1": 1311,
+        "f2": 1296,
+        "f3": 1536
+      }
+    },
+    {
+      "id": "topping.extra-croutons",
+      "kind": "topping",
+      "text": "Extra croutons",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1098,
+        "m2": 1040,
+        "m3": 1203,
+        "f1": 1060,
+        "f2": 1038,
+        "f3": 1093
+      }
+    },
+    {
+      "id": "topping.side-croutons",
+      "kind": "topping",
+      "text": "Croutons on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1338,
+        "m2": 1130,
+        "m3": 1750,
+        "f1": 1189,
+        "f2": 1144,
+        "f3": 1373
+      }
+    },
+    {
+      "id": "topping.extra-cucumber-dice",
+      "kind": "topping",
+      "text": "Extra diced cucumber",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1369,
+        "m2": 1294,
+        "m3": 1676,
+        "f1": 1363,
+        "f2": 1314,
+        "f3": 1505
+      }
+    },
+    {
+      "id": "topping.side-cucumber-dice",
+      "kind": "topping",
+      "text": "Diced cucumber on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1648,
+        "m2": 1445,
+        "m3": 2100,
+        "f1": 1489,
+        "f2": 1456,
+        "f3": 1680
+      }
+    },
+    {
+      "id": "topping.extra-olive-oil",
+      "kind": "topping",
+      "text": "Extra olive oil",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1221,
+        "m2": 1043,
+        "m3": 1537,
+        "f1": 1117,
+        "f2": 1103,
+        "f3": 1257
+      }
+    },
+    {
+      "id": "topping.side-olive-oil",
+      "kind": "topping",
+      "text": "Olive oil on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1439,
+        "m2": 1103,
+        "m3": 1828,
+        "f1": 1337,
+        "f2": 1229,
+        "f3": 1420
+      }
+    },
+    {
+      "id": "topping.extra-mint",
+      "kind": "topping",
+      "text": "Extra mint",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 890,
+        "m2": 783,
+        "m3": 1058,
+        "f1": 812,
+        "f2": 768,
+        "f3": 983
+      }
+    },
+    {
+      "id": "topping.side-mint",
+      "kind": "topping",
+      "text": "Mint on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1137,
+        "m2": 913,
+        "m3": 1394,
+        "f1": 1024,
+        "f2": 991,
+        "f3": 1231
+      }
+    },
+    {
+      "id": "topping.extra-scallions",
+      "kind": "topping",
+      "text": "Extra scallions",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1127,
+        "m2": 1078,
+        "m3": 1114,
+        "f1": 1094,
+        "f2": 1049,
+        "f3": 1096
+      }
+    },
+    {
+      "id": "topping.side-scallions",
+      "kind": "topping",
+      "text": "Scallions on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1393,
+        "m2": 1110,
+        "m3": 1713,
+        "f1": 1228,
+        "f2": 1225,
+        "f3": 1414
+      }
+    },
+    {
+      "id": "topping.extra-breadcrumbs",
+      "kind": "topping",
+      "text": "Extra toasted crumbs",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1448,
+        "m2": 1314,
+        "m3": 1594,
+        "f1": 1351,
+        "f2": 1283,
+        "f3": 1456
+      }
+    },
+    {
+      "id": "topping.side-breadcrumbs",
+      "kind": "topping",
+      "text": "Toasted crumbs on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1621,
+        "m2": 1354,
+        "m3": 2160,
+        "f1": 1424,
+        "f2": 1391,
+        "f3": 1599
+      }
+    },
+    {
+      "id": "topping.extra-cream",
+      "kind": "topping",
+      "text": "Extra cream",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 965,
+        "m2": 877,
+        "m3": 1114,
+        "f1": 887,
+        "f2": 859,
+        "f3": 1009
+      }
+    },
+    {
+      "id": "topping.side-cream",
+      "kind": "topping",
+      "text": "Cream on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1150,
+        "m2": 907,
+        "m3": 1314,
+        "f1": 982,
+        "f2": 956,
+        "f3": 1169
+      }
+    },
+    {
+      "id": "topping.extra-pickle",
+      "kind": "topping",
+      "text": "Extra pickles",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1014,
+        "m2": 948,
+        "m3": 1082,
+        "f1": 983,
+        "f2": 924,
+        "f3": 1126
+      }
+    },
+    {
+      "id": "topping.side-pickle",
+      "kind": "topping",
+      "text": "Pickles on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1240,
+        "m2": 1084,
+        "m3": 1559,
+        "f1": 1080,
+        "f2": 1044,
+        "f3": 1284
+      }
+    },
+    {
+      "id": "topping.extra-onion",
+      "kind": "topping",
+      "text": "Extra red onion",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1180,
+        "m2": 1038,
+        "m3": 1529,
+        "f1": 1051,
+        "f2": 1021,
+        "f3": 1190
+      }
+    },
+    {
+      "id": "topping.side-onion",
+      "kind": "topping",
+      "text": "Red onion on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1448,
+        "m2": 1078,
+        "m3": 1947,
+        "f1": 1263,
+        "f2": 1234,
+        "f3": 1467
+      }
+    },
+    {
+      "id": "topping.extra-mushroom",
+      "kind": "topping",
+      "text": "Extra sautéed mushrooms",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1533,
+        "m2": 1406,
+        "m3": 1641,
+        "f1": 1468,
+        "f2": 1412,
+        "f3": 1539
+      }
+    },
+    {
+      "id": "topping.side-mushroom",
+      "kind": "topping",
+      "text": "Sautéed mushrooms on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1865,
+        "m2": 1529,
+        "m3": 2277,
+        "f1": 1651,
+        "f2": 1596,
+        "f3": 1759
+      }
+    },
+    {
+      "id": "topping.extra-garlic-butter",
+      "kind": "topping",
+      "text": "Extra garlic butter",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1275,
+        "m2": 1232,
+        "m3": 1508,
+        "f1": 1218,
+        "f2": 1169,
+        "f3": 1359
+      }
+    },
+    {
+      "id": "topping.side-garlic-butter",
+      "kind": "topping",
+      "text": "Garlic butter on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1521,
+        "m2": 1361,
+        "m3": 1986,
+        "f1": 1397,
+        "f2": 1390,
+        "f3": 1516
+      }
+    },
+    {
+      "id": "topping.extra-peppercorn",
+      "kind": "topping",
+      "text": "Extra peppercorn sauce",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1504,
+        "m2": 1360,
+        "m3": 1534,
+        "f1": 1454,
+        "f2": 1389,
+        "f3": 1528
+      }
+    },
+    {
+      "id": "topping.side-peppercorn",
+      "kind": "topping",
+      "text": "Peppercorn sauce on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1737,
+        "m2": 1484,
+        "m3": 2170,
+        "f1": 1577,
+        "f2": 1569,
+        "f3": 1718
+      }
+    },
+    {
+      "id": "topping.extra-salsa",
+      "kind": "topping",
+      "text": "Extra salsa",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1030,
+        "m2": 990,
+        "m3": 1148,
+        "f1": 993,
+        "f2": 952,
+        "f3": 1105
+      }
+    },
+    {
+      "id": "topping.side-salsa",
+      "kind": "topping",
+      "text": "Salsa on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1230,
+        "m2": 986,
+        "m3": 1590,
+        "f1": 1096,
+        "f2": 1058,
+        "f3": 1299
+      }
+    },
+    {
+      "id": "topping.extra-lemon-wedge",
+      "kind": "topping",
+      "text": "Extra lemon wedge",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1316,
+        "m2": 1131,
+        "m3": 1511,
+        "f1": 1162,
+        "f2": 1089,
+        "f3": 1278
+      }
+    },
+    {
+      "id": "topping.side-lemon-wedge",
+      "kind": "topping",
+      "text": "A lemon wedge on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1562,
+        "m2": 1343,
+        "m3": 1977,
+        "f1": 1419,
+        "f2": 1348,
+        "f3": 1596
+      }
+    },
+    {
+      "id": "topping.extra-lime-wedge",
+      "kind": "topping",
+      "text": "Extra lime wedge",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1243,
+        "m2": 1104,
+        "m3": 1444,
+        "f1": 1138,
+        "f2": 1113,
+        "f3": 1281
+      }
+    },
+    {
+      "id": "topping.side-lime-wedge",
+      "kind": "topping",
+      "text": "A lime wedge on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1591,
+        "m2": 1220,
+        "m3": 1928,
+        "f1": 1351,
+        "f2": 1322,
+        "f3": 1596
+      }
+    },
+    {
+      "id": "topping.extra-sprinkles",
+      "kind": "topping",
+      "text": "Extra sprinkles",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1099,
+        "m2": 1044,
+        "m3": 1129,
+        "f1": 1069,
+        "f2": 1016,
+        "f3": 1090
+      }
+    },
+    {
+      "id": "topping.side-sprinkles",
+      "kind": "topping",
+      "text": "Sprinkles on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1295,
+        "m2": 1151,
+        "m3": 1689,
+        "f1": 1210,
+        "f2": 1200,
+        "f3": 1401
+      }
+    },
+    {
+      "id": "topping.extra-cherry",
+      "kind": "topping",
+      "text": "Extra cherry",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 949,
+        "m2": 879,
+        "m3": 1079,
+        "f1": 892,
+        "f2": 818,
+        "f3": 1037
+      }
+    },
+    {
+      "id": "topping.side-cherry",
+      "kind": "topping",
+      "text": "A cherry on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1288,
+        "m2": 1059,
+        "m3": 1650,
+        "f1": 1119,
+        "f2": 1102,
+        "f3": 1282
+      }
+    },
+    {
+      "id": "topping.extra-fudge",
+      "kind": "topping",
+      "text": "Extra hot fudge",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1223,
+        "m2": 1090,
+        "m3": 1376,
+        "f1": 1107,
+        "f2": 1048,
+        "f3": 1200
+      }
+    },
+    {
+      "id": "topping.side-fudge",
+      "kind": "topping",
+      "text": "Hot fudge on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1437,
+        "m2": 1128,
+        "m3": 1621,
+        "f1": 1217,
+        "f2": 1201,
+        "f3": 1378
+      }
+    },
+    {
+      "id": "topping.extra-caramel",
+      "kind": "topping",
+      "text": "Extra caramel",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1030,
+        "m2": 937,
+        "m3": 1175,
+        "f1": 934,
+        "f2": 892,
+        "f3": 1109
+      }
+    },
+    {
+      "id": "topping.side-caramel",
+      "kind": "topping",
+      "text": "Caramel on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1266,
+        "m2": 1007,
+        "m3": 1642,
+        "f1": 1090,
+        "f2": 1099,
+        "f3": 1288
+      }
+    },
+    {
+      "id": "topping.extra-whipped-cream",
+      "kind": "topping",
+      "text": "Extra whipped cream",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1192,
+        "m2": 1096,
+        "m3": 1381,
+        "f1": 1152,
+        "f2": 1105,
+        "f3": 1245
+      }
+    },
+    {
+      "id": "topping.side-whipped-cream",
+      "kind": "topping",
+      "text": "Whipped cream on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1411,
+        "m2": 1106,
+        "m3": 1753,
+        "f1": 1220,
+        "f2": 1213,
+        "f3": 1377
+      }
+    },
+    {
+      "id": "topping.extra-berries",
+      "kind": "topping",
+      "text": "Extra fresh berries",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1310,
+        "m2": 1156,
+        "m3": 1458,
+        "f1": 1194,
+        "f2": 1165,
+        "f3": 1306
+      }
+    },
+    {
+      "id": "topping.side-berries",
+      "kind": "topping",
+      "text": "Fresh berries on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1481,
+        "m2": 1261,
+        "m3": 2004,
+        "f1": 1322,
+        "f2": 1301,
+        "f3": 1551
+      }
+    },
+    {
+      "id": "topping.extra-scoop",
+      "kind": "topping",
+      "text": "Extra scoop of vanilla",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1510,
+        "m2": 1232,
+        "m3": 1931,
+        "f1": 1243,
+        "f2": 1242,
+        "f3": 1442
+      }
+    },
+    {
+      "id": "topping.side-scoop",
+      "kind": "topping",
+      "text": "A scoop of vanilla on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1803,
+        "m2": 1521,
+        "m3": 2299,
+        "f1": 1609,
+        "f2": 1590,
+        "f3": 1779
+      }
+    },
+    {
+      "id": "topping.extra-sugar",
+      "kind": "topping",
+      "text": "Extra sugar",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 949,
+        "m2": 893,
+        "m3": 1117,
+        "f1": 884,
+        "f2": 839,
+        "f3": 1008
+      }
+    },
+    {
+      "id": "topping.side-sugar",
+      "kind": "topping",
+      "text": "Sugar on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1190,
+        "m2": 938,
+        "m3": 1423,
+        "f1": 1032,
+        "f2": 992,
+        "f3": 1203
+      }
+    },
+    {
+      "id": "topping.extra-sliced-tomato",
+      "kind": "topping",
+      "text": "Extra tomato",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1083,
+        "m2": 1005,
+        "m3": 1214,
+        "f1": 1034,
+        "f2": 1003,
+        "f3": 1095
+      }
+    },
+    {
+      "id": "topping.side-sliced-tomato",
+      "kind": "topping",
+      "text": "Tomato on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1307,
+        "m2": 1081,
+        "m3": 1810,
+        "f1": 1186,
+        "f2": 1146,
+        "f3": 1397
+      }
+    },
+    {
+      "id": "topping.extra-ranch",
+      "kind": "topping",
+      "text": "Extra ranch",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 924,
+        "m2": 855,
+        "m3": 1112,
+        "f1": 886,
+        "f2": 852,
+        "f3": 1016
+      }
+    },
+    {
+      "id": "topping.side-ranch",
+      "kind": "topping",
+      "text": "Ranch on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1169,
+        "m2": 913,
+        "m3": 1440,
+        "f1": 1060,
+        "f2": 1052,
+        "f3": 1204
+      }
+    },
+    {
+      "id": "topping.extra-caesar",
+      "kind": "topping",
+      "text": "Extra caesar dressing",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1404,
+        "m2": 1290,
+        "m3": 1527,
+        "f1": 1312,
+        "f2": 1306,
+        "f3": 1428
+      }
+    },
+    {
+      "id": "topping.side-caesar",
+      "kind": "topping",
+      "text": "Caesar dressing on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1648,
+        "m2": 1388,
+        "m3": 2053,
+        "f1": 1451,
+        "f2": 1427,
+        "f3": 1564
+      }
+    },
+    {
+      "id": "topping.extra-balsamic",
+      "kind": "topping",
+      "text": "Extra balsamic vinaigrette",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1543,
+        "m2": 1505,
+        "m3": 1893,
+        "f1": 1592,
+        "f2": 1514,
+        "f3": 1539
+      }
+    },
+    {
+      "id": "topping.side-balsamic",
+      "kind": "topping",
+      "text": "Balsamic vinaigrette on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1898,
+        "m2": 1696,
+        "m3": 2474,
+        "f1": 1759,
+        "f2": 1765,
+        "f3": 1922
+      }
+    },
+    {
+      "id": "topping.extra-honey-mustard",
+      "kind": "topping",
+      "text": "Extra honey mustard",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1318,
+        "m2": 1167,
+        "m3": 1540,
+        "f1": 1177,
+        "f2": 1086,
+        "f3": 1326
+      }
+    },
+    {
+      "id": "topping.side-honey-mustard",
+      "kind": "topping",
+      "text": "Honey mustard on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1568,
+        "m2": 1243,
+        "m3": 2008,
+        "f1": 1413,
+        "f2": 1277,
+        "f3": 1566
+      }
+    },
+    {
+      "id": "topping.extra-blue-cheese",
+      "kind": "topping",
+      "text": "Extra blue cheese",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1233,
+        "m2": 1094,
+        "m3": 1407,
+        "f1": 1166,
+        "f2": 1068,
+        "f3": 1257
+      }
+    },
+    {
+      "id": "topping.side-blue-cheese",
+      "kind": "topping",
+      "text": "Blue cheese on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1469,
+        "m2": 1124,
+        "m3": 1873,
+        "f1": 1182,
+        "f2": 1150,
+        "f3": 1380
+      }
+    },
+    {
+      "id": "topping.extra-italian",
+      "kind": "topping",
+      "text": "Extra italian herb",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1348,
+        "m2": 1167,
+        "m3": 1571,
+        "f1": 1189,
+        "f2": 1132,
+        "f3": 1400
+      }
+    },
+    {
+      "id": "topping.side-italian",
+      "kind": "topping",
+      "text": "Italian herb on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1614,
+        "m2": 1286,
+        "m3": 2067,
+        "f1": 1391,
+        "f2": 1399,
+        "f3": 1609
+      }
+    },
+    {
+      "id": "topping.extra-thousand-island",
+      "kind": "topping",
+      "text": "Extra thousand island",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1437,
+        "m2": 1284,
+        "m3": 1540,
+        "f1": 1325,
+        "f2": 1305,
+        "f3": 1528
+      }
+    },
+    {
+      "id": "topping.side-thousand-island",
+      "kind": "topping",
+      "text": "Thousand Island on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1686,
+        "m2": 1344,
+        "m3": 2239,
+        "f1": 1389,
+        "f2": 1401,
+        "f3": 1690
+      }
+    },
+    {
+      "id": "topping.extra-french",
+      "kind": "topping",
+      "text": "Extra french",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 952,
+        "m2": 881,
+        "m3": 1070,
+        "f1": 899,
+        "f2": 844,
+        "f3": 1050
+      }
+    },
+    {
+      "id": "topping.side-french",
+      "kind": "topping",
+      "text": "French on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1163,
+        "m2": 930,
+        "m3": 1426,
+        "f1": 1029,
+        "f2": 975,
+        "f3": 1241
+      }
+    },
+    {
+      "id": "topping.extra-green-goddess",
+      "kind": "topping",
+      "text": "Extra green goddess",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1336,
+        "m2": 1223,
+        "m3": 1558,
+        "f1": 1280,
+        "f2": 1237,
+        "f3": 1332
+      }
+    },
+    {
+      "id": "topping.side-green-goddess",
+      "kind": "topping",
+      "text": "Green goddess on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1557,
+        "m2": 1216,
+        "m3": 1991,
+        "f1": 1369,
+        "f2": 1364,
+        "f3": 1540
+      }
+    },
+    {
+      "id": "topping.extra-raspberry",
+      "kind": "topping",
+      "text": "Extra raspberry vinaigrette",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1541,
+        "m2": 1406,
+        "m3": 1831,
+        "f1": 1516,
+        "f2": 1486,
+        "f3": 1537
+      }
+    },
+    {
+      "id": "topping.side-raspberry",
+      "kind": "topping",
+      "text": "Raspberry vinaigrette on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1768,
+        "m2": 1589,
+        "m3": 2374,
+        "f1": 1622,
+        "f2": 1655,
+        "f3": 1845
+      }
+    },
+    {
+      "id": "topping.extra-sesame",
+      "kind": "topping",
+      "text": "Extra toasted sesame",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1494,
+        "m2": 1378,
+        "m3": 1619,
+        "f1": 1382,
+        "f2": 1291,
+        "f3": 1527
+      }
+    },
+    {
+      "id": "topping.side-sesame",
+      "kind": "topping",
+      "text": "Toasted sesame on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1693,
+        "m2": 1514,
+        "m3": 2176,
+        "f1": 1560,
+        "f2": 1531,
+        "f3": 1747
+      }
+    },
+    {
+      "id": "topping.extra-ginger",
+      "kind": "topping",
+      "text": "Extra carrot ginger",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1333,
+        "m2": 1206,
+        "m3": 1578,
+        "f1": 1221,
+        "f2": 1171,
+        "f3": 1354
+      }
+    },
+    {
+      "id": "topping.side-ginger",
+      "kind": "topping",
+      "text": "Carrot ginger on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1605,
+        "m2": 1320,
+        "m3": 2037,
+        "f1": 1394,
+        "f2": 1372,
+        "f3": 1565
+      }
+    },
+    {
+      "id": "topping.extra-chipotle-ranch",
+      "kind": "topping",
+      "text": "Extra chipotle ranch",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1534,
+        "m2": 1333,
+        "m3": 1563,
+        "f1": 1408,
+        "f2": 1321,
+        "f3": 1589
+      }
+    },
+    {
+      "id": "topping.side-chipotle-ranch",
+      "kind": "topping",
+      "text": "Chipotle ranch on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1755,
+        "m2": 1482,
+        "m3": 2153,
+        "f1": 1515,
+        "f2": 1455,
+        "f3": 1754
+      }
+    },
+    {
+      "id": "topping.extra-lemon-tahini",
+      "kind": "topping",
+      "text": "Extra lemon tahini",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1358,
+        "m2": 1206,
+        "m3": 1557,
+        "f1": 1234,
+        "f2": 1151,
+        "f3": 1403
+      }
+    },
+    {
+      "id": "topping.side-lemon-tahini",
+      "kind": "topping",
+      "text": "Lemon tahini on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1628,
+        "m2": 1350,
+        "m3": 2158,
+        "f1": 1479,
+        "f2": 1464,
+        "f3": 1626
+      }
+    },
+    {
+      "id": "topping.extra-poppy-seed",
+      "kind": "topping",
+      "text": "Extra poppy seed",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1217,
+        "m2": 1119,
+        "m3": 1426,
+        "f1": 1180,
+        "f2": 1141,
+        "f3": 1307
+      }
+    },
+    {
+      "id": "topping.side-poppy-seed",
+      "kind": "topping",
+      "text": "Poppy seed on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1444,
+        "m2": 1152,
+        "m3": 1924,
+        "f1": 1246,
+        "f2": 1204,
+        "f3": 1474
+      }
+    },
+    {
+      "id": "topping.extra-citrus",
+      "kind": "topping",
+      "text": "Extra citrus vinaigrette",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1526,
+        "m2": 1340,
+        "m3": 1867,
+        "f1": 1462,
+        "f2": 1376,
+        "f3": 1544
+      }
+    },
+    {
+      "id": "topping.side-citrus",
+      "kind": "topping",
+      "text": "Citrus vinaigrette on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1849,
+        "m2": 1559,
+        "m3": 2283,
+        "f1": 1581,
+        "f2": 1632,
+        "f3": 1790
+      }
+    },
+    {
+      "id": "topping.extra-avocado-lime",
+      "kind": "topping",
+      "text": "Extra avocado lime",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1402,
+        "m2": 1259,
+        "m3": 1679,
+        "f1": 1284,
+        "f2": 1263,
+        "f3": 1579
+      }
+    },
+    {
+      "id": "topping.side-avocado-lime",
+      "kind": "topping",
+      "text": "Avocado lime on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1692,
+        "m2": 1465,
+        "m3": 2178,
+        "f1": 1477,
+        "f2": 1481,
+        "f3": 1719
+      }
+    },
+    {
+      "id": "topping.extra-chili-crisp",
+      "kind": "topping",
+      "text": "Extra chili crisp",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1291,
+        "m2": 1157,
+        "m3": 1519,
+        "f1": 1193,
+        "f2": 1105,
+        "f3": 1308
+      }
+    },
+    {
+      "id": "topping.side-chili-crisp",
+      "kind": "topping",
+      "text": "Chili crisp on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1466,
+        "m2": 1212,
+        "m3": 1848,
+        "f1": 1303,
+        "f2": 1236,
+        "f3": 1505
+      }
+    },
+    {
+      "id": "topping.extra-pesto",
+      "kind": "topping",
+      "text": "Extra basil pesto",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1409,
+        "m2": 1280,
+        "m3": 1586,
+        "f1": 1294,
+        "f2": 1214,
+        "f3": 1423
+      }
+    },
+    {
+      "id": "topping.side-pesto",
+      "kind": "topping",
+      "text": "Basil pesto on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1638,
+        "m2": 1376,
+        "m3": 2073,
+        "f1": 1411,
+        "f2": 1394,
+        "f3": 1560
+      }
+    },
+    {
+      "id": "topping.extra-maple-dijon",
+      "kind": "topping",
+      "text": "Extra maple dijon",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1452,
+        "m2": 1264,
+        "m3": 1534,
+        "f1": 1294,
+        "f2": 1253,
+        "f3": 1355
+      }
+    },
+    {
+      "id": "topping.side-maple-dijon",
+      "kind": "topping",
+      "text": "Maple Dijon on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1746,
+        "m2": 1331,
+        "m3": 2125,
+        "f1": 1487,
+        "f2": 1441,
+        "f3": 1667
+      }
+    },
+    {
+      "id": "topping.extra-maple-syrup",
+      "kind": "topping",
+      "text": "Extra maple syrup",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1237,
+        "m2": 1155,
+        "m3": 1536,
+        "f1": 1205,
+        "f2": 1121,
+        "f3": 1379
+      }
+    },
+    {
+      "id": "topping.side-maple-syrup",
+      "kind": "topping",
+      "text": "Maple syrup on the side",
+      "pauseMs": 1000,
+      "lengthMs": {
+        "m1": 1582,
+        "m2": 1280,
+        "m3": 2029,
+        "f1": 1395,
+        "f2": 1341,
+        "f3": 1585
+      }
     }
   ]
 }

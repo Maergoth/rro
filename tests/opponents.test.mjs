@@ -78,7 +78,7 @@ test("only reviewed human work clears a frozen opponent and three different wins
     assert.equal(attempt.record.name,target.name);
     assert.equal(attempt.record.quality,target.quality);
     assert.equal(attempt.record.won,null);
-    live.createTask(shift,"owner-purchase-authorization",null,null,{});
+    live.createTask(shift,"manager-comp-void-control",null,null,{});
     const changes=db.prepare(`UPDATE service_tasks SET state='completed',action_count=3,score_total=?,
       claimed_by_character_id=?,completed_at=? WHERE id IN
       (SELECT id FROM service_tasks WHERE service_shift_id=? ORDER BY rowid LIMIT 3)`)
@@ -133,7 +133,7 @@ test("map population does not increase worker or visitor capacity on a career sh
   assert.throws(()=>enter(guests[2]),/visiting seats/);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM parties WHERE party_kind='player' AND service_shift_id=?").get(shift.id).n,2);
   for(let i=0;i<5;i++)live.listWorld();
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM duty_slots WHERE service_shift_id=?").get(shift.id).n,10);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM duty_slots WHERE service_shift_id=?").get(shift.id).n,9);
   live.leave(guests[0],shift.id);
   assert.ok(enter(guests[2]).partyId);
   // A former worker can return as a visitor without evicting a replacement.

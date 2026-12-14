@@ -504,7 +504,7 @@ func show_home() -> void:
 	if shop_return:
 		var room:=shop_return
 		shop_return={}
-		career_view.open_team(room.house,room.role,room.owner,room.hours)
+		career_view.open_team(room.house,room.role,room.hours)
 		career_view.team_room.returning_from_shop=true
 	elif open_team_after_home:
 		open_team_after_home=false
@@ -523,7 +523,7 @@ func crew_button(restaurant_id: String) -> Button:
 	return button
 
 func clock_in_to_job(employment: Dictionary) -> void:
-	career_view.open_team(employment.restaurantId,employment.roleId,false)
+	career_view.open_team(employment.restaurantId,employment.roleId)
 
 func make_shell(section_title: String) -> VBoxContainer:
 	clear_screen(); add_background()
@@ -1056,7 +1056,7 @@ func show_my_restaurant() -> void:
 			add_child(career_view)
 			career_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			career_view.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		career_view.open_team(current_restaurant_id,"",true,1)
+		career_view.open_team(current_restaurant_id,"")
 	)
 	service_actions.add_child(owner_shift)
 	service_actions.add_child(crew_button(current_restaurant_id))

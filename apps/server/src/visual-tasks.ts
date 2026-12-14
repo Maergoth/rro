@@ -7,7 +7,7 @@ import {loadTray,judgeTray} from "./tray.js";
 import {PREBUS,readSeating,type Seating,type Turnover} from "./host-service.js";
 import {judgeSeats,type SeatPlan} from "./seat-service.js";
 import {courseItem} from "./meal-sequence.js";
-import {talk,judgeConversation,type Conversation,type ServingRequest} from "./table-conversation.js";
+import {talk,judgeConversation,type Conversation,type ServingRequest,type ServingDetails} from "./table-conversation.js";
 import { mains, drinks, sides, ingredients, courseDish, drinkById } from "./menu.js";
 
 const games = {
@@ -17,7 +17,6 @@ const games = {
   chef: ["inspect", "prep"],
   "host-busser": ["reset", "seat"],
   manager: ["dispatch", "staff"],
-  owner: ["budget", "invoice"],
 } as const;
 type Role = keyof typeof games;
 type Kind = typeof games[Role][number];
@@ -28,11 +27,10 @@ const alternate: Record<Role, string[]> = {
   chef: ["line-check", "ticket-rail", "call-acknowledgment", "pickup-orchestration", "refire-recovery", "yield-order-guide", "kitchen-coaching"],
   "host-busser": ["reservation-graph", "wait-forecast", "arrival-dialogue", "seating-graph", "escort-handoff", "table-combine", "room-scan"],
   manager: ["lineup-deployment", "operations-board", "labor-breaks", "guest-recovery", "coaching-intervention"],
-  owner: ["vendor-negotiation", "purchase-authorization", "insurance-lease", "policy-desk", "maintenance-portfolio"],
 };
 const titles: Record<Role, string> = {
   server: "Server", dishwasher: "Dishwasher", cook: "Cook", chef: "Chef",
-  "host-busser": "Host", manager: "Manager", owner: "Owner",
+  "host-busser": "Host", manager: "Manager",
 };
 
 type Ticket = { id: string; party_id?:string|null; activity_id: string; owner_role_id: Role; phase_index: number };
@@ -59,6 +57,7 @@ export function phaseCount(task:Ticket,context:Record<string,unknown>){
   if(kind==="tray" && context.seatPlan)return context.drinkOnly?1:2;
   if(context.conversation)return context.pairedSides?3:["starter","dessert","refill"].includes(String(context.part))?1:2;
   if(kind==="inspect" && (context.extra || context.tomato))return Math.max(1,task.phase_index+1);
+  if(kind==="inspect" && context.omitTomato && recipeItem(context.menuId,context.board as Board)?.family==="Burger")return Math.max(2,task.phase_index+1);
   if(context.surface)return Math.max(1,task.phase_index+1);
   if(kind==="seat" && context.seating)return Math.max(1,task.phase_index+1);
   if(kind==="reset" && turnoverTicket(task,context))return 1;
@@ -435,33 +434,44 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
   const smallItem=courseItem(context.extra);
   const extra=smallItem?customize(smallItem,board):undefined;
   const small=!!extra || !dish.protein;
+  const omitTomato=!small && context.omitTomato===true;
+  const isBurger=!small && item?.family==="Burger";
+  const skipFinish=omitTomato && isBurger;
   const side=small?"":String(context.orderSide??dish.side);
   const direction=dish.id==="tasting"?-1:1;
-  const offset=dish.id==="house"?16:27;
-  const layout={main:small?[0,0]:[direction*offset,-24],side:[-direction*45,59],
-    garnish:[direction*offset,-24],finish:small?"":dish.id==="special"?"Herb butter":dish.id==="tasting"?"Caramelized onion":"Tomato"};
+  const offset=isBurger?0:dish.id==="house"?16:27;
+  const layout={main:small?[0,0]:[direction*offset,-24],side:isBurger?[19,61]:[-direction*45,59],
+    garnish:isBurger?[-34,-29]:[direction*offset,-24],finish:small || skipFinish?"":isBurger?"Tomato":dish.id==="special"?"Herb butter":dish.id==="tasting"?"Caramelized onion":"Tomato"};
   const availableSides=context.offeredSides;
   const useSides=orderPart==="side" && Array.isArray(availableSides);
   const sideOptions=useSides?sides.filter(s=>availableSides.includes(s.id) || s.label===side):[];
+  const optionIds=useSides?sideOptions.map(s=>s.id):options.map(item=>item.id);
   const action=dish.heat[phase]??"grill";
   // The request survives handoffs. Cooks pick the actual cut from stock.
   const key=(context.reorderStage?task?.id:task?.party_id??task?.id)+"/"+dish.id+"/"+(context.course??1);
   const onHeat=task && challengeKind(task)==="sear";
   const stageSeconds=onHeat?dish.heatSeconds[phase]:undefined;
   const request=context.servingRequest as ServingRequest|undefined;
+  const details=context.servingDetails as ServingDetails|undefined;
+  const onPass=task && ["inspect","tray"].includes(challengeKind(task));
   const portion=onHeat && action==="grill" && dish.protein
     ? portionFor(item?.protein==="chicken"?"chicken":dish.protein,key,dish.sear,stageSeconds?stageSeconds*1000/dish.sear:dish.grillRate,
       !!context.practice || !!context.standardCut,Number(context.thicknessPct??0),
       request?.temperature,servingTemps(slot,board).map(t=>t.label)) : undefined;
   return {
+    ...(onPass && details?.side?{sideArt:{id:details.side,modifiers:details.sideModifiers??[]}}:{}),
+    ...(isBurger && onPass?{
+      burger:{id:item.id,modifiers:details?.modifiers??(omitTomato?["no-tomato"]:[])}
+    }:{}),
     ...(request?{servingRequest:request}:{}),
+    ...(omitTomato?{omitTomato:true}:{}),
     id:dish.id, name:extra?.label??(context.part==="main" && dish.id==="tasting" && item?.original?"Onion steak":dish.label),
     side,...(context.secondSide?{secondSide:String(context.secondSide)}:{}),layout,...(extra?{extra:extra.id}:{}),cut:extra?.label??dish.cut, crust:dish.crust, method:dish.method,
     heatSeconds:dish.heatSeconds,...(stageSeconds?{stageSeconds}:{}),
-    tomato:!dish.protein,targetSeconds:Number(context.targetSeconds??dish.targetSeconds),steps:dish.steps,phaseCounts:extra?{...dish.phaseCounts,inspect:1}:dish.phaseCounts,heat:dish.heat,action,...(portion?{portion}:{}),
-    ...(task && challengeKind(task)==="order"?{orderPart,optionIds:useSides?sideOptions.map(s=>s.id):options.map(item=>item.id),
-      options:useSides?sideOptions.map(s=>s.label):options.map(item=>orderPart==="side" && "side" in item?item.side:item.label)}:{}),
-    garnish:dish.garnish.slice(), mainIndex:mains.findIndex(d=>d.id===dish.id), drink:drink.label,
+    tomato:!dish.protein,targetSeconds:Number(context.targetSeconds??dish.targetSeconds),steps:dish.steps,phaseCounts:extra || skipFinish?{...dish.phaseCounts,inspect:extra?1:2}:dish.phaseCounts,heat:dish.heat,action,...(portion?{portion}:{}),
+    ...(task && challengeKind(task)==="order"?{orderPart,optionIds,optionArtIds:optionIds.map(id=>recipeItem(id,board)?.id??id),
+      options:useSides?sideOptions.map(s=>customize(s,board).label):options.map(item=>orderPart==="side" && "side" in item?item.side:customize(item,board).label)}:{}),
+    garnish:dish.garnish.filter(i=>!omitTomato || i!==0), mainIndex:mains.findIndex(d=>d.id===dish.id), drink:drink.label,
     sear:dish.sear,course:context.course===2?2:1,courses:context.courses===2 || (dish.id==="tasting" && !context.reorderStage && !context.guestChallenge)?2:1,
     drinkIndex:drinks.indexOf(originalDrink), ml:drink.ml, note:drink.note, phase,
     ...(serving?{serving}:{}),

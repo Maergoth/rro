@@ -131,7 +131,7 @@ func run() -> void:
 	await shot("finish")
 	pad.send.pressed.emit()
 	assert(replies==[[1,1,-1]])
-	main.merge({"seen":true,"modifiers":["One plate","Two plates"],"laughAtMs":500},true)
+	main.merge({"seen":true,"modifiers":["Bacon","No tomato"],"prompt":"Which topping did they ask for?","laughAtMs":500},true)
 	present("main",main)
 	assert(not is_instance_valid(pad.quote) and pad.choices.size()==3 and pad.modifiers.size()==2)
 	pad.laugh.pressed.emit()
@@ -184,7 +184,7 @@ func run() -> void:
 		"side":"Side salad","options":["Fries","Side salad"],"optionIds":["fries","salad"]}},1)
 	assert(not station.conversation and station.buttons.size()==2 and station.demand.text.contains("side salad"))
 	assert(station.buttons[1].get_child(-1).dish=="salad")
-	print("Greeting, word fades, laugh by Space and click, finish and quantity edits, replay, starter, sides, dessert, two refills and practice passed.")
+	print("Greeting, word fades, laugh by Space and click, finish and topping edits, replay, starter, sides, dessert, two refills and practice passed.")
 	parent.free()
 	await process_frame
 	quit()

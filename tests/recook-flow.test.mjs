@@ -12,6 +12,7 @@ import {orderTotals} from "../dist/server/guest-experience.js";
 import {planVisit} from "../dist/server/meal-sequence.js";
 import {judgeStep} from "../dist/server/visual-tasks.js";
 import {setMenu} from "../dist/server/menu.js";
+import {chooseCourse,visitMenu} from "../dist/server/visit-menu.js";
 import {availableMains} from "../dist/server/protein-stock.js";
 import {ServiceAfterPrep} from "./serving.mjs";
 import {visualAnswer} from "./visual-inputs.mjs";
@@ -39,8 +40,8 @@ function kitchen(t,hour=16){
   live.join(cook,shiftId,{kind:"employee",roleId:"cook"});
   const snapshot=()=>live.snapshot(shiftId);
   const party=snapshot().parties[0].id;
-  // Hold the menu to one main, without optional rounds, for the lamp tests.
-  db.prepare("UPDATE party_orders SET guest_voice=json_remove(guest_voice,'$.plan') WHERE party_id=?").run(party);
+  // Isolate the two-burger bill from optional courses and random paid toppings.
+  db.prepare("UPDATE party_orders SET guest_voice=json_remove(guest_voice,'$.plan','$.npcChoice','$.varietyHappiness') WHERE party_id=?").run(party);
   assert.equal(snapshot().parties[0].order.quantity,2);
   db.prepare("UPDATE parties SET special_guest='regular',traits_json='[]' WHERE id=?").run(party);
   for(const seat of [1,2])db.prepare("INSERT OR REPLACE INTO guest_standards(party_id,seat,standards,attention_roll) VALUES(?,?,?,99)")
@@ -247,7 +248,15 @@ test("a poorly made plate is less likely to survive the same delay than a good o
 });
 
 for(const coolAgain of [false,true])test("a maximum-standards seat sends back only its burger and the replacement "+(coolAgain?"cannot loop":"is accepted fresh"),t=>{
-  const {db,live,shiftId,party,stock,free,reviews,pass,tasks,play,fire,context}=kitchen(t);
+  const {db,id,shiftId,party,stock,free,reviews,pass,tasks,play,fire,context}=kitchen(t);
+  // Reproduce the former random 25-cent difference through a real drink
+  // choice. One pour gets the topping. The return must never rebill it.
+  if(coolAgain){
+    const drink=chooseCourse(visitMenu(db,id,registry),{course:"drink",id:"soda",modifiers:["cherry"]});
+    assert.equal(drink.modifierCents,25);
+    db.prepare("UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.npcChoice',json(?)) WHERE party_id=?")
+      .run(JSON.stringify(drink),party);
+  }
   const start=stock();
   openTable(play);
   const original=fire();
@@ -292,7 +301,11 @@ for(const coolAgain of [false,true])test("a maximum-standards seat sends back on
   assert.equal(reviews(),1);
   assert.equal(stock(),start-3);
   assert.deepEqual(tasks(),[]);
-  assert.equal(orderTotals(db,shiftId).sales,800);
+  assert.equal(orderTotals(db,shiftId).sales,coolAgain?825:800);
+  const charges=db.prepare("SELECT activity_id,context_json FROM service_tasks WHERE party_id=? AND state='completed' ORDER BY rowid").all(party);
+  const cents=activity=>charges.filter(t=>t.activity_id===activity).map(t=>JSON.parse(t.context_json).orderCents);
+  assert.deepEqual(cents("server-beverage-discovery"),[coolAgain?25:0]);
+  assert.deepEqual(cents(heat),[0,800,0]);
   assert.equal(db.prepare("SELECT count(*) n FROM service_tasks WHERE party_id=? AND activity_id=?").get(party,heat).n,3);
 });
 

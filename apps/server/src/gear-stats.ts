@@ -137,8 +137,7 @@ const tagged:Record<EditionWorkTag,string>={
     manager-labor-breaks manager-incident-command manager-coaching-intervention manager-close-control
     chef-ticket-rail chef-call-acknowledgment chef-pickup-orchestration chef-kitchen-coaching
     cook-pickup-sync cook-station-handoff server-course-conductor host-busser-escort-handoff`,
-  money:`owner-cash-runway owner-capital-portfolio owner-vendor-negotiation owner-purchase-authorization
-    owner-insurance-lease owner-site-expansion manager-comp-void-control manager-close-control
+  money:`manager-comp-void-control manager-close-control
     server-split-payment server-checkout-handoff chef-yield-order-guide`,
   drinks:`server-contextual-greeting server-beverage-discovery server-pour-setup`,
   cleaning:`dishwasher-intake-triage dishwasher-scrape-waste dishwasher-soil-treatment dishwasher-rack-geometry
@@ -164,7 +163,7 @@ const tagged:Record<EditionWorkTag,string>={
     server-allergy-confirmation server-delivery-seat-match server-two-bite-check server-attention-circuit
     server-recovery-conversation server-dessert-check-read server-split-payment server-checkout-handoff
     host-busser-arrival-dialogue host-busser-seating-graph host-busser-escort-handoff
-    manager-guest-recovery owner-community-hosting`,
+    manager-guest-recovery`,
   tables:`host-busser-reservation-graph host-busser-seating-graph host-busser-escort-handoff
     host-busser-table-combine host-busser-prebus-circuit host-busser-stack-balance
     host-busser-reset-sequence host-busser-closing-room manager-seating-throttle`,

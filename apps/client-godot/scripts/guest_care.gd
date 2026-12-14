@@ -12,7 +12,7 @@ const GOLD:=Color("ffd382")
 const RUST:=Color("a14724")
 const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
 const TABS:=["Tables","NPC crew","Walkthrough","Reviews"]
-const ROLES:={"server":"Server","chef":"Chef","cook":"Cook","host-busser":"Host / Busser","dishwasher":"Dishwasher","manager":"Manager","owner":"Owner"}
+const ROLES:={"server":"Server","chef":"Chef","cook":"Cook","host-busser":"Host / Busser","dishwasher":"Dishwasher","manager":"Manager"}
 const PHASES:={"host-busser-reset-sequence":"Waiting to sit","server-contextual-greeting":"Greeting",
 	"server-beverage-discovery":"Drinks","server-seat-order":"Taking the order","cook-knife-prep":"In prep",
 	"cook-heat-control":"On the grill","chef-plate-inspection":"At the pass","server-delivery-seat-match":"Ready to run",

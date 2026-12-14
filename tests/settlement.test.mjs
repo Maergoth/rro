@@ -95,7 +95,11 @@ test("daily report counts paid service recovery and order supplies once and reco
   assert.equal(day.source,"crew");
   const expected=operatingResult({...terms,quality:80,covers:day.covers});
   const rows=db.prepare("SELECT category,amount_cents FROM ledger_entries WHERE reference_type='shift' AND reference_id=?").all(shift);
-  assert.equal(day.revenue,expected.revenue+2500);
+  // The shift opened at noon in New York. The 5% lunch premium applies
+  // to the base check. The fee for the full board is due only at month end.
+  assert.equal(day.revenue,expected.revenue+Math.round(.05*expected.revenue)+2500);
+  assert.equal(db.prepare(`SELECT COUNT(*) n FROM ledger_entries WHERE restaurant_id=?
+    AND category IN ('menu-upkeep','monthly-upkeep')`).get(id).n,0);
   assert.equal(rows.find(r=>r.category==="order-supplies").amount_cents,-2000);
   assert.equal(rows.find(r=>r.category==="shift-costs").amount_cents,-expected.operatingCost);
   assert.equal(treasury(),before+rows.reduce((sum,r)=>sum+r.amount_cents,0));

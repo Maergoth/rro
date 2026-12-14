@@ -110,8 +110,9 @@ def fit_beat(data, row):
     import numpy as np
     import soundfile as sf
     raw, rate = sf.read(io.BytesIO(data), dtype="float32")
-    ceiling = .345 * len(row["text"].split()) + .105
-    ratio = min(1.32, len(raw) / rate / ceiling)
+    # Keep natural syllable lengths. Only rein in a genuinely drawn-out take.
+    ceiling = .45 * len(row["text"].split()) + .18
+    ratio = min(1.12, len(raw) / rate / ceiling)
     if ratio < 1.045:
         return data
     graph = av.filter.Graph()

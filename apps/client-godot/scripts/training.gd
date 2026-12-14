@@ -21,8 +21,7 @@ const DIRECTIONS={
 	"cook":"Prep ingredients and time each dish for pickup.",
 	"dishwasher":"Sort racks, run wash cycles and keep clean plates in reach.",
 	"chef":"Call tickets and catch mistakes before plates go out.",
-	"manager":"Assign the crew, handle complaints and resolve incidents.",
-	"owner":"Set menu prices, review costs and plan upgrades."
+	"manager":"Assign the crew, handle complaints and resolve incidents."
 }
 var ui
 var profile: Dictionary
@@ -90,7 +89,7 @@ func setup(parent) -> void:
 	ui=parent
 	profile=ui.data.character
 
-	roles=ui.data.content.roles
+	roles=ui.data.content.roles.filter(func(r):return DIRECTIONS.has(r.id))
 	for a in ui.data.content.attributes:attributes[a.id]=a
 	for r in roles:
 		roles_by_id[r.id]=r
@@ -102,17 +101,17 @@ func choose_direction() -> void:
 	base.mouse_filter=Control.MOUSE_FILTER_STOP
 	ui.label(base,Rect2(48,28,710,37),"2   /   STARTING ROLE" if not mixing else "SKILLS   /   SWITCH ROLE",17,GREEN,870)
 	ui.label(base,Rect2(46,67,1010,63),"Where do you want to start?" if not mixing else "Which skills do you want to edit?",42,BLUE,880)
-	ui.label(base,Rect2(49,132,1238,42),"Choose a role to see three paths. You can work any duty later." if not mixing else "Look at another role’s skills. Your point moves only when you choose a skill.",20,MID,620)
+	ui.label(base,Rect2(49,132,1238,42),"Choose a role to see three paths. You can change jobs or own a restaurant with any role." if not mixing else "Look at another role’s skills. Your point moves only when you choose a skill.",20,MID,620)
 	ui.button(base,Rect2(1085,47,221,50),"Edit appearance" if not mixing else "Back",ui.game.show_creator if not mixing else change_page.bind("skills"),PALE,BLUE,17)
 	var i:=0
 	for key in DIRECTIONS:
-		var x:=45+i*320 if i<4 else 205+(i-4)*320
-		var y:=203 if i<4 else 418
-		var b: Button=ui.button(base,Rect2(x,y,302,195),"",select_role.bind(key),PALE,BLUE,17,"",28)
+		var x:=45+(i%3)*428
+		var y:=203+215*floori(i/3.)
+		var b: Button=ui.button(base,Rect2(x,y,406,195),"",select_role.bind(key),PALE,BLUE,17,"",28)
 		ui.mark(b,21,21,55,key,TEAL,BLUE)
-		ui.label(b,Rect2(89,22,175,53),title_for(key),22,BLUE,840)
-		ui.label(b,Rect2(260,22,24,53),"›",31,GREEN,700,CENTER)
-		var intro: Label=ui.label(b,Rect2(23,92,256,88),DIRECTIONS[key],18,MID,610)
+		ui.label(b,Rect2(89,22,270,53),title_for(key),22,BLUE,840)
+		ui.label(b,Rect2(363,22,24,53),"›",31,GREEN,700,CENTER)
+		var intro: Label=ui.label(b,Rect2(23,92,359,88),DIRECTIONS[key],18,MID,610)
 		intro.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		intro.vertical_alignment=VERTICAL_ALIGNMENT_TOP
 		role_buttons[key]=b
@@ -122,6 +121,7 @@ func choose_direction() -> void:
 
 const STAT_BUDGET:=5
 func select_role(id: String) -> void:
+	if not roles_by_id.has(id):return
 	if mixing:
 		role_id=id
 		change_page("skills")

@@ -13,7 +13,7 @@ import { setMenu } from "../dist/server/menu.js";
 const registry = loadContent();
 const fullMenu = { mains: ["house", "special", "tasting"], drinks:["soda"], bulk: true };
 
-function table(t, menu = fullMenu, timedHour) {
+function table(t, menu = fullMenu, timedHour, partySize = 2) {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2027, 3, 16, timedHour??16) });
   const db = createDatabase(":memory:", registry);
   const live = new ServiceAfterPrep(db, registry, 10, 5,false,timedHour!==undefined);
@@ -36,7 +36,7 @@ function table(t, menu = fullMenu, timedHour) {
   const shiftId = live.openShift(id, server).id;
   live.join(server, shiftId, { kind: "employee", roleId: "server" });
   live.join(cook, shiftId, { kind: "employee", roleId: "cook" });
-  const { partyId } = live.join(guest, shiftId, { kind: "guest", partySize: 2 });
+  const { partyId } = live.join(guest, shiftId, { kind: "guest", partySize });
   const order = () => live.snapshot(shiftId).parties.find(p => p.id === partyId).order;
   const senseRoll = (taskId, roll) => db.prepare(`UPDATE service_tasks
     SET context_json = json_set(json_remove(context_json, '$.senseSalt'), '$.senseRoll', ?) WHERE id = ?`).run(roll, taskId);
@@ -46,7 +46,7 @@ function table(t, menu = fullMenu, timedHour) {
   const debits = () => db.prepare(`SELECT amount_cents FROM ledger_entries
     WHERE category = 'guest-reorder' AND character_id = ? ORDER BY rowid`).all(guest.characterId).map(row => row.amount_cents);
   const send = (who, type, payload, id = randomUUID()) => live.handleCommand(who, { id, type, shiftId, payload });
-  const call = (main, quantity = 1, id) => send(guest, "guest.reorder", { main, quantity }, id);
+  const call = (main, quantity, id) => send(guest, "guest.reorder", quantity===undefined?{main}:{ main, quantity }, id);
   const claim = (who, taskId) => send(who, "task.claim", { taskId, visual: true });
   // The clock can jump many minutes between two simulated server ticks.
   // Each connected actor would normally send heartbeat frames in that gap.
@@ -133,6 +133,14 @@ function table(t, menu = fullMenu, timedHour) {
   return { db, live, shiftId, partyId, server, cook, guest, edit, order, senseRoll, tasks, cash, debits, send, call, claim, finish, mainStep, greet, serve, advance };
 }
 
+test("solo diners still receive one plate when a multi-person table would draw a pair", t => {
+  t.mock.method(Math, "random", () => 0);
+  const {order} = table(t,{mains:["tasting"],bulk:true},16,1);
+  assert.equal(order().main,"tasting");
+  assert.equal(order().quantity,1);
+  assert.equal(order().bulk,false);
+});
+
 test("only a greeted diner may reorder from the menu offered on arrival and must afford the full order", t => {
   const { db, guest, server, edit, order, tasks, cash, debits, send, call, mainStep } =
     table(t, { mains: ["house", "special"], bulk: false });
@@ -147,7 +155,7 @@ test("only a greeted diner may reorder from the menu offered on arrival and must
   assert.equal(order().canReorder, true);
   assert.throws(() => send(server, "guest.reorder", { main: "house", quantity: 1 }), { status: 403 });
   assert.throws(() => call("tasting"), { status: 409 });
-  assert.throws(() => call("special", 2), { status: 409 });
+  assert.throws(() => call("special", 2), { status: 400 });
   assert.throws(() => call("soup"), { status: 400 });
   for (const count of [0, 1.5, 3, "2"]) assert.throws(() => call("house", count), { status: 400 });
   assert.equal(cash(), before);
@@ -166,7 +174,7 @@ test("repeat orders use one call at a time, original prices and no rivalry caps 
   let availableAt = Date.now();
   const before = cash();
   edit({ mains: ["house"], bulk: false });
-  for (const [main, quantity, price] of [["tasting", 2, 5000], ["special", 1, 800], ["house", 1, 800]]) {
+  for (const [main, quantity, price] of [["tasting", 1, 2500], ["special", 1, 800], ["house", 1, 800]]) {
     const balance = cash();
     const receipt = call(main, quantity, main);
     assert.equal(order().reorder.calledAt, availableAt);
@@ -193,9 +201,9 @@ test("repeat orders use one call at a time, original prices and no rivalry caps 
     assert.deepEqual(tasks().map(row => row.id), [original]);
     assert.equal(order().canReorder, true);
   }
-  assert.equal(cash(), before - 6600);
-  assert.deepEqual(debits(), [-5000, -800, -800]);
-  assert.deepEqual(orderTotals(db, shiftId), { sales: 0, supplies: 5280 });
+  assert.equal(cash(), before - 4100);
+  assert.deepEqual(debits(), [-2500, -800, -800]);
+  assert.deepEqual(orderTotals(db, shiftId), { sales: 0, supplies: 3280 });
 });
 
 test("Read the Table reveals a call earlier without leaking it to another employee or bypassing claim checks", t => {
@@ -382,13 +390,14 @@ for(const [hour,firstBites,finishEating] of [[20,120_000,18*60_000],[16,90_000,1
 test("a dessert-time reorder blocks payment until the extra delivery and allows just one final review", t => {
   const { db, shiftId, partyId, tasks, order, cash, call, senseRoll, finish, mainStep, serve } = lastTable(t);
   assert.equal(order().canReorder, true);
-  const { taskId } = call("special", 2);
+  assert.throws(()=>call("special",2),{status:400});
+  const { taskId } = call("special");
   senseRoll(taskId, 0);
   mainStep("server-dessert-check-read");
   assert.equal(tasks().length, 0);
   finish(tasks("call")[0]);
   assert.equal(tasks().length, 0);
-  serve(2);
+  serve(1);
   assert.equal(order().canReorder, false);
   const paid = cash();
   assert.throws(() => call("house"), { status: 409 });
@@ -396,7 +405,7 @@ test("a dessert-time reorder blocks payment until the extra delivery and allows 
   mainStep("server-split-payment");
   mainStep("host-busser-reset-sequence");
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM restaurant_reviews WHERE party_id = ?").get(partyId).n, 1);
-  assert.deepEqual(orderTotals(db, shiftId), { sales: 1600, supplies: 1280 });
+  assert.deepEqual(orderTotals(db, shiftId), { sales: 800, supplies: 640 });
 });
 
 function lastTable(t,checkAfter=120_000) {
@@ -419,11 +428,12 @@ test("a check after the meal releases clearing immediately, without restarting t
   assert.ok(clear.dueAt>clear.createdAt);
 });
 
-test("a double reorder after clearing leaves precisely two plates for the Host and a single pit transfer",t=>{
+test("a legacy double reorder after clearing leaves precisely two plates for the Host and a single pit transfer",t=>{
   const {db,shiftId,partyId,server,call,senseRoll,mainStep,finish,tasks,serve,claim,send}=lastTable(t);
   const dishes=()=>db.prepare("SELECT dishes FROM shift_cleanup WHERE shift_id=?").get(shiftId).dishes;
   const remaining=()=>db.prepare("SELECT unbussed_covers n FROM parties WHERE id=?").get(partyId).n;
-  const extra=call("special",2);
+  const extra=call("special");
+  db.prepare("UPDATE service_tasks SET context_json=json_set(context_json,'$.quantity',2) WHERE id=?").run(extra.taskId);
   senseRoll(extra.taskId,0);
   mainStep("server-dessert-check-read");
   assert.equal(remaining(),0,"initial plates already bussed");

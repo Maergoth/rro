@@ -291,9 +291,11 @@ for(const full of [true,false])test(`${full?"full":"partial"} prep covers only t
   until(()=>heat().length===4);
   assert.deepEqual(boards().map(row=>row.prepNeeds),full?[]:[[0],[3]],"only cheese is short for the main");
   assert.deepEqual(counts(),full?{onion:2,cheese:2,basil:2,tomato:0}:{onion:1,cheese:0,basil:0,tomato:0});
-  const call={shiftId,id:randomUUID(),type:"guest.reorder",payload:{main:"tasting",quantity:2}};
+  const call={shiftId,id:randomUUID(),type:"guest.reorder",payload:{main:"tasting"}};
   const receipt=live.handleCommand(guest,call);
   assert.deepEqual(live.handleCommand(guest,call),receipt);
+  // Previously saved paired tickets still need two real sets of ingredients.
+  db.prepare("UPDATE service_tasks SET context_json=json_set(context_json,'$.quantity',2) WHERE id=?").run(receipt.taskId);
   until(()=>db.prepare("SELECT departed_at FROM parties WHERE id=?").get(partyId).departed_at!==null);
   assert.deepEqual(counts(),{onion:0,cheese:0,basil:0,tomato:0});
   assert.equal(portions(stock().stock,"medallion"),1,"only the four steaks consume meat");
@@ -372,7 +374,8 @@ test("batch accuracy determines usable yield and waste, oldest portions go first
   assert.throws(()=>live.handleCommand(cook,batch(50)),{status:400});
   assert.equal(find(stock()).whole,3);
   t.mock.timers.tick(minute);
-  for(const [dy,n] of [[0,5],[13,4],[23,3]]){
+  // Keep the middle swipe comfortably between the 65 and 85 yield thresholds.
+  for(const [dy,n] of [[0,5],[18,4],[23,3]]){
     const command=batch(dy);
     const result=live.handleCommand(cook,command);
     assert.equal(result.portions,n);

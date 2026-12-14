@@ -1,3 +1,4 @@
+import {migrateOwnerRole} from "./ownership.js";
 import {syncSites} from "./opponents.js";
 import {installHouseStock} from "./house-upkeep.js";
 import {migrateEditionIds,migratePersonalGear} from "./work-gear.js";
@@ -1312,6 +1313,7 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   // A pre-existing world can have unsettled career months before personal upkeep launched.
   db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('personal_upkeep_since',?)").run(String(worldDate().period));
   transaction(db,()=>migrateStyles(db));
+  transaction(db,()=>migrateOwnerRole(db));
   transaction(db,()=>migrateEditionIds(db,registry,worldDate().ordinal));
   transaction(db,()=>trackPersonalOwnership(db));
   transaction(db,()=>{migratePersonalGear(db,registry);installHouseStock(db);});

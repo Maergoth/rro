@@ -119,8 +119,13 @@ func test_market(game: Demo) -> void:
 	if site.plan.lot.obstacles.size()!=count-1 or site.plan.width!=8 or game.owner_shift.disabled:fail("Clear or build failed");return
 	await shot("plot-built")
 	game.owner_shift.pressed.emit()
+	while not is_instance_valid(game.career_view.team_room.open_button) and Time.get_ticks_msec()<deadline:await process_frame
+	var crew=game.career_view.team_room
+	if not crew.titleholder or not crew.duty_buttons.has("cook") or crew.duty_buttons.has("owner"):fail("Missing cook duty");return
+	crew.duty_buttons.cook.pressed.emit()
+	crew.open_button.pressed.emit()
 	while game.current_shift_id.is_empty() and Time.get_ticks_msec()<deadline:await process_frame
-	if game.current_shift_id.is_empty() or game.current_role_id!="owner":fail("Owner failed to join");return
+	if game.current_shift_id.is_empty() or game.current_role_id!="cook":fail("Owner failed to join");return
 	await process_frame
 	var board:=preload("res://scripts/crew_board.gd").new()
 	game.add_child(board)

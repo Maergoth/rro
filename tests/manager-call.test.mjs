@@ -20,7 +20,7 @@ function crew(t) {
     .run(randomUUID(),manager.characterId,house.id,regionId,"manager",Date.now());
   const shiftId=live.openShift(house.id,helper).id;
   live.join(manager,shiftId,{kind:"employee",roleId:"manager"});
-  live.join(helper,shiftId,{kind:"employee",roleId:"owner"});
+  live.join(helper,shiftId,{kind:"employee",roleId:"server"});
   const read=(who=helper)=>live.view(live.snapshot(shiftId),who.characterId);
   const [a,b]=read(manager).tasks.filter(x=>x.ownerRoleId==="host-busser");
   assert.ok(a && b);

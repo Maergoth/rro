@@ -2,14 +2,15 @@ import {ApiError,type Database} from "./types.js";
 import {loadContent,type ContentRegistry} from "./content.js";
 import {restaurantMenu} from "./menu.js";
 import {audience,bands} from "./menu-demand.js";
-import {menuPrice,recipeItem,servingTemps,toppingsFor} from "./menu-board.js";
+import {dressings,menuPrice,recipeItem,servingTemps,toppingsFor} from "./menu-board.js";
 
 export type VisitCourse="drink"|"starter"|"main"|"side"|"dessert";
 export type VisitItem={
   course:VisitCourse,id:string,slot:string,artId:string,label:string,description:string,
   priceCents:number,supplementCents:number,bandCents:number,
-  temperatures:string[],defaultTemperature:string,temperatureLabels:Record<string,string>,
-  modifiers:string[],maxModifiers:number,modifierLabels:Record<string,string>,defaultSide:string
+  temperatures:string[],defaultTemperature:string,temperatureLabels:Record<string,string>,askTemperature?:boolean,
+  modifiers:string[],maxModifiers:number,modifierLabels:Record<string,string>,defaultSide:string,dressings?:string[],
+  modifierBases?:Record<string,string>,modifierPortions?:Record<string,string>,modifierPrices?:Record<string,number>
 };
 let fallback:ContentRegistry|undefined;
 
@@ -30,7 +31,11 @@ export function visitMenu(db:Database,house:string,registry?:ContentRegistry):Vi
     const bandCents=course==="main"?bands[board.pricing]:0;
     const priceCents=course==="main"?base+bandCents+supplementCents:supplementCents;
     const temperatureLabels=labels(servingTemps(slot,board));
-    const modifierLabels=labels(toppingsFor(slot,board));
+    const toppings=toppingsFor(slot,board);
+    const modifierLabels=labels(toppings);
+    const modifierBases=Object.fromEntries(toppings.map(t=>[t.id,t.baseId??t.id]));
+    const modifierPortions=Object.fromEntries(toppings.map(t=>[t.id,t.portion??"normal"]));
+    const modifierPrices=Object.fromEntries(toppings.map(t=>[t.id,t.priceCents]));
     const defaultSide=course==="main"?availableSides.find(s=>s===item.defaultSideId)??availableSides[0]!:"";
     const description=course==="drink" && item.mix
       ?item.mix.map(m=>m.label).join(", ")+" · "+item.ml+" ml"
@@ -41,7 +46,9 @@ export function visitMenu(db:Database,house:string,registry?:ContentRegistry):Vi
       course,id:item.id,slot,artId:slot,label:item.id==="tasting"?"Onion steak":item.label,description,
       priceCents,supplementCents,bandCents,defaultSide,
       temperatures:[...item.temperatureIds],defaultTemperature:item.defaultTemperatureId??"",temperatureLabels,
-      modifiers:[...item.toppingIds],maxModifiers:item.maxToppings,modifierLabels
+      ...(course==="drink"?{askTemperature:!!item.askTemperature}:{}),
+      modifiers:toppings.map(t=>t.id),maxModifiers:item.maxToppings,modifierLabels,modifierBases,modifierPortions,modifierPrices,
+      dressings:toppings.filter(t=>dressings.includes(t.id)).map(t=>t.id)
     };
   }));
 }
@@ -53,9 +60,20 @@ function extras(value:unknown,max:number):string[]{
   return value;
 }
 
+function priceExtras(item:VisitItem,ids:string[]){
+  const bases=ids.map(id=>item.modifierBases?.[id]??id);
+  if(new Set(bases).size!==bases.length)
+    throw new ApiError(400,"Choose only one portion of each topping.");
+  if(bases.filter(base=>item.dressings?.includes(base)).length>1)
+    throw new ApiError(400,"Choose one dressing per salad.");
+  // Preserve the inclusive quote on meals ordered from pre-pricing menus.
+  return ids.reduce((sum,id)=>sum+(item.modifierPrices?.[id]??0),0);
+}
+
 // Receive IDs only. The quoted check, labels and production slots always
 // come from a server-owned copy of the menu.
 export function chooseCourse(menu:readonly VisitItem[],payload:Record<string,unknown>){
+  if(payload.quantity!==undefined && payload.quantity!==1)throw new ApiError(400,"Choose one item per guest.");
   const selected=menu.find(m=>m.course===payload.course && m.id===payload.id);
   if(!selected)throw new ApiError(409,"That item is unavailable. Check the restaurant menu.");
   const {course,id,label,slot,priceCents,supplementCents,bandCents}=selected;
@@ -75,7 +93,8 @@ export function chooseCourse(menu:readonly VisitItem[],payload:Record<string,unk
   if(modifiers.length>selected.maxModifiers || sideModifiers.length>(side?.maxModifiers??0) ||
     sideModifiers.some(key=>!side?.modifiers.includes(key)))
     throw new ApiError(400,"Check the available toppings and limits for each item.");
-  return {course,id,slot,label,priceCents,supplementCents,bandCents,temperature,
+  const modifierCents=priceExtras(selected,modifiers)+(side?priceExtras(side,sideModifiers):0);
+  return {course,id,slot,label,priceCents:priceCents+modifierCents,supplementCents:supplementCents+modifierCents,modifierCents,bandCents,temperature,
     temperatureLabel:selected.temperatureLabels[temperature]??"",modifiers,
     modifierLabels:modifiers.map(key=>selected.modifierLabels[key]!),
     side:side?.id??"",sideSlot:side?.slot??"",sideLabel:side?.label??"",sideModifiers,

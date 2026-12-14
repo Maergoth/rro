@@ -1,5 +1,7 @@
 import { ApiError, type Database } from "./types.js";
-import {boardDraft,readBoard,customize,type Board} from "./menu-board.js";
+import {transaction} from "./database.js";
+import {recordMenuUpkeep} from "./menu-upkeep.js";
+import {boardDraft,readBoard,customize,defaultDressings,dressingChoices,menuOffersDressings,menuVariety,type ActiveMenu,type Board} from "./menu-board.js";
 
 import {bands,type PriceBand} from "./menu-demand.js";
 
@@ -135,7 +137,12 @@ function menuItems(activeSides:string[],activeStarters:string[],board:Board){
       secondCourse:customize(choice.secondCourse!,board)}:{})};
   });
   return {choices,starterChoices:starters.map(s=>customize(s,board)),dessertChoices:desserts.map(d=>customize(d,board)),
-    drinkChoices:drinks.map(d=>customize(d,board)),sideChoices,variations:board.variations,prices:board.prices};
+    drinkChoices:drinks.map(d=>customize(d,board)),sideChoices,variations:board.variations,prices:board.prices,
+    dressings:board.dressings??[...defaultDressings],dressingChoices};
+}
+
+function describeMenu<T extends ActiveMenu>(menu:T){
+  return {...menu,offersDressings:menuOffersDressings(menu),...menuVariety(menu)};
 }
 
 export function restaurantMenu(db: Database, restaurantId: string) {
@@ -145,7 +152,7 @@ export function restaurantMenu(db: Database, restaurantId: string) {
   if (!row) throw new ApiError(404, "Restaurant not found.");
   const activeSides=row.sides_json?JSON.parse(String(row.sides_json)) as string[]:[...sideIds];
   const activeStarters=row.starters_json?JSON.parse(String(row.starters_json)) as string[]:[...starterIds];
-  return {
+  return describeMenu({
     mains: row.mains_json ? JSON.parse(String(row.mains_json)) as string[] : [...ids],
     bulk: Boolean(row.bulk),
     pricing:(row.pricing??"standard") as PriceBand,
@@ -156,7 +163,7 @@ export function restaurantMenu(db: Database, restaurantId: string) {
     sides:activeSides,
     ingredients,
     drinks: row.drinks_json ? JSON.parse(String(row.drinks_json)) as string[] : [...drinkIds],
-  };
+  });
 }
 
 // Old clients may update drinks and mains without touching these sections.
@@ -200,21 +207,25 @@ export function menuDraft(db: Database, restaurantId: string, characterId: strin
   const activeSides=sideIds.filter(id=>requested.includes(id));
   const activeStarters=optionalCourse(body.starters,current.starters,starterIds,"starter");
   const activeDesserts=optionalCourse(body.desserts,current.desserts,dessertIds,"dessert");
-  return {...current,mains:active,drinks:drinkIds.filter(id=>beverages.includes(id)),sides:activeSides,
+  return describeMenu({...current,mains:active,drinks:drinkIds.filter(id=>beverages.includes(id)),sides:activeSides,
     starters:activeStarters,desserts:activeDesserts,
-    ...menuItems(activeSides,activeStarters,boardDraft(current,body)),bulk:body.bulk,pricing:pricing as PriceBand};
+    ...menuItems(activeSides,activeStarters,boardDraft(current,body)),bulk:body.bulk,pricing:pricing as PriceBand});
 }
 
 export function setMenu(db: Database, restaurantId: string, characterId: string, body: Record<string, unknown>) {
-  const menu=menuDraft(db,restaurantId,characterId,body);
-  db.prepare(`INSERT INTO restaurant_menus (restaurant_id,mains_json,drinks_json,sides_json,starters_json,desserts_json,bulk,pricing,board_json)
-    VALUES (?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(restaurant_id) DO UPDATE SET mains_json=excluded.mains_json,drinks_json=excluded.drinks_json,
-      sides_json=excluded.sides_json,starters_json=excluded.starters_json,desserts_json=excluded.desserts_json,
-      bulk=excluded.bulk,pricing=excluded.pricing,board_json=excluded.board_json`)
-    .run(restaurantId,JSON.stringify(menu.mains),JSON.stringify(menu.drinks),JSON.stringify(menu.sides),
-      JSON.stringify(menu.starters),JSON.stringify(menu.desserts),Number(menu.bulk),menu.pricing,JSON.stringify({variations:menu.variations,prices:menu.prices}));
-  return menu;
+  return transaction(db,()=>{
+    const menu=menuDraft(db,restaurantId,characterId,body);
+    db.prepare(`INSERT INTO restaurant_menus (restaurant_id,mains_json,drinks_json,sides_json,starters_json,desserts_json,bulk,pricing,board_json)
+      VALUES (?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(restaurant_id) DO UPDATE SET mains_json=excluded.mains_json,drinks_json=excluded.drinks_json,
+        sides_json=excluded.sides_json,starters_json=excluded.starters_json,desserts_json=excluded.desserts_json,
+        bulk=excluded.bulk,pricing=excluded.pricing,board_json=excluded.board_json`)
+      .run(restaurantId,JSON.stringify(menu.mains),JSON.stringify(menu.drinks),JSON.stringify(menu.sides),
+        JSON.stringify(menu.starters),JSON.stringify(menu.desserts),Number(menu.bulk),menu.pricing,
+        JSON.stringify({variations:menu.variations,prices:menu.prices,dressings:menu.dressings}));
+    recordMenuUpkeep(db,restaurantId,menu);
+    return menu;
+  });
 }
 
 export function drawOrder(db: Database, restaurantId: string, menu=restaurantMenu(db,restaurantId)) {

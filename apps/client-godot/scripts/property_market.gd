@@ -145,7 +145,7 @@ func prepare(bootstrap: Dictionary) -> void:
 	footer.add_child(summary)
 	var close:=HBoxContainer.new()
 	footer.add_child(close)
-	consent.text="I accept the Owner role, property costs and any business debt."
+	consent.text="I’ll own this restaurant and pay its property costs and debt."
 	consent.toggled.connect(func(_on):quote())
 	consent.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	close.add_child(consent)

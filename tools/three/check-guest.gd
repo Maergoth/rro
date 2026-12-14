@@ -66,16 +66,14 @@ func regular_orders(panel, cash_before: int) -> void:
 	select_button(panel.more_tab)
 	signal_server("greet")
 	while panel.send_order.disabled:await process_frame
-	if panel.dishes.special.is_visible_in_tree() or not panel.dishes.tasting.is_visible_in_tree() or not panel.units.visible:
-		fail("Menu must show only available dishes and offered quantities")
+	if panel.dishes.special.is_visible_in_tree() or not panel.dishes.tasting.is_visible_in_tree():
+		fail("Menu must show only available dishes")
 		return
-	var costs:=[5000,800,2500]
+	var costs:=[2500,800,2500]
 	for i in costs.size():
 		stage="checking regular order "+str(i+1)
 		var main:="house" if i==1 else "tasting"
-		var quantity:=2 if i==0 else 1
 		select_button(panel.dishes[main])
-		select_button(panel.pair_order if quantity==2 else panel.single)
 		var amount:=int(costs[i])
 		if panel.send_order.disabled or not panel.send_order.text.contains("$%.2f"%(amount/100.)):
 			fail("Incorrect regular order total")
@@ -93,7 +91,7 @@ func regular_orders(panel, cash_before: int) -> void:
 		if receipt.costCents!=amount or not screen.wallet_label.text.contains("$%.2f"%(cash_before/100.)):
 			fail("Wrong regular order debit")
 			return
-		if panel.current.quantity!=quantity or panel.current.main!=main or panel.current.stage!="call":
+		if panel.current.quantity!=1 or panel.current.main!=main or panel.current.stage!="call":
 			fail("The menu selection did not match the live order")
 			return
 		if panel.send_order.is_visible_in_tree() or not panel.send_order.disabled or not panel.timer.is_visible_in_tree():
@@ -147,8 +145,7 @@ func run() -> void:
 		return
 	stage="quoting an expert tasting menu"
 	var task_id:=OS.get_cmdline_user_args()[1]
-	var count:=int(OS.get_cmdline_user_args()[2])
-	var total:=6000*count
+	var total:=6000
 	var price:="$%.2f"%(total/100.)
 	var target_index: int=-1
 	for i in panel.target.item_count:
@@ -162,10 +159,7 @@ func run() -> void:
 	if panel.purchase.disabled or not panel.purchase.text.contains("$60.00") or not panel.preview.text.contains("3.50"):
 		fail("Incorrect cost or time preview")
 		return
-	if panel.portions.visible:
-		fail("An existing ticket cannot be doubled")
-		return
-	if count==1:await capture("career-guest.png")
+	await capture("career-guest.png")
 	stage="waiting for the employee to claim the selected ticket"
 	var marker:=FileAccess.open(OS.get_environment("RRO_GUEST_MARKER"),FileAccess.WRITE)
 	if not marker:
@@ -195,35 +189,10 @@ func run() -> void:
 	if panel.purchase.disabled or not panel.purchase.text.contains("$60.00"):
 		fail("No option to buy a separate request")
 		return
-	if panel.portions.is_visible_in_tree()!=(count==2):
-		fail("The quantity controls must respect the restaurant menu")
-		return
-	if count==2:
-		stage="checking two independent tickets and their combined price"
-		pick(panel.request,1)
-		panel.two.button_pressed=true
-		panel.two.pressed.emit()
-		if panel.purchase.disabled or not panel.purchase.text.contains("$38.00"):
-			fail("Two $8 chef’s specials should cost $38 at expert difficulty")
+	for button in panel.find_children("*","Button",true,false):
+		if button.text in ["One dish","Two dishes"]:
+			fail("Individual orders must not show a quantity picker")
 			return
-		pick(panel.request,2)
-		if not panel.purchase.disabled or not panel.two.button_pressed:
-			fail("An ineligible request became a single purchase")
-			return
-		pick(panel.request,4)
-		pick(panel.target,1)
-		if not panel.purchase.disabled or not panel.two.button_pressed:
-			fail("A pair switched to a targeted purchase")
-			return
-		panel.purchase.pressed.emit()
-		if panel.pending!="":
-			fail("An ineligible pair was sent")
-			return
-		pick(panel.target,0)
-		if panel.purchase.disabled or not panel.purchase.text.contains(price) or not panel.preview.text.contains("$60.00"):
-			fail("Pair must show its combined price and unit cost")
-			return
-		await capture("career-pair.png")
 	panel.purchase.pressed.emit()
 	var command_id: String=panel.pending
 	panel.purchase.pressed.emit()
@@ -234,10 +203,10 @@ func run() -> void:
 	if receipt.costCents!=total or receipt.intensity!="expert" or receipt.challenge!="tasting-menu" or receipt.targetMode!="created-task":
 		fail("Unexpected receipt")
 		return
-	if receipt.taskIds.size()!=count or (count==2 and receipt.taskIds[0]==receipt.taskIds[1]):
+	if receipt.taskIds.size()!=1:
 		fail("Each request must get a distinct service ticket")
 		return
-	if panel.remaining!=2-count or not panel.purchase.disabled or not panel.notice.text.contains(price):
+	if panel.remaining!=1 or not panel.purchase.disabled or not panel.notice.text.contains(price):
 		fail("Missing receipt or cooldown")
 		return
 	if not screen.wallet_label.text.contains("$%.2f"%((cash_before-total)/100.)):
@@ -267,4 +236,10 @@ func review_result(panel) -> void:
 		fail("The displayed review must match the server's rating and summary")
 		return
 	print("Verified guest order")
+	screen.realtime.close()
+	for player in screen.sound.decks+screen.sound.voices:
+		player.stop()
+		player.stream=null
+	screen.queue_free()
+	await create_timer(.25).timeout
 	quit(0)

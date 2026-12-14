@@ -137,7 +137,7 @@ export function prepIngredient(db:Database,house:string,shift:string,worker:stri
 // A course takes one serving per ingredient per plate. Lock these deductions
 // when it reaches the kitchen, before a worker can claim or return a ticket.
 // A shortfall uses the house's normal made-to-order supplies and prep game.
-export function pullIngredients(db:Database,house:string,menuId:unknown,course:unknown,quantity:number,now:number,tomato?:unknown){
+export function pullIngredients(db:Database,house:string,menuId:unknown,course:unknown,quantity:number,now:number,tomato?:unknown,tomatoSlices=1){
   const needs:number[]=[],credits=Array<number>(quantity).fill(0);
   const recipe=courseDish(menuId,course,tomato);
   let used=0;
@@ -145,20 +145,22 @@ export function pullIngredients(db:Database,house:string,menuId:unknown,course:u
     ingredient=? AND expires_at>? ORDER BY expires_at,id`);
   for(const index of recipe?.garnish??[]){
     const item=produce.find(p=>p.label===ingredients[index]);
+    const required=quantity*(item?.ingredient==="tomato"?tomatoSlices:1);
+    if(!required)continue;
     let served=0;
     if(item){
       for(const lot of lots.all(house,item.ingredient,now)){
-        const take=Math.min(quantity-served,Number(lot.quantity));
+        const take=Math.min(required-served,Number(lot.quantity));
         spend(db,Number(lot.id),take,Number(lot.quantity));
         for(let i=0;i<take;i++){
-          if(lot.order_id)credits[served]!+=item.unitCents;
+          if(lot.order_id)credits[served%quantity]!+=item.unitCents;
           served++;
           used++;
         }
-        if(served===quantity)break;
+        if(served===required)break;
       }
     }
-    if(served<quantity)needs.push(index);
+    if(served<required)needs.push(index);
   }
   return {prepNeeds:needs,ingredientCredits:credits,preparedUsed:used};
 }

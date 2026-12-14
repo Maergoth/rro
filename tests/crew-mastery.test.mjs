@@ -57,7 +57,7 @@ test("five friends choose builds before purchase, cover different seats together
     assert(expected?res.status===expected:res.ok,url+" "+res.status+" "+JSON.stringify(value.error));
     return value;
   };
-  const roles=["cook","owner","server","host-busser","chef"];
+  const roles=["cook","manager","server","host-busser","chef"];
   const originals=["manager","server","chef","dishwasher","cook"];
   const init=await Promise.all(group.map(async(_,i)=>{
     const payload=await api(i,"bootstrap");
@@ -107,13 +107,11 @@ test("five friends choose builds before purchase, cover different seats together
     live.createTask(shift.id,activity,null,null,{},999);
   const snap=live.snapshot(shift.id);
   assert.equal(snap.presences.length,5);
-  assert.equal(snap.dutySlots.filter(d=>d.staffing==="npc").length,5);
+  assert.equal(snap.dutySlots.filter(d=>d.staffing==="npc").length,4);
   assert.equal((await api(0,"crew")).people.filter(p=>p.working).length,5);
   const command=(i,type,payload)=>exchange(sockets[i],{type:"command",command:{id:randomUUID(),type,shiftId:shift.id,payload}},"command.ack");
   for(let i=0;i<5;i++){
-    // The titleholder has no mandatory opening quiz. Volunteer for the
-    // Manager's seeded exercise and earn progress for the work performed.
-    const duty=roles[i]==="owner"?"manager":roles[i];
+    const duty=roles[i];
     const {id:taskId,phaseCount}=snap.tasks.find(t=>t.ownerRoleId===duty);
     await command(i,"task.claim",{taskId});
     for(let phase=0;phase<phaseCount;phase++){
@@ -128,7 +126,7 @@ test("five friends choose builds before purchase, cover different seats together
   live.simulateNpc(shift.id);
   assert(db.prepare("SELECT COUNT(*) n FROM service_tasks WHERE service_shift_id=? AND owner_role_id='dishwasher' AND state='completed'").get(shift.id).n>0);
   await api(0,"shifts/"+shift.id+"/leave",{});
-  assert.equal(live.snapshot(shift.id).dutySlots.filter(d=>d.staffing==="npc").length,6);
+  assert.equal(live.snapshot(shift.id).dutySlots.filter(d=>d.staffing==="npc").length,5);
 });
 
 function room(t){
@@ -239,14 +237,14 @@ test("a deferred cocktail on the food tray is billed exactly once at the seated 
   assert.deepEqual(orderTotals(db,shift),{sales:cents,supplies:Math.round(.8*cents)});
 });
 
-test("all actions have a primary, 14 active examples and 196 passives across 28 paths, no starter rerolls or point leakage",t=>{
+test("all actions have a primary, 12 active examples and 168 passives across 24 paths, no starter rerolls or point leakage",t=>{
   const {db,id}=room(t);
   assert.deepEqual([...actionNode.keys()].sort(),reg.content.activities.map(a=>a.id).sort());
   const nodes=skillWeb(db,reg,id);
-  assert.equal(nodes.length,28);
+  assert.equal(nodes.length,24);
   assert(nodes.every(n=>n.ids.length>0));
-  assert.equal(nodes.flatMap(n=>n.perks).length,210);
-  assert.equal(Object.values(abilities).flat().length,14);
+  assert.equal(nodes.flatMap(n=>n.perks).length,180);
+  assert.equal(Object.values(abilities).flat().length,12);
   const choice=starter("server");
   assert.throws(()=>train(db,reg,id,{...choice,strengths:["intellect","intellect"]}),/five stat points/);
   assert.equal(training(db,reg,id).starter,true);
@@ -290,7 +288,7 @@ test("each 100 XP awards a point only in the tree practiced, with overflow prese
   assert.throws(()=>spend(drinks,"drink-forgiveness"),/points/);
 });
 
-test("all six other duties have two working limited-use examples driven by the same paths",t=>{
+test("all five other duties have two working limited-use examples driven by the same paths",t=>{
   const {db,live,id,shift,house,command,active,complete}=room(t);
   const play=(ticket,perk)=>{
     const node=actionNode.get(ticket.activityId);
@@ -337,11 +335,6 @@ test("all six other duties have two working limited-use examples driven by the s
   db.prepare("UPDATE parties SET satisfaction=60 WHERE id=?").run(second);
   play(newTask("manager-labor-breaks"),"room-read");
   assert.equal(value(second,"satisfaction"),63);
-  play(newTask("owner-vendor-negotiation"),"bulk-order");
-  assert.equal(salesBonuses(db,shift).savings,6500);
-  const xp=()=>db.prepare("SELECT xp FROM characters WHERE id=?").get(id).xp;
-  const before=xp();
-  play(newTask("owner-capital-portfolio"),"staff-fund");
-  assert(xp()-before>=18);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM perk_uses WHERE settled=1").get().n,12);
+  assert.equal(salesBonuses(db,shift).savings,2000);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM perk_uses WHERE settled=1").get().n,10);
 });

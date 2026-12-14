@@ -9,6 +9,7 @@ import {buyStartingCar,requireStartingCar,startingCar,previewCars,previewNewCars
 import {checkout, draftRevision, nextLineupSeed} from "./character-checkout.js";
 import {assertCanShop, assertStyleOwnership, changeStyle, styleShop} from "./style-shop.js";
 import { restaurantMenu, setMenu, menuDraft } from "./menu.js";
+import {menuRates} from "./menu-upkeep.js";
 import {catalog} from "./menu-board.js";
 import { orderProteins, proteinStock, starterBasket } from "./protein-stock.js";
 import {audience,forecast} from "./menu-demand.js";
@@ -377,17 +378,19 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const draft=menuDraft(db,id,account.characterId,query);
         const covers=Number(query.covers??24);
         if(!Number.isInteger(covers) || covers<1 || covers>80)throw new ApiError(400,"Choose 1–80 covers per hour.");
-        return send(res,200,forecast(draft,audience(db,id,registry),covers));
+        return send(res,200,{...forecast(draft,audience(db,id,registry),covers),
+          customOrderChance:draft.customOrderChance,varietyHappiness:draft.varietyHappiness});
       }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/menu$/);
       if (method==="GET" && match) {
         const id=decodeURIComponent(match[1]!);
-        return send(res,200,{...restaurantMenu(db,id),catalog,baseCents:audience(db,id,registry).base});
+        const menu=restaurantMenu(db,id);
+        return send(res,200,{...menu,...menuRates(menu),catalog,baseCents:audience(db,id,registry).base});
       }
       if (method==="POST" && match) {
         const id=decodeURIComponent(match[1]!);
         const saved=setMenu(db,id,account.characterId,await readBody(req));
-        return send(res,200,{...saved,catalog,baseCents:audience(db,id,registry).base});
+        return send(res,200,{...saved,...menuRates(saved),catalog,baseCents:audience(db,id,registry).base});
       }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/schedule$/);
       if(method==="PUT" && match)return send(res,200,setSchedule(db,account,decodeURIComponent(match[1]!),await readBody(req)));

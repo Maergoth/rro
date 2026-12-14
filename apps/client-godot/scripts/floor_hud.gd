@@ -158,7 +158,7 @@ func _station(t:Dictionary) -> String:
 			return "table" if ctx.get("drinkOnly") or t.phaseIndex>0 else "pass"
 		"pour":return "service-station"
 		"scrub","trash","spill","maintenance","rack":return "dish-machine"
-		"seat","staff","dispatch","budget","invoice":return "host-stand"
+		"seat","staff","dispatch":return "host-stand"
 	return "table"
 
 func _drink_pickup(t:Dictionary) -> bool:

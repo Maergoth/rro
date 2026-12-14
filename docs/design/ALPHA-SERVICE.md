@@ -45,7 +45,7 @@ Use an isolated restaurant, two customers, a simple menu, one owner working the 
 - Use a shared, visible mop bucket, broom and vacuum. Walk to storage, pick one up, use it on appropriate dirt, return it. A second player can see it is gone. Wet spills, tracked dirt, grease and crumbs must retain distinct causes. Handwashing follows handling and elapsed work, with downstream complaints possible only through actual food contact.
 - Verify client prediction at 60 Hz against one-second server batches. Two people should be able to send several inputs in a second. The earlier valid action wins. Replaying a packet must never duplicate a collision, ticket, payout or inventory movement.
 
-### 3 · Tune the seven jobs together
+### 3 · Tune the six jobs together
 
 | Job | Main decision | Easy introduction | Advanced test |
 |---|---|---|---|
@@ -55,7 +55,8 @@ Use an isolated restaurant, two customers, a simple menu, one owner working the 
 | Chef | Match menu and quality to the market | Compare ingredient cost and margin on two plates | Change prices between orders, suppress an unprofitable option, avoid over-prep, coordinate a course through a crowded pass |
 | Dishwasher | Decide which problem blocks service next | Clean a real returned dish and put it away | Prioritize pans, an actual spill and a reported clog. A helper takes over a partial load. Dirty tools cannot follow the player into food prep unnoticed. |
 | Manager | Spend labor or money to protect the room | Cover a missing role and check a table | Reassign a bot, choose a remedy, inspect dirty spots, throttle admissions and close cleanly. No lineup quiz. |
-| Owner | Trade capacity, risk and cash against survival | Buy a small working site, hire, clock into a floor job | Compare a busy low-margin shift with focused service, pay debt, adjust staffing, menu and layout for next time |
+
+**Test ownership separately.** The person who buys the site takes a regular seat. Reserve two seats each for Host / Busser, Server and Cook and one each for Chef, Dishwasher and Manager. Have the titleholder work as Cook while a friend manages the floor. Check that the owner keeps building and loan controls, the Manager can remedy a bad visit and each player earns XP from their own work. Compare profit and debt after the same crew runs a busy shift and a quieter one. The title grants no additional XP or station.
 
 Run with two humans first. Then use five simultaneous clients and fill actual gaps with bots. Play one run with the ticket panel closed and no developer explanations. If the tester cannot spot the next action, fix the prop, animation or sound first. Never add a new permanent banner to explain a single exception.
 
@@ -79,9 +80,9 @@ Keep the shared map, finite customer pool and real-date finances. Challenge spen
 | Event | What the guest can do | What the crew receives |
 | --- | --- | --- |
 | Admission | Pick 1–16 seats. Browse all courses. | Host receives an actual booking. The party holds tables, without reserving random cuts. |
-| Seating | Choose a drink and permitted changes. | Greet, hear the order, make the drink and carry it. Mixing the glass cannot unlock starters. |
+| Seating | Choose one drink. Change the default if needed. | Greet, hear the order, make the drink and carry it. Compare plain coffee, cold coffee and hot or cold brewed tea. The guest specifies temperature only for a change or an ambiguous drink. Mixing the glass cannot unlock starters. |
 | First drink arrives | Order an appetizer or skip to entrées. | Only the chosen item enters the kitchen. No appetizer means no prep, sale or dirty plate. |
-| Entrée | Choose a dish, an available finish, one side and listed toppings. | Reserve stock at confirmation. Preserve the chosen finish through the spoken order and heat ticket. Serve the guest on their own tray. Companions order separate mains within available stock. |
+| Entrée | Choose one dish, an available finish, one side and listed toppings. Omit the quantity control. | Reserve stock at confirmation. Preserve the chosen finish through the spoken order and heat ticket. Serve the guest on their own tray. Companions order separate mains within available stock. |
 | Dinner | Revisit Drinks. Let the server check back. After six minutes of eating, signal that you’re finished if the crew is waiting for you. | The check-back and clearing still take place. A refill can cross a clearing visit without reopening a skipped course. |
 | Dessert or check | Choose a dessert when the house offers one. Ask for the check when done. | Payment and table reset remain separate. Drinks and starters alone never create a dinner sale. Reviews use crew performance. |
 | Walkout, lost connection, dropped plate | Rejoin a retained booking after a disconnect. Voluntary departure ends the meal. | The same receipt survives a reconnect. Replace a dropped drink or refire fallen food without a new sale. Refund unserved items once on a walkout or when a replacement is impossible. |

@@ -52,22 +52,24 @@ function player(role,choose,key=role){
   workers.push(worker);
   return worker;
 }
-// A working owner takes only the offer actually visible on the board.
-const owner=player("owner",rolePlan("owner"));
-player("host-busser",rolePlan("host-busser"));
+// The host owns the deed. The manager can offer service recovery but
+// has no title. The seven-player run adds a second cook to six jobs.
+const owner=player("host-busser",rolePlan("host-busser"));
+player("manager",rolePlan("manager"));
 player("server",service);
-player("cook",args=>{
+const cookPlan=args=>{
   // In coordinated runs give a staffed Chef first look at plating. This is
   // the test Cook's voluntary policy, never a reservation on a real ticket.
   const {view}=args;
   if(!coordinated || !view.presences.some(p=>p.roleId==="chef" && p.kind==="employee"))return kitchen(args);
   const tasks=view.tasks.filter(t=>t.ownerRoleId!=="chef" || view.serverTime-t.createdAt>=4000);
   return kitchen({...args,view:{...view,tasks}});
-});
+};
+player("cook",cookPlan);
 player("dishwasher",pit.choose);
 if(allRoles){
   player("chef",rolePlan("chef"));
-  player("manager",rolePlan("manager"));
+  player("cook",cookPlan,"cook2");
 }
 if(two)player("server",service,"server2");
 const house=foundRestaurant(db,reg,owner.account,{name:"The Five Covers",regionId,finance:true});
@@ -76,7 +78,8 @@ for(const w of workers.slice(1))db.prepare("INSERT INTO employments(id,character
 const shift=live.openShift(house.id,owner.account,workers.length);
 const shiftId=shift.id;
 // Short run clips only the service window, preserving opening and overtime.
-const close=full?3600:540;
+// The abbreviated run still needs time for cooking, dining and checkout.
+const close=full?3600:2400;
 if(!full)db.prepare("UPDATE service_shifts SET closes_at=opened_at+? WHERE id=?").run(close*1000,shiftId);
 for(const w of workers)live.join(w.account,shiftId,{kind:"employee",roleId:w.role});
 const time=()=>Date.now()-shift.openedAt;
@@ -180,7 +183,9 @@ try{
   const delivery=orderProteins(db,house.id,owner.me,{items:cart.items,requestId:randomUUID(),firstOrder:true});
   assert.equal(delivery.receipt.totalCents,cart.totalCents);
   assert.equal(delivery.receipt.instant,true);
-  log(0,"owner","first order",cart);
+  const deed=db.prepare("SELECT c.name AS holder,c.active_role_id AS job FROM restaurants r JOIN characters c ON r.id=? AND c.id=r.owner_character_id").get(house.id);
+  assert.equal(deed.job,owner.role);
+  log(0,owner.key,"first order",cart);
   if(paced || adaptive)live.handleCommand(owner.account,{id:randomUUID(),type:"shift.seating",shiftId,
     payload:{limit:paced?3:8,lastSeatingMinutes:2}});
   if(visit)db.prepare("INSERT INTO sanitation_visits(shift_id,hour,due_at) VALUES(?,0,?)")
@@ -277,7 +282,7 @@ try{
     SUM(COALESCE(json_extract(context_json,'$.unavailablePlates'),0)) unavailable
     FROM service_tasks WHERE service_shift_id=? AND activity_id='server-delivery-seat-match'
     AND state='completed' AND json_extract(context_json,'$.orderedAt') IS NOT NULL`).get(shiftId);
-  const summary={name,issued,meals,special,ratings,venue,surfaces,inspection,sanitation,guests,close,ending,parties,reviews,peak,peakPenalty,pressureSeconds,runout,tips,outcomes,errors,
+  const summary={name,deed,duties:Object.fromEntries(workers.map(w=>[w.key,w.role])),issued,meals,special,ratings,venue,surfaces,inspection,sanitation,guests,close,ending,parties,reviews,peak,peakPenalty,pressureSeconds,runout,tips,outcomes,errors,
     expired:db.prepare("SELECT activity_id id,count(*) n FROM service_tasks WHERE service_shift_id=? AND state='expired' GROUP BY activity_id").all(shiftId),
     ledger:db.prepare("SELECT category,sum(amount_cents) cents FROM ledger_entries WHERE restaurant_id=? GROUP BY category").all(house.id)};
   writeFileSync("run/playtest/"+name+"-summary.json",JSON.stringify(summary,null,2));

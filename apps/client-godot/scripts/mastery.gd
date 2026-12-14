@@ -34,7 +34,7 @@ class Lock:
 
 func setup(parent) -> void:
 	ui=parent
-	web=ui.data.character.web
+	web=ui.data.character.web.filter(func(branch):return branch.role!="owner")
 	var preferred: String=ui.data.character.get("activeRoleId","server")
 	var top:=0
 	for node in web:
@@ -92,12 +92,12 @@ func render() -> void:
 	ui.label(base,Rect2(44,21,476,58),"Skill tree",37,BLUE,900)
 	ui.label(base,Rect2(272,23,887,58),"Every 100 XP in a skill earns 1 point to spend in that tree.",20,MID,660)
 	ui.button(base,Rect2(1396,24,53,53),"",ui.game.load_bootstrap,PALE,BLUE,16,"close")
-	var roles: Array=ui.data.character.training.roles
+	var roles: Array=ui.data.character.training.roles.filter(func(r):return r.id!="owner")
 	for i in roles.size():
 		var role: Dictionary=roles[i]
-		var tab: Button=ui.button(base,Rect2(37+203*i,94,192,49),role.label,choose_role.bind(role.id),LIME if role_id==role.id else PALE,BLUE,17)
+		var tab: Button=ui.button(base,Rect2(37+237*i,94,225,49),role.label,choose_role.bind(role.id),LIME if role_id==role.id else PALE,BLUE,17)
 		if web.any(func(node):return node.role==role.id and node.points>0):
-			ui.panel(tab,Rect2(165,19,11,11),SEA,6)
+			ui.panel(tab,Rect2(201,19,11,11),SEA,6)
 		tab.set_meta("skill_key",role.id)
 		role_buttons[role.id]=tab
 	var group:=web.filter(func(a):return a.role==role_id)

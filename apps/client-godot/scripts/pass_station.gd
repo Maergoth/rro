@@ -262,13 +262,14 @@ func _tray_board() -> void:
 	_text(Rect2(732,315,216,26),"Spill risk" if warning else "Safe at 90% or more",16,RED if warning else MUTED)
 	if balance.dirty>0 and warning:_text(Rect2(732,338,216,26),"Dirt raises spill risk",15,RED,false)
 
-func _main(p: Vector2,k: float) -> void:
+func _main(p: Vector2,k: float,complete:=false) -> void:
 	if ticket.get("extra"):
 		SidePlate.serving(self,ticket.extra,p,2.1*k)
 	elif Recipe.is_tomato(ticket):
 		SidePlate.serving(self,"tomato",p,2.1*k)
-	elif ticket.id=="house":
-		Dish.burger(self,p,k*.91,not tray and ticket.has("layout"))
+	elif ticket.has("burger") or (ticket.id=="house" and not ticket.has("layout")):
+		var burger:Dictionary=ticket.get("burger",{"id":"house","modifiers":["no-tomato"] if ticket.get("omitTomato",false) else []})
+		Dish.burger(self,p,k,burger,"complete" if complete or tray else "base")
 	else:
 		_draw_cut(p,.55,Vector2(.72,.69)*k,true)
 		if not ticket.has("layout"):
@@ -276,6 +277,14 @@ func _main(p: Vector2,k: float) -> void:
 			if ticket.id=="tasting":Dish.onions(self,p+Vector2(12,2)*k,.41*k,1.24,0.)
 
 func _side(p: Vector2,k: float) -> void:
+	if ticket.has("sideArt") and not ticket.has("secondSide") or ticket.side=="Fries":
+		var side:Dictionary=ticket.get("sideArt",{"id":"fries","modifiers":[]})
+		if ticket.has("secondSide"):side={"id":"fries","modifiers":[]}
+		var image:=Dish.MenuArtwork.texture(side.id,side.modifiers,"","side")
+		if image:
+			var extent:=Vector2(107,85.6)*k
+			draw_texture_rect(image,Rect2(p-extent*.5,extent),false)
+			return
 	# Legacy in-flight tickets still describe the former accompaniments.
 	match ticket.side:
 		"Herb butter":Dish.butter(self,p,1.19*k)
@@ -288,7 +297,8 @@ func _finish_piece(p: Vector2,k: float) -> void:
 		"Herb butter":Dish.butter(self,p,.78*k)
 		"Caramelized onion":Dish.onions(self,p,.57*k,1.24,0.)
 		"Tomato":
-			if not tray:_ingredient(0,p,.39*k)
+			if ticket.has("burger"):Dish.burger(self,p,k,ticket.burger,"finish")
+			elif not tray:_ingredient(0,p,.39*k)
 		_:_ingredient(int(ticket.garnish[-1]),p,.56*k)
 
 func _offset(part:String) -> Vector2:
@@ -299,9 +309,9 @@ func _plate_food(p: Vector2,k: float,stage: int) -> void:
 	_plate(p,125*k)
 	if ticket.has("layout"):
 		# One recipe drives the reference picture, the working dish and the tray.
-		if stage>0:_main(p+_offset("main")*k,k)
+		if stage>0:_main(p+_offset("main")*k,k,stage>2)
 		if stage>1 and ticket.side:_side(p+_offset("side")*k,k)
-		if stage>2 and ticket.layout.finish:_finish_piece(p+_offset("garnish")*k,k)
+		if stage>2 and ticket.layout.finish and not ticket.has("burger"):_finish_piece(p+_offset("garnish")*k,k)
 		return
 	var steps:=int(ticket.get("steps",3))
 	var with_side:bool=not ticket.get("extra") and not Recipe.is_tomato(ticket) and not str(ticket.get("side","")).is_empty()

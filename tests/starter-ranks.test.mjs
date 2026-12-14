@@ -72,7 +72,7 @@ test("each duty offers four roots and creation accepts only one passive rank", t
       const profile = train(db,reg,alt.characterId,draft(skill));
       const traits = profile.roles.find(r => r.id===role.id);
       assert.equal(traits.label,role.label);
-      if (role.id==="owner") assert.match(profile.classLabel,/^Owner( · |$)/);
+      assert.doesNotMatch(profile.classLabel,/^Owner( · |$)/);
       assert.equal(traits.spent,1);
       assert.equal(traits.branch==="",a===0);
       assert.deepEqual(ranks(db,alt.characterId),new Map([[skill,1]]));

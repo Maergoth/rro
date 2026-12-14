@@ -51,8 +51,6 @@ func setup(challenge: Dictionary,phase: int) -> void:
 		"seat":seat()
 		"staff":staff()
 		"order":order()
-		"invoice":invoice()
-		"budget":budget()
 
 func box(parent: Control,bounds: Rect2,tint: Color,radius:=22) -> Panel:
 	var plate:=Panel.new()
@@ -73,7 +71,7 @@ func choice(index: int,rect: Rect2,fill:=PALE) -> Button:
 
 func pick(index: int) -> void:
 	if done or index in inputs:return
-	get_tree().call_group("rro_audio","play_effect",{"seat":"door","reset":"ceramic","dispatch":"page","budget":"credit"}.get(trial.kind,"paper"))
+	get_tree().call_group("rro_audio","play_effect",{"seat":"door","reset":"ceramic","dispatch":"page"}.get(trial.kind,"paper"))
 	inputs.append(index)
 	var b:=buttons[index]
 	b.disabled=true
@@ -162,8 +160,7 @@ func order() -> void:
 		tableware(b,Vector2(151,102),j+5)
 
 func order_from_menu(recipe: Dictionary) -> void:
-	const Art=preload("res://scripts/menu_editor.gd")
-	const Side=preload("res://scripts/side_plate.gd")
+	const Picture=preload("res://scripts/menu_picture.gd")
 	var part: String=recipe.get("orderPart",["main","side","drink"][round_id])
 	var drinks:=part=="drink"
 	var sides:=part=="side"
@@ -194,26 +191,13 @@ func order_from_menu(recipe: Dictionary) -> void:
 		title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		var clue: String={"house":"Burger","special":"Herb butter","tasting":"Caramelized onion"}.get(id,"")
 		if drinks:clue={"orange":"Citrus","berry":"Berries","lime":"Lime","soda":"Sparkling","sunset":"Cocktail"}.get(id,"")
+		var art_id: String=recipe.get("optionArtIds",art_ids)[i]
+		if art_id!=id:clue="Drink" if drinks else "Main course"
 		if sides:clue="Side" if sides_menu else "Topping"
 		label(tile,Rect2(5,238,width-10,32),clue,16,MID,640)
-		var art
-		if drinks:
-			art=Art.Glass.new()
-			art.drink=id
-			UI.place(tile,art,Rect2(width*.5-68,27,80,80))
-			art.scale=Vector2(1.7,1.7)
-		elif sides_menu:
-			art=Side.new()
-			art.dish=id
-			UI.place(tile,art,Rect2(width*.5-78,20,157,157))
-		else:
-			art=Art.Plate.new()
-			art.dish=id
-			art.side_only=sides
-			art.paired=id=="tasting" and recipe.get("courses",1)==2
-			UI.place(tile,art,Rect2(width*.5-78,20,100,100))
-			art.scale=Vector2(1.57,1.57)
-		art.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var art:=Picture.new(art_id)
+		art.paired=id=="tasting" and not sides and recipe.get("courses",1)==2
+		UI.place(tile,art,Rect2(width*.5-81,14,162,162))
 
 func tableware(parent: Control,p: Vector2,kind: int) -> void:
 	var art:=Control.new()
@@ -284,42 +268,3 @@ func dispatch() -> void:
 		label(b,Rect2(0,128,178,42),NAMES[j],18)
 		label(b,Rect2(0,169,178,52),str(secs)+" sec",25,RED if secs<20 else GREEN)
 	hint=label(self,Rect2(15,388,930,46),"Choose three stations.",19,GREEN)
-
-func invoice() -> void:
-	instruction="Check the supplier’s delivery. Choose the receipt with the correct total."
-	var units:=2+spin%5
-	var rate:=3+(spin>>4)%8
-	var goods: String=["Coffee","Milk","Citrus"][round_id]
-	banner("manager","DELIVERY   /   "+goods.to_upper(),"%d cases at $%d each. Which receipt is right?"%[units,rate])
-	for i in units:
-		var x:=480-49*units+98*i
-		var crate:=box(self,Rect2(x,137,85,75),Color("e7ae6a"),9)
-		box(crate,Rect2(4,14,77,7),Color("a86a40"),3)
-		box(crate,Rect2(4,55,77,7),Color("a86a40"),3)
-		label(crate,Rect2(0,18,85,38),"$"+str(rate),19)
-	for i in 3:
-		var total: int=units*rate+[0,rate,-1-spin%3][offset(i)]
-		var b:=choice(i,Rect2(28+i*308,240,288,203),PALE)
-		var slip:=box(b,Rect2(30,12,228,178),WHITE,7)
-		label(slip,Rect2(0,9,228,38),goods+"   /   "+str(901+i),18,MID)
-		label(slip,Rect2(0,51,228,55),"$"+str(total)+".00",29,GREEN)
-		for n in 22:
-			UI.block(slip,Rect2(34+n*7,120,2+((n+i)%4),34),INK)
-
-func budget() -> void:
-	instruction="Pick the biggest upgrade you can afford while keeping payroll covered."
-	var reserve:=50*(3+spin%5)
-	var goal:=50*(4+(spin>>3)%8)
-	var wallet:=goal+reserve+(spin%3)*10
-	banner("owner","CASH ON HAND   /   $"+str(wallet),"Keep $%d for payroll. Maximize new seats."%reserve)
-	for i in 3:
-		var level: int=[0,1,-1][offset(i)]
-		var seats:=6+2*level
-		var b:=station(i,"$"+str(goal+50*level),"Add %d seats"%seats,PALE)
-		for j in seats:
-			var x:=151-seats*14+56*(j%4)
-			var y:=40+floori(j/4.)*73
-			box(b,Rect2(x,y,42,48),INK,9)
-			box(b,Rect2(x+3,y+3,36,25),Color("eda965"),6)
-			box(b,Rect2(x+2,y+30,38,14),Color("c47549"),5)
-			for dx in [4,31]:box(b,Rect2(x+dx,y+45,6,12),INK,2)

@@ -48,8 +48,8 @@ test("the role-equipment catalog has durable icon identities and broad role cove
       assert.ok(item.edition);
       assert.equal(item.kind,"equipment");
       assert.equal(item.useEffects,undefined);
-      assert.equal(item.allowedRoleIds.length,7);
-      assert.equal(item.equipSlots.length,7);
+      assert.equal(item.allowedRoleIds.length,baseRoles.length);
+      assert.equal(item.equipSlots.length,baseRoles.length);
       for(const [i,id] of item.allowedRoleIds.entries())
         assert.ok(catalog.roleSlots[id].includes(item.equipSlots[i]));
     }else{
@@ -279,7 +279,7 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
 
     const validBalance = db.prepare("SELECT cash_cents AS cashCents FROM characters WHERE id = ?").get(auth.account.characterId).cashCents;
     db.prepare("UPDATE characters SET cash_cents = 100 WHERE id = ?").run(auth.account.characterId);
-    expectApiError(409, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "economy-nonslip-shoes", roleId: "owner" }));
+    expectApiError(409, () => purchaseInventoryItem(db, registry, auth.account, { itemId: "economy-nonslip-shoes", roleId: "manager" }));
     assert.equal(db.prepare("SELECT cash_cents AS cashCents FROM characters WHERE id = ?").get(auth.account.characterId).cashCents, 100);
     db.prepare("UPDATE characters SET cash_cents = ? WHERE id = ?").run(validBalance, auth.account.characterId);
 

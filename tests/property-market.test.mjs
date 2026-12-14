@@ -136,7 +136,7 @@ test("owner alone funds clearing and construction, with transactional rollbacks 
   assert.throws(()=>act(item),/building/);
   assert.equal(act({action:"remove",id:bench.id}).layout.outside.length,0);
   const shift=live.openShift(id,owner);
-  assert.throws(()=>live.join(staff,shift.id,{kind:"employee",roleId:"owner"}),/Only the owner/);
+  assert.throws(()=>live.join(staff,shift.id,{kind:"employee",roleId:"owner"}),/valid role/);
   live.closeShift(shift.id);
   assert.equal(debt(db,id),Math.max(0,bill-25000));
   assert.equal(wallet(owner),cash);
@@ -162,8 +162,8 @@ test("crew, visiting players and two restaurants compete for finite regional arr
   live.join(server,x.id,{kind:"employee",roleId:"server"});
   live.join(cook,x.id,{kind:"employee",roleId:"cook"});
   const team=live.crewBoard(server,first.id);
-  assert.equal(team.roles.length,7);
-  assert.equal(team.roles.reduce((n,r)=>n+r.capacity,0),10);
+  assert.equal(team.roles.length,6);
+  assert.equal(team.roles.reduce((n,r)=>n+r.capacity,0),9);
   assert.deepEqual(team.roles.flatMap(r=>r.working).sort(),["linecook","waiter"]);
   assert.equal(team.rivals.length,2);
   live.leave(server,x.id);

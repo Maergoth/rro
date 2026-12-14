@@ -2,9 +2,10 @@ extends Control
 ## The owner, manager or chef edits a draft. New parties get the saved menu.
 const UI = preload("res://scripts/atlas_ui.gd")
 const Target = preload("res://scripts/recipe_target.gd")
-const SidePlate=preload("res://scripts/side_plate.gd")
+const Picture=preload("res://scripts/menu_picture.gd")
 const Art=preload("res://scripts/menu_art.gd")
 const PriceBook=preload("res://scripts/menu_prices.gd")
+const DressingBook=preload("res://scripts/menu_dressings.gd")
 const INK := Color("103e5d")
 const SEA := Color("007c84")
 const MID := Color("45657b")
@@ -42,10 +43,18 @@ var revision:=0
 var pending:=false
 var price_book
 var edit_button:Button
+var dressing_button:Button
+var dressing_book
+var dressings:Array=[]
+var dressing_choices:Array=[]
+var dressing_cost:=0
+var recipe_cost:=0
+var included_recipes:=0
+var included_dressings:=0
+var effects:Dictionary={}
 var catalog:Dictionary={}
 var prices:Dictionary={}
 var variations:Dictionary={}
-var icons:Dictionary={}
 var current_slot:="house"
 var base_cents:=0
 var covers:=24
@@ -75,6 +84,12 @@ func setup(host, id: String, menu: Dictionary) -> void:
 	bulk = menu.bulk
 	pricing=menu.pricing
 	prices=menu.get("prices",{}).duplicate()
+	dressings=menu.get("dressings",[]).duplicate()
+	dressing_choices=menu.get("dressingChoices",[])
+	dressing_cost=int(menu.get("dressingUpkeepCents",0))
+	recipe_cost=int(menu.get("extraRecipeCents",0))
+	included_recipes=int(menu.get("includedRecipes",0))
+	included_dressings=int(menu.get("includedDressings",0))
 	variations=menu.get("variations",{}).duplicate()
 	for recipe in menu.get("catalog",[]):catalog[recipe.id]=recipe
 	base_cents=menu.get("baseCents",0)
@@ -85,7 +100,11 @@ func setup(host, id: String, menu: Dictionary) -> void:
 	card.add_theme_stylebox_override("panel", UI.box(Color("fcfeff"), Color.TRANSPARENT, 42))
 	UI.place(self, card, Rect2(123, 46, 1354, 808))
 	UI.mark(card, "chef", 44, 21, 55, SEA)
-	UI.text(card, Rect2(114, 13, 540, 65), "Service menu", 39, INK, 860, HORIZONTAL_ALIGNMENT_LEFT, true)
+	UI.text(card, Rect2(114, 13, 282, 65), "Service menu", 39, INK, 860, HORIZONTAL_ALIGNMENT_LEFT, true)
+	dressing_button=UI.button(card,Rect2(405,24,216,50),"Dressings",_open_dressings,19)
+	dressing_button.name="Dressings"
+	dressing_button.visible=not dressing_choices.is_empty()
+	UI.skin(dressing_button,SEA,SEA,Color("078b95"),25)
 	edit_button=UI.button(card,Rect2(636,24,264,50),"Recipes & prices",_open_prices,19)
 	UI.primary(edit_button)
 	edit_button.visible=not catalog.is_empty()
@@ -100,13 +119,6 @@ func setup(host, id: String, menu: Dictionary) -> void:
 		var x:=48 + options.size()*304
 		var b:=UI.button(card,Rect2(x,108,288,171),"",_toggle_main.bind(item.id))
 		options[item.id]=b
-		var plate:=Plate.new()
-		plate.dish=item.id
-		plate.paired=item.has("firstCourse")
-		plate.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		plate.name="Art"
-		UI.place(b,plate,Rect2(109,6,100,100))
-		plate.scale=Vector2(.70,.70)
 		UI.text(b,Rect2(6,75,276,32),item.label,22,INK,830,CENTER).name="Title"
 		var method: String={"house":"Grill","special":"Grill + baste","tasting":"3 steps"}[item.id]
 		var target:=Target.card(item)
@@ -118,20 +130,17 @@ func setup(host, id: String, menu: Dictionary) -> void:
 			b.set_meta("duo","Starter %s · Main %s"%[Target.duration(menu.starterTargetSeconds),main_time])
 		_designation(b,item,288,132)
 		b.tooltip_text=item.method+"\n"+_terms(item)
-		_editable(b,item.id,plate,Rect2(94,0,100,79))
+		_editable(b,item.id,Rect2(94,0,100,79))
 	if not sides.is_empty():
 		UI.text(card,Rect2(49,423,890,26),"Sides   ·   One included with each main",18,INK,770)
 	for item in menu.get("sideChoices",[]):
 		var b:=UI.button(card,Rect2(48+side_cards.size()*228,451,212,60),"",_toggle_side.bind(item.id))
 		side_cards[item.id]=b
-		var art:=SidePlate.new()
-		art.dish=item.id
-		UI.place(b,art,Rect2(9,6,48,48))
 		var title:=UI.text(b,Rect2(61,2,112,56),item.label,16,INK,790,CENTER)
 		title.name="Status"
 		title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		UI.mark(b,"check",177,19,23,SEA).name="Check"
-		_editable(b,item.id,art,Rect2(5,5,53,48))
+		_editable(b,item.id,Rect2(5,5,53,48))
 	if menu.has("starterChoices"):
 		UI.text(card,Rect2(49,514,441,27),"Appetizers   ·   Optional",18,INK,770)
 		UI.text(card,Rect2(505,514,441,27),"Desserts   ·   Optional",18,INK,770)
@@ -139,16 +148,11 @@ func setup(host, id: String, menu: Dictionary) -> void:
 		for item in menu.get(group+"Choices",[]):
 			var b:=UI.button(card,Rect2(48+extras.size()*228,543,212,65),"",_toggle_extra.bind(item.id,group))
 			extras[item.id]=b
-			var art:=Plate.new()
-			art.mouse_filter=Control.MOUSE_FILTER_IGNORE
-			art.dish=item.id
-			UI.place(b,art,Rect2(8,8,100,100))
-			art.scale=Vector2(.49,.49)
 			UI.text(b,Rect2(57,6,129,27),item.label,15,INK,800,CENTER).name="Title"
 			UI.text(b,Rect2(57,31,129,27),"+$%d"%int(item.cents/100.),16,SEA,760,CENTER).name="Status"
 			UI.mark(b,"check",181,21,22,SEA).name="Check"
 			b.tooltip_text=_terms(item)
-			_editable(b,item.id,art,Rect2(5,6,53,51))
+			_editable(b,item.id,Rect2(5,6,53,51))
 			if item.id=="tomato":b.tooltip_text+="\nIncluded with the onion steak duo. Turn off to serve the steak alone."
 	# Sort by preparation effort, preserving the server's stable recipe IDs.
 	var choices: Array=menu.drinkChoices.duplicate()
@@ -156,15 +160,10 @@ func setup(host, id: String, menu: Dictionary) -> void:
 	for item in choices:
 		var b:=UI.button(card,Rect2(48+bar.size()*182,289,168,132),"",_toggle_drink.bind(item.id))
 		bar[item.id]=b
-		var cup:=Glass.new()
-		cup.drink=item.id
-		cup.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		UI.place(b,cup,Rect2(65,29,80,80))
-		cup.scale=Vector2(.46,.46)
 		UI.text(b,Rect2(2,63,164,24),item.label,18,INK,830,CENTER).name="Title"
 		UI.text(b,Rect2(2,84,164,22),"%d pour%s"%[item.steps,"" if item.steps==1 else "s"],15,MID,670,CENTER)
 		_designation(b,item,168,101)
-		_editable(b,item.id,cup,Rect2(54,24,60,44))
+		_editable(b,item.id,Rect2(54,24,60,44))
 		b.tooltip_text="%d ml   ·   %s\n%s"%[item.ml,item.note,_terms(item)]
 	doubles=UI.button(card,Rect2(48,618,896,50),"",_toggle_bulk)
 	UI.mark(doubles,"cook",15,8,34,SEA)
@@ -233,13 +232,8 @@ func item_for(slot:String) -> Dictionary:
 	return catalog.get(variations.get(slot,slot),{})
 
 func image_for(id:String) -> Texture2D:
-	if not Art.LOOKUP.has(id):return null
-	var key:int=Art.LOOKUP[id]
-	if not icons.has(key):
-		var image:=Image.new()
-		if image.load_svg_from_string(Art.ICONS[key],2.0)!=OK:return null
-		icons[key]=ImageTexture.create_from_image(image)
-	return icons[key]
+	var temp=catalog.get(id,{}).get("defaultTemperatureId")
+	return Art.texture(id,[],temp if temp else "")
 
 func charge(slot:String) -> int:
 	return int(prices.get(slot,item_for(slot).get("priceCents",0)))
@@ -250,21 +244,36 @@ func base_price() -> int:
 func is_enabled(slot:String) -> bool:
 	return slot in mains or slot in drinks or slot in starters or slot in desserts or slot in sides
 
-func _editable(b:Button,slot:String,art:Control,rect:Rect2) -> void:
-	if not catalog.has(slot):return
-	b.set_meta("original",art)
-	var icon:=TextureRect.new()
-	icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	icon.name="Custom"
-	UI.place(b,icon,rect)
-	b.gui_input.connect(_context.bind(slot))
+func _editable(b:Button,slot:String,rect:Rect2) -> void:
+	var image:=Picture.new(variations.get(slot,slot))
+	image.name="Art"
+	UI.place(b,image,rect)
+	if catalog.has(slot):b.gui_input.connect(_context.bind(slot))
 
 func _context(event:InputEvent,slot:String) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:
 		current_slot=slot
 		_open_prices()
+
+func offers_dressings() -> bool:
+	for slot in mains+sides+starters+desserts:
+		if item_for(slot).get("offersDressings",false):return true
+	return false
+
+func _open_dressings() -> void:
+	if sending or is_instance_valid(dressing_book) or dressing_choices.is_empty():return
+	card.hide()
+	dressing_book=DressingBook.new()
+	dressing_book.setup(self)
+
+func _end_dressings(discard:=true) -> void:
+	if discard:dressings=dressing_book.original
+	dressing_book.hide()
+	dressing_book.queue_free()
+	dressing_book=null
+	card.show()
+	dressing_button.grab_focus()
+	if discard:_refresh()
 
 func _open_prices() -> void:
 	if sending or is_instance_valid(stock_window) or is_instance_valid(price_book) or catalog.is_empty():return
@@ -293,15 +302,12 @@ func _recipes() -> void:
 	for section in [options,bar,side_cards,extras]:
 		for slot in section:
 			var b:Button=section[slot]
-			if not b.has_meta("original"):continue
 			var recipe:=item_for(slot)
-			var custom:=not bool(recipe.original)
+			if recipe.is_empty():continue
 			var cents:=charge(slot)
-			var original:Control=b.get_meta("original")
-			original.visible=not custom
-			var icon:TextureRect=b.get_node("Custom")
-			icon.visible=custom
-			if custom:icon.texture=image_for(recipe.id)
+			var image=b.get_node("Art")
+			if image.dish!=recipe.id:
+				image.set_serving(recipe.id,[],recipe.defaultTemperatureId if recipe.defaultTemperatureId else "")
 			var title:Label=b.get_node("Status" if recipe.kind=="side" else "Title")
 			title.text=recipe.label
 			if recipe.kind=="main" or recipe.kind=="drink":
@@ -381,6 +387,7 @@ func _body() -> Dictionary:
 	if not catalog.is_empty():
 		draft.variations=variations.duplicate()
 		draft.prices=prices.duplicate()
+	if not dressing_choices.is_empty():draft.dressings=dressings.duplicate()
 	if not sides.is_empty():draft.sides=sides.duplicate()
 	if not extras.is_empty():
 		draft.starters=starters.duplicate()
@@ -399,6 +406,7 @@ func _preview(version: int) -> void:
 			_render()
 			_notice(data.get("error",{}).get("message","Menu forecast unavailable."))
 			return
+		effects=data
 		for plan in data.plans:forecast[plan.id]=plan
 		crowd.text="%.2f stars   ·   Typical budgets\n$%.2f – $%.2f per guest"%[data.rating,data.low/100.,data.high/100.]
 		_render())
@@ -447,8 +455,8 @@ func _render() -> void:
 		var paired:bool="tomato" in starters
 		if not variations.has("tasting"):steak.get_node("Title").text="Onion steak duo" if paired else "Onion steak"
 		steak.get_node("Timing").text=steak.get_meta("duo" if paired else "solo")
+		steak.get_node("Art").first_course=variations.get("tomato","tomato")
 		steak.get_node("Art").paired=paired
-		steak.get_node("Art").queue_redraw()
 	for id in extras:
 		var available:bool=id in starters or id in desserts
 		_highlight(extras[id],available)
@@ -462,15 +470,24 @@ func _render() -> void:
 	cancel.disabled = sending
 	stock_button.disabled = sending
 	edit_button.disabled=sending
+	dressing_button.disabled=sending
+	dressing_button.text="Dressings   ·   %d"%dressings.size()
+	if is_instance_valid(dressing_book):dressing_book.update_costs(estimate)
 	note.add_theme_color_override("font_color", MID)
 	note.text = "New tables only. Hourly estimates cover mains and drinks before tips or refunds."
+	if estimate.has("menuUpkeepCents"):
+		note.text="Menu upkeep %s/month"%money(estimate.menuUpkeepCents)
+		if effects.has("customOrderChance"):
+			note.text+="   ·   %d%% special requests   ·   +%d happiness for good service"%[effects.customOrderChance,effects.varietyHappiness]
+		note.mouse_filter=Control.MOUSE_FILTER_STOP
+		note.tooltip_text="New tables only. Eligible small groups may request a custom order. Deliver it correctly and on time for extra happiness.\nThe first %d recipes and %d dressings are included. Each extra recipe adds %s/month.\nHourly overhead includes %s for menu upkeep."%[included_recipes,included_dressings,money(recipe_cost),money(estimate.get("menuShareCents",0))]
 
 func _notice(message: String) -> void:
 	note.add_theme_color_override("font_color", Color("a73925"))
 	note.text = message
 
 func _save() -> void:
-	if sending or mains.is_empty() or is_instance_valid(stock_window) or is_instance_valid(price_book):return
+	if sending or mains.is_empty() or is_instance_valid(stock_window) or is_instance_valid(price_book) or is_instance_valid(dressing_book):return
 	sending = true
 	_refresh()
 	game.api.post_json("/v1/restaurants/%s/menu" % restaurant_id, _body(), _saved)
@@ -500,6 +517,9 @@ func _resume_menu() -> void:
 
 func close() -> void:
 	if sending:return
+	if is_instance_valid(dressing_book):
+		_end_dressings()
+		return
 	if is_instance_valid(price_book):
 		_end_prices()
 		return
@@ -510,104 +530,3 @@ func close() -> void:
 	game.menu_window = null
 	hide()
 	queue_free()
-
-class Glass:
-	extends Control
-	var drink: String
-	func _draw() -> void:
-		var fill: Color={"orange":Color("ff9e29"),"berry":Color("ed4873"),"lime":Color("92c938"),"soda":Color("64d2ec"),"sunset":Color("e74254")}[drink]
-		if drink=="sunset":
-			draw_line(Vector2(40,40),Vector2(40,73),INK,4,true)
-			draw_line(Vector2(23,74),Vector2(57,74),INK,4,true)
-			var bowl:=PackedVector2Array([Vector2(6,16),Vector2(74,16),Vector2(40,54)])
-			draw_colored_polygon(bowl,Color.WHITE)
-			draw_colored_polygon(PackedVector2Array([Vector2(14,23),Vector2(66,23),Vector2(40,52)]),Color("ffb844"))
-			draw_colored_polygon(PackedVector2Array([Vector2(24,34),Vector2(56,34),Vector2(40,52)]),fill)
-			bowl.append(bowl[0])
-			draw_polyline(bowl,INK,3,true)
-			draw_arc(Vector2(52,4),11,-.8,1.45,16,Color("31673e"),3,true)
-			draw_circle(Vector2(59,15),9,Color("9b2444"),true,-1,true)
-			draw_circle(Vector2(56,12),3,Color("ff9296"),true,-1,true)
-			return
-		draw_style_box(UI.box(Color.WHITE,INK,11,3),Rect2(16,15,49,60))
-		draw_style_box(UI.box(fill,Color.TRANSPARENT,7),Rect2(21,27,39,43))
-		draw_polyline(PackedVector2Array([Vector2(43,56),Vector2(53,7),Vector2(68,5)]),INK,4,true)
-		if drink!="soda":
-			draw_circle(Vector2(17,23),14,fill,true,-1,true)
-			draw_arc(Vector2(17,23),11,0,TAU,24,Color.WHITE,2,true)
-			for i in 6:draw_line(Vector2(17,23),Vector2(17,23)+Vector2.from_angle(i*TAU/6)*11,Color.WHITE,1.5,true)
-		else:
-			for i in 2:draw_style_box(UI.box(Color("ddfcffcc"),Color.WHITE,3,1),Rect2(24+i*13,28+i*3,11,10))
-		for i in 3:draw_circle(Vector2(31+4*(i%2),42+i*10),3,Color("ffffffab"))
-
-class Plate:
-	extends Control
-	var dish: String
-	var side_only:=false
-	var paired:=false
-	func _draw() -> void:
-		draw_circle(Vector2(51,54),49,Color("103e5d22"),true,-1,true)
-		draw_circle(Vector2(50,50),49,Color.WHITE,true,-1,true)
-		draw_arc(Vector2(50,50),44,0,TAU,72,Color("67b7bb"),2,true)
-		draw_circle(Vector2(50,50),36,Color("e2eff0"),true,-1,true)
-		if side_only:
-			match dish:
-				"house":_tomato(Vector2(50,50),24)
-				"special":_butter(Vector2(50,50),2.0)
-				"tasting":_onions(Vector2(50,50),1.55)
-			return
-		match dish:
-			"tomato","garden","cake","sundae":
-				SidePlate.serving(self,dish,Vector2(50,50),1.)
-			"house":
-				draw_style_box(UI.box(Color("ec9a32"),Color("733d1c"),9,2),Rect2(23,54,54,20))
-				draw_style_box(UI.box(Color("82412a"),Color("492920"),7,2),Rect2(20,49,60,15))
-				draw_style_box(UI.box(Color("eb4834"),Color("8b2b21"),6,2),Rect2(23,43,54,10))
-				draw_style_box(UI.box(Color("ffbd53"),Color("8e4825"),16,2),Rect2(21,25,58,23))
-				for i in 8:
-					var p:=Vector2(31+i*5,35+sin(i*7.7)*4)
-					draw_line(p,p+Vector2(3,-1),Color("fff6d1"),2,true)
-			"special":
-				_steak(Vector2(47,51),1.25)
-				_butter(Vector2(49,47),1.05)
-				_garnish(Vector2(70,66))
-			"tasting":
-				_steak(Vector2(54,45) if paired else Vector2(44,45),1.15)
-				_onions(Vector2(52,44) if paired else Vector2(42,44),1.)
-				if paired:
-					var p:=Vector2(22,73)
-					draw_circle(p+Vector2(1,3),25,Color("103e5d33"),true,-1,true)
-					draw_circle(p,25,Color.WHITE,true,-1,true)
-					draw_arc(p,22,0,TAU,44,Color("67b7bb"),2,true)
-					_tomato(p,17)
-					for i in [-1,0,1]:
-						draw_line(p+Vector2(i*7-3,-11),p+Vector2(i*7+3,11),Color("812C1F"),2,true)
-	func _tomato(p: Vector2,r: float) -> void:
-		draw_circle(p,r,Color("a63222"),true,-1,true)
-		draw_circle(p,r*.9,Color("f35839"),true,-1,true)
-		for i in 5:
-			var direction:=Vector2.from_angle(i*TAU/5)
-			draw_line(p,p+direction*r*.78,Color("ffa662"),r*.13,true)
-			draw_circle(p+direction.rotated(.62)*r*.55,r*.14,Color("ca3b25"),true,-1,true)
-	func _butter(p: Vector2,s: float) -> void:
-		draw_set_transform(p,.32,Vector2.ONE*s)
-		draw_style_box(UI.box(Color("ffda61"),Color("986323"),4,2),Rect2(-13,-10,26,20))
-		draw_style_box(UI.box(Color("fff19a"),Color.TRANSPARENT,3),Rect2(-11,-9,22,13))
-		for i in 5:draw_circle(Vector2(-8+i*4,sin(i*7.9)*4-3),1.2,Color("38764a"),true,-1,true)
-		draw_set_transform(Vector2.ZERO)
-	func _onions(p: Vector2,s: float) -> void:
-		for i in 5:
-			var q:=p+Vector2.from_angle(i*2.4)*s*8
-			draw_arc(q,s*9,i*.9,i*.9+5.4,22,Color("632a14"),5*s,true)
-			draw_arc(q,s*9,i*.9,i*.9+5.4,22,Color("ec9c44"),2.7*s,true)
-	func _steak(pos: Vector2, zoom: float) -> void:
-		draw_set_transform(pos, -.45, Vector2(zoom, zoom))
-		draw_style_box(UI.box(Color("d57242"), Color("853d24"), 15, 3), Rect2(-23, -16, 46, 34))
-		for i in [-11, 0, 11]:
-			draw_line(Vector2(i - 3, -10), Vector2(i + 3, 10), Color("99472c"), 4, true)
-		draw_set_transform(Vector2.ZERO)
-	func _garnish(pos: Vector2) -> void:
-		draw_circle(pos - Vector2(7, 4), 7, Color("278558"), true, -1, true)
-		draw_circle(pos + Vector2(4, -5), 7, Color("72ba4c"), true, -1, true)
-		draw_circle(pos, 6, Color("e64435"), true, -1, true)
-		draw_circle(pos - Vector2(2, 2), 2, Color("ffad71"), true, -1, true)

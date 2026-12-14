@@ -7,9 +7,9 @@ test("V1 content compiles to the production baseline", () => {
   const registry = loadContent();
   const baseRoles = registry.content.roles.filter((role) => role.kind === "base");
   assert.equal(registry.manifest.protocol, "rro.v1");
-  assert.equal(baseRoles.length, 7);
-  assert.equal(baseRoles.reduce((sum, role) => sum + role.skills.length, 0), 196);
-  assert.equal(registry.content.activities.length, 89);
+  assert.equal(baseRoles.length, 6);
+  assert.equal(baseRoles.reduce((sum, role) => sum + role.skills.length, 0), 168);
+  assert.equal(registry.content.activities.length, 78);
   assert.equal(registry.content.furniture.length, 229);
   assert.equal(registry.content.roleEquipment.items.filter(item=>!item.edition).length, 45);
   assert.equal(registry.content.roleEquipment.items.filter(item=>item.lootOnly).length, 28);

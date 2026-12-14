@@ -1,9 +1,10 @@
 import {createHash} from "node:crypto";
+import {guestCadence} from "./guest-cadence.js";
 import {ApiError,type Database} from "./types.js";
 import type {planVisit} from "./meal-sequence.js";
 import {mains,drinks,sides,starters,desserts} from "./menu.js";
 import {tableParty,type Seating,type SeatPlan} from "./seat-service.js";
-import {customize,recipeItem,toppingsFor,servingTemps,type Board} from "./menu-board.js";
+import {customize,dressings,menuPrice,recipeItem,topping,toppingsFor,servingTemps,type Board} from "./menu-board.js";
 import {portionFor} from "./portions.js";
 import type {VisitChoice,VisitCourse} from "./visit-menu.js";
 
@@ -15,30 +16,96 @@ const voices=[
 ];
 type DinnerTray={menuId:string, places:{index:number,side:string}[]};
 type Preferences=Partial<Seating>&{trays?:DinnerTray[],board?:Board,favorite:number,hint:number,pace:number,side:string,sides:string[],table:string,bulk:boolean,tone?:number,plan?:ReturnType<typeof planVisit>,
-  playerChoice?:VisitChoice,playerChoices?:Partial<Record<VisitCourse,VisitChoice>>};
+  playerChoice?:VisitChoice,playerChoices?:Partial<Record<VisitCourse,VisitChoice>>,npcChoice?:OrderDetails,varietyHappiness?:number};
 type Context=Record<string,unknown>;
 type Task={id:string,activity_id:string,party_id?:string|null,phase_index:number};
 export type ServingRequest={temperature:string,modifiers:string[],sideModifiers:string[]};
+export type ServingDetails=Pick<VisitChoice,"course"|"slot"|"id"|"temperature"|"modifiers"|"sideSlot"|"side"|"sideModifiers">;
+type OrderDetails=ServingDetails & Pick<VisitChoice,"temperatureLabel"|"modifierLabels"|"sideModifierLabels"|"modifierCents">;
+
+// Derive this once per table and recipe, independently of the ticket id.
+// A refill, a bar handoff or a replacement must agree with the order.
+function drinkTemperature(person:Preferences,slot:string){
+  const item=recipeItem(slot,person.board);
+  const temps=servingTemps(slot,person.board);
+  const usual=temps.find(t=>t.id===item?.defaultTemperatureId);
+  if(temps.length<2)return usual;
+  const roll=createHash("sha256").update("drink/"+person.pace+"/"+slot).digest()[0]!;
+  // Brewed tea is equally likely hot or cold. Most coffee is served hot.
+  return roll<(item?.askTemperature?128:48)?temps.find(t=>t!==usual):usual;
+}
+
+function nameDrinkTemperature(slot:string,board:Board|undefined,temperature:string){
+  const item=recipeItem(slot,board);
+  return item?.askTemperature || temperature!==item?.defaultTemperatureId;
+}
 
 function visitor(person:Preferences,course:VisitCourse,c:Context){
   // Companion trays belong to the other diners, even when everyone
   // ordered the same dish. They never inherit the player's preferences.
   if(Number(c.dinnerTray)>1)return;
+  if(person.npcChoice?.course===course && c.part!=="refill")return person.npcChoice;
   return person.playerChoice?.course===course?person.playerChoice:person.playerChoices?.[course];
+}
+
+// A burger comes with one slice. A separate slice still needs prep. The
+// private order supplies the initial quantity and the kitchen ticket a refire.
+export function tomatoSlices(c:Context){
+  if(c.tomato || c.extra || (c.part && c.part!=="main") || Number(c.dinnerTray)>1)return 1;
+  const choice=c.guestVoice?visitor(c.guestVoice as Preferences,"main",c):undefined;
+  const ids=choice?.slot===c.menuId?choice?.modifiers:(c.servingDetails as ServingDetails|undefined)?.modifiers;
+  return ids?.includes("extra-sliced-tomato")?2:ids?.includes("side-sliced-tomato")?1:
+    ids?.includes("no-tomato") || c.omitTomato?0:1;
+}
+
+// Freeze one small-table customization after the optional courses have
+// taken their share of the budget. More variety means more specific orders.
+export function planTopping(person:Preferences,party:string,main:string,drink:string,quantity:number,remaining:number,
+  variety={customOrderChance:25,varietyHappiness:0}){
+  const plan=person.plan;
+  const seed=createHash("sha256").update("topping/"+party).digest();
+  if(!plan || person.trays || seed[0]!*100>=256*variety.customOrderChance)return;
+  for(const slot of [plan.pair?"":plan.starter,plan.refill,plan.dessert,plan.after])
+    if(slot)remaining-=menuPrice(slot,person.board);
+  const slots:[VisitCourse,string][]=[["drink",drink],["starter",plan.starter],["dessert",plan.dessert]];
+  if(quantity===1)slots.push(["main",main],["side",person.side]);
+  const options=slots.flatMap(([part,key])=>key?toppingsFor(key,person.board)
+    .filter(t=>t.priceCents<=remaining).map(t=>({part,t})):[]);
+  if(!options.length)return;
+  const selected=options[seed.readUInt16LE(1)%options.length]!;
+  person.varietyHappiness=variety.varietyHappiness;
+  const {part,t}=selected,side=part==="side",course=side?"main":part;
+  const slot=course==="main"?main:course==="drink"?drink:plan[course];
+  const dish=recipeItem(slot,person.board)!;
+  const temps=servingTemps(slot,person.board);
+  const cut=mains.find(m=>m.id===slot);
+  const temp=course==="drink"?drinkTemperature(person,slot):cut && temps.length?temps.find(o=>o.label===portionFor(cut.protein,party+"/"+slot+"/"+(plan.starter?2:1),
+    cut.sear,cut.grillRate,false,0,undefined,temps.map(t=>t.label)).doneness):temps.find(o=>o.id===dish.defaultTemperatureId);
+  const sideSlot=course==="main"?person.side:"";
+  person.npcChoice={course,id:dish.id,slot,temperature:temp?.id??"",temperatureLabel:temp?.label??"",
+    modifiers:side?[]:[t.id],modifierLabels:side?[]:[t.label],modifierCents:t.priceCents,
+    sideSlot,side:recipeItem(sideSlot,person.board)?.id??"",sideModifiers:side?[t.id]:[],sideModifierLabels:side?[t.label]:[]};
 }
 
 // The order pad has one row for recalling details. Offer complete combinations
 // when multiple toppings are requested, with alternatives drawn from that recipe.
-function recallOptions(choice:VisitChoice,side:boolean,board:Board|undefined,seed:number){
+function recallOptions(choice:OrderDetails,side:boolean,board:Board|undefined,seed:number){
   const slot=side?choice.sideSlot:choice.slot;
   const extras=side?choice.sideModifierLabels:choice.modifierLabels;
-  const temp=side?"":choice.temperatureLabel;
-  const temps=servingTemps(slot,board).map(x=>x.label);
+  const implicit=side || (choice.course==="drink" && !nameDrinkTemperature(slot,board,choice.temperature));
+  const temp=implicit?"":choice.temperatureLabel;
+  const temps=implicit?[]:servingTemps(slot,board).map(x=>x.label);
+  // A visit already in progress may have ordered from an older menu.
+  if(temp && !temps.includes(temp))temps.push(temp);
   if(!extras.length)return {values:temps.length>1?temps:[],target:temp};
   const describe=(t:string,list:string[])=>[t,...list].filter(Boolean).join(", ");
   const target=describe(temp,extras);
   const values=[target];
-  const options=toppingsFor(slot,board).map(o=>o.label).filter(s=>!extras.includes(s));
+  const ids=side?choice.sideModifiers:choice.modifiers;
+  const used=new Set(ids.slice(0,-1).map(id=>topping(id)?.baseId??id));
+  const dressed=dressings.some(id=>used.has(id));
+  const options=toppingsFor(slot,board).filter(t=>!used.has(t.baseId??t.id) && !(dressed && dressings.includes(t.baseId??t.id)))
+    .map(o=>o.label).filter(s=>!extras.includes(s));
   if(options.length)values.push(describe(temp,[...extras.slice(0,-1),options[seed%options.length]!]));
   const other=temps.find(t=>t!==temp);
   if(other)values.push(describe(other,extras));
@@ -102,6 +169,7 @@ export function talk(task:Task,c:Context){
   const options=list.filter(o=>o.id===id || active.includes(o.id));
   const choices=hello?voices.map(v=>v.tone):options.map(o=>o.id==="tasting" && !person.board?.variations[o.id]?"Onion steak":customize(o,person.board).label);
   const ids=hello?choices.map(t=>t.toLowerCase()):options.map(o=>o.id);
+  const artIds=hello?[]:ids.map(id=>recipeItem(id,person.board)?.id??id);
   const answer=hello?person.favorite:ids.indexOf(id);
   const item=choices[answer]!;
   const hash=createHash("sha256").update("voice/"+task.id+"/"+part+"/"+index).digest();
@@ -109,7 +177,8 @@ export function talk(task:Task,c:Context){
   let modifier=-1;
   const recipe=recipeItem(id,person.board);
   const choice=visitor(person,drink?"drink":extra?part:"main",c);
-  const ordered=choice && !hello && (part==="side"?choice.sideSlot:choice.slot)===id?choice:undefined;
+  const ordered=choice && !hello && (part==="side"?choice.sideSlot:choice.slot)===id &&
+    (choice!==person.npcChoice || (part==="side"?choice.sideModifiers:choice.modifiers).length)?choice:undefined;
   let prompt="";
   if(ordered){
     const details=recallOptions(ordered,part==="side",person.board,hash[7]!);
@@ -117,11 +186,7 @@ export function talk(task:Task,c:Context){
     modifier=modifiers.indexOf(details.target);
     if(modifiers.length)prompt="How did they order it?";
   }else if(main){
-    if(person.bulk){
-      prompt="How many plates?";
-      modifiers.push("One plate","Two plates");
-      modifier=c.quantity===2?1:0;
-    }else if(recipe?.temperatureIds.length){
+    if(recipe?.temperatureIds.length){
       prompt="How would they like it cooked?";
       // Same order and course key as the actual heat ticket, including
       // the steak course after a tasting starter.
@@ -130,13 +195,16 @@ export function talk(task:Task,c:Context){
       const finish=portionFor(cut.protein,task.party_id+"/"+id+"/"+(person.plan?.starter?2:1),cut.sear,cut.grillRate,!!c.standardCut,0,undefined,modifiers).doneness;
       modifier=modifiers.indexOf(finish);
     }
+  }else if(drink){
+    const temperature=drinkTemperature(person,id);
+    if(temperature && nameDrinkTemperature(id,person.board,temperature.id)){
+      prompt="How would they like it served?";
+      modifiers.push(...servingTemps(id,person.board).map(t=>t.label));
+      modifier=modifiers.indexOf(temperature.label);
+    }
   }else if(!hello && recipe && !recipe.original){
-    const toppings=toppingsFor(id,person.board);
     const temps=servingTemps(id,person.board);
-    if(toppings.length && (part==="side" || hash[6]!%2===1)){
-      prompt="Which topping?";
-      modifiers.push("No extras",...toppings.slice(0,4).map(o=>o.label));
-    }else if(temps.length>1){
+    if(temps.length>1){
       prompt="How would they like it served?";
       modifiers.push(...temps.map(o=>o.label));
     }
@@ -151,12 +219,13 @@ export function talk(task:Task,c:Context){
   const line=hello?"":joke?requested+". "+funny[style]:style===3 && choices.length>1?
     other+"… wait, make that "+requested+".":style===4?"Just "+requested+"!":requested+", please.";
   const spoken=hello?"":bridge+line;
-  const readMs=hello?0:720+spoken.trim().split(/\s+/).length*Math.round((326+person.pace*.106)*(style===4?.92:1));
+  const voice=person.speakers?.[index]??"m1";
+  const {readMs,pauseMs,phraseGaps}=guestCadence(spoken,voice,task.party_id??person.table,index);
   const seen=!hello && c.voiceReplay===true;
   const laughAtMs=joke && !hello && !seen?readMs-250+hash[1]!%5*175:0;
-  const conversation={part,choices,ids,modifiers,prompt,clue:hello?guest.hints[person.hint]!:"",
+  const conversation={part,choices,ids,artIds,modifiers,prompt,clue:hello?guest.hints[person.hint]!:"",
     tone:person.tone===undefined?"":voices[person.tone]!.tone,reaction,table:person.table,
-    ...(speaker?{speaker,diners:person.diners,voice:person.speakers?.[index]}:{}),
+    ...(speaker?{speaker,diners:person.diners}:{}),voice,pauseMs,phraseGaps:seen?[]:phraseGaps,
     line:seen?"":spoken,readMs,laughAtMs,laughWindowMs:1200,seen};
   return {conversation,answer,modifier};
 }
@@ -226,18 +295,36 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown){
     const drink=recipeItem(c.drinkId,person.board);
     if(!isDrink && meal && !meal.original)c.mealLabel=meal.label;
     if((isDrink || c.includeDrink) && drink && !drink.original)c.drinkLabel=drink.label;
+    if(!choice && isDrink && drink && drink.temperatureIds.length>1){
+      const slot=String(c.drinkId);
+      const temperature=drinkTemperature(person,slot)!;
+      c.servingRequest={temperature:temperature.label,modifiers:[],sideModifiers:[]} satisfies ServingRequest;
+      c.servingDetails={course:"drink",slot,id:drink.id,temperature:temperature.id,modifiers:[],sideSlot:"",side:"",sideModifiers:[]} satisfies ServingDetails;
+    }
   }
   if(choice){
-    if(person.positions)person.positions[c.part==="refill"?"refill":course]=0;
-    if(course==="main"){
+    if(person.positions && choice!==person.npcChoice)person.positions[c.part==="refill"?"refill":course]=0;
+    if(course==="main" && choice!==person.npcChoice){
       if(person.positions)person.positions.side=0;
       person.side=choice.sideSlot;
       person.bulk=false;
     }
     // Conversation answers stay inside the private guest voice. Once the
     // order reaches the kitchen, the crew needs its exact preparation.
-    if(inService)
+    if(inService){
       c.servingRequest={temperature:choice.temperatureLabel,modifiers:choice.modifierLabels,sideModifiers:choice.sideModifierLabels} satisfies ServingRequest;
+      // The staff and the physical pass use the ordered recipe's artwork.
+      // Keep the guest's quote private and expose IDs only after order recall.
+      const {slot,id,temperature,modifiers,sideSlot,side,sideModifiers}=choice;
+      c.servingDetails={course,slot,id,temperature,modifiers,sideSlot,side,sideModifiers} satisfies ServingDetails;
+      if(person.varietyHappiness && choice===person.npcChoice && activity==="server-delivery-seat-match")
+        c.varietyHappiness=person.varietyHappiness;
+      if(course==="main" && modifiers?.some(id=>id==="no-tomato" || id==="side-sliced-tomato"))c.omitTomato=true;
+      if(choice.modifierCents!==undefined && (modifiers.length || sideModifiers.length)){
+        c.modifierCents=choice.modifierCents;
+        c.modifierCost=[...modifiers,...sideModifiers].reduce((cost,id)=>cost+(topping(id)?.ingredientCents??0),0);
+      }
+    }
   }
   const sideName=(id?:string)=>sides.map(s=>customize(s,person.board)).find(s=>s.id===id)?.label;
   if(!c.tomato && !c.extra){

@@ -31,12 +31,12 @@ Up to four point lights use pendant positions where available, with overhead lig
 
 1. Open **Play.cmd** and select **Play** on the title screen. A fresh profile opens at character creation. A returning player selects a character or creates another. Repeat on this PC for another local profile in this world. Each active window has its own profile. The next window takes the first available slot. Closing the last window stops the process. The world and profiles persist in `data/career.sqlite`.
 2. **Appearance** previews one category at a time on the live model at 150% head scale. Choose from two builds, 14 skin tones, 20 numbered faces and 24 free hair choices. Hair and casual clothes each have primary and secondary colors. Lock fields to preserve them during randomization. Use **Undo** or edit a row in **Review**. Enter the name on Review. Shopping follows skills. **Back to title** lets you discard unfinished changes or keep editing.
-3. **Starting role** shows seven kinds of work. Choose a role and compare three ways to play it. A path suggests two primary stats and one skill with dotted green outlines. You start with five unspent stat points and one unspent skill point. Allocate both budgets before choosing a commute. These edits stay in the draft until checkout. See [starting builds](#draft-a-starting-build).
+3. **Starting role** shows six jobs. Choose a role and compare three ways to play it. A path suggests two primary stats and one skill with dotted green outlines. You start with five unspent stat points and one unspent skill point. Allocate both budgets before choosing a commute. These edits stay in the draft until checkout. See [starting builds](#draft-a-starting-build).
 4. **Choose your commute** compares six cars. **Walk** is free. In **Starting gear**, filter the [shop](#shop-and-daily-auction) by slot, stat or role. Use **Inventory** to equip purchases. Check **Upkeep** and select **Create character** to confirm the draft, even if you bought nothing.
 5. One person selects **Create crew**, picks a home region, then clicks the invite code to copy it. The other four choose **Join crew** and enter it. Pick the same home region for local work and regular visits. A solo starter can use **Group up** at home later. Joining keeps each person's wallet, vehicle and gear separate.
 6. On **World**, choose a region and open **Explore** or **District map**. Select a building to compare its staff and guest draw. The leader can select a listed home address and use **Explore this site** to buy a property. A furnished rural site costs at most $3,194 down. A financed purchase takes 20% rounded up to a cent. Only the owner signs for the balance. Confirm the address, then check opening days. A vacant plot needs a room before service.
-7. In **Group up**, review the restaurant and select a duty. **Ready** accepts a job for a teammate and holds one seat for ten minutes. The owner starts a whole-hour shift. Each ready friend presses **Clock in**. Completing tasks for the chosen job earns [10% more character XP](#clock-in-bonus). Use the [first five minutes](#prepare-for-service) to [stock the kitchen](#prepare-for-service), equip gear and practice before guests arrive. A missing person never blocks the start. A player may clock out and return on a different free duty. **Change duty** releases a reservation. Leaving a group and quitting a job are separate operations.
-8. Try an owner cooking, a Server taking orders, a Host handling arrivals, a Chef plating a course and a Manager managing pressure. Any invited worker may take the Owner seat. Title, borrowing, calendar and property permissions stay with the actual owner regardless of their station. The owner can enable NPC cover for vacancies. In a two-seat role with one human, the NPC partner waits 15 seconds before taking an unclaimed task.
+7. In **Group up**, review the restaurant and select a duty. The [nine seats](../apps/server/src/crew.ts) include two each for Host / Busser, Server and Cook, plus one each for Chef, Dishwasher and Manager. **Ready** accepts a job for a teammate and holds one seat for ten minutes. The owner starts a whole-hour shift. Each ready friend presses **Clock in**. Completing tasks for the chosen job earns [10% more character XP](#clock-in-bonus). Use the [first five minutes](#prepare-for-service) to [stock the kitchen](#prepare-for-service), equip gear and practice before guests arrive. A missing person never blocks the start. A player may clock out and return on a different free duty. **Change duty** releases a reservation. Leaving a group and quitting a job are separate operations.
+8. Try an owner cooking, a Server taking orders, a Host handling arrivals, a Chef plating a course and a Manager managing pressure. The owner uses a regular Cook seat. Borrowing, calendar and property controls stay with the titleholder when anyone changes jobs. The owner can enable NPC cover for vacancies. In a two-seat role with one human, the NPC partner waits 15 seconds before taking an unclaimed task.
 9. The queue shows your duty’s work, your claims and calls you spotted. **Cover** adds open jobs from other stations. Select a ticket, spill or dirty rack to preview it. **Start activity** or **Start cover** claims it. **Return ticket** or **Esc** hands work back. While grilling, **Esc** [leaves your pan cooking](#cook-several-orders-at-once).
 
 The local kit uses a private loopback server. To play across computers, use the separate server described in [operations](OPERATIONS.md). Configure every client with the same server origin in a one-line `world.cfg` beside Play.cmd, for example `https://play.example.org`. The launcher uses regular accounts for that world. Removing the file restores the local profile launcher. Use an operator-provided origin with HTTPS and WebSocket support for remote use. No public service is provisioned by the kit.
@@ -51,7 +51,7 @@ Open **World** from home. Choose a country and region, then **Explore** followed
 
 **Read the listing.** Lot score covers street appeal, traffic, local supplies and expenses. Property value includes the building, equipment, furnishings and stock. On a restaurant, **Price** estimates the cost of a main and drink before tips. On a listing, it’s the asking price for the property.
 
-**Staff** lists jobs. A player house lists its owner and active hires. Each NPC house starts with a stable named owner, Cook and Server. Its concept and floor area determine additional roles. A human hire replaces a generated employee in the matching role where possible. Quitting restores the original staff when no other hire fills that job. Clocking out or temporarily covering a different duty leaves the public job unchanged. Open **Group up** for reservations and use the shift itself to check live duty coverage.
+**Staff** lists jobs. A player house marks the owner alongside their profession and lists active hires. Each NPC house starts with a named Manager, Cook and Server. Its concept and floor area determine additional roles. A human hire replaces a generated employee in the matching role where possible. Quitting restores the original staff when no other hire fills that job. Clocking out or temporarily covering a different duty leaves the public job unchanged. Open **Group up** for reservations and use the shift itself to check live duty coverage.
 
 An unemployed worker can select **Choose a job**, pick an open position and accept it immediately. Joining a different employer first requires quitting the current one. A worker can **Clock in** at their own workplace. An owner opens **My restaurant**. **Visit as guest** requires a serving venue. Joining a visit and paying for pressure are separate actions. See [the visitor rules](design/SERVICE.md#s11--purchase-a-rival-challenge--career).
 
@@ -67,13 +67,13 @@ Every new work shift starts with five minutes of crew prep. Clock in, equip gear
 
 **Opening supplies.** Before the first shift the owner can buy a sign, display, fleet vehicle or cleaning equipment instantly in **My restaurant → Opening supplies**. Once shifts begin, the clocked-in owner or on-duty Manager orders through **Computer**. The restaurant pays at purchase and upkeep starts then. After one hour, select **Set active** on the item in storage to replace the current one.
 
-**Kitchen stock.** Food is a separate order from Career or the menu editor. The owner, a hired Chef even off duty or someone clocked in as Chef can mix **Ready portions**, **Whole cuts** and [ingredients](../artwork/review/career-stock-ingredients.png). Each raw pack or whole cut counts as five toward the 500-portion limit. Whole cuts save 20% and need prep. Count doubles twice.
+**Kitchen stock.** Food is a separate order from Career or the menu editor. The owner, a hired Chef even off duty or someone clocked in as Chef can mix **Ready portions**, **Whole cuts** and [ingredients](../artwork/review/career-stock-ingredients.png). Each raw pack or whole cut counts as five toward the 500-portion limit. Whole cuts save 20% and need prep. Reserve one cut per plate.
 
 **Open a stocked room.** **Fill cart for opening** suggests 25 ready portions in five packs of five. Each enabled main gets at least one pack. The forecast distributes the rest. Edit the quantities and select **Place order**. Watch the drawer during service. When every main is sold out, new parties stop entering. Existing tables keep their reserved cuts.
 
 **Seat at the crew’s pace.** The owner or on-duty Manager can change [seating](../artwork/review/career-stock-pace.png) during prep or service. Open accepts up to eight parties where tables fit. Limit to 3 admits the next group when fewer than three tables are busy. Pause seating lets the team finish current guests. All three apply to regional customers and players. Expenses continue, and competing houses can take the next arrival.
 
-**Choose the last seating.** In [Shift plan](../artwork/review/career-stock-shift-plan.png) the owner or duty Manager can stop new arrivals automatically two or five minutes before close. The default is off. Turning the timer off after it fires leaves seating paused until someone reopens. Compare sales against estimated costs, service result before debt payment and closing cash. The estimate can lag up to five seconds. A profitable shift with paying guests grants the proprietor 10 Owner Fundamentals XP, 10 Owner role XP and 11 character XP once if they worked at least half the scheduled time across employee duties. Planning alone earns no loot.
+**Choose the last seating.** In [Shift plan](../artwork/review/career-stock-shift-plan.png), the working owner or Manager can stop arrivals by locking the door. On scheduled shifts of an hour or longer, seating ends 30 minutes before closing. The team can stop two or five minutes earlier. Compare sales against estimated costs, service result before debt payment and closing cash. The estimate can lag up to five seconds. Business decisions affect the restaurant’s treasury. Only work at the six stations earns job XP.
 
 **Watch the grill.** After three minutes of service and at least three grill tickets, compare available mains with the last ten minutes of grill orders or the shorter elapsed service time. Warn leads if projected supply runs out over three minutes before close. The estimate ignores future deliveries and unsliced cuts. With five or fewer unreserved mains, warn all employees. Check the next delivery, prep whole cuts or slow seating.
 
@@ -88,11 +88,11 @@ Every new work shift starts with five minutes of crew prep. Clock in, equip gear
 | Onion | $1.20 | $0.30 | 45 min |
 | Cheese | $1.80 | $0.45 | 60 min |
 
-**Time the prep.** Unopened packs keep. Prepared ingredients age from slicing or scheduled delivery, even while offline. The [stock screen](../artwork/review/career-stock-ingredients-tracking.png) shows the next quantity to expire and time remaining. The kitchen uses the earliest expiration first. Prep basil close to the rush. If one plate of a double is missing basil, the kitchen asks for basil only. Missing ingredients use normal made-to-order supplies. A fully stocked course skips the prep board.
+**Time the prep.** Unopened packs keep. Prepared ingredients age from slicing or scheduled delivery, even while offline. The [stock screen](../artwork/review/career-stock-ingredients-tracking.png) shows the next quantity to expire and time remaining. The kitchen uses the earliest expiration first. Prep basil close to the rush. If one of two plates is missing basil, the kitchen asks for basil only. Missing ingredients use normal made-to-order supplies. A fully stocked course skips the prep board.
 
 **Plan the next shift.** The first order arrives immediately with free shipping. Later, choose Standard for free in 24 hours, Express for $15 in four hours or Rush for $35 in one hour. The clock runs even when everyone logs out. Keep enough for the next rush. Only unexpired stock carries over and only NPC restaurants get a daily refill. [Check quantities, delivery and costs](ACTIVITIES.md#order-kitchen-stock).
 
-**Training-only shift.** Once per restaurant per calendar month, the titleholder working any duty or a clocked-in Manager can keep a one-hour booking closed for training. During prep choose **Training only…** and then **Confirm training** before the countdown ends. Taking the Owner duty alone gives no authority to declare training. The month follows the shift’s scheduled start in New York time, even when the restaurant’s local date differs. A booking longer than one hour can use its regular prep but cannot become training-only.
+**Training-only shift.** Once per restaurant per calendar month, the titleholder working any duty or a clocked-in Manager can keep a one-hour booking closed for training. During prep choose **Training only…** and then **Confirm training** before the countdown ends. The month follows the shift’s scheduled start in New York time, even when the restaurant’s local date differs. A booking longer than one hour can use its regular prep but cannot become training-only.
 
 **What the crew trades.** Equip gear and practice for the full booked hour. No NPC diners or player guests enter, so there are no live tickets, sales, ticket pay, tips or loot. Drills stay free and the first successful exercise can refill [rested XP](#rested-xp) for a later shift. The restaurant still pays its normal expenses, including the $620 hourly operating base. A short practice during prep or public service leaves the monthly training-only option available.
 
@@ -119,7 +119,7 @@ The server uses [each hub’s time zone](../apps/server/src/regional-time.ts), i
 
 ## Design the restaurant
 
-The owner opens **My restaurant**. A friend can cover the Owner duty while the restaurant owner works another station. Construction rights and loan controls stay with the owner. Each successful edit affects the restaurant treasury. Dragging a preview costs nothing. Releasing a valid placement commits the edit. **Esc** or right-click cancels a preview.
+The owner opens **My restaurant**. A friend on Manager duty can handle service while the owner cooks. Construction rights and loan controls stay with the owner. Each successful edit affects the restaurant treasury. Dragging a preview costs nothing. Releasing a valid placement commits the edit. **Esc** or right-click cancels a preview.
 
 1. On vacant land use **Build first room** to choose a size. The smallest is 4 × 4 m, or 64 half-metre cells at $18 each. Select a red obstacle to see the clearance price. Click the quoted option to pay.
 2. Drag a mint edge or its arrow east or south to add up to 6 m in half-metre steps. Check added area and cost before releasing. A blocked preview names the obstacle, bay or property limit. Keep both approaches to the automatic connecting door clear.
@@ -139,14 +139,14 @@ The owner opens **My restaurant**. A friend can cover the Owner duty while the r
 3. A ticket has one to three steps. The recipe determines the workload. **Controlled** is the default for each step. **Risky** lowers the base score, can cause incidents and forfeits a paid defense. Either choice requires playing the step. Check the assistance shown below the game. The server scores the submitted input and advances even on a miss. A completed party ticket names the table and next station or confirms the review.
 4. **Return ticket** or **Esc** releases unfinished work. During a live sear, Esc steps away and leaves the pan cooking. Partial taps in the current step are discarded. Completed steps, scores, the next target and the original deadline stay with the ticket. The next worker brings their own assistance and restarts the unfinished step's clock. An NPC can finish available work. Only a human finisher earns the ticket's XP. Completion and return both leave the board without a selection.
 
-The 89 activities use 17 games. Cook and Chef share **Prep the order**. Each live activity still trains its own primary. See [the input and scoring contract](ACTIVITIES.md) for server fields and validation.
+The 78 activities use 15 minigames. Cook and Chef share **Prep the order**. Each live activity still trains its own primary. See [the input and scoring contract](ACTIVITIES.md) for server fields and validation.
 
 | Duty | Game | What to do |
 | --- | --- | --- |
-| Host / Busser | Find a table | Choose the smallest table that seats the whole party. |
-| Host / Busser | Clear the table | Tap the four or five objects in the order on the bus tub. |
+| Host / Busser | Find a table | Choose an available table that fits the party. For larger groups, check which nearby tables can be combined. |
+| Host / Busser | Clear the table | Bus the dishes still on the table, wipe the settings and return the tub to the dish pit. |
 | Server | Take the order | Choose a greeting tone, remember the fading request and find the item and any changes. Click Laugh or press Space on a joke. |
-| Server | Load the tray | Drag the finished plates to the tray. Add a deferred drink or center the tray, then serve the table. |
+| Server | Load the tray | Balance plates and any deferred drink around the center. Serve the matching seats. |
 | Server | Bar · mix drinks | Hold the soda tap or the correct bottle. Release inside the green band. Each recipe takes one to three pours at different rates. |
 | Cook and Chef | Prep the order | Swipe along the marked cut on each missing ingredient in recipe order. A clean cut crosses at least 80% of the guide. |
 | Cook | Work the grill | Start once, drag around the cut to 90° and click **Flip now** at the requested finish. Check with **F**. Baste or finish onions as needed. |
@@ -158,10 +158,8 @@ The 89 activities use 17 games. Cook and Chef share **Prep the order**. Each liv
 | Dishwasher | Fix the washer | Fit the replacement part, drag the pointer into the green sector and release. |
 | Manager | Lineup drill | Match the radio request to the coworker who can handle it. Use Call for help on a live ticket to ask for cover. |
 | Manager | Direct the rush | Select the three most urgent stations in order of time left. |
-| Owner | Check the delivery | Multiply cases by price per case and select the right receipt. |
-| Owner | Plan an upgrade | Reserve payroll and choose the most seats the remaining funds can buy. |
 
-These are scored choices. A Manager selecting a coworker earns a phase score. Actual NPC reassignment remains a proposed mechanic in S08. An upgrade choice on the Owner duty leaves the building and treasury unchanged.
+**Lineup drill** scores the Manager’s choice. Use **Call for help** on an actual ticket to request cover. Making a purchase or signing for a property uses the restaurant and financing controls directly.
 
 **My scores.** Compare your latest match with your score after stats, skills, equipment and delays. Server and Host work groups your actions by guest visit. Cook sees a separate plate or ticket. Each Chef plate combines that plate’s cooking mean and the plating mean for this course, 50% each. Other work groups by ticket. The private panel keeps the latest 24 groups and the shift average. It shows completed actions only. A missed cue stays hidden.
 
@@ -181,9 +179,8 @@ In each pair, the first stat is **linked** to the path. Learning a perk in that 
 | Dishwasher | Luck | **Rack Flow** · Stamina / Dexterity<br>Keep clean plates coming when the dirty dishes pile up. | **Chemistry** · Dexterity / Intellect<br>Take care of stubborn messes, from stained plates to spills. | **Reliability** · Luck / Stamina<br>Keep the dish station running when equipment breaks or work backs up. |
 | Chef | Intellect | **Cuisine** · Dexterity / Intellect<br>Keep dishes consistent from prep to the final check at the counter. | **Expo** · Intellect / Luck<br>Coordinate orders so the whole table gets its food together. | **Kitchen Leadership** · Charisma / Stamina<br>Guide the cooks through a rush and help the team recover from mistakes. |
 | Manager | Intellect | **Flow Control** · Intellect / Charisma<br>Keep service moving by sending help to the busiest stations. | **People Ops** · Charisma / Stamina<br>Help teammates work together and take over when someone needs a break. | **Compliance** · Luck / Intellect<br>Stay calm during incidents and keep the crew on top of safety checks. |
-| Owner | Intellect | **Hospitality** · Charisma / Intellect<br>Build a welcoming restaurant and win over guests. | **Capital** · Intellect / Luck<br>Keep costs under control and get more out of your budget. | **Expansion** · Luck / Charisma<br>Plan upgrades and decide where to invest as the restaurant grows. |
 
-The [training screen](../apps/client-godot/scripts/training.gd) keeps your manual choices if you select the same path again. Choosing a different path clears both allocations. You can work any duty later. Choosing Owner gives access to its training. Only the restaurant’s titleholder can borrow or build.
+The [training screen](../apps/client-godot/scripts/training.gd) keeps your manual choices if you select the same path again. Choosing a different path clears both allocations. You can work any duty later. Only the restaurant’s titleholder can borrow or build.
 
 1. **Stats** explains each stat’s benefit and which other roles rely on it. Point to a stat or focus it with the keyboard. Use **+** to spend a point and **−** to take it back. A stat can reach 10. **Reset** refunds this page’s stat points and keeps your skill choice. See [a Dishwasher who chose Stamina and Dexterity](../artwork/review/career-dish-example.png).
 2. **Skills** starts with no selection. Choose one of four rows to spend the point on a rank-one passive. Pick a different row to move the point. **Reset** refunds the skill point and keeps your stats. **Other roles** lets you browse other duties without spending anything. The skill you select determines your initial class. The shop opens on **All**. Your stat allocation stays intact.
@@ -191,14 +188,14 @@ The [training screen](../apps/client-godot/scripts/training.gd) keeps your manua
 
 ### How the five stats help
 
-All seven roles use the same stats. Your stats stay with you when you switch jobs. If you plan to cover another station, look for a stat both jobs rely on.
+All six roles use the same stats. Your stats stay with you when you switch jobs. If you plan to cover another station, look for a stat both jobs rely on.
 
 | Stat | What it helps with | Where it helps most |
 | --- | --- | --- |
 | Stamina | Carrying loads and keeping up with physically demanding work | Dishwasher, Cook and Host / Busser |
-| Intellect | Remembering details, planning and solving problems | Chef, Owner, Manager and Server |
+| Intellect | Remembering details, planning and solving problems | Chef, Manager and Server |
 | Dexterity | Working quickly and accurately with your hands | Cook and Dishwasher |
-| Charisma | Helping guests feel welcome and working with a team | Host / Busser, Manager, Server and Owner |
+| Charisma | Helping guests feel welcome and working with a team | Host / Busser, Manager and Server |
 | Luck | A chance to halve the penalty for a minigame mistake | Every role, both on shift and in practice |
 
 **Choose how you want to play.** On the dish station, try Rack Flow to keep clean plates moving, Chemistry to tackle stubborn messes, or Reliability to keep the station running through breakdowns. If you also want to cook, Dexterity helps at both stations. Choose Deep Scrub to clean a wider strip with each pass of the sponge, or Pan Sense under Cook if you'd prefer an early warning while food browns.
@@ -289,7 +286,7 @@ Use [Message](../artwork/review/career-social-chat.png) while both characters ar
 | Shift duty | Epic set | +3 quality on | +2 quality on |
 | --- | --- | --- | --- |
 | Manager | Rush Hour | Dinner rush tickets | Team coordination |
-| Owner | Carbon Copy | Final steps | Budgets and payments |
+| Manager | Carbon Copy | Final steps | Checks and payments |
 | Server | The Regular | Table orders | Drink orders and pours |
 | Dishwasher | High Tide | Non-table work | Cleaning |
 | Chef | Tasting Flight | Controlled opening steps | Plate handling |
@@ -313,7 +310,7 @@ Use [Message](../artwork/review/career-social-chat.png) while both characters ar
 | Shift duty | Legendary shoes | Stat | +4 quality or recovery | +3 quality on |
 | --- | --- | --- | --- | --- |
 | Manager | Lucky Laces · $142 | Luck | Recover up to 4 quality lost to a miss | Team coordination |
-| Owner | Founder's Oxfords · $185 | Intellect | Non-table work | Budgets and payments |
+| Manager | Founder's Oxfords · $185 | Intellect | Non-table work | Checks and payments |
 | Server | Orbit Shoes · $49 | Dexterity | Drink orders and pours | Guest interactions |
 | Dishwasher | Turbine Shoes · $123 | Dexterity | Cleaning | Plate handling |
 | Chef | Lucky Penny Loafers · $164 | Luck | Final steps | Plate handling |
@@ -354,10 +351,10 @@ The towel and notebook fill two rows side by side. The watch fits on the last ro
 
 | State | Rule |
 | --- | --- |
-| Primary action | [The action map](../apps/server/src/mastery.ts) assigns each of 89 activity IDs to exactly one of 28 primaries. Seven duties each have four primaries. The Skills screen lists the qualifying activities below the selected node. |
+| Primary action | [The action map](../apps/server/src/mastery.ts) assigns each of 78 activity IDs to exactly one of 24 primaries. Six duties each have four primaries. The Skills screen lists the qualifying activities below the selected node. |
 | Credit | Finish a human ticket at a table for 20 action XP. House work gives 10. Partial steps, NPC actions, duplicate requests and deferred tickets give zero. The completing player earns the rank. |
 | Skill rank | Each 100 XP earned on that skill grants one rank and one skill point for that skill alone. Surplus XP carries. The starter point buys one passive rank and grants zero XP. Four table drink orders and two house pour setups earn 100 Drinks XP. Work on other skills leaves that total unchanged. |
-| Specialize | Spend one earned skill point to raise the starting passive or buy a linked perk in the same skill. Each passive or active perk caps at three ranks, including the starting rank. A linked perk needs at least one rank in its prerequisite. The seven trees contain 196 passive nodes and 14 active examples. During creation, choose one of four starting passives from any duty. |
+| Specialize | Spend one earned skill point to raise the starting passive or buy a linked perk in the same skill. Each passive or active perk caps at three ranks, including the starting rank. A linked perk needs at least one rank in its prerequisite. The six jobs have 168 passive nodes and 12 active abilities in total. During creation, choose one of four starting passives from any duty. |
 | Class label | The role with most skill points invested wins. A tie for the lead gives All-rounder. Within the winning role a unique leading specialization supplies the subtitle. Fundamentals have no subtitle. Changing duty never changes the label by itself. |
 | Live XP | Each completed live ticket also gives ordinary XP of at least 8, normally rounded quality divided by four, plus defense bonuses. The task's role levels every 500 XP to 50. Character levels every 1,000 XP to 100. The [clock-in bonus](#clock-in-bonus) advances your character only. |
 | Personal pay | Gross cents equal 150 plus three times rounded quality plus any defense bonus. The wallet receives the full reward. Item upkeep settles at month-end. The company treasury is separate. |
@@ -390,7 +387,6 @@ For implementation, match the three path columns to the [primary stats table](#d
 | Dishwasher | Pit Safety · soften a miss | Intake Order · +2 on the first step | Deep Scrub · add 8 px to the sponge radius | Safe Hands · +2 on the final step |
 | Chef | Chef's Book · restore up to 2 on a miss | Spec Memory · +1 per correct step | Ticket Watch · up to 6 seconds of ticket warning | Line Check · reduce the cover penalty by 3 |
 | Manager | Manager's Notebook · +2 on the first step | Preflight · +1 per correct step | Five-Minute Huddle · reduce the cover penalty by 3 | HACCP Eyes · soften a miss |
-| Owner | Owner's Ledger · +1 per correct step | House Welcome · +2 on the first step | Cash Position · +2 on the final step | Site Read · restore up to 2 on a miss |
 
 **Soften a miss** restores up to two lost points and gives a 1% chance to halve the penalty per rank. The worker still records a miss. See [scoring and earned skill points](#character-growth) for the order of operations.
 
@@ -406,7 +402,6 @@ These weights drive live work quality across roles. Keep the formula in the impl
 | Dishwasher | 30% | 15% | 25% | 10% | 20% |
 | Chef | 10% | 30% | 20% | 20% | 20% |
 | Manager | 10% | 25% | 15% | 30% | 20% |
-| Owner | 10% | 30% | 10% | 25% | 25% |
 
 **Stat bonus.** Use the ticket’s five weights. For each stat, combine its value with the gear rating from equipped items and the next queued use. Compute `round(sum(weight × (5 × (value − 5) + rating / 5)) / sum(weight))`. Round once, with exact halves toward positive infinity. A Server who spends one point in Intellect and four in Stamina starts at Intellect 6 and Stamina 9. The bonus of 3.25 rounds to +3. A pen worth +8 Intellect rating raises it to 3.65 for +4. Unequipping it leaves Intellect at 6.
 
@@ -420,7 +415,7 @@ Add the stat and gear bonus, [limited edition effects](#limited-editions), quali
 
 ## Choose which order to save
 
-**Set the menu.** Open **Group up → Edit menu** as the owner or **Edit menu** as the owner or Chef on duty. Keep at least one main, side and drink. Choose any appetizers and desserts, decide whether to **Allow double orders** and select **Save menu**. Existing tables keep their original choices and prices. Only new tables use the saved menu.
+**Set the menu.** Open **Group up → Edit menu** as the owner or **Edit menu** as the working owner, Chef or Manager. Keep at least one main, side and drink. Pick from [210 recipes](menu/index.html) across 16 slots, including optional appetizers and desserts. **Allow double orders** lets a group order a pair of plates. Select **Save menu**. Existing tables keep their original choices and prices. Only new tables use the saved menu.
 
 | Main | Base weight | First plate | Second plate | Extra supplies for two |
 | --- | --- | --- | --- | --- |
@@ -436,9 +431,9 @@ Add the stat and gear bonus, [limited edition effects](#limited-editions), quali
 | Berry cooler | 8 | $6 | Berry 60 → cranberry 80 → iced tea 100 | ±230 ms |
 | Sunset cocktail | 3 | $12 | Rum 45 → pineapple 90 → grenadine 15 | ±145 ms |
 
-**Set prices.** Start with all eight options, Standard and no doubles. Value cuts the base check by $2 per guest and raises your weight in the regional draw by 15%. The crowd is finite. A 15% weight bonus does not guarantee 15% more guests. Premium adds $3. Ingredients cost the same across price bands. Compare **reach** (out of 100 prospective budgets), mean check and margin after ingredients. The forecast models one guest before service bonuses, wages, fixed expenses and failed tickets. A higher margin per guest can still leave empty tables.
+**Set prices.** Start with the three original mains, five original drinks, Standard pricing and paired orders off. Value cuts the base check by $2 per guest and raises your weight in the regional draw by 15%. The crowd is finite. A 15% weight bonus does not guarantee 15% more guests. Premium adds $3. Ingredients cost the same across price bands. Compare **reach** (out of 100 prospective budgets), mean check and margin after ingredients. The forecast models one guest before service bonuses, wages, fixed expenses and failed tickets. A higher margin per guest can still leave empty tables.
 
-**Read demand.** Each NPC considers affordable main and drink pairs. Multiply the two base weights and adjust for rating, local demand and the combined supplement. Better reviews favor upgrades. Opening parties can afford at least one pairing. Later prospects who cannot afford a full meal can try a rival. With doubles on, 20% of eligible draws get the second plate if the budget covers it. Player visitors receive one House burger if offered and otherwise draw from the enabled mains. Special and tasting challenges require those dishes on the seated menu.
+**Read demand.** Each NPC considers affordable main and drink pairs. Multiply the two base weights and adjust for rating, local demand and the combined supplement. Better reviews favor upgrades. Opening parties can afford at least one pairing. Later prospects who cannot afford a full meal can try a rival. With paired orders enabled, 20% of eligible multi-person NPC tables draw a second plate when their budget and stock allow. Solo diners receive one plate. A visiting player chooses one item at a time. Their companions order their own meals. Special and tasting challenges require those dishes on the seated menu.
 
 **Choose a workload.** Keep a burger and plain soda to serve small budgets in a rush. Limiting the menu to steak and cocktails asks the crew to do more for fewer potential customers. At Premium a duo and Sunset need $40 above the regular single check. Their $37 of upgrades use $29.60 in extra supplies. The saved IDs are `house` for the burger, `special` for butter-basted steak and `tasting` for the onion steak duo.
 
@@ -451,11 +446,11 @@ Add the stat and gear bonus, [limited edition effects](#limited-editions), quali
 | Grilled tomato appetizer | 4:00 grill to golden | None | Tomato |
 | Onion steak | 7:00 grill + 1:00 baste + 1:30 finish onions | Seasonal vegetables | Onion, cheese and basil |
 
-**Take the order.** Greet within two minutes of seating. Use the guest’s demeanor to pick Warm, Playful, Direct or Formal. That choice lasts all meal. The request flashes word by word and fades. Choose the illustrated item, then any quantity or doneness they requested. Listen for corrections. Click **Laugh** or press **Space** during a joke for a small bonus. Reopening a heard request skips the line.
+**Take the order.** Greet within two minutes of seating. Use the guest’s demeanor to pick Warm, Playful, Direct or Formal. That choice lasts all meal. The request flashes word by word and fades. Choose the illustrated item and remember the requested finish, toppings and side. House coffee comes hot unless the guest asks for cold. Listen for hot or cold with black tea and mint tea. A soda needs no temperature call. Listen for corrections. Click **Laugh** or press **Space** during a joke for a small bonus. Reopening a heard request skips the line.
 
 **Run the courses.** Serve drinks first. Check for an appetizer such as garden salad or grilled tomato. If ordered, deliver it before taking the main and side. Look for another drink with dinner, then check back after the first bites. Some guests order cake or a sundae and may want one last drink. Others go straight to the check. Their budget and the enabled menu limit the options.
 
-**Coordinate the kitchen.** Prep only missing ingredients. A double needs two grill tickets before plating. Match the reference picture to the prepared food and requested side, then load the finished dishes. The grilled tomato is a starter. When offered with the onion steak it is included in the $25 upgrade. Individual reorders get the steak alone.
+**Coordinate the kitchen.** Prep only missing ingredients. A pair of mains needs two grill tickets before plating. Match the reference picture to the prepared food and requested side, then load the finished dishes. The grilled tomato is a starter. When offered with the onion steak it is included in the $25 upgrade. Individual reorders get the steak alone.
 
 **Meal pacing.** Start each clock at that course’s order. Aim for **8 minutes** for appetizers, **15** for mains and **6** for desserts. Delivery grace is 10% or one minute, whichever is longer. Watch the [pass](ACTIVITIES.md#the-table-and-the-plate) independently. Hot food starts losing quality after 12 seconds under the lamp. A diner can send a plate back once. A remake uses fresh stock and keeps the original order time.
 
@@ -523,7 +518,6 @@ Choose an ability from the ticket preview before the first step. Each rank permi
 | Chef · Cuisine | **Final Touch** adds 5 satisfaction for the table. | **Signature Plate** adds $3 per guest once the party leaves. |
 | Dishwasher · Rack Flow | **Deep Rinse** restores 5 sanitation, capped at 100. | **Water Saver** cuts shift costs by $20. |
 | Manager · Flow Control | **Rally** adds 15 seconds to unclaimed house work. | **Read the Room** adds 3 satisfaction at each occupied table. |
-| Owner · Capital | **Bulk Order** cuts shift costs by $45. | **Staff Fund** grants 10 character XP to each on-duty worker. It grants no skill points. |
 
 ## Keep the room clean
 
@@ -554,9 +548,9 @@ Each level costs two sanitation points, capped at six per area. The first level 
 
 ## Choosing a floor job as the owner
 
-The titleholder keeps the business controls on any duty. **Choose duty** suggests an uncovered job using the crew and your training. Choose a different opening or keep the desk. Existing reservations and saved choices stand. Clocking into the desk as a teammate never transfers the title. Manager remedies still require Manager duty.
+Buying a property makes you its owner. Keep your character’s profession and choose any open job under **Choose your duty**. The suggestion favors an uncovered station and considers your training. The title uses no extra seat and grants no skill tree, XP or settlement bonus. For example, an owner on Cook duty earns Cook XP for a grill ticket. A teammate on Manager duty can handle guest remedies. Only the titleholder can borrow against the restaurant, build or change its calendar.
 
-A proprietor who works at least half the booking across employee duties earns 10 Owner Fundamentals XP once at settlement if the shift is profitable and served paying guests. Guest time and overtime do not count. The station bonus still applies to matching work. See [the owner trials](playtests/LEADERSHIP-AUDIT.md).
+**Returning players.** The [save upgrade](../apps/server/src/ownership.ts) transfers progress from the retired Owner job to Manager once. Fundamentals stay in Fundamentals. Hospitality becomes People Ops, Capital becomes Compliance and Expansion becomes Flow Control. Earned points from those trees become available to spend again. Check the suggested job before readying up. The restaurant, loan and titleholder stay the same.
 
 ## Friends and food critics
 
@@ -623,6 +617,6 @@ Use the [shared settlement formula](../apps/server/src/settlement.ts) for staffe
 | Schedule | `PUT /v1/restaurants/:id/schedule` takes today, week and the complete date override map. Read the current day from the server. Only current and future dates are editable. |
 | Extend | Add a mapping in `groups` and a paired entry in `abilities` in mastery.ts. Implement immediate checks in activate, completion in resolvePerk and financial changes in salesBonuses. Preserve identifiers and stored ranks. Update the UI hint and a test with both valid and rejected calls. |
 
-Run `npm run build:server`, then `node --test tests/*.test.mjs`. The crew progression tests connect five clients over HTTP and WebSockets and test all seven perk pairs. The starting car, style shop, inventory and personal upkeep tests cover payment, ownership, scoring and calendar boundaries. [Roster tests](../tests/region-roster.test.mjs) check stable names, hires and privacy. [Visual ticket tests](../tests/visual-tasks.test.mjs) check all 89 mappings, handoffs, input limits and assistance.
+Run `npm run build:server`, then `node --test tests/*.test.mjs`. The crew progression tests connect five clients over HTTP and WebSockets and test all six ability pairs. The starting car, style shop, inventory and personal upkeep tests cover payment, ownership, scoring and calendar boundaries. [Roster tests](../tests/region-roster.test.mjs) check stable names, hires and privacy. [Visual ticket tests](../tests/visual-tasks.test.mjs) check all 78 mappings, handoffs, input limits and assistance.
 
 Run `node tools/three/career.mjs --test --render` with a staged and imported Godot project. It uses an isolated database and preferences. Review appearance, training, car, equipment, crew, district, schedule and ticket captures in `run/models`. Add `--graphics` to test live rendering and persistence or `--graphics --4k` to test 4K output and pointer alignment. For the six menu stations, run `node tools/three/menu-fixture.mjs --render` with `GODOT` pointing to the executable. This test edits the menu, checks the pictured items and exercises all six drills. Verify the reservation via `trainingTables`, unchanged balances and earned XP, one rested refill on success and table release on exit. The additional mechanics in [the drills](design/DRILLS.md), recurring invitations, automatic reconnection and large-scale hosting remain future work.

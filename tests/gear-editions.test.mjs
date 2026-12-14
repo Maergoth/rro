@@ -225,7 +225,7 @@ test("orange effects work alone on their activity tags regardless of job or poin
   const orange=all.filter(item=>item.rarity==="orange");
   assert.equal(orange.length,7);
   for(const item of orange){
-    const duty=item.edition.roleId==="cook"?"owner":"cook";
+    const duty=item.edition.roleId==="cook"?"manager":"cook";
     buy(item,duty);
     const worn=wear(item,duty);
     const card=status(item);

@@ -1,42 +1,14 @@
 extends RefCounted
 ## Same shapes on the hot station and on the plates leaving the pass.
 ## Coordinates are local to a 150 px square around the center of a burner.
-static func burger(board,p: Vector2,k: float,uncovered:=false) -> void:
-	board.draw_set_transform(p,0.,Vector2.ONE*k)
-	if uncovered:
-		# Keep the top bun to one side while the Chef adds the tomato.
-		board.draw_set_transform(p+Vector2(-33,-31)*k,0.,Vector2.ONE*k)
-		board._oval(Vector2.ZERO,63,33,Color("924016"))
-		board._oval(Vector2(0,-3),62,32,Color("fcac41"))
-		board._oval(Vector2(0,-4),54,27,Color("ffe297"))
-		for i in 18:
-			var crumb:=Vector2.from_angle(i*2.4)*sqrt((i+1)/18.)*Vector2(49,23)
-			board._disk(crumb,2.,Color("edb563"))
-		board.draw_set_transform(p,0.,Vector2.ONE*k)
-	board._oval(Vector2(1,37),63,21,Color("7f351c"))
-	board._oval(Vector2(0,33),62,19,Color("e89735"))
-	board._oval(Vector2(0,27),62,16,Color("ffc469"))
-	for n in 8:
-		board._oval(Vector2(-53+15*n,22+sin(n)*4),15,11,Color("448334"))
-		board._oval(Vector2(-53+15*n,18+sin(n)*4),15,10,Color("9fc93b"))
-	board._oval(Vector2(0,13),65,20,Color("4c201c"))
-	board._oval(Vector2(0,8),65,18,Color("893e22"))
-	for n in 14:
-		board._disk(Vector2(-54+n*8,15+7*sin(PI*n/13)),1.9,Color("d37a3b"))
-	board._shape([-63,0,45,-11,62,5,23,23,-9,9,-35,18],Color("ffd15c"))
-	if uncovered:
-		board.draw_set_transform(Vector2.ZERO)
-		return
-	board._oval(Vector2(0,0),64,14,Color("ab271c"))
-	board._oval(Vector2(0,-5),65,15,Color("ee5438"))
-	board._oval(Vector2(0,-16),66,23,Color("914418"))
-	board._oval(Vector2(0,-22),65,25,Color("e38727"))
-	board._oval(Vector2(0,-28),61,26,Color("f6a536"))
-	board._oval(Vector2(-7,-35),47,17,Color("ffbd58"))
-	for n in 18:
-		var sesame:=Vector2.from_angle(n*2.4)*sqrt((n+1)/18.)*Vector2(49,18)+Vector2(0,-29)
-		board._line(sesame,sesame+Vector2.from_angle(n*1.8)*3.5,Color("fff1c3"),2.8)
-	board.draw_set_transform(Vector2.ZERO)
+const MenuArtwork=preload("res://scripts/menu_art.gd")
+
+# The plate and side are drawn by the pass. The chef adds the tomato last.
+static func burger(board,p: Vector2,k: float,parts: Dictionary,mode: String) -> void:
+	var image:=MenuArtwork.texture(parts.id,parts.modifiers,"",mode)
+	if image:
+		var size:=image.get_size()*.58*k
+		board.draw_texture_rect(image,Rect2(p-size*.5,size),false)
 
 static func patty(board,p: Vector2,k: float,heat: float,angle: float,flipped:=false) -> void:
 	board.draw_set_transform(p,angle,Vector2.ONE*k)

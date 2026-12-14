@@ -63,7 +63,7 @@ func refresh(balance: Dictionary,minutes: int,paused: bool,busy: bool,lead:=0,lo
 	_amount("Service costs",_money(balance.costCents+balance.prepaidCents+care),
 		"Includes the full shift’s operating costs and %s in ingredients already paid for."%_money(balance.prepaidCents)+cleaning)
 	_amount("Shift result",_money(result),
-		"Sales less service costs, before loan payments. The restaurant owner earns 10 Owner Fundamentals XP for a profitable shift with paying guests if they worked at least half the shift in any job.",
+		"Sales less service costs, before loan payments. Profit goes to the restaurant. Your shift tasks earn XP for the work you do.",
 		MINT if result>0 else GOLD)
 	_amount("Est. closing cash",_money(balance.cashAfterCents),
 		"With current sales, %s on hand and %s due on the loan. Future sales and overtime can change this."%[_money(balance.cashCents),_money(balance.loanCents)],

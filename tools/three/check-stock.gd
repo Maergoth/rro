@@ -138,7 +138,7 @@ func run() -> void:
 	var house:String=shop.restaurant_id
 	shop.back.pressed.emit()
 	if key=="stock":assert(game.career_view.controls.treasury.text.contains("$937.65"))
-	game.career_view.open_team(house,"chef",key=="stock")
+	game.career_view.open_team(house,"chef")
 	var room=game.career_view.team_room
 	assert(room.duty_bonus.text.contains("+10% character XP") and room.duty_bonus.text.contains("Chef"))
 	room.duty_buttons.cook.pressed.emit()

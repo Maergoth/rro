@@ -3,7 +3,7 @@ extends RefCounted
 ## without those positions still choose a nearby working spot locally.
 const STATIONS:={
 	"host-busser":["host-stand","dining"],"server":["service-station","dining"],
-	"manager":["dining"],"owner":["host-stand"],"dishwasher":["dish-machine"],
+	"manager":["dining"],"dishwasher":["dish-machine"],
 	"chef":["pass"],"cook":["range","prep"]
 }
 const JOBS:={

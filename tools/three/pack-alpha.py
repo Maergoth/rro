@@ -10,7 +10,9 @@ if str(godot).endswith("_console.exe"):
     godot=godot.with_name(godot.name.replace("_console.exe",".exe"))
 assert node.is_file() and godot.is_file()
 version=subprocess.check_output([str(node),"--version"],text=True).strip()
-dest=root/"release/RRO-Career-Windows-x64.zip"
+release=root/"release/RRO-Career-Windows-x64.zip"
+# Keep the previous playable archive intact if a staged asset or check fails.
+dest=release.with_suffix(".partial.zip")
 dest.parent.mkdir(exist_ok=True)
 base="Rush and Revenue/"
 prefix="""@echo off
@@ -63,6 +65,7 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
     for name,pattern in [("apps/client-godot/assets","*.png"),("apps/client-godot/assets","*.svg"),
                          ("apps/client-godot/assets/sound","*.ogg"),
                          ("apps/client-godot/assets/sound/guests","*.bank"),
+                         ("apps/client-godot/assets/menu","*.bank"),
                          ("apps/client-godot/assets/atlas","*.ttf"),("apps/client-godot/assets/atlas","*.txt"),
                          ("apps/client-godot/assets/atlas","*.gdshader"),
                          ("apps/client-godot/scripts","*.gd"),("apps/client-godot/runtime3d","*.gd"),
@@ -80,7 +83,7 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
                  "tools/three/check-render-scale.gd","tools/three/check-lighting.gd","tools/three/expand-region.mjs"):
         z.write(item,base+item)
     z.write("output/pdf/RRO-Game-Design.pdf",base+"Game design.pdf")
-    for doc in ["CAREER","ACTIVITIES","ARCHITECTURE","design/ALPHA-SERVICE","design/RESTAURANT_FLOW","design/SERVICE_RECOVERY","design/SERVICE","design/CAMPAIGN",
+    for doc in ["CAREER","ACTIVITIES","GAME_DESIGN_DOCUMENT","ARCHITECTURE","design/ALPHA-SERVICE","design/RESTAURANT_FLOW","design/SERVICE_RECOVERY","design/SERVICE","design/CAMPAIGN",
                 "playtests/ROLE-AUDIT","playtests/ACTIVITY-COVERAGE","playtests/LEADERSHIP-AUDIT",
                 "playtests/KITCHEN-AUDIT","playtests/FRONT-OF-HOUSE-AUDIT"]:
         z.write("docs/"+doc+".md",base+"docs/"+doc+".md")
@@ -119,7 +122,8 @@ Reset on Skills gives that point back and keeps the stats you chose.
 Learning a perk makes the linked stat more valuable on matching jobs.
 Luck can halve the penalty for a mistake in practice or on shift.
 A different path clears both allocations. The same path keeps your choices.
-Owner training lets you cover the duty. Only the titleholder can borrow or build.
+Buying or financing the restaurant gives you ownership of that site.
+Only the titleholder can borrow or build. Any profession can own a restaurant.
 Compare six cars by price, Upkeep and first-hour XP. Walking is free.
 Each shift locks in your selected car's XP bonus at first clock-in.
 Shop shows all roles. Filter by slot, stat or role. Buy puts an item in
@@ -152,7 +156,7 @@ three at 5:10. Joining a crew already in service keeps its clock.
 NPC coworkers always cover at NPC restaurants. In player restaurants the
 owner can switch cover on or off at clock-in or during prep.
 Group up holds a ready seat for ten minutes. Only the owner signs for the loan.
-Owners can pick a floor job and still manage the business. Managers can select
+Owners choose a regular shift job and keep their business controls. Managers can select
 a waiting ticket and choose Call for help. Teammates have 20 seconds to respond.
 You can cover any duty. Five table drink tickets earn 100 Drinks XP.
 Steady Pour lets you release a little early or late. Deep Scrub makes each
@@ -213,8 +217,8 @@ replaces them. Spares add upkeep without stacking benefits. Off duty,
 open Shop > Daily auction to bid on one purple item. At New York midnight
 the ten highest eligible bids win. Each winner pays their own bid.
 Keep enough cash available. Orange items come only from shift offers.
-The owner can Edit menu in Group up. Either owner or Chef can change it
-during service. Only new tables use changes. A double needs both Cook
+The owner can Edit menu in Group up. The owner, Manager or Chef can change it
+during service. Only new tables use changes. A paired order needs both Cook
 tickets before plating. Priced extras require 70+, no misses and on-time
 service. The menu forecasts the budget range and average check for a single
 guest. Compare Value ($2 off and more draw), Standard or Premium (+$3).
@@ -234,6 +238,9 @@ and keeps the original deadline.
 Choose Visit as guest on the district map. Browse the restaurant menu.
 Order a drink, optional starter, main with a side, then dessert or the check.
 Pick any listed changes. You pay for your choices when you order.
+Each guest orders one dish at a time. Try extra toppings or ask for them on
+the side. Burgers arrive open with the sauced half facing up.
+AI guest voices are prerecorded. Play needs no online voice service.
 The meal runs on the crew's real clock. Go back to Drinks for a refill.
 Look around by dragging. Press Home to reset and V for the overhead view.
 Click a table or Kitchen to walk over, or use WASD and press F nearby.
@@ -285,7 +292,8 @@ at zero or below cost an owner their plot and add one percentage point of APR.
 Settings has a separate, irreversible Start over confirmation.
 
 After closing all windows, back up the whole data folder to keep your world.
-Game design.pdf describes the game rules and remaining work.
+See docs/GAME_DESIGN_DOCUMENT.md for current roles and service rules.
+Game design.pdf is an earlier design reference.
 
 This local kit uses copies of your installed Godot 4.4.1, Node.js {version} and ws.
 The ws license is in node_modules/ws/LICENSE. Runtime notices and credits
@@ -294,6 +302,9 @@ https://github.com/nodejs/node/blob/{version}/LICENSE
 """)
 with zipfile.ZipFile(dest) as archive:
     assert archive.testzip() is None
+    for name in ["menu/illustrations","menu/layouts"]+[
+        f"sound/guests/{voice}" for voice in ("m1","m2","m3","f1","f2","f3")]:
+        assert base+"apps/client-godot/assets/"+name+".bank" in archive.namelist()
     assert sum(s.endswith(".ogg") for s in archive.namelist())==25
     for feature in ["dining-visit","visit-menu","shift-loot","character-checkout","movement","commute-xp","world-shop","server-tips",
                     "sanitation","support","guest-standards","social","pantry","duty-xp","gear-stats","protein-stock","protein-prep","portions","rested-xp","practice-grill","egg-timer","shift-prep"]:
@@ -303,5 +314,7 @@ with zipfile.ZipFile(dest) as archive:
         assert base+"apps/client-godot/scripts/"+screen+".gd" in archive.namelist()
     assert sum(s.endswith(".bin") for s in archive.namelist())>930
 digest=hashlib.sha256(dest.read_bytes()).hexdigest()
+dest.replace(release)
+dest=release
 dest.with_suffix(".zip.sha256").write_text(digest+"  "+dest.name+"\n",encoding="ascii")
 print(dest.name,dest.stat().st_size,digest)

@@ -1,4 +1,5 @@
 import type { Database } from "./types.js";
+import type {ServingDetails} from "./table-conversation.js";
 import { courseDish, drinks } from "./menu.js";
 import {recipeItem} from "./menu-board.js";
 import {courseItem} from "./meal-sequence.js";
@@ -16,7 +17,7 @@ export function servicePass(db:Database,shiftId:string){
       ORDER BY t.created_at,t.rowid`).all(shiftId);
   type Row={
     taskId:string,partyId:string,table:string,course:number,courses:number,quantity:number,recook:boolean,
-    menuId:string,tomato:boolean,extra?:string,name:string,cut:string,side:string,drink:string|null,
+    menuId:string,tomato:boolean,omitTomato?:true,servingDetails?:ServingDetails,extra?:string,name:string,cut:string,side:string,drink:string|null,
     stage:"waiting"|"plating"|"ready",claimedByCharacterId:string|null,
     plates:{number:number;ready:boolean;readyAt:number|null;cookMs?:number}[]
   };
@@ -41,6 +42,7 @@ export function servicePass(db:Database,shiftId:string){
     const order:Row=pending.get(key)??{
       taskId:"",partyId,table:String(row.table_label)+(ctx.dinnerTray?" · "+ctx.dinnerTray+"/"+ctx.dinnerTrays:""),course,courses:Number(ctx.courses??1),quantity,recook,
       menuId:meal.id,tomato:!meal.protein,...(extra?{extra:extra.id}:{}),
+      ...(ctx.omitTomato?{omitTomato:true}:{}),...(ctx.servingDetails?{servingDetails:ctx.servingDetails}:{}),
       name:item?.label??extra?.label??(meal.id==="tasting" && ctx.part==="main"?"Onion steak":meal.label),
       cut:item?.label??extra?.label??meal.cut,side:extra || !meal.protein?"":ctx.orderSide??meal.side,
       drink:ctx.includeDrink?recipeItem(ctx.drinkId,ctx.board)?.label??null:null,

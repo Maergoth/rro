@@ -13,7 +13,7 @@ const PALE = Color("e6f3f7")
 const LIME = Color("beef69")
 const GOLD = Color("ffde98")
 const CENTER = HORIZONTAL_ALIGNMENT_CENTER
-const ROLES = {"server":"Server","host-busser":"Host / Busser","cook":"Cook","chef":"Chef","dishwasher":"Dishwasher","manager":"Manager","owner":"Owner"}
+const ROLES = {"server":"Server","host-busser":"Host / Busser","cook":"Cook","chef":"Chef","dishwasher":"Dishwasher","manager":"Manager"}
 
 var ui
 var game
@@ -231,7 +231,7 @@ func show_staff(offset: int) -> void:
 		else:ui.mark(row,2,4,54,worker.roleId,LIME,INK)
 		ui.label(row,Rect2(71,3,191,54),worker.name,18,INK,740)
 		ui.label(row,Rect2(264,3,130,54),ROLES.get(worker.roleId,"Staff"),17,SEA,700)
-		var rank:="NPC" if worker.npc else "Player"
+		var rank:="NPC" if worker.npc else "Owner" if worker.get("isOwner",false) else "Player"
 		if worker.npc and worker.get("level"):rank="NPC · Lv %d"%worker.level
 		ui.label(row,Rect2(395,3,89,54),rank,15,MID,670,HORIZONTAL_ALIGNMENT_RIGHT)
 		UI.block(row,Rect2(70,62,414,1),Color("d6e7ed"))
@@ -257,7 +257,7 @@ func vacancies() -> Array:
 	var options: Array=[]
 	var offered: Array=venue.get("jobOpenings",[]) if venue.isNpc else ROLES.keys()
 	for id in offered:
-		if id!="owner" and ROLES.has(id) and id not in options:options.append(id)
+		if ROLES.has(id) and id not in options:options.append(id)
 	return options
 
 func actions() -> void:

@@ -48,14 +48,20 @@ const ws=attachRealtime(server,db,live);
 server.listen(0,"127.0.0.1");
 await once(server,"listening");
 if(test){
-  // Allow time to photograph the owner's voluntary cover before an NPC
-  // completes the real opening handoff in the disposable test restaurant.
+  // Practice follows an eight-minute recipe clock. Advance the disposable
+  // pan to its final three seconds. The client mirrors this in career-check.
+  db.exec(`CREATE TEMP TRIGGER advance_career_grill AFTER UPDATE OF started_at ON practice_pans
+    WHEN OLD.started_at IS NULL AND NEW.started_at IS NOT NULL BEGIN
+      UPDATE practice_pans SET started_at=NEW.started_at-(SELECT MAX(0,ROUND(
+        json_extract(sample_json,'$.challenge.target')*json_extract(sample_json,'$.panScale'))-3000)
+        FROM practice_drills WHERE example=NEW.example) WHERE example=NEW.example;
+    END`);
   const workMs=live.npcWorkMs.bind(live);
   live.npcWorkMs=task=>task.activity_id==="manager-lineup-deployment"?120000:workMs(task);
   // Fast-forward the disposable profile to the end of prep or the loot
   // threshold. Leave the closing deadline and the production clock alone.
   live.on("snapshot",function workedHour(id,snapshot){
-    const worker=snapshot.presences.find(p=>p.kind==="employee" && p.roleId==="owner");
+    const worker=snapshot.presences.find(p=>p.kind==="employee" && p.characterId===snapshot.restaurant.ownerCharacterId);
     if(!worker)return;
     live.off("snapshot",workedHour);
     const elapsed=flags.includes("--loot")?3600000:300000;
@@ -63,6 +69,9 @@ if(test){
     // Admissions have their own timestamps. Replay the doors opening even
     // if the worker's clock is advanced farther to test a full hour of loot.
     db.prepare("UPDATE opening_line SET arrived_at=arrived_at-300000,admit_at=admit_at-300000 WHERE shift_id=?").run(id);
+    // Live service no longer creates generic role queues. Seed one opening
+    // handoff on this isolated shift so a quiet district still tests the job.
+    live.createTask(id,"manager-lineup-deployment",null,null,{proactive:true},80);
     if(!flags.includes("--loot"))return;
     db.prepare("UPDATE shift_presences SET joined_at=joined_at-3600000 WHERE service_shift_id=? AND character_id=?")
       .run(id,worker.characterId);

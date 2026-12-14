@@ -2,19 +2,45 @@ import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {ApiError} from "./types.js";
 type Option={id:string,label:string,base:string,original:boolean,kind:string,priceCents:number,ingredientCents:number,
-  family:string,defaultTemperatureId:string|null,defaultSideId:string|null,
-  stageSeconds:number[],protein:string|null,temperatureIds:string[],toppingIds:string[],maxToppings:number,
+  family:string,defaultTemperatureId:string|null,askTemperature?:boolean,defaultSideId:string|null,
+  stageSeconds:number[],protein:string|null,temperatureIds:string[],toppingIds:string[],modifierIds?:string[],dressingIds?:string[],maxToppings:number,
   weight:number,ml?:number,toleranceMs?:number,mix?:{label:string,ml:number,msPerMl:number,color:string}[]};
+type Topping={id:string,label:string,priceCents:number,ingredientCents:number,baseId?:string,portion?:"none"|"side"|"extra"};
 const data=JSON.parse(readFileSync(resolve("packages/game-data/menu/catalog.json"),"utf8")) as
-  {items:Option[],temperatures:{id:string,label:string}[],toppings:{id:string,label:string}[]};
-export const catalog=data.items;
+  {items:Option[],temperatures:{id:string,label:string}[],toppings:Topping[],dressings?:string[]};
+export const defaultDressings=["ranch","caesar","balsamic","honey-mustard"];
+export const dressings=data.dressings??defaultDressings;
+export const catalog=data.items.map(item=>({...item,offersDressings:item.toppingIds.some(id=>dressings.includes(id))}));
 const byId=new Map(catalog.map(x=>[x.id,x]));
-export type Board={variations:Record<string,string>,prices:Record<string,number>};
+const toppingRows=new Map(data.toppings.map(t=>[t.id,t]));
+export function topping(id:string){return toppingRows.get(id);}
+export const dressingChoices=dressings.map(id=>toppingRows.get(id)!);
+export type Board={variations:Record<string,string>,prices:Record<string,number>,dressings?:string[]};
+export type ActiveMenu=Board & {mains:string[],drinks:string[],sides:string[],starters:string[],desserts:string[]};
+function slots(menu:ActiveMenu){
+  return [...menu.mains,...menu.drinks,...menu.sides,...menu.starters,...menu.desserts];
+}
+export function menuOffersDressings(menu:ActiveMenu){
+  return slots(menu).some(id=>recipeItem(id,menu)?.offersDressings);
+}
+export function assortment(menu:ActiveMenu){
+  return {recipes:slots(menu).length,dressings:menuOffersDressings(menu)?(menu.dressings??defaultDressings).length:0};
+}
+// One main, one side and one drink is the smallest playable menu. Extra
+// choices increase the odds of a specific request, with diminishing returns.
+export function menuVariety(menu:ActiveMenu){
+  const count=assortment(menu);
+  const variety=Math.max(0,count.recipes-3)+count.dressings;
+  return {customOrderChance:8+Math.round(50*variety/(32+variety)),varietyHappiness:Math.round(4*variety/(12+variety))};
+}
 export function readBoard(raw:unknown):Board{
   return raw?JSON.parse(String(raw)):{variations:{},prices:{}};
 }
 export function boardDraft(existing:Board,body:Record<string,unknown>):Board{
-  const result:Board={variations:{},prices:{}};
+  const choices=body.dressings===undefined?existing.dressings??defaultDressings:body.dressings;
+  if(!Array.isArray(choices) || choices.length>dressings.length || new Set(choices).size!==choices.length ||
+    choices.some(id=>!dressings.includes(id)))throw new ApiError(400,"Choose each available dressing at most once.");
+  const result:Board={variations:{},prices:{},dressings:dressings.filter(id=>choices.includes(id))};
   for(const key of ["variations","prices"] as const){
     const value=body[key]===undefined?existing[key]:body[key];
     if(!value || typeof value!=="object" || Array.isArray(value))throw new ApiError(400,"Choose a valid menu.");
@@ -56,8 +82,11 @@ export function customize<T extends {id:string,label:string}>(original:T,board?:
   }:{}),...("cents" in original?{cents:menuPrice(original.id,board)}:{})};
 }
 export function toppingsFor(id:string,board?:Board){
-  const allowed=recipeItem(id,board)?.toppingIds??[];
-  return data.toppings.filter(t=>allowed.includes(t.id));
+  const item=recipeItem(id,board);
+  return (item?.modifierIds??item?.toppingIds??[]).map(key=>toppingRows.get(key)!).filter(t=>{
+    const base=t.baseId??t.id;
+    return !dressings.includes(base) || (board?.dressings??defaultDressings).includes(base);
+  });
 }
 export function servingTemps(id:string,board?:Board){
   const allowed=recipeItem(id,board)?.temperatureIds??[];

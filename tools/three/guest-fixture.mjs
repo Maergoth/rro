@@ -19,14 +19,16 @@ import { orderTotals } from "../../dist/server/guest-experience.js";
 
 const registry = loadContent();
 if (!process.argv.includes("--reorder-only")) {
-  await visit(1);
-  await visit(2);
+  await visit(false);
+  await visit(true);
 }
-if (!process.argv.includes("--challenge-only")) await visit(2, true);
+if (!process.argv.includes("--challenge-only")) await visit(true, true);
 
-async function visit(quantity, regular = false) {
+async function visit(bulk, regular = false) {
   const db = createDatabase(":memory:", registry);
-  const live = new LiveService(db, registry, 10, 5, false, true);
+  // This fixture exercises single-item purchases. Complete each test
+  // table immediately so diner pauses do not gate the receipt assertions.
+  const live = new LiveService(db, registry, 10, 5, false, false);
   const http = createHttpServer(db, registry, live), realtime = attachRealtime(http, db, live);
   const scratch = mkdtempSync(join(tmpdir(), "rro-guest-"));
   let pulse;
@@ -55,7 +57,7 @@ async function visit(quantity, regular = false) {
     }
     const shiftId = live.openShift(house.id, null).id;
     live.join(worker, shiftId, { kind: "employee", roleId: "host-busser" });
-    if (quantity === 2) {
+    if (bulk) {
       db.prepare("INSERT INTO restaurant_menus(restaurant_id,mains_json,bulk) VALUES(?,?,1)")
         .run(house.id, JSON.stringify(regular ? ["house","tasting"] : ["house","special","tasting"]));
     }
@@ -85,7 +87,7 @@ async function visit(quantity, regular = false) {
         // Each follow-up still uses the full normal NPC service chain.
         db.prepare("UPDATE service_tasks SET created_at=? WHERE party_id=? AND state='open'").run(Date.now()+90000,partyId);
       }
-      for (const [index, cost] of [5000, 5800, 8300].entries()) {
+      for (const [index, cost] of [2500, 3300, 5800].entries()) {
         if (signaled("answer" + index)) {
           assert.equal(cash(), before.wallet - cost);
           const { reorder } = service().order;
@@ -153,7 +155,7 @@ async function visit(quantity, regular = false) {
     const game = spawn(process.env.GODOT || "godot", [
       ...(render ? ["--resolution", "1600x900", "--position", "4000,4000", "--disable-vsync"] : ["--headless"]),
       "--path", "apps/client-godot", "--log-file", join(scratch, "guest.log"),
-      "--script", "../../tools/three/check-guest.gd", "--", shiftId, taskId, regular ? "regular" : String(quantity),
+      "--script", "../../tools/three/check-guest.gd", "--", shiftId, taskId, regular ? "regular" : "challenge",
     ], { windowsHide: true, timeout: 40000, env: {
       ...process.env, APPDATA: scratch, LOCALAPPDATA: scratch, HOME: scratch,
       XDG_DATA_HOME: scratch, XDG_CACHE_HOME: scratch, XDG_CONFIG_HOME: scratch,
@@ -169,36 +171,36 @@ async function visit(quantity, regular = false) {
     assert.match(output, /Verified guest order/);
     if (regular) {
       assert.ok(seen.has("finish"));
-      assert.equal(cash(), before.wallet - 8300);
+      assert.equal(cash(), before.wallet - 5800);
       const commands = db.prepare("SELECT command_type FROM command_log WHERE character_id=? AND command_type LIKE 'guest.%'").all(id);
       assert.deepEqual(commands.map(row => row.command_type), ["guest.reorder", "guest.reorder", "guest.reorder"]);
       const charges = db.prepare(`SELECT category,amount_cents FROM ledger_entries WHERE character_id=?
         AND category IN ('guest-reorder','rivalry-challenge-spend') ORDER BY amount_cents`).all(id);
       assert.deepEqual(charges.map(row => [row.category,row.amount_cents]), [
-        ["guest-reorder",-5000], ["guest-reorder",-2500], ["guest-reorder",-800],
+        ["guest-reorder",-2500], ["guest-reorder",-2500], ["guest-reorder",-800],
       ]);
       const stages = db.prepare(`SELECT json_extract(context_json,'$.reorderStage') step, COUNT(*) n
         FROM service_tasks WHERE party_id=? AND state='completed' AND json_extract(context_json,'$.reorderStage') IS NOT NULL
         GROUP BY step`).all(partyId);
-      assert.deepEqual(Object.fromEntries(stages.map(row => [row.step,row.n])), {call:3,cook:4,inspect:3,deliver:3});
+      assert.deepEqual(Object.fromEntries(stages.map(row => [row.step,row.n])), {call:3,prep:3,cook:3,inspect:3,deliver:3});
       assert.equal(db.prepare("SELECT COUNT(*) n FROM restaurant_reviews WHERE party_id=?").get(partyId).n, 1);
       console.log("Verified three regular orders during a restricted visit, delivery gates, three personal charges, and checkout.");
       return;
     }
     assert.ok(claimed && released);
-    const total = 6000 * quantity;
+    const total = 6000;
     assert.equal(cash(), before.wallet - total);
     assert.deepEqual(atPayment, {
       ...before, wallet: before.wallet - total, totals: { sales: 0, supplies: 0 }, evidence: 0,
     });
     assert.equal(db.prepare("SELECT COUNT(*) n FROM restaurant_reviews WHERE party_id=?").get(partyId).n, 1);
     const spends = db.prepare("SELECT * FROM ledger_entries WHERE category='rivalry-challenge-spend'").all();
-    assert.equal(spends.length, quantity);
+    assert.equal(spends.length, 1);
     assert.equal(spends.reduce((sum, row) => sum + row.amount_cents, 0), -total);
     assert.ok(spends.every(row => row.character_id === id && row.reference_id !== taskId && row.amount_cents === -6000));
     const tickets = db.prepare(`SELECT * FROM service_tasks WHERE party_id = ?
       AND json_extract(context_json, '$.rivalry.challengeId') = 'tasting-menu'`).all(partyId);
-    assert.equal(tickets.length, quantity);
+    assert.equal(tickets.length, 1);
     assert.deepEqual(new Set(tickets.map(t => t.id)), new Set(spends.map(row => row.reference_id)));
     for (const ticket of tickets) {
       assert.notEqual(ticket.id, taskId);
@@ -210,7 +212,7 @@ async function visit(quantity, regular = false) {
       assert.equal(context.rivalry.intensity, "expert");
       assert.equal(context.rivalry.dimension, "precision");
     }
-    console.log("Verified $" + total / 100 + " personal payment, " + quantity + " tasting ticket(s), no review or restaurant changes at purchase and one read-only review at checkout.");
+    console.log("Verified $" + total / 100 + " personal payment, single tasting ticket, no review or restaurant changes at purchase and one read-only review at checkout.");
   } finally {
     clearInterval(pulse);
     await realtime.close();

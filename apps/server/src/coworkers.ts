@@ -107,7 +107,7 @@ export class Coworkers{
       .all(shift) as Seat[];
     const cooking=new Set(this.db.prepare(`SELECT json_extract(context_json,'$.npcSlot') AS slot FROM service_tasks
       WHERE service_shift_id=? AND state='claimed' AND json_extract(context_json,'$.npcPan')=1`).all(shift).map(r=>r.slot));
-    return this.roster(shift,house,slots).filter(p=>p.homeRoleId!=="owner" && p.homeRoleId!=="manager")
+    return this.roster(shift,house,slots).filter(p=>p.homeRoleId!=="manager")
       .map(p=>({...p,busy:cooking.has(p.slot)}));
   }
   assign(shift:string,house:string,slot:string,roleId:string){

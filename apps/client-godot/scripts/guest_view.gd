@@ -177,10 +177,10 @@ func refresh(data: Dictionary) -> void:
 	glass.visible=not drink.is_empty()
 	if plate.visible:
 		if handoff.get("item")!=plate:plate.position=Vector3(0,.755,.483)
-		plate.mesh=view.serving_trays.serving({"menuId":meal.get("slot",meal.id),"side":str(meal.get("sideSlot",meal.get("side","")))})
+		plate.mesh=view.serving_trays.serving(meal)
 	if glass.visible:
 		if handoff.get("item")!=glass:glass.position=Vector3(glass_side*.212,.755,.55)
-		glass.mesh=view.serving_trays._glass(drink.get("slot",drink.id))
+		glass.mesh=view.serving_trays._glass(drink.id,drink.get("modifiers",[]),drink.get("temperature",""))
 	# Reconnecting to a half-eaten meal or replaying the same snapshot
 	# never summons a second hand. Bring a new drink from the free side.
 	if not returning and at_table and absf(yaw)<.48:

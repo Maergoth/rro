@@ -62,11 +62,13 @@ func prepare(order:Dictionary) -> bool:
 		audio_ms+=float(clip[3])
 		gaps+=float(clip[4])
 	gaps-=float(clips[-1][4])
-	# Allow a short tail for the audio device. Use natural pauses on slow
-	# requests and shorten the gaps before speeding up any spoken syllables.
+	# A new server budgets the recorded take and each phrase break. Older
+	# tickets may only have an estimated total duration.
+	var planned:Array=order.get("phraseGaps",[])
+	var timed:=planned.size()==clips.size()
 	var budget:=float(order.readMs)-82.
 	if budget<audio_ms*.64:return false
-	pitch_scale=clampf((audio_ms+gaps*.38)/budget,.96,1.56)
+	pitch_scale=1. if timed else clampf((audio_ms+gaps*.38)/budget,.96,1.56)
 	var gap_scale:=clampf((budget-audio_ms/pitch_scale)/maxf(1.,gaps),.15,1.9)
 	var elapsed:=0.
 	for clip in clips:
@@ -74,7 +76,8 @@ func prepare(order:Dictionary) -> bool:
 		var spoken_ms:=float(clip[3])/pitch_scale
 		var count:=str(clip[0]).split(" ",false).size()
 		for i in count:word_starts.append(elapsed+i*spoken_ms/count)
-		elapsed+=spoken_ms+float(clip[4])*gap_scale
+		var pause_ms:=float(planned[starts.size()-1]) if timed else float(clip[4])*gap_scale
+		elapsed+=spoken_ms+pause_ms
 	if word_starts.size()!=str(order.line).split(" ",false).size():return false
 	mixer=get_tree().get_first_node_in_group("rro_audio")
 	return true

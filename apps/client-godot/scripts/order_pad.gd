@@ -3,8 +3,7 @@ extends Control
 ## buttons together. Only the server evaluates the response.
 signal played(inputs: Array)
 const UI=preload("res://scripts/atlas_ui.gd")
-const Food=preload("res://scripts/menu_editor.gd")
-const Side=preload("res://scripts/side_plate.gd")
+const Picture=preload("res://scripts/menu_picture.gd")
 const Voice=preload("res://scripts/guest_voice.gd")
 const Seat=preload("res://scripts/serving_diner.gd")
 const INK:=Color("103e5d")
@@ -304,32 +303,15 @@ func show_menu() -> void:
 		var x:=607.+(i-.5*(count-1))*(width+9.)
 		var b:=button(Rect2(x-width*.5,62,width,h),"",choose.bind(i,false))
 		choices.append(b)
-		var id: String=order.ids[i]
-		var art
-		var extent:=minf(112. if detail else 171.,width-16.)
-		if order.part=="side":
-			art=Side.new()
-			art.dish=id
-			UI.place(b,art,Rect2((width-extent)*.5,(h-61-extent)*.5,extent,extent))
-		else:
-			var drink: bool=order.part in ["drink","refill"]
-			if drink:
-				art=Food.Glass.new()
-				art.drink=id
-			else:
-				art=Food.Plate.new()
-				art.dish=id
-				# Appetizers and sides have their own order. Never add a
-				# tomato starter to the onion steak on the dinner pad.
-				art.paired=false
-			var span:=80. if drink else 100.
-			UI.place(b,art,Rect2((width-extent)*.5,(h-61-extent)*.5,span,span))
-			art.scale=Vector2.ONE*extent/span
-		art.mouse_filter=MOUSE_FILTER_IGNORE
+		# Recall choices use the published menu pictures. Never show a
+		# requested temperature, side or topping before the answer.
+		var art:=Picture.new(order.get("artIds",order.ids)[i])
+		var extent:=minf(122. if detail else 184.,width-12.)
+		UI.place(b,art,Rect2((width-extent)*.5,(h-61-extent)*.5,extent,extent))
 		var name_tag:=UI.text(b,Rect2(6,h-68,width-12,57),order.choices[i],17 if count>3 else 20,INK,770,CENTER)
 		name_tag.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	if detail:
-		var cue: String=order.get("prompt","How many plates?" if order.modifiers.size()==2 else "How would they like it cooked?")
+		var cue: String=order.get("prompt","How would they like it?")
 		UI.text(self,Rect2(266,266,685,35),cue,17,MID,710)
 		var n: int=order.modifiers.size()
 		var slot:=(688.-(n-1)*9.)/n

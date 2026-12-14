@@ -186,7 +186,7 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
         ??menu.choices.find(dish=>dish.id===selection.menuId)!.side;
       selection.offeredSides=menu.sides;
     }
-    selection.board={variations:menu.variations,prices:menu.prices};
+    selection.board={variations:menu.variations,prices:menu.prices,dressings:menu.dressings};
     selection.offeredMains=menu.mains;
     selection.offeredDrinks=menu.drinks;
     selection.orderCents=body.kind==="pour"?drinkById(selection.drinkId).cents:

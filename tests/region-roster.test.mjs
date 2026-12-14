@@ -34,7 +34,7 @@ test("district addresses match the map and NPC crews are stable by venue, concep
       assert.deepEqual(venue.staff, replica.get(site.id));
       assert.equal(new Set(venue.staff.map(member => member.name)).size, venue.staff.length);
       assert.ok(venue.staff.every(member => member.npc && registry.roleById.has(member.roleId)));
-      for (const role of ["owner", "server", "cook"]) assert.ok(venue.staff.some(member => member.roleId === role));
+      for (const role of ["manager", "server", "cook"]) assert.ok(venue.staff.some(member => member.roleId === role));
       crews.add(JSON.stringify(venue.staff));
     }
   }
@@ -80,7 +80,7 @@ test("the regional endpoint lists active hires and owners, protects private data
       assert.equal(typeof venue.concept, "string");
       assert.equal(venue.serving, !!district(db,regionId).find(site => site.id === venue.id).serving);
       for (const person of venue.staff) {
-        assert.deepEqual(Object.keys(person).sort(),person.npc?["level","name","npc","roleId"]:["name","npc","roleId"]);
+        assert.deepEqual(Object.keys(person).sort(),person.npc?["level","name","npc","roleId"]:person.isOwner?["isOwner","name","npc","roleId"]:["name","npc","roleId"]);
         if(person.npc)assert.ok(Number.isInteger(person.level) && person.level>=1 && person.level<=5);
       }
     }
@@ -102,7 +102,7 @@ test("the regional endpoint lists active hires and owners, protects private data
   assert.equal(playerVenue.serving, true);
   assert.equal(playerVenue.liveShift.id, shift.id);
   assert.deepEqual(playerVenue.staff, [
-    { name: "Priya", roleId: "owner", npc: false },
+    { name: "Priya", roleId: "host-busser", isOwner: true, npc: false },
     { name: "Sasha", roleId: "cook", npc: false },
   ]);
   quit();

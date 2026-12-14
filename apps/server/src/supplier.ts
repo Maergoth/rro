@@ -66,7 +66,7 @@ function supplierAccess(db:Database,id:string,worker:string,now:number){
       WHERE s.restaurant_id=? AND s.state='open' AND s.opened_at<=? AND s.closes_at>?
       AND p.character_id=? AND p.kind='employee' AND p.left_at IS NULL`).get(id,now,now,worker);
     if(!presence||(!owner&&presence.role_id!=="manager"))
-      throw new ApiError(403,"Clock in here as the owner or manager to use Restaurant Supply.");
+      throw new ApiError(403,"Restaurant Supply is available to this restaurant’s owner or manager while on duty.");
   }
   return {name:String(shop.name),initialSetup:Boolean(shop.initial),shippingMs:shop.initial?0:SHIPPING_MS};
 }

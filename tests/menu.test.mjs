@@ -165,7 +165,7 @@ test("all six menu drills and live work share the same pictured recipe and judge
   db.prepare("INSERT INTO service_shifts(id,restaurant_id,state,opened_at,closes_at) VALUES ('study',?,'open',?,?)")
     .run(id,Date.now(),Date.now()+3*3600000); // One live-length sear for every food/drink pairing.
   db.prepare(`INSERT INTO shift_presences(service_shift_id,character_id,kind,role_id,joined_at,last_seen_at)
-    VALUES('study',?,'employee','owner',?,?)`).run(owner,Date.now(),Date.now());
+    VALUES('study',?,'employee','manager',?,?)`).run(owner,Date.now(),Date.now());
   const game={order:["server","seat-order"],prep:["cook","prep"],sear:["cook","heat-control"],
     inspect:["chef","plate-inspection"],pour:["server","pour-setup"],tray:["server","delivery-seat-match"]};
   const menu=restaurantMenu(db,id);
@@ -417,20 +417,31 @@ test("the authenticated restaurant menu endpoint saves edits and rejects an unau
   await once(server, "listening");
   try {
     const url = "http://127.0.0.1:" + server.address().port + "/v1/restaurants/" + id + "/menu";
-    const request = (token, body) => fetch(url, {
+    const request = (token, body, path="") => fetch(url+path, {
       method: body ? "POST" : "GET",
       headers: { authorization: "Bearer " + token, "content-type": "application/json" },
       body: JSON.stringify(body),
     });
     const first = await request(sessionToken);
     assert.equal(first.status, 200);
-    assert.deepEqual(await first.json(), {...restaurantMenu(db, id),catalog:menuCatalog,baseCents:menuAudience(db,id,registry).base});
+    const rates={includedRecipes:6,extraRecipeCents:1500,includedDressings:4,dressingUpkeepCents:500};
+    assert.deepEqual(await first.json(), {...restaurantMenu(db, id),catalog:menuCatalog,baseCents:menuAudience(db,id,registry).base,
+      ...rates,menuUpkeepCents:15000});
+    const trial=await request(sessionToken,{mains:["special"],drinks:["soda"],sides:["fries"],starters:[],desserts:[],bulk:false},"/preview");
+    assert.equal(trial.status,200);
+    const estimate=await trial.json();
+    assert.equal(estimate.menuUpkeepCents,0);
+    assert.ok(estimate.plans.every(p=>p.menuUpkeepCents===0 && p.menuShareCents===0));
+    assert.equal(typeof estimate.customOrderChance,"number");
+    assert.equal(typeof estimate.varietyHappiness,"number");
+    assert.equal((await (await request(sessionToken)).json()).menuUpkeepCents,15000);
     const save = await request(sessionToken, { mains: ["special"], sides:["fries","vegetables"], bulk: true });
     assert.equal(save.status, 200);
     const updated = await save.json();
     assert.deepEqual(updated.mains, ["special"]);
     assert.deepEqual(updated.sides,["fries","vegetables"]);
     assert.equal(updated.bulk, true);
+    assert.equal(updated.menuUpkeepCents,9000);
     assert.equal((await request(second.sessionToken, { mains: ["tasting"], bulk: false })).status, 403);
     assert.equal((await request(sessionToken, { mains: [], bulk: true })).status, 400);
     assert.deepEqual(await (await request(sessionToken)).json(), updated);

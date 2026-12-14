@@ -110,7 +110,7 @@ test("generic activities without a recipe have three distinct server-generated s
     for (const phase_index of [0, 1, 2]) {
       const ticket = { ...task, phase_index };
       const c = visualChallenge(ticket, {});
-      if (activity.roleId === "owner") assert.match(c.assist, /^Owner · /);
+      assert.doesNotMatch(c.assist, /^Owner · /);
       assert.equal(c.timeLimitMs, 0);
       assert.equal(c.kind, expected);
       assert.deepEqual(c, visualChallenge(ticket, {}));
@@ -177,7 +177,7 @@ test("generic activities without a recipe have three distinct server-generated s
     }
     assert.equal(targets.size, 3);
   }
-  assert.deepEqual(kinds, new Set(["pour","sear","tray","prep","dispatch","scrub","spill","trash","maintenance","reset","inspect","rack","seat","staff","invoice","budget","order"]));
+  assert.deepEqual(kinds, new Set(["pour","sear","tray","prep","dispatch","scrub","spill","trash","maintenance","reset","inspect","rack","seat","staff","order"]));
 });
 
 test("prep measures line accuracy and coverage independently, allowing either direction and overshoot",()=>{
@@ -637,11 +637,11 @@ test("an older claimed ticket replaces global protection with actual perks witho
 test("opener, finish and correct apply per rank to the matching role and step", t => {
   const { db, worker, ticket, read, send, claim } = crew(t);
   learn(db,worker,"cook","fundamental-1",2);
-  learn(db,worker,"owner","capital-1",3);
+  learn(db,worker,"dishwasher","reliability-1",3);
   learn(db,worker,"manager","flow-1",2);
   for (const [activity,expected] of [
     ["cook-product-rotation",[4,0,0]],
-    ["owner-cash-runway",[0,0,6]],
+    ["dishwasher-intake-triage",[0,0,6]],
     ["manager-close-control",[2,0,2]],
     ["server-menu-interview",[0,0,0]],
   ]) {

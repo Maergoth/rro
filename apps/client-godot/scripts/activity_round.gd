@@ -17,7 +17,6 @@ const TITLES={
 	"seat":"Find a table","reset":"Clear the table","order":"Take the order","tray":"Load the tray",
 	"pour":"Make a drink","scrub":"Wash the dishes","rack":"Wash and sort","prep":"Prep the order",
 	"sear":"Work the grill","inspect":"Plate the order","staff":"Lineup drill","dispatch":"Direct the rush",
-	"invoice":"Check the delivery","budget":"Plan an upgrade",
 	"spill":"Mop a spill","maintenance":"Maintenance","trash":"Sort the trash"
 }
 var game

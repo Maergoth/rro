@@ -19,7 +19,7 @@ const reg=loadContent();
 // One table at a time. Fix the NPC performance roll and arrival profile so
 // the same kitchen and menu can be compared without waiting for a rare draw.
 function restaurant(t,performance=.96){
-  t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
+  t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,18)});
   t.mock.method(Math,"random",()=>performance);
   const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,1,1,false,true);
   t.after(()=>{live.stop();db.close()});
@@ -27,13 +27,13 @@ function restaurant(t,performance=.96){
   const house=foundRestaurant(db,reg,account,{name:"Three Tables",regionId:"us-mid-atlantic",finance:true}).id;
   const me=account.characterId;
   setMenu(db,house,me,{mains:["house"],drinks:["soda"],bulk:false,pricing:"standard"});
-  const shiftId=live.openShift(house,account,1).id;
-  live.join(account,shiftId,{kind:"employee",roleId:"owner"});
+  const shiftId=live.openShift(house,account,1,4).id;
+  live.join(account,shiftId,{kind:"employee",roleId:"manager"});
   // Control skill as well as timing luck. The restaurant ID otherwise draws
   // a different crew each run and a novice team may disappoint the critic.
   for(const worker of live.coworkers.crews.get(shiftId).values())worker.level=performance>.5?5:1;
   orderProteins(db,house,me,{requestId:randomUUID(),firstOrder:true,items:[{protein:"patty",portions:25}]});
-  db.prepare("INSERT INTO sanitation_visits(shift_id,hour,due_at) VALUES(?,0,NULL)").run(shiftId);
+  for(let h=0;h<4;h++)db.prepare("INSERT INTO sanitation_visits(shift_id,hour,due_at) VALUES(?,?,NULL)").run(shiftId,h);
   const send=(type,payload)=>live.handleCommand(account,{id:randomUUID(),shiftId,type,payload});
   const pace=limit=>send("shift.seating",{limit});
   const tick=(ms=1000)=>{t.mock.timers.tick(ms);live.heartbeat(account,shiftId);live.tick()};
@@ -50,6 +50,9 @@ function restaurant(t,performance=.96){
     assert.ok(id);
     pace(0);
     db.prepare("UPDATE parties SET special_guest=?,traits_json=? WHERE id=?").run(kind,'["high-touch"]',id);
+    // Compare identical meals. A random drink refill can replace the
+    // spontaneous extra plate, so reserve this run for the high-touch call.
+    db.prepare("UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.plan.refill','','$.plan.starter','','$.plan.dessert','') WHERE party_id=?").run(id);
     db.prepare("DELETE FROM guest_standards WHERE party_id=?").run(id);
     arriveGuests(db,id,2,1500);
     db.prepare("UPDATE guest_standards SET standards=50,attention_roll=99 WHERE party_id=?").run(id);
@@ -74,7 +77,8 @@ function restaurant(t,performance=.96){
     };
     const phases=new Set();
     let drinks=false,plated=false,missed=false,incoming=0,low=before.sanitation;
-    for(let second=0;second<240;second++){
+    const start=Date.now();
+    while(Date.now()-start<3600000){
       const state=read();
       const row=state.parties.find(p=>p.id===id);
       if(!row)break;
@@ -89,7 +93,7 @@ function restaurant(t,performance=.96){
           assert.equal(listing.reviewCount,prior.length);
           assert.ok(!/critic(?!al)|special_guest/i.test(JSON.stringify(listing)),"district listing exposed the visit");
           live.leave(account,shiftId);
-          const restored=live.join(account,shiftId,{kind:"employee",roleId:"owner"}).snapshot;
+          const restored=live.join(account,shiftId,{kind:"employee",roleId:"manager"}).snapshot;
           privateVisit(restored,"rejoining at payment");
           assert.equal(restored.parties.find(p=>p.id===id).servicePhase,row.servicePhase);
           assert.equal(db.prepare("SELECT special_guest FROM parties WHERE id=?").get(id).special_guest,kind);
@@ -115,9 +119,11 @@ function restaurant(t,performance=.96){
         assert.ok(result.completed && result.success);
         break;
       }
-      tick();
+      const wait=db.prepare(`SELECT min(created_at) wake FROM service_tasks
+        WHERE party_id=? AND state IN ('dining','open','claimed')`).get(id).wake;
+      tick(Math.max(1000,Number(wait)-Date.now()));
     }
-    assert.equal(missed,mistake);
+    assert.equal(missed,mistake,"reset after "+[...phases].join(" → "));
     const after=read();
     assert.ok(!after.parties.some(p=>p.id===id),"party completed service");
     assert.ok(drinks && plated,"friends and critics both get drinks and visible plates");

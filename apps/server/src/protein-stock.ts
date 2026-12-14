@@ -137,12 +137,12 @@ export function receive(db:Database,house:string,now:number){
   });
 }
 
-export function prepForCourse(db:Database,shift:string,menu:unknown,course:unknown,quantity:number,tomato?:unknown){
+export function prepForCourse(db:Database,shift:string,menu:unknown,course:unknown,quantity:number,tomato?:unknown,tomatoSlices=1){
   return transaction(db,()=>{
     const house=String(db.prepare("SELECT restaurant_id FROM service_shifts WHERE id=?").get(shift)!.restaurant_id);
     const now=Date.now();
     receive(db,house,now);
-    return pullIngredients(db,house,menu,course,quantity,now,tomato);
+    return pullIngredients(db,house,menu,course,quantity,now,tomato,tomatoSlices);
   });
 }
 
