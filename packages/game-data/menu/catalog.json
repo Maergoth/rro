@@ -4896,11 +4896,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled",
-        "ambient"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "croutons",
         "parmesan",
@@ -5043,11 +5040,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled",
-        "ambient"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "croutons",
         "parmesan",
@@ -5190,11 +5184,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled",
-        "ambient"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "garlic",
         "parmesan",
@@ -5231,11 +5222,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled",
-        "ambient"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "croutons",
         "parmesan",
@@ -5378,11 +5366,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled",
-        "ambient"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "lemon-wedge",
         "garlic-butter"
@@ -5415,11 +5400,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled",
-        "ambient"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "lemon-wedge",
         "garlic-butter"
@@ -5452,11 +5434,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled",
-        "ambient"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "garlic",
         "parmesan",
@@ -5493,11 +5472,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled",
-        "ambient"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [],
       "modifierIds": [],
       "maxToppings": 0,
@@ -5520,11 +5496,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled",
-        "ambient"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "garlic",
         "parmesan",
@@ -5561,11 +5534,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled",
-        "ambient"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "cream",
         "croutons"
@@ -5598,11 +5568,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled",
-        "ambient"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "cream",
         "croutons"
@@ -6308,10 +6275,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "croutons",
         "parmesan",
@@ -6454,10 +6419,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "croutons",
         "parmesan",
@@ -6600,10 +6563,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "croutons",
         "parmesan",
@@ -6746,10 +6707,8 @@
       "steps": 1,
       "stageSeconds": [],
       "targetSeconds": 480,
-      "temperatureIds": [
-        "chilled"
-      ],
-      "defaultTemperatureId": "chilled",
+      "temperatureIds": [],
+      "defaultTemperatureId": null,
       "toppingIds": [
         "croutons",
         "parmesan",

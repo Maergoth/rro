@@ -136,6 +136,33 @@ test("Only the visitor's tray uses their spoken finish and side. The pan, prep a
   }
 });
 
+test("Cold starters come as prepared, with toppings but no temperature request",t=>{
+  const {db,id,save}=venue(t);
+  const data=JSON.parse(readFileSync("packages/game-data/menu/catalog.json","utf8"));
+  const speech=buildSpeech(data.items,data.toppings);
+  const starters=data.items.filter(row=>row.kind==="starter" && row.base==="garden");
+  assert.ok(starters.some(row=>row.id==="caprese"));
+  for(const row of starters){
+    assert.deepEqual(row.temperatureIds,[],row.id);
+    const order=compose(data,speech,{starter:selection(row)},"m1");
+    assert.ok(!order.phrases.some(p=>p.id.startsWith("temperature.")),row.id);
+  }
+  const board=save({variations:{garden:"caprese"}});
+  const menu=visitMenu(db,id,reg);
+  const starter={id:"caprese",course:"starter"};
+  for(const temperature of ["chilled","ambient"])assert.throws(()=>chooseCourse(menu,{...starter,temperature}),{status:400});
+  const choice=chooseCourse(menu,{...starter,modifiers:["olive-oil"]});
+  assert.equal(choice.temperatureLabel,"");
+  const guest={...newPreferences("party","T1",board.sides,false,1),board,plan:{starter:"garden",starters:["garden"]}};
+  for(const person of [guest,{...guest,playerChoice:choice}]){
+    const {conversation}=ticket(person,"server-seat-order",0,{part:"starter",item:"garden"}).trial;
+    assert.match(conversation.line,/tomato and mozzarella/i);
+    assert.doesNotMatch(conversation.line,/chilled|room temperature/i);
+    if(person.playerChoice)assert.match(conversation.line,/olive oil/i);
+    else assert.deepEqual(conversation.modifiers,[]);
+  }
+});
+
 test("Drink and dessert temperature choices match their recipe, and frozen visit menus keep their original choices",t=>{
   const {menu}=venue(t);
   for(const item of catalog){

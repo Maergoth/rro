@@ -18,7 +18,12 @@ const fs=require('node:fs');
   const text=id=>page.locator('#'+id).textContent();
   const click=id=>page.locator('#'+id).click();
   const shot=name=>page.screenshot({path:path.join(out,name+'.png'),fullPage:true});
-  await page.goto(pathToFileURL(path.resolve('docs/voice/RRO-Voice-Studio.html')).href);
+  // Exercise the file an actor receives, without the CSV, sources or network.
+  const standalone=path.join(out,'standalone','RRO-Voice-Studio.html');
+  fs.mkdirSync(path.dirname(standalone),{recursive:true});
+  fs.copyFileSync('docs/voice/RRO-Voice-Studio.html',standalone);
+  await page.context().setOffline(true);
+  await page.goto(pathToFileURL(standalone).href);
   await page.waitForSelector('#record:enabled');
   const count=Number(await page.locator('#bar').getAttribute('max'));
   assert(count>446);

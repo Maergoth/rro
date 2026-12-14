@@ -70,7 +70,7 @@ ${blocks.join("\n\n")}
 
 ## Temperatures
 
-The times above use a standard cut. Only the first grill stage changes with doneness. Chicken always uses its fixed cook. Serving temperatures for drinks, starters and desserts change the request at the pass. No heat adjustment applies to those choices.
+The times above use a standard cut. Only the first grill stage changes with doneness. Chicken always uses its fixed cook. Cold starters and salads come as prepared. Guests can still choose toppings and dressings. Serving temperatures for drinks, hot starters and desserts change the request at the pass without changing the cook time.
 
 ${table(["Choice","Use","First grill stage"],temperatures.filter(t=>items.some(i=>i.temperatureIds.includes(t.id))).map(t=>[t.label,t.mode,t.mode==="serving"?"Unchanged":Math.round(t.multiplier*100)+"%"]))}
 

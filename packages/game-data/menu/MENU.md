@@ -4,7 +4,7 @@
 
 [Mains](#mains) · [Sides](#sides) · [Starters](#starters) · [Desserts](#desserts) · [Drinks](#drinks) · [Temperatures](#temperatures) · [Toppings](#toppings)
 
-The catalog holds 210 choices, including 16 from the original menu. Its 28,004 individual order variations count distinct topping combinations and temperatures. Each variation counts once regardless of voice, topping order or which side goes with the main.
+The catalog holds 210 choices, including 16 from the original menu. Its 25,323 individual order variations count distinct topping combinations and temperatures. Each variation counts once regardless of voice, topping order or which side goes with the main.
 
 Mains cost the regional cover plus the listed charge. Drink upgrades and side supplements add to that cover. Starters and desserts show their full extra charge. A paired tomato comes with the onion steak duo. Ingredient costs are design estimates in dollars before local supply adjustments.
 
@@ -131,17 +131,17 @@ Each diner orders their own main and side. Each added ingredient takes one slot.
 | Item and ID | Family | Charge | Ingredients | Work | Temperature choices | Topping choices | Ways |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Grilled tomato<br>`tomato` | Hot starter | $5.00 | $1.45 | Heat 4:00 | Warm, Hot | 0–2 of Garlic, Parmesan, Olive oil | 74 |
-| Garden salad<br>`garden` | Cold starter | $6.00 | $1.77 | Plate at pass | Chilled, Room temperature | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 1694 |
-| Blue cheese wedge<br>`wedge` | Cold starter | $8.50 | $2.55 | Plate at pass | Chilled, Room temperature | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 1694 |
-| Tomato and mozzarella<br>`caprese` | Cold starter | $9.50 | $3.18 | Plate at pass | Chilled, Room temperature | 0–2 of Garlic, Parmesan, Olive oil | 74 |
-| Beet and goat cheese salad<br>`beet` | Cold starter | $9.50 | $3.01 | Plate at pass | Chilled, Room temperature | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 1694 |
-| Shrimp cocktail<br>`shrimp-cocktail` | Cold starter | $14.00 | $5.24 | Plate at pass | Chilled, Room temperature | 0–1 of A lemon wedge, Garlic butter | 14 |
-| Smoked trout toast<br>`smoked-fish` | Cold starter | $12.50 | $4.38 | Plate at pass | Chilled, Room temperature | 0–1 of A lemon wedge, Garlic butter | 14 |
-| Hummus and flatbread<br>`hummus` | Cold starter | $8.00 | $2.06 | Plate at pass | Chilled, Room temperature | 0–2 of Garlic, Parmesan, Olive oil | 74 |
-| Melon and ham<br>`melon` | Cold starter | $11.00 | $3.55 | Plate at pass | Chilled, Room temperature | None | 2 |
-| Tomato bruschetta<br>`bruschetta` | Cold starter | $7.50 | $2.04 | Plate at pass | Chilled, Room temperature | 0–2 of Garlic, Parmesan, Olive oil | 74 |
-| Chilled leek soup<br>`leek-soup` | Cold starter | $7.00 | $1.65 | Plate at pass | Chilled, Room temperature | 0–1 of Cream, Croutons | 14 |
-| Gazpacho<br>`gazpacho` | Cold starter | $6.75 | $1.55 | Plate at pass | Chilled, Room temperature | 0–1 of Cream, Croutons | 14 |
+| Garden salad<br>`garden` | Cold starter | $6.00 | $1.77 | Plate at pass | Fixed | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 847 |
+| Blue cheese wedge<br>`wedge` | Cold starter | $8.50 | $2.55 | Plate at pass | Fixed | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 847 |
+| Tomato and mozzarella<br>`caprese` | Cold starter | $9.50 | $3.18 | Plate at pass | Fixed | 0–2 of Garlic, Parmesan, Olive oil | 37 |
+| Beet and goat cheese salad<br>`beet` | Cold starter | $9.50 | $3.01 | Plate at pass | Fixed | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 847 |
+| Shrimp cocktail<br>`shrimp-cocktail` | Cold starter | $14.00 | $5.24 | Plate at pass | Fixed | 0–1 of A lemon wedge, Garlic butter | 7 |
+| Smoked trout toast<br>`smoked-fish` | Cold starter | $12.50 | $4.38 | Plate at pass | Fixed | 0–1 of A lemon wedge, Garlic butter | 7 |
+| Hummus and flatbread<br>`hummus` | Cold starter | $8.00 | $2.06 | Plate at pass | Fixed | 0–2 of Garlic, Parmesan, Olive oil | 37 |
+| Melon and ham<br>`melon` | Cold starter | $11.00 | $3.55 | Plate at pass | Fixed | None | 1 |
+| Tomato bruschetta<br>`bruschetta` | Cold starter | $7.50 | $2.04 | Plate at pass | Fixed | 0–2 of Garlic, Parmesan, Olive oil | 37 |
+| Chilled leek soup<br>`leek-soup` | Cold starter | $7.00 | $1.65 | Plate at pass | Fixed | 0–1 of Cream, Croutons | 7 |
+| Gazpacho<br>`gazpacho` | Cold starter | $6.75 | $1.55 | Plate at pass | Fixed | 0–1 of Cream, Croutons | 7 |
 | Grilled zucchini<br>`zucchini` | Hot starter | $6.00 | $1.56 | Heat 3:25 | Warm, Hot | 0–2 of Garlic, Parmesan, Olive oil | 74 |
 | Blistered peppers<br>`peppers` | Hot starter | $7.25 | $2.14 | Heat 2:35 | Warm, Hot | 0–2 of Garlic, Parmesan, Olive oil | 74 |
 | Grilled cheese toast<br>`cheese-toast` | Hot starter | $6.50 | $2.02 | Heat 2:05 | Warm, Hot | 0–1 of Butter, Honey | 14 |
@@ -159,10 +159,10 @@ Each diner orders their own main and side. Each added ingredient takes one slot.
 | French onion soup<br>`onion-soup` | Soup | $8.00 | $2.49 | Heat 3:30 | Warm, Hot | 0–1 of Cream, Croutons | 14 |
 | Clam chowder<br>`chowder` | Soup | $9.25 | $3.57 | Heat 2:00 | Warm, Hot | 0–1 of Cream, Croutons | 14 |
 | Chicken noodle soup<br>`chicken-noodle` | Soup | $7.25 | $2.02 | Heat 1:30 | Warm, Hot | 0–1 of Cream, Croutons | 14 |
-| Cobb salad<br>`cobb` | Salad | $12.50 | $4.38 | Plate at pass | Chilled | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 847 |
-| Greek salad<br>`greek` | Salad | $9.25 | $2.87 | Plate at pass | Chilled | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 847 |
-| Southwest chicken salad<br>`southwest` | Salad | $12.50 | $4.25 | Plate at pass | Chilled | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 847 |
-| Pear and walnut salad<br>`pear-salad` | Salad | $10.75 | $3.51 | Plate at pass | Chilled | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 847 |
+| Cobb salad<br>`cobb` | Salad | $12.50 | $4.38 | Plate at pass | Fixed | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 847 |
+| Greek salad<br>`greek` | Salad | $9.25 | $2.87 | Plate at pass | Fixed | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 847 |
+| Southwest chicken salad<br>`southwest` | Salad | $12.50 | $4.25 | Plate at pass | Fixed | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 847 |
+| Pear and walnut salad<br>`pear-salad` | Salad | $10.75 | $3.51 | Plate at pass | Fixed | 0–2 of Croutons, Parmesan, Bacon, Diced cucumber, one [dressing](#dressings) | 847 |
 
 ## Desserts
 
@@ -247,7 +247,7 @@ Each diner orders their own main and side. Each added ingredient takes one slot.
 
 ## Temperatures
 
-The times above use a standard cut. Only the first grill stage changes with doneness. Chicken always uses its fixed cook. Serving temperatures for drinks, starters and desserts change the request at the pass. No heat adjustment applies to those choices.
+The times above use a standard cut. Only the first grill stage changes with doneness. Chicken always uses its fixed cook. Cold starters and salads come as prepared. Guests can still choose toppings and dressings. Serving temperatures for drinks, hot starters and desserts change the request at the pass without changing the cook time.
 
 | Choice | Use | First grill stage |
 | --- | --- | --- |
@@ -257,7 +257,6 @@ The times above use a standard cut. Only the first grill stage changes with done
 | Medium well | doneness | 112% |
 | Well done | doneness | 124% |
 | Chilled | serving | Unchanged |
-| Room temperature | serving | Unchanged |
 | Warm | serving | Unchanged |
 | Hot | serving | Unchanged |
 | Frozen | serving | Unchanged |

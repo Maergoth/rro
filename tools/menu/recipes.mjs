@@ -120,17 +120,17 @@ pasta-salad|Pesto pasta salad|salad|Pasta|150|159|15|vegetable
 // id | label | board | family | price | ingredient cost | weight | temperature | add-ons
 export const starters=rows(`
 tomato|Grilled tomato|tomato|Hot starter|500|145|24|warm|vegetable
-garden|Garden salad|garden|Cold starter|600|177|30|cool|salad
-wedge|Blue cheese wedge|garden|Cold starter|850|255|14|cool|salad
-caprese|Tomato and mozzarella|garden|Cold starter|950|318|16|cool|vegetable
-beet|Beet and goat cheese salad|garden|Cold starter|950|301|12|cool|salad
-shrimp-cocktail|Shrimp cocktail|garden|Cold starter|1400|524|10|cool|fish
-smoked-fish|Smoked trout toast|garden|Cold starter|1250|438|12|cool|fish
-hummus|Hummus and flatbread|garden|Cold starter|800|206|20|cool|vegetable
-melon|Melon and ham|garden|Cold starter|1100|355|11|cool|plain
-bruschetta|Tomato bruschetta|garden|Cold starter|750|204|24|cool|vegetable
-leek-soup|Chilled leek soup|garden|Cold starter|700|165|14|cool|soup
-gazpacho|Gazpacho|garden|Cold starter|675|155|18|cool|soup
+garden|Garden salad|garden|Cold starter|600|177|30|fixed|salad
+wedge|Blue cheese wedge|garden|Cold starter|850|255|14|fixed|salad
+caprese|Tomato and mozzarella|garden|Cold starter|950|318|16|fixed|vegetable
+beet|Beet and goat cheese salad|garden|Cold starter|950|301|12|fixed|salad
+shrimp-cocktail|Shrimp cocktail|garden|Cold starter|1400|524|10|fixed|fish
+smoked-fish|Smoked trout toast|garden|Cold starter|1250|438|12|fixed|fish
+hummus|Hummus and flatbread|garden|Cold starter|800|206|20|fixed|vegetable
+melon|Melon and ham|garden|Cold starter|1100|355|11|fixed|plain
+bruschetta|Tomato bruschetta|garden|Cold starter|750|204|24|fixed|vegetable
+leek-soup|Chilled leek soup|garden|Cold starter|700|165|14|fixed|soup
+gazpacho|Gazpacho|garden|Cold starter|675|155|18|fixed|soup
 zucchini|Grilled zucchini|tomato|Hot starter|600|156|22|warm|vegetable
 peppers|Blistered peppers|tomato|Hot starter|725|214|19|warm|vegetable
 cheese-toast|Grilled cheese toast|tomato|Hot starter|650|202|22|warm|bread
@@ -148,10 +148,10 @@ tomato-soup|Tomato basil soup|tomato|Soup|650|131|24|warm|soup
 onion-soup|French onion soup|tomato|Soup|800|249|20|warm|soup
 chowder|Clam chowder|tomato|Soup|925|357|15|warm|soup
 chicken-noodle|Chicken noodle soup|tomato|Soup|725|202|19|warm|soup
-cobb|Cobb salad|garden|Salad|1250|438|23|chilled|salad
-greek|Greek salad|garden|Salad|925|287|21|chilled|salad
-southwest|Southwest chicken salad|garden|Salad|1250|425|21|chilled|salad
-pear-salad|Pear and walnut salad|garden|Salad|1075|351|14|chilled|salad
+cobb|Cobb salad|garden|Salad|1250|438|23|fixed|salad
+greek|Greek salad|garden|Salad|925|287|21|fixed|salad
+southwest|Southwest chicken salad|garden|Salad|1250|425|21|fixed|salad
+pear-salad|Pear and walnut salad|garden|Salad|1075|351|14|fixed|salad
 `);
 
 export const desserts=rows(`
@@ -235,7 +235,7 @@ island|Island punch|sunset|Cocktail|1450|422|3|cold|citrus|Rum:55,Mango:110,Gren
 
 export const temperatureGroups={
   full:"rare medium-rare medium medium-well well-done",
-  cooked:"medium medium-well well-done",warm:"warm hot",cool:"chilled ambient",
+  cooked:"medium medium-well well-done",warm:"warm hot",
   cold:"cold",brewed:"hot cold",hotDrink:"hot",
   frozen:"frozen soft",cake:"chilled warm",pie:"warm hot",chilled:"chilled",fixed:""
 };

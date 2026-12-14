@@ -112,7 +112,8 @@ for(const item of items){
   assert(Number.isInteger(item.priceCents) && item.priceCents>=0 && item.ingredientCents>0 && item.weight>0,id);
   assert(item.maxToppings<=item.toppingIds.length && item.toppingIds.every(key=>toppings.some(t=>t.id===key)),id);
   assert(item.modifierIds.every(key=>toppings.some(t=>t.id===key)),id+" modifier");
-  assert.equal(item.temperatureIds.length===0,kind==="side" || ["chicken","egg","griddle"].includes(item.protein),id);
+  const fixed=kind==="side" || (kind==="starter" && base==="garden") || ["chicken","egg","griddle"].includes(item.protein);
+  assert.equal(item.temperatureIds.length===0,fixed,id);
   if(kind==="starter" && base==="tomato")assert(item.stageSeconds[0]>0,id);
   assert(item.temperatureIds.every(key=>temperatures.some(t=>t.id===key)),id);
   assert(speech.fragments.some(f=>f.id===item.fragmentId),id);
