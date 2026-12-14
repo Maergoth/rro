@@ -12,6 +12,22 @@ const money=c=>"$"+(c/100).toFixed(2);
 const chosen=id=>selection(items[id]);
 const initial=()=>({drink:chosen("lime"),main:chosen("house"),side:chosen("baked-potato")});
 let ticket=initial(),active="main",category="all",voice="m1",order;
+// Actor previews use fixed wording for an A/B comparison. The full ticket
+// remains editable while the short samples are playing.
+let sample="order";
+const samples={
+  drink:[["lead.just"],["bridge.the"],["item.cola"],["close.thanks",", "]],
+  aside:[["aside.usual"],["bridge.the"],["item.house"],["close.please",", "]],
+  change:[["item.soda"],["bridge.sorry","… "],["bridge.the"],["item.lime"],["close.thanks",", "]],
+  joke:[["lead.have"],["item.fries"],["joke.vegetable",". "],["close.thanks"]]
+};
+function samplePhrases(name){
+  return samples[name].map(([id,sep],i,parts)=>{
+    const text=fragments[id].text;
+    const sentence=!i || sep===". " || /[.!?]$/.test(fragments[parts[i-1][0]].text);
+    return {id,word:sentence?text:text[0].toLowerCase()+text.slice(1),prefix:i?sep??" ":""};
+  });
+}
 const narrow=()=>matchMedia("(max-width:785px)").matches;
 const go=id=>el(id).scrollIntoView({block:"start"});
 const results=catalog.items.map(i=>({item:i,keys:normal([i.label,i.id,i.family,i.protein,...i.toppingIds.map(t=>tops[t].label),...i.temperatureIds.map(t=>temps[t].label)].join(" "))}));
@@ -86,9 +102,15 @@ function edit(){
   if(i.kind==="main")html+=field("Side",`<select id="side" aria-label="Side"><option value="">Skip side</option>${catalog.items.filter(s=>s.kind==="side").map(s=>`<option value="${s.id}" ${ticket.side?.id===s.id?"selected":""}>${s.label}</option>`).join("")}</select>${ticket.side?'<button class="link" data-edit="side">Edit side</button>':""}`);
   return html;
 }
-function update(){
+function update(keepSample=false){
+  if(!keepSample)sample="order";
   stop();
-  order=compose(catalog,speech,ticket,voice);
+  const preview=banks.has("guest");
+  order=compose(catalog,speech,ticket,preview?"m1":voice);
+  if(sample!=="order")order.phrases=samplePhrases(sample);
+  el("builder").classList.toggle("preview",preview);
+  el("samples").hidden=!preview;
+  for(const b of el("samples").children)b.setAttribute("aria-pressed",b.dataset.sample===sample);
   el("receipt").innerHTML=Object.entries(slots).map(([kind,name])=>{
     const row=ticket[kind];
     return `<div class="course ${kind===active?"active":""}"><span class="slot">${name}</span>${row?
@@ -96,12 +118,13 @@ function update(){
       `<button class="missing" data-add="${kind}">+ Choose ${name.toLowerCase()}</button>`}</div>`;
   }).join("")+`<div class="row spread sum"><span>Above regional base</span><strong>+${money(order.cents)}</strong></div>`;
   el("editor").innerHTML=edit();
-  el("voices").innerHTML=speech.voices.map(v=>`<button data-voice="${v.id}" aria-pressed="${v.id===voice}" title="${v.gender} · ${v.direction}">${v.id.toUpperCase()}</button>`).join("");
+  const custom=preview?`<button data-voice="guest" aria-pressed="${voice==="guest"}" title="Your local recording">Yours</button>`:"";
+  el("voices").innerHTML=custom+speech.voices.map(v=>`<button data-voice="${v.id}" aria-pressed="${v.id===voice}" title="${v.gender} · ${v.direction}">${v.id.toUpperCase()}</button>`).join("");
   el("quote").innerHTML=order.phrases.map(p=>p.prefix+"<span>"+p.word+"</span>").join("") || "Your order will appear here.";
   el("play").disabled=!order.phrases.length;
   showDuration();
   const local=location.protocol==="file:" && !packed && !banks.has(voice);
-  el("status").textContent=local?"Load "+voice+".bank from apps/client-godot/assets/sound/guests.":speech.voices.find(v=>v.id===voice).direction+" · "+(voice[0]==="m"?"Male":"Female")+" "+voice[1];
+  el("status").textContent=voice==="guest"?"Your recording · Local preview":local?"Load "+voice+".bank from apps/client-godot/assets/sound/guests.":speech.voices.find(v=>v.id===voice).direction+" · "+(voice[0]==="m"?"Male":"Female")+" "+voice[1];
   markPicked();
 }
 function randomOrder(){
@@ -171,14 +194,16 @@ document.addEventListener("click",e=>{
   }
   else if(d.portion)current.toppings=current.toppings.map(t=>baseOf(t)===baseOf(d.portion)?d.portion:t);
   else if(d.voice)voice=d.voice;
+  else if(d.sample)sample=d.sample;
   else return;
-  update();
+  update(!!(d.voice||d.sample));
+  if(banks.has("guest") && (d.sample||d.voice))el("paper").scrollTop=0;
   if(d.temp||d.top||d.portion||d.voice||d.edit){
     const key=Object.keys(d)[0];
     document.querySelector('[data-'+key+'="'+d[key]+'"]')?.focus({preventScroll:true});
   }
 });
-const atOrder=()=>el("builder").getBoundingClientRect().top<innerHeight*.65;
+const atOrder=()=>banks.has("guest")?el("catalog").getBoundingClientRect().top>innerHeight*.35:el("builder").getBoundingClientRect().top<innerHeight*.65;
 el("mobile").onclick=()=>go(atOrder()?"catalog":"builder");
 addEventListener("scroll",()=>{el("mobile").textContent=atOrder()?"Back to menu":"View order"},{passive:true});
 
@@ -191,7 +216,7 @@ function stop(){
   for(const source of sources)source.stop();
   sources=[];
   playing=false;
-  el("play").textContent="▶  Play order";
+  el("play").textContent=sample==="order"?"▶  Play order":"▶  Play sample";
   el("quote").querySelector(".now")?.classList.remove("now");
 }
 function parseBank(bytes){
@@ -202,7 +227,7 @@ function parseBank(bytes){
     span[0]>=0 && span[1]>=4 && offset+span[0]+span[1]<=bytes.byteLength;
   for(const part of speech.fragments){
     const entry=entries[part.id];
-    if(!Array.isArray(entry) || entry[0]!==part.text || !valid(entry.slice(1,3)))throw Error("This voice uses a different menu.");
+    if(!Array.isArray(entry) || entry[0]!==part.text || !valid(entry.slice(1,3)) || !Number.isFinite(entry[3]) || entry[3]<=0)throw Error("This voice uses a different menu.");
     entry[5]=Array.isArray(entry[5])?entry[5].filter(valid):[];
   }
   return {entries,bytes,offset,clips:new Map(),previous:new Map()};
@@ -227,17 +252,19 @@ el("bank").onchange=async e=>{
   if(!files.length)return;
   try{
     stop();
-    const loaded=[];
+    const loaded=new Map();
     for(const file of files){
-      const id=file.name.toLowerCase().replace(/\.bank$/,"");
-      if(!speech.voices.some(v=>v.id===id))continue;
-      banks.set(id,parseBank(await file.arrayBuffer()));
-      loaded.push(id);
+      const name=file.name.toLowerCase().replace(/\.bank$/,"");
+      const id=speech.voices.some(v=>v.id===name)?name:"guest";
+      if(id==="guest"&&loaded.has(id))throw Error("Load one recorded guest at a time.");
+      loaded.set(id,parseBank(await file.arrayBuffer()));
     }
-    if(!loaded.length)throw Error("Choose m1.bank through m3.bank or f1.bank through f3.bank.");
-    if(!loaded.includes(voice))voice=loaded[0];
+    for(const [id,bank] of loaded)banks.set(id,bank);
+    if(loaded.has("guest"))voice="guest";
+    else if(!loaded.has(voice))voice=loaded.keys().next().value;
     update();
-    el("status").textContent="Loaded "+loaded.map(id=>id.toUpperCase()).join(", ")+".";
+    if(voice==="guest")el("paper").scrollTop=0;
+    else el("status").textContent="Loaded "+[...loaded.keys()].map(id=>id.toUpperCase()).join(", ")+".";
   }catch(error){el("status").textContent=error.message}
 };
 async function decodeTake(bank,[start,size]){
@@ -321,5 +348,11 @@ el("play").onclick=async()=>{
     if(current===nonce){stop();el("status").textContent="Could not play. "+error.message}
   }
 };
+if(packed?.guest){
+  banks.set("guest",parseBank(Uint8Array.from(atob(packed.guest),c=>c.charCodeAt(0)).buffer));
+  voice="guest";
+  document.title="Your voice · Menu book · Rush & Revenue";
+  el("mobile").textContent="Back to menu";
+}
 drawCatalog();
 update();

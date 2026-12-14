@@ -1,5 +1,6 @@
 import {existsSync,mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
+import {basename} from "node:path";
 import assert from "node:assert/strict";
 import * as raw from "./recipes.mjs";
 import {buildSpeech,temperatures} from "./speech.mjs";
@@ -8,7 +9,9 @@ import {compose,selection} from "./order.mjs";
 import {buildMenuArt,illustration} from "./art.mjs";
 
 const root=fileURLToPath(new URL("../../packages/game-data/menu/",import.meta.url));
-const check=process.argv.includes("--check");
+const preview=process.argv.includes("--preview")?process.argv[process.argv.indexOf("--preview")+1]:null;
+if(process.argv.includes("--preview"))assert(preview?.endsWith(".bank"),"Supply --preview path/to/voice.bank");
+const check=process.argv.includes("--check") || !!preview;
 if(!check)mkdirSync(root,{recursive:true});
 function emit(name,contents){
   const value=typeof contents==="string"?contents.trimEnd()+"\n":JSON.stringify(contents,null,2)+"\n";
@@ -137,26 +140,34 @@ const html=text("directory.html")
   .replace("/* DIRECTORY_CODE */",()=>text("directory.js"));
 if(!check)mkdirSync(local("../../docs/menu/"),{recursive:true});
 emit("../../../docs/menu/index.html",html);
-if(process.argv.includes("--portable")){
+if(process.argv.includes("--portable") || preview){
   const banks={};
-  for(const voice of speech.voices){
-    const data=readFileSync(local("../../apps/client-godot/assets/sound/guests/"+voice.id+".bank"));
+  const cast=speech.voices.map(v=>v.id);
+  if(preview)cast.push("guest");
+  for(const id of cast){
+    const data=readFileSync(id==="guest"?preview:local("../../apps/client-godot/assets/sound/guests/"+id+".bank"));
     const start=4+data.readUInt32LE(0);
     const entries=JSON.parse(data.subarray(4,start));
     for(const phrase of speech.fragments){
       const [word,pos,len,duration,pause,variants=[]]=entries[phrase.id];
-      assert.equal(word,phrase.text,voice.id+" "+phrase.id);
+      assert.equal(word,phrase.text,id+" "+phrase.id);
       assert(duration>0 && pause>=0);
       for(const [offset,size] of [[pos,len],...variants]){
         assert.equal(data.toString("ascii",start+offset,start+offset+4),"OggS");
         assert(offset>=0 && size>4 && start+offset+size<=data.length);
       }
     }
-    banks[voice.id]=data.toString("base64");
+    banks[id]=data.toString("base64");
   }
-  if(!check){
-    mkdirSync(local("../../run/models/"),{recursive:true});
-    writeFileSync(local("../../run/models/Menu-book.html"),html.replace("/* VOICE_BANKS */null",()=>JSON.stringify(banks)));
+  if(preview || !check){
+    // Never include personal recordings in the public page, ordinary portable
+    // book, shared speech timings, or any of the six installed game voices.
+    const folder=local(preview?"../../run/voice/review/":"../../run/models/");
+    mkdirSync(folder,{recursive:true});
+    const name=preview?"Menu-book-"+basename(preview,".bank").replace(/[^a-zA-Z0-9_-]/g,"-")+".html":"Menu-book.html";
+    const target=new URL(name,folder);
+    writeFileSync(target,html.replace("/* VOICE_BANKS */null",()=>JSON.stringify(banks)));
+    console.log(fileURLToPath(target));
   }
 }
 console.log(items.length+" menu items, "+(items.length-originals.size)+" additions, "+speech.fragments.length+" reusable fragments for "+speech.voices.length+" voices.");

@@ -29,7 +29,17 @@ Keep the actor’s original ZIP outside source control, for example in `run/voic
 
    Add `--take bridge.um=2` to pin one phrase to a specific take. Repeat for other phrases as needed. Omitting `--variants` uses take 1 for every unpinned line.
 
-   The importer trims edge silence, levels the voice and encodes mono 24 kHz Ogg Vorbis. It refuses existing files and the live guest directory. Keep the original ZIP for future edits. Use **Load voices** in the menu demo to audition a review bank named `m1.bank` through `m3.bank` or `f1.bank` through `f3.bank`. Try a drink and a main with M1 to hear the “Uh, and…” variations.
+   The importer trims edge silence, levels the voice and encodes mono 24 kHz Ogg Vorbis. It refuses existing files and the live guest directory. Keep the original ZIP for future edits.
+
+   To compare a recording with all six cast members, build a private, offline Menu Book. Pass the same bank you created above.
+
+   ```powershell
+   node tools/menu/generate.mjs --preview run/voice/review/m1.bank
+   ```
+
+   Open the printed HTML path under `run/voice/review/`. The book starts on **Yours**. Choose **Order** to test the selected menu items, or **Drink**, **Aside**, **Correction** or **Joke** for a short sample. Switching voices keeps the wording and pause length fixed. This HTML file contains the actor's audio. Keep it private until cleared for distribution.
+
+   Alternatively, use **Load voices** in an existing Menu Book. A bank named `m1.bank` through `m3.bank` or `f1.bank` through `f3.bank` temporarily replaces that slot. A different filename such as `guest.bank` adds **Yours**. Reload to undo these changes.
 
 3. After approval, a developer can assign the reviewed bank to a cast slot in `apps/client-godot/assets/sound/guests/`. Run `node tools/menu/generate.mjs --portable` after changing a voice to refresh server timing, captions and the demo. Verify with `py -3.12 tools/audio/guest_voices.py --verify`. Running the synthetic voice generator without `--verify` rewrites all six banks.
 

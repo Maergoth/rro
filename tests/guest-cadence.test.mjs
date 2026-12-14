@@ -11,6 +11,23 @@ const catalog=JSON.parse(readFileSync("packages/game-data/menu/catalog.json"));
 const fragments=Object.fromEntries(speech.fragments.map(f=>[f.id,f]));
 const choose=id=>selection(catalog.items.find(i=>i.id===id));
 
+test("Menu Book preview samples use real guest phrases with the server's word joins and punchline timing",()=>{
+  const js=readFileSync("tools/menu/directory.js","utf8");
+  const preview=js.slice(js.indexOf("const samples="),js.indexOf("const narrow="));
+  const groups=runInNewContext(preview+";Object.keys(samples).map(name=>[name,samplePhrases(name)])",{fragments});
+  assert.equal(groups.length,4);
+  for(const [name,segments] of groups){
+    const line=segments.map(p=>p.prefix+p.word).join("");
+    const timeline=guestCadence(line,"m1","restaurant",1);
+    assert.equal(timeline.phraseGaps.length,segments.length,line);
+    assert.equal(timeline.punchlineEndMs>0,name==="joke");
+    if(name==="drink"){
+      assert.equal(line,"Just the cola, thanks.");
+      assert.deepEqual(timeline.phraseGaps,[60,60,timeline.pauseMs,0]);
+    }
+  }
+});
+
 test("Short links attach to their nouns across the studio, menu and live timing",()=>{
   const demo=compose(catalog,speech,{drink:choose("cola")},"m2");
   assert.equal(demo.text,"Just the cola, thanks.");
@@ -133,7 +150,7 @@ test("Actor banks vary repeated fillers, cache each take and fall back to the ma
   const js=readFileSync("tools/menu/directory.js","utf8");
   const player=js.slice(js.indexOf("const banks=new Map()"),js.lastIndexOf("drawCatalog();"));
   const phrase=fragments["bridge.um"];
-  const state={el:()=>({}),speech:{fragments:[phrase]},TextDecoder,decoded:0};
+  const state={el:()=>({}),speech:{fragments:[phrase]},TextDecoder,decoded:0,packed:null};
   runInNewContext(player+`
     ctx={decodeAudioData(bytes){
       decoded++;
@@ -174,7 +191,7 @@ test("The live menu slider reschedules future words and leaves the speaking clip
     connect(){},start(t){this.startAt=t},stop(){this.stopped=true}
   })};
   const order=compose(catalog,speech,{drink:choose("soda")},"m1");
-  const state={el,order,fragments,speech,requestAnimationFrame:()=>{},audio};
+  const state={el,order,fragments,speech,requestAnimationFrame:()=>{},audio,packed:null,sample:"order"};
   runInNewContext(player+';ctx=audio; bankFor=async()=>({});clip=async()=>({duration:1});globalThis.pending=()=>sources.slice();',
     Object.assign(state,{voice:"m1"}));
   await el("play").onclick();
