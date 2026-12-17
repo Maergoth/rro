@@ -89,6 +89,7 @@ export class ServerTiming {
       this.current=undefined;
       const elapsed=span.at-at;
       if(stage==="tick")capacity.tick(elapsed,lateMs,span.ms);
+      if(stage==="inputs")capacity.inputBatch(elapsed);
       if(elapsed>=40 || lateMs>=75 || (span.ms.npc??0)>=25 || (span.ms.packetJson??0)+(span.ms.layoutJson??0)>=20){
         if(this.writing || at<this.next)this.skipped++;
         else {

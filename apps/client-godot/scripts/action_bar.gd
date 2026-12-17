@@ -134,7 +134,7 @@ func _process(_delta: float) -> void:
 		hide()
 		return
 	var at:=int(link.active_actions.values()[0].at)
-	var finish: float=link.boundary_after(at)+link.GRACE_MS+link.round_trip*.5
+	var finish: float=link.boundary_after(at,link.action_ms)+link.GRACE_MS+link.round_trip*.5
 	fraction=clampf(float(now-at)/(finish-at),.03,.94)
 	queue_redraw()
 

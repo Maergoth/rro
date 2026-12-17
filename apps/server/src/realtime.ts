@@ -30,11 +30,23 @@ type SessionSocket = WebSocket & {
   poseKeys?: boolean;
   priorLayout?: string;
   clocked?: boolean;
+  quickActions?: boolean;
+  lastActionDue?: number;
   enteredAt?: number;
   lastStamp?: number;
 };
 
-type Pending=TimedPacket & {socket:SessionSocket;single:boolean;queuedAt:number};
+// These windows divide the normal second exactly. Only an actual action
+// schedules work between simulation ticks. No polling or per-player timers.
+export const ACTION_MS=50;
+type Pending=TimedPacket & {socket:SessionSocket;single:boolean;queuedAt:number;due:number};
+type InputQueue={waiting:Pending[];due:number;timer?:NodeJS.Timeout|undefined};
+
+export function actionDeadline(issued:number,received:number) {
+  // A packet which missed the grace period joins the oldest *open* window.
+  const at=Math.max(received-INPUT_GRACE,issued);
+  return (Math.floor(at/ACTION_MS)+1)*ACTION_MS+INPUT_GRACE;
+}
 
 function readMessage(text:string) {
   let message;
@@ -149,45 +161,76 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
   const present=db.prepare("SELECT 1 FROM shift_presences WHERE service_shift_id = ? AND character_id = ? AND left_at IS NULL");
   const current=(s:SessionSocket)=>!!(s.account && s.sessionId &&
     binding.get(s.sessionId,s.account.id,s.account.characterId,Date.now()));
-  const pending=new Map<string,Pending[]>();
-  let fallback:NodeJS.Timeout|undefined;
-  const resolveInputs=(now:number)=>{
-    for(const [shiftId,waiting] of pending){
-      pending.delete(shiftId);
-      const packets=waiting.filter(packet=>{
-        const {socket}=packet;
-        if(socket.readyState!==WebSocket.OPEN || socket.subscribedShiftId!==shiftId)return false;
-        try {
-          if(current(socket))return true;
-          socket.close(4401,"Session changed");
-        } catch(error) { rejectInputs(packet,playerError("ws.session",error),now); }
-        return false;
-      });
-      if(!packets.length)continue;
-      let results;
-      try { results=live.resolveFrame(shiftId,packets,!live.clockedTicks); }
-      catch(error) {
-        const failure=playerError("ws.frame",error);
-        for(const packet of packets)rejectInputs(packet,failure,now);
-        continue;
-      }
-      packets.forEach((packet,i)=>{
-        const {socket,single}=packet;
-        try {
-          const replies=results[i]!;
-          const delay=performance.now()-packet.queuedAt;
-          if(single){
-            const first=replies[0]!;
-            transmit(socket,first.error?{type:"error",error:first.error}:{type:"command.ack",...first,serverTime:now});
-          }else transmit(socket,{type:"commands.ack",replies,serverTime:now,serverMs:Math.round(delay)});
-          for(const command of packet.commands)capacity.receipt(command.type==="move",delay);
-        } catch(error) { rejectInputs(packet,playerError("ws.receipt",error),now); }
-      });
+  const pending=new Map<string,InputQueue>();
+  function arm(shiftId:string,q:InputQueue,due:number) {
+    if(due>=q.due)return;
+    clearTimeout(q.timer);
+    q.due=due;
+    // The world clock owns aligned boundaries, including the final action
+    // window of each second. Manual fixtures need their own wake-up.
+    if(live.clockedTicks && (due-INPUT_GRACE)%INPUT_INTERVAL===0)return;
+    q.timer=setTimeout(()=>{
+      // Timers measure elapsed time. A frozen or adjusted wall clock must
+      // not repeatedly reschedule an input whose grace period has elapsed.
+      const now=Math.max(due,Date.now());
+      serverTiming.measure("inputs",()=>settle(shiftId,q,now),now-due);
+    },Math.max(1,due-Date.now()+1));
+    q.timer.unref();
+  }
+
+  function settle(shiftId:string,q:InputQueue,now:number) {
+    clearTimeout(q.timer);
+    q.due=Infinity;
+    const ready:Pending[]=[];
+    // A late movement packet must precede that player's next interaction.
+    // Pull only their earlier packets forward, never another player's moves.
+    const dueSockets=new Set<SessionSocket>();
+    for(let i=q.waiting.length-1;i>=0;i--){
+      const packet=q.waiting[i]!;
+      if(packet.due<=now)dueSockets.add(packet.socket);
+      else if(dueSockets.has(packet.socket))packet.due=now;
     }
+    q.waiting=q.waiting.filter(packet=>{
+      if(packet.due>now)return true;
+      ready.push(packet);
+      return false;
+    });
+    if(!q.waiting.length)pending.delete(shiftId);
+    else arm(shiftId,q,q.waiting.reduce((min,p)=>Math.min(min,p.due),Infinity));
+    const packets=ready.filter(packet=>{
+      const {socket}=packet;
+      if(socket.readyState!==WebSocket.OPEN || socket.subscribedShiftId!==shiftId)return false;
+      try {
+        if(current(socket))return true;
+        socket.close(4401,"Session changed");
+      } catch(error) { rejectInputs(packet,playerError("ws.session",error),now); }
+      return false;
+    });
+    if(!packets.length)return;
+    let results;
+    try { results=live.resolveFrame(shiftId,packets,!live.clockedTicks); }
+    catch(error) {
+      const failure=playerError("ws.frame",error);
+      for(const packet of packets)rejectInputs(packet,failure,now);
+      return;
+    }
+    packets.forEach((packet,i)=>{
+      const {socket,single}=packet;
+      try {
+        const replies=results[i]!;
+        const delay=performance.now()-packet.queuedAt;
+        if(single){
+          const first=replies[0]!;
+          transmit(socket,first.error?{type:"error",error:first.error}:{type:"command.ack",...first,serverTime:now});
+        }else transmit(socket,{type:"commands.ack",replies,serverTime:now,serverMs:Math.round(delay)});
+        for(const command of packet.commands)capacity.receipt(command.type==="move",delay,!!socket.quickActions && !single);
+      } catch(error) { rejectInputs(packet,playerError("ws.receipt",error),now); }
+    });
+  }
+  const resolveInputs=(now:number)=>{
+    for(const [shiftId,q] of pending)if(q.due<=now)settle(shiftId,q,now);
   };
   live.on("input-tick",resolveInputs);
-  // Manual simulation fixtures and hosts with nondefault simulation rates
-  // still arbitrate input on the same one-second boundaries.
   function queue(socket:SessionSocket,message:any,received:number) {
     const single=message.type==="command";
     const shiftId=socket.subscribedShiftId;
@@ -199,17 +242,15 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
     socket.windowCommands=(socket.windowCommands??0)+commands.length;
     if(socket.windowCommands>64)throw new ApiError(429,"Realtime command rate exceeded.");
     socket.lastStamp=commands.at(-1)!.issuedAt;
-    const list=pending.get(shiftId)??[];
-    list.push({socket,account:socket.account!,single,commands,queuedAt:performance.now()});
-    pending.set(shiftId,list);
-    if(!live.clockedTicks && !fallback){
-      const deadline=nextInputTick(received);
-      fallback=setTimeout(()=>{
-        fallback=undefined;
-        if(!live.clockedTicks)resolveInputs(Date.now());
-      },deadline-received);
-      fallback.unref();
-    }
+    const quick=socket.quickActions && !single && commands.some(c=>c.type!=="move");
+    // A movement following a just-issued action cannot overtake it at the
+    // regular tick, even when local and host clocks differ slightly.
+    if(quick)socket.lastActionDue=actionDeadline(socket.lastStamp,received);
+    const due=quick?socket.lastActionDue!:Math.max(socket.lastActionDue??0,nextInputTick(received));
+    let q=pending.get(shiftId);
+    if(!q)pending.set(shiftId,q={waiting:[],due:Infinity});
+    q.waiting.push({socket,account:socket.account!,single,commands,queuedAt:performance.now(),due});
+    arm(shiftId,q,due);
   }
   const upgrade = (req: IncomingMessage, socket: any, head: Buffer): void => {
     try {
@@ -259,10 +300,12 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
           socket.sessionId=sessionId;
           clearTimeout(authTimeout);
           socket.clocked=message.clocked===true;
+          socket.quickActions=socket.clocked && message.quickActions===true;
           socket.look=message.look===true;
           socket.lookBatch=message.lookBatch===true;
           transmit(socket, { type: "ready", protocol: "rro.v1", account: socket.account, serverTime: Date.now(),
             tickMs:INPUT_INTERVAL,graceMs:INPUT_GRACE,
+            ...(socket.quickActions?{actionMs:ACTION_MS}:{}),
             ...(socket.look?{look:true}:{}),
             ...(socket.clocked && Number.isSafeInteger(message.clientSentMs)?{clientSentMs:message.clientSentMs}:{}) });
           return;
@@ -280,6 +323,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
             socket.subscribedShiftId = shiftId;
             socket.enteredAt=now;
             delete socket.lastStamp;
+            delete socket.lastActionDue;
           }
           socket.compact = message.compact===true;
           socket.gzip = message.gzip===true;
@@ -439,7 +483,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
       clearInterval(heartbeat);
       for(const room of rooms.values())room.close();
       rooms.clear();
-      if(fallback)clearTimeout(fallback);
+      for(const q of pending.values())clearTimeout(q.timer);
       pending.clear();
       live.off("input-tick",resolveInputs);
       live.off("snapshot", snapshotListener);

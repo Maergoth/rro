@@ -254,12 +254,17 @@ test("capacity windows flag degraded service without retaining accounts or prior
   for(let i=0;i<100;i++)metrics.receipt(true,i);
   metrics.http(600,503,25);
   metrics.receipt(false,1234);
+  metrics.receipt(false,255,true);
+  metrics.inputBatch(13.5);
   metrics.network("wsOut",16384);
   metrics.network("backlogSkips",1);
   const first=metrics.sample(db,1);
   for(const key of ["slow-receivers","tick-budget","event-loop-stall","slow-http","server-errors"])assert.ok(first.flags.includes(key));
   assert.equal(first.tick.meanStagesMs.view,140);
   assert.equal(first.receiptMs.actions.p95Ms,1234);
+  assert.equal(first.receiptMs.quickActions.p95Ms,255);
+  assert.equal(first.inputBatchMs.maxMs,13.5);
+  assert.ok(first.flags.includes("slow-actions"));
   assert.equal(first.maxBufferedBeforeSnapshot,1048576);
   assert.deepEqual(first.tick.worstTickStagesMs,{view:180,compress:34});
   assert.equal(first.receiptMs.movement.maxMs,99);
@@ -270,6 +275,9 @@ test("capacity windows flag degraded service without retaining accounts or prior
   assert.equal(first.bytes.wsOut,16384);
   const next=metrics.sample(db,1);
   assert.equal(next.tick.samples,0);
+  assert.equal(next.inputBatchMs.samples,0);
+  assert.equal(next.receiptMs.quickActions.samples,0);
+  assert.ok(!next.flags.includes("slow-actions"));
   assert.equal(next.tick.p95Ms,0);
   assert.equal(next.tick.p99Ms,0);
   assert.deepEqual(next.tick.worstTickStagesMs,{});

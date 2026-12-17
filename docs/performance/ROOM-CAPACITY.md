@@ -4,13 +4,19 @@
 
 ## What is authoritative
 
-- Staff actions settle on the server's one-second clock with a 150 ms arrival allowance. The server bounds the reported click time, interleaves individual actions, validates them in order, breaks ties by receipt order and returns a receipt per command. A retry with the same command ID returns the original result. The first valid greeting determines tip ownership.
+- A clocked client can request `quickActions` and receive `actionMs=50` at sign-in. Actions and their preceding steps then use 50 ms windows with a 150 ms arrival allowance. The first valid greeting determines tip ownership. The server sorts individual commands by bounded click time, breaks ties by receipt order and returns the recorded result on a retry. Once a window has settled, late inputs cannot reopen a contest. Older peers retain one-second batching.
 - Local movement prediction and remote interpolation hide the time between movement updates. They cannot eliminate the wait for a contested action. A snapshot age of 71 ms says how long a published update took to arrive. A click can still wait most of a second to enter that update.
 - An employee sees a filtered view with their own checks, skills, equipment, messages, work and challenges. Reuse of queries and task locations lasts only for one synchronous publication. Consecutive moves can reuse static collision geometry. Moving bodies and worker capabilities stay live.
 - A seated diner sees a shared public room followed immediately by a private update for the same shift and tick. Retain public rows separately before merging the player's choices, wallet and messages. First connections, changes to the layout and skipped frames re-establish baselines. Old clients can keep receiving full snapshots.
 - Cosmetic gaze uses a 14-tile neighborhood. Each viewer tracks at most 16 people, with priority for eight staff. Seated guests skip other guests' gaze. The relay batches the most recent pose over 90 ms. Clients send moving gaze at most every 100 ms for staff and 500 ms for guests. Compact keys are local to a room and never reused during its lifetime. Character appearance is resent only on change. Movement includes the full current path or clears it. A receiver behind on data can miss a replaceable update. Receipts and final pay follow a separate delivery rule.
 
 ## Measurements
+
+### Action timing checkpoint
+
+`node tools/three/profile-crowded.mjs 20 --service --visits --disk --rejoin` runs the fast path. Append `--slow-inputs` for the older server cadence. In two short local runs, the 95th percentile of send-to-reply time for 28 staff actions fell from 752 to 209 ms. Both delivered 21 frames per socket, 580 movement receipts, nine unique greetings, one expected conflict and nine retries. Server CPU measured 7.88% and 7.15% of one core. Outbound traffic measured 48.29 and 48.39 MB. The event loop still stalled for up to 147 ms. These samples cannot establish sustained capacity.
+
+Only rooms with queued actions need an extra timer on a running 1 Hz host. `inputBatchMs` tracks the work between ticks. `receiptMs.quickActions` measures arrival to receipt and `slow-actions` flags p95 above 250 ms or a maximum above 400 ms. In the separate six-action rendered diner replay, median click-to-reply was 229 ms, including client queuing and rendering.
 
 These are local Windows measurements with a Ryzen 7 9800X3D and 64 GB of installed RAM. The client processes in the room test are Node WebSocket clients, so their numbers exclude a rendered crowd. Neither scenario measures a WAN, a sustained evening service or a rented CPU.
 

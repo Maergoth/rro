@@ -31,6 +31,8 @@ var auth_at := 0
 var clock_offset := 0
 var round_trip := 0
 var next_send := 0
+var action_ms := SEND_MS
+var next_action := 0
 var in_flight := 0
 var active_actions: Dictionary = {}
 var last_layout: Dictionary = {}
@@ -202,6 +204,7 @@ func send_command(command_type: String, shift_id: String, payload: Dictionary) -
 			"payload":payload.duplicate(true),"at":at})
 		if command_type!="move":
 			active_actions[command_id]={"at":at,"type":command_type,"ticket":payload.get("taskId","")}
+			if not next_action:next_action=boundary_after(at,action_ms)
 			action_queued.emit()
 	else:
 		var message:=Feedback.record("WS queue",429,{"message":"The link is busy. Please try again."})
@@ -232,16 +235,25 @@ func sync_clock(ready: Dictionary) -> void:
 	var now:=Time.get_ticks_msec()
 	round_trip=maxi(0,now-int(ready.get("clientSentMs",auth_at)))
 	clock_offset=int(ready.serverTime)+roundi(round_trip*.5)-now
+	action_ms=clampi(int(ready.get("actionMs",SEND_MS)),50,SEND_MS)
 	next_send=boundary_after(now)
+	_schedule_action()
 
-func boundary_after(at: int) -> int:
-	return at+SEND_MS-posmod(at+clock_offset,SEND_MS)
+func _schedule_action() -> void:
+	next_action=0
+	for item in pending_commands:
+		if item.type!="move":
+			next_action=boundary_after(item.at,action_ms)
+			break
 
-func flush_inputs(now: int) -> void:
+func boundary_after(at: int, interval:=SEND_MS) -> int:
+	return at+interval-posmod(at+clock_offset,interval)
+
+func flush_inputs(now: int, interval:=SEND_MS) -> void:
 	if not authenticated or not pending_commands:return
 	# Godot can deliver input before _process in the very frame that spans
 	# a boundary. Keep clicks at or after it for the next shared contest.
-	var cutoff:=boundary_after(now)-SEND_MS
+	var cutoff:=boundary_after(now,interval)-interval
 	var batch: Array[Dictionary]=[]
 	while pending_commands and int(pending_commands[0].at)<cutoff:
 		var item: Dictionary=pending_commands.pop_front()
@@ -253,6 +265,7 @@ func flush_inputs(now: int) -> void:
 		item.erase("at")
 		batch.append(item)
 	if not batch:return
+	_schedule_action()
 	in_flight+=1
 	send_message({"type":"commands","shiftId":subscribed_shift_id,"sentAt":now+clock_offset,"commands":batch})
 
@@ -277,6 +290,7 @@ func apply_reply(answer: Dictionary,server_ms:=-1) -> void:
 		for other in active_actions.keys():
 			if active_actions[other].ticket==ticket:active_actions.erase(other)
 		pending_commands=pending_commands.filter(func(item):return item.payload.get("taskId","")!=ticket)
+		_schedule_action()
 	command_rejected.emit(id,message)
 
 func has_inputs() -> bool:
@@ -303,6 +317,8 @@ func close() -> void:
 	active_actions.clear()
 	in_flight=0
 	next_send=0
+	next_action=0
+	action_ms=SEND_MS
 	clock_offset=0
 	round_trip=0
 	last_layout={}
@@ -336,10 +352,14 @@ func _start_decode(packet:PackedByteArray) -> void:
 		Hitches.record(&"packet_decode",decoding.received_us)
 
 func _send_due() -> void:
+	if not authenticated:return
 	var now:=Time.get_ticks_msec()
-	if authenticated and now>=next_send:
-		flush_inputs(now)
-		next_send=boundary_after(now)
+	# Bundle steps leading up to a click with that click. Ordinary movement
+	# stays on its original clock, even if a frame spans both boundaries.
+	var quick:=next_action>0 and now>=next_action
+	if quick or now>=next_send:
+		flush_inputs(now,action_ms if quick else SEND_MS)
+		if now>=next_send:next_send=boundary_after(now)
 
 func _process(_delta: float) -> void:
 	if not connection_started:
@@ -350,7 +370,7 @@ func _process(_delta: float) -> void:
 	var state := socket.get_ready_state()
 	if state == WebSocketPeer.STATE_OPEN and not auth_sent:
 		auth_at=Time.get_ticks_msec()
-		send_message({"type":"auth","token":token,"clocked":true,"clientSentMs":auth_at,"look":true,"lookBatch":true})
+		send_message({"type":"auth","token":token,"clocked":true,"quickActions":true,"clientSentMs":auth_at,"look":true,"lookBatch":true})
 		auth_sent = true
 	elif state == WebSocketPeer.STATE_CLOSED:
 		var reason := socket.get_close_reason()

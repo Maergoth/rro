@@ -68,6 +68,8 @@ export class Capacity {
   private ticks=new Window();
   private movement=new Window();
   private actions=new Window();
+  private betweenTicks=new Window();
+  private quickActions=new Window();
   private requests=new Window();
   private maxLate=0;
   private stages:Record<string,number>={};
@@ -86,7 +88,11 @@ export class Capacity {
     for(const [k,v] of Object.entries(stages))this.stages[k]=(this.stages[k]??0)+v;
   }
   // Monotonic arrival-to-receipt time. Client timestamps are not involved.
-  receipt(move:boolean,ms:number){(move?this.movement:this.actions).record(ms);}
+  inputBatch(ms:number){this.betweenTicks.record(ms);}
+  receipt(move:boolean,ms:number,quick=false){
+    (move?this.movement:this.actions).record(ms);
+    if(!move && quick)this.quickActions.record(ms);
+  }
   http(ms:number,status:number,length:number){
     this.requests.record(ms);
     if(status>=500)this.bytes.failedRequests++;
@@ -105,6 +111,8 @@ export class Capacity {
     const tick=this.ticks.read(),http=this.requests.read(),bytes=this.bytes;
     const flags:string[]=[];
     const movement=this.movement.read(),actions=this.actions.read();
+    const quickActions=this.quickActions.read(),inputBatchMs=this.betweenTicks.read();
+    if(quickActions.p95Ms>250 || quickActions.maxMs>400)flags.push("slow-actions");
     if(Math.max(movement.maxMs,actions.maxMs)>1150)flags.push("late-receipts");
     if(tick.p95Ms>=500/hz)flags.push("tick-budget");
     if(tick.maxMs>=100 || stall>=100 || p99>=40 || this.maxLate>=75)flags.push("event-loop-stall");
@@ -120,7 +128,7 @@ export class Capacity {
       tick:{...tick,budgetMs:round(1000/hz),maxLateMs:round(this.maxLate),
         meanStagesMs:Object.fromEntries(Object.entries(this.stages).map(([k,v])=>[k,round(v/Math.max(1,tick.samples))])),
         worstTickStagesMs:Object.fromEntries(Object.entries(this.worst).map(([k,v])=>[k,round(v)]))},
-      receiptMs:{movement,actions},http,bytes,maxBufferedBeforeSnapshot:this.maxBuffered,outKBps:kbps};
+      receiptMs:{movement,actions,quickActions},inputBatchMs,http,bytes,maxBufferedBeforeSnapshot:this.maxBuffered,outKBps:kbps};
     this.started+=elapsed;
     this.cpu=cpu;
     this.utilization=util;

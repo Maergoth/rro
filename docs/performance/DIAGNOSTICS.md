@@ -29,7 +29,7 @@ Play.cmd hosts the simulation in [career.mjs](../../tools/three/career.mjs). The
 
 `npm run perf:hitches` also reads `action-latency.jsonl` beside the client log. To use a different file, add `--actions <file>` after the double dash. The slowest action line describes one reply, so its components add up within millisecond rounding. Movement, abandoned commands and replies that cannot be matched to a pending input are excluded.
 
-- **Client queue** measures the click to the scheduled send. Up to one second can be ordinary batching. A bigger number can mean the game paused or was waiting for sign-in.
+- **Client queue** measures the click to the scheduled send. A client negotiating `actionMs` normally waits up to 50 ms plus frame timing. Older connections can wait a full second. A longer delay can mean a pause or a pending sign-in.
 - **Server** starts at the validated input queue and ends immediately before sending the receipt. This includes time waiting for the shared tick and earlier actions. Compare against `server-capacity.jsonl` to isolate busy ticks.
 - **Transport and polling** is the rest of the time through client dispatch. Network transit, socket buffering and client stalls can all contribute. Older hosts omit their internal duration. The report leaves both parts blank in that case.
 

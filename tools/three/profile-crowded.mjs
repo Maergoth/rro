@@ -189,7 +189,7 @@ function serviceReceipt(c,record,result,error,report,fail){
 }
 
 // Each socket verifies every delivered roster, not just a sampled client.
-async function clients({port,shiftId,group,dining,tables,goals}){
+async function clients({port,shiftId,group,dining,tables,goals,quickActions}){
   assert.ok(Number.isInteger(port)&&port>0&&port<65536);
   const report={sent:0,lookSent:0,batches:0,gzip:0,snapshots:0,deltas:0,upserts:0,compressed:0,raw:0,
     paired:0,privateBytes:0,privateGzip:0,orderMs:[],confirmed:0,
@@ -206,7 +206,7 @@ async function clients({port,shiftId,group,dining,tables,goals}){
     sockets.push(client);
     ws.on("error",error=>fail(error.message));
     ws.on("close",code=>{if(!stop)fail("unexpected closure "+code);});
-    ws.on("open",()=>send({type:"auth",token:player.token,clocked:true,look:true,lookBatch:true,clientSentMs:Date.now()}));
+    ws.on("open",()=>send({type:"auth",token:player.token,clocked:true,quickActions,look:true,lookBatch:true,clientSentMs:Date.now()}));
     let shared,publicRows;
     await new Promise((resolve,reject)=>{
       ws.once("close",()=>reject(new Error("Socket closed during subscription")));
@@ -217,6 +217,7 @@ async function clients({port,shiftId,group,dining,tables,goals}){
         const now=Date.now();
         if(msg.type==="ready"){
           assert.ok(msg.look && msg.account.characterId===player.id);
+          assert.equal(msg.actionMs,quickActions?50:undefined);
           send({type:"subscribe",shiftId,compact:true,liveLayout:true,gzip:true,roster:true,poseKeys:true,dining,diningRows:dining});
         }else if(msg.type==="dining"){
           if(!dining||!client.ready||player.employee||msg.data.social||msg.data.visit)
@@ -434,9 +435,10 @@ async function profile(){
   const args=process.argv.slice(2),dining=!args.includes("--legacy"),service=args.includes("--service");
   const disk=args.includes("--disk");
   const rejoin=args.includes("--rejoin");
-  const values=args.filter(arg=>!["--legacy","--service","--disk","--visits","--rejoin"].includes(arg));
+  const quickActions=!args.includes("--slow-inputs");
+  const values=args.filter(arg=>!["--legacy","--service","--disk","--visits","--rejoin","--slow-inputs"].includes(arg));
   const seconds=Number(values[0]??12);
-  assert.ok(Number.isInteger(seconds)&&seconds>=4&&seconds<=20&&values.length<=1,"Pass 4–20 seconds with optional --legacy, --service, --visits, --rejoin or --disk.");
+  assert.ok(Number.isInteger(seconds)&&seconds>=4&&seconds<=20&&values.length<=1,"Pass 4–20 seconds with optional --legacy, --service, --visits, --rejoin, --slow-inputs or --disk.");
   const {capacity}=await import("../../dist/server/capacity.js");
   const {serverTiming}=await import("../../dist/server/server-timing.js");
   const {loadContent}=await import("../../dist/server/content.js");
@@ -467,7 +469,7 @@ async function profile(){
       const child=fork(fileURLToPath(import.meta.url),["--clients"],{windowsHide:true});
       child.on("exit",code=>bail.abort(new Error("Client process exited early "+code)));
       pool.push(child);
-      child.send({port,shiftId,group:clients.filter(c=>c.i%workers===w),dining,tables:fixture.tables,goals});
+      child.send({port,shiftId,group:clients.filter(c=>c.i%workers===w),dining,tables:fixture.tables,goals,quickActions});
       assert.equal(await next(child),"ready");
     }));
     const rampSeconds=round((performance.now()-started)/1000);
@@ -496,7 +498,7 @@ async function profile(){
     const missed=noPose.filter(i=>lines.some(map=>map.get(clients[i].id)?.length));
     const sum=k=>reports.reduce((n,x)=>n+x[k],0);
     const sample=k=>stats(reports.flatMap(r=>r[k]));
-    const result={fixture,clients:population,dining,disk,rampSeconds,joinMs:sample("joinMs"),capacity:window,
+    const result={fixture,clients:population,dining,disk,quickActions,rampSeconds,joinMs:sample("joinMs"),capacity:window,
       publicSections:reports.find(r=>r.publicSections)?.publicSections,
       movement:{seconds,sent:sum("sent"),pending:sum("pending"),ackMs:sample("ackMs")},
       look:{sent:sum("lookSent"),batches:sum("batches"),posesPerSocket:sample("poses"),ageMs:sample("poseMs"),
