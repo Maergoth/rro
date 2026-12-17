@@ -73,7 +73,7 @@ var wheel_key := ""
 var original := ""
 var popup: Control
 var rotating := false
-var leave_dialog: ConfirmationDialog
+var leave_dialog:=preload("res://scripts/creator_exit.gd").new()
 var back_to_title: Button
 var graphics: Button
 var returning_to_title := false
@@ -136,10 +136,6 @@ func setup(host) -> void:
 			edit.shop.select_role(i)
 			break
 	edit.shop.listing.custom_minimum_size.y = 164
-	leave_dialog = ConfirmationDialog.new()
-	leave_dialog.title = "Leave the creator?"
-	leave_dialog.dialog_text = "Discard your unsaved choices? Nothing will be charged."
-	leave_dialog.ok_button_text = "Discard changes"
 	leave_dialog.confirmed.connect(exit_creator)
 	add_child(leave_dialog)
 	edit.dress()
@@ -204,6 +200,9 @@ func forward() -> void:
 		go_to(step + 1)
 
 func back() -> void:
+	if leave_dialog.visible:
+		leave_dialog.cancel()
+		return
 	if is_instance_valid(loadout):
 		loadout.back()
 		return
@@ -216,7 +215,7 @@ func back() -> void:
 	elif step == BUILD or (step == REVIEW and edit.session.character.appearance.get("creator")):
 		returning_to_title = false
 		if saved == edit.look and not checkout.changed():exit_creator()
-		else:leave_dialog.popup_centered()
+		else:confirm_exit()
 	else:
 		go_to(step - 1)
 
@@ -229,7 +228,11 @@ func request_title() -> void:
 	elif blocked():return
 	returning_to_title = true
 	if saved == draft and not checkout.changed():exit_creator()
-	else:leave_dialog.popup_centered()
+	else:confirm_exit()
+
+func confirm_exit() -> void:
+	rotating=false
+	leave_dialog.open()
 
 func exit_creator() -> void:
 	if returning_to_title or (edit.first_setup and not edit.session.character.appearance.get("creator")):leave.emit()
@@ -597,6 +600,7 @@ func rotate_by(direction: int) -> void:
 	edit.angle += direction * PI * .25
 
 func _unhandled_input(event: InputEvent) -> void:
+	if leave_dialog.visible:return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
 			back()

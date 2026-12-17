@@ -51,7 +51,10 @@ Updated December 17, 2026. Start with the closest view that a player can reach. 
 
 ## Next multiplayer and performance work
 
-- [ ] Protect input order while reducing the one-second send wait. Compare a shorter command window with the existing fixed simulation clock. Test competing clicks, duplicate retries, stale commands, lost focus and disconnects around settlement. Measure the impact on CPU and traffic.
+- [x] Creator exit uses the same scaled controls as the underlying screen. Replayed Cancel, close, Escape and discard with a name-only edit and verified the wallet and roster.
+- [x] Delete a selected character by confirming their name. Keep one character for sign-in and preserve shared funds, earned history and accrued costs. Resolve outstanding business, service, visitor and financing obligations before deletion.
+- [x] Shorten action windows to 50 ms while retaining 1 Hz world ticks. [Measured competing clicks, retries, CPU and traffic](performance/ROOM-CAPACITY.md#action-timing-checkpoint).
+- [ ] Exercise delayed and mixed-version clients, stale commands, lost focus and disconnects across fast settlement and payment boundaries.
 - [ ] Reduce the remaining 142 ms maximum event loop pause. Compare staff view preparation and compression in the same 300-client scenario before changing publication. Check whether off-thread compression saves time after message copies. Never send a stale private view or delay a receipt behind optional updates.
 - [ ] Measure sustained service on a dedicated host over the Internet. Simulate delayed connections, slow readers and dropped connections during payment. Check 99th-percentile click delays, backlog, storage and transfer over hours.
 - [ ] Support one authenticated character per guest seat, table invitations and permissions, simultaneous orders, checks and disconnect recovery. Keep the live visitor limit until actual diner load and privacy tests pass.

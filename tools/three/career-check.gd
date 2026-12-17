@@ -392,7 +392,7 @@ func run() -> void:
 	game.career_view.controls.title.pressed.emit()
 	await process_frame
 	if not is_instance_valid(game.character_draft.leaving):push_error("Missing draft warning");quit(1);return
-	game.character_draft.leaving.get_ok_button().pressed.emit()
+	game.character_draft.leaving.discard_button.pressed.emit()
 	if not await check(func():return is_instance_valid(game.title_screen),"back to title from training"):return
 	game.title_screen.play.pressed.emit()
 	if not await check(func():return is_instance_valid(game.current_editor),"discarded start"):return
@@ -625,7 +625,7 @@ func run() -> void:
 	guide.back_to_title.pressed.emit()
 	await process_frame
 	if not guide.leave_dialog.visible:push_error("Shop exit lost the pending appearance");quit(1);return
-	guide.leave_dialog.get_ok_button().pressed.emit()
+	guide.leave_dialog.discard_button.pressed.emit()
 	if not await check(func():return is_instance_valid(game.title_screen),"leave shop"):return
 	game.title_screen.play.pressed.emit()
 	if not await check(func():return is_instance_valid(game.roster),"return to character list"):return

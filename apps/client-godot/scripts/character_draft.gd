@@ -5,7 +5,8 @@ var game
 var profile: Dictionary
 var wallet: Dictionary
 var order: Dictionary
-var leaving: ConfirmationDialog
+const CreatorExit=preload("res://scripts/creator_exit.gd")
+var leaving: CreatorExit
 var submitting := false
 var initial_name := ""
 var account_cash := 0
@@ -51,14 +52,11 @@ func changed() -> bool:
 
 func leave_setup() -> void:
 	if submitting or is_instance_valid(leaving):return
-	leaving=ConfirmationDialog.new()
-	leaving.title="Leave character creation?"
-	leaving.dialog_text="Your unfinished character will be discarded. Nothing will be charged."
-	leaving.ok_button_text="Discard and leave"
+	leaving=CreatorExit.new()
 	leaving.confirmed.connect(game.show_title)
 	leaving.canceled.connect(leaving.queue_free)
 	game.add_child(leaving)
-	leaving.popup_centered()
+	leaving.open()
 
 func appearance(look: Dictionary) -> Dictionary:
 	var data:=look.duplicate()

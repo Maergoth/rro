@@ -129,6 +129,12 @@ func create(i: int) -> bool:
 	guide.forward()
 	if not await wait_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.training_view),"stats for "+NAMES[i]):return false
 	var train=game.career_view.training_view
+	if i==1:
+		await tap(game.career_view.controls.title)
+		var prompt=game.character_draft.leaving
+		if not is_instance_valid(prompt) or not prompt.visible:return fail("Missing training discard prompt")
+		await tap(prompt.cancel_button)
+		if not is_instance_valid(train) or is_instance_valid(game.character_draft.leaving):return fail("Cancel did not return to training")
 	train.role_buttons[DUTIES[i]].pressed.emit()
 	train.preset_buttons[0].pressed.emit()
 	if train.strengths or train.choices or not train.next.disabled:return fail("Path automatically allocated points")
@@ -196,9 +202,21 @@ func discard_new() -> bool:
 	guide.go_to(guide.REVIEW)
 	guide.name_field.text="Ava"
 	guide.name_field.text_changed.emit("Ava")
-	guide.back_to_title.pressed.emit()
+	await tap(guide.back_to_title)
 	if not guide.leave_dialog.visible:return fail("Discard warning missing for name-only edit")
-	guide.leave_dialog.get_ok_button().pressed.emit()
+	await capture("discard-edits")
+	await tap(guide.shuffle_button if guide.shuffle_button.visible else guide.back_to_title)
+	if not guide.leave_dialog.visible:return fail("A background click closed the warning")
+	await tap(guide.leave_dialog.cancel_button)
+	if guide.leave_dialog.visible or guide.name_field.text!="Ava":return fail("Cancel lost the name or left the dialog open")
+	await tap(guide.back_to_title)
+	await escape()
+	if guide.leave_dialog.visible or guide.step!=guide.REVIEW:return fail("Escape left the review step")
+	await tap(guide.back_to_title)
+	await tap(guide.leave_dialog.close_button)
+	if guide.leave_dialog.visible or guide.name_field.text!="Ava":return fail("Close lost the name or left the dialog open")
+	await tap(guide.back_to_title)
+	await tap(guide.leave_dialog.discard_button)
 	if not await wait_for(func():return is_instance_valid(game.title_screen),"discard"):return false
 	if not await roster_count(2):return false
 	return await open_list()

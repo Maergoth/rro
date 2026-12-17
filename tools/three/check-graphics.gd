@@ -7,6 +7,20 @@ var folder := ProjectSettings.globalize_path("res://").path_join("../../run/mode
 func _initialize() -> void:
 	run.call_deferred()
 
+func click_button(button:Button) -> void:
+	var at:Vector2=root.get_final_transform()*button.get_global_rect().get_center()
+	var motion:=InputEventMouseMotion.new()
+	motion.position=at
+	root.push_input(motion)
+	for down in [true,false]:
+		var click:=InputEventMouseButton.new()
+		click.position=at
+		click.pressed=down
+		click.button_index=MOUSE_BUTTON_LEFT
+		click.button_mask=MOUSE_BUTTON_MASK_LEFT if down else 0
+		root.push_input(click)
+		await process_frame
+
 func shot(name_key: String) -> void:
 	for n in 8:await process_frame
 	await RenderingServer.frame_post_draw
@@ -337,15 +351,16 @@ func run() -> void:
 	guide.forward()
 	await process_frame
 	if guide.step!=guide.TONE or not guide.back_to_title.is_visible_in_tree():quit(1);return
-	guide.back_to_title.pressed.emit()
+	await click_button(guide.back_to_title)
 	await process_frame
 	if not guide.leave_dialog.visible:quit(1);return
-	guide.leave_dialog.get_cancel_button().pressed.emit()
+	await shot("creator-exit")
+	await click_button(guide.leave_dialog.cancel_button)
 	await process_frame
 	if guide.leave_dialog.visible or not editor.look.broad:quit(1);return
-	guide.back_to_title.pressed.emit()
+	await click_button(guide.back_to_title)
 	await process_frame
-	guide.leave_dialog.get_ok_button().pressed.emit()
+	await click_button(guide.leave_dialog.discard_button)
 	await process_frame
 	if not is_instance_valid(game.title_screen) or is_instance_valid(game.current_editor):quit(1);return
 	game.title_screen.play.pressed.emit()

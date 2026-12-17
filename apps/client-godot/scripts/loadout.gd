@@ -269,7 +269,7 @@ func back() -> void:
 	elif guide.inventory_entry:
 		# Back must never commit a purchase. Save gear is the checkout action.
 		guide.returning_to_title=false
-		if guide.checkout.changed():guide.leave_dialog.popup_centered()
+		if guide.checkout.changed():guide.confirm_exit()
 		else:guide.exit_creator()
 	else:finish()
 
