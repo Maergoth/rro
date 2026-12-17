@@ -311,13 +311,17 @@ func interact() -> void:
 		builder.closet.toggle(model)
 		return
 	if kind=="dresser":
+		# Capture the destination before freeing the open-state marker.
+		var destination:=0. if old else .322
 		var previous:Tween=model.get_meta("motion") if model.has_meta("motion") else null
 		if previous:previous.kill()
-		var slide:=model.create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		var slide:=model.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		model.set_meta("motion",slide)
 		if old:old.free()
 		else:new_effect(model)
-		slide.tween_property(model.get_node("Drawer"),"position:z",0. if old else .322,.32)
+		slide.tween_property(model.get_node("Drawer"),"position:z",destination,.32)
+		slide.finished.connect(func():
+			if builder.looking and not builder.building:builder.aim())
 		sound("rack_slide")
 		return
 	if old:

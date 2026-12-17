@@ -324,6 +324,15 @@ func target_at(pixel:Vector2,seat:="") -> Dictionary:
 		if hit!=null and origin.distance_to(hit)<best:
 			best=origin.distance_to(hit)
 			selected=obj
+		if obj.definitionId=="dresser":
+			# Follow the moving pull without enlarging the placement footprint
+			# or blocking the empty space below the open drawer.
+			var drawer:=furnishings.get_node(str(obj.id)+"/Drawer") as MeshInstance3D
+			var bounds:=drawer.global_transform*drawer.get_aabb()
+			hit=bounds.intersects_ray(origin,ray)
+			if hit!=null and origin.distance_to(hit)<best:
+				best=origin.distance_to(hit)
+				selected=obj
 	for person in parents:
 		var corner:=Vector3(person.x*.5-.23,0,person.y*.5-.23)
 		var hit:Variant=AABB(corner,Vector3(.46,1.72,.46)).intersects_ray(origin,ray)

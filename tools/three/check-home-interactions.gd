@@ -3,6 +3,36 @@ const Wash=preload("res://scripts/home_laundry.gd")
 var notepad:=false
 func open_notes() -> void:notepad=true
 
+func drawer_check(b:Builder,model:Node3D) -> void:
+	var drawer:=model.get_node("Drawer") as MeshInstance3D
+	var cam:=b.view.lens
+	var prior:=cam.transform
+	b.capture()
+	# Stand close enough that a ray through the pull misses the cabinet.
+	var pull:=drawer.get_aabb().end.z
+	cam.look_at_from_position(model.to_global(Vector3(0,1.31,.74)),drawer.to_global(Vector3(0,.77,pull)))
+	b.aim()
+	check(b.action_hint=="Close drawer","Open drawer front is outside the interaction target")
+	var click:=InputEventMouseButton.new()
+	click.button_index=MOUSE_BUTTON_LEFT
+	for down in [true,false]:
+		click.pressed=down
+		root.push_input(click,true)
+	(model.get_meta("motion") as Tween).custom_step(.45)
+	check(not model.has_node("InUse") and is_zero_approx(drawer.position.z),"Drawer did not retract when closed")
+	check(b.interactions.current.get("id")!=str(model.name),"Stale target where the open drawer used to be")
+	cam.look_at_from_position(model.to_global(Vector3(.1,1.31,1.13)),model.to_global(Vector3(0,.77,.21)))
+	b.aim()
+	check(b.action_hint=="Open drawer","Dresser prompt did not reset")
+	press(b,KEY_E)
+	(model.get_meta("motion") as Tween).custom_step(.12)
+	check(drawer.position.z>0. and drawer.position.z<.31,"Drawer did not start reopening")
+	press(b,KEY_F)
+	(model.get_meta("motion") as Tween).custom_step(.45)
+	check(not model.has_node("InUse") and is_zero_approx(drawer.position.z),"Reversing a partial slide stuck the drawer open")
+	await shot("dresser-closed")
+	cam.transform=prior
+
 func washer_check(b:Builder,item:Dictionary) -> void:
 	var model:=b.view.furnishings.get_node(item.id) as Node3D
 	var glass:=model.get_node("Glass") as MeshInstance3D
@@ -147,6 +177,7 @@ func run() -> void:
 				cam.look_at_from_position(model.to_global(Vector3(.43,1.56,2.23 if high else 1.18)),model.to_global(Vector3(0,1. if high else .86 if key=="dresser" else .51,.11)))
 				await shot(key)
 				cam.transform=prior
+				if key=="dresser":await drawer_check(b,model)
 	check(notepad and use.dishes.get("item-table-two")=="herb omelet","Notes and breakfast")
 	check(not b.draft.dirty() and not b.draft.costs,"Interaction changed layout or budget")
 	b.capture()
