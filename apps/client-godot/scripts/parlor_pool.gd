@@ -1,6 +1,6 @@
 extends Control
-## Hosted at 1280 × 720. Nine-ball is local to the player, with a compact
-## read-only presentation for other people in the room.
+## Only the shooter runs the solver. Others interpolate ten balls until the
+## next player receives a settled table.
 const Rack=preload("res://scripts/parlor_rack.gd")
 const Felt=preload("res://scripts/parlor_felt.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -21,6 +21,7 @@ const TIME:=.16
 enum Dialog {NONE, RESTART, SWITCH, HOW}
 var table:=Rack.new()
 var sound
+var seat:=-1
 var watching:=false:
 	set(value):
 		watching=value
@@ -57,17 +58,39 @@ func _ready() -> void:
 	add_child(felt)
 	if not watching:
 		grab_focus()
-		table.impact.connect(impact)
-		if sounds.is_empty():
-			for i in 4:sounds.append(sample(i))
-		for audio in sounds:
-			var player:=AudioStreamPlayer.new()
-			player.stream=audio
-			add_child(player)
-			players.append(player)
+		enable_audio()
 	focus_exited.connect(cancel)
 	visibility_changed.connect(cancel)
 	set_process(watching and ready_state)
+
+func enable_audio() -> void:
+	if not players.is_empty():return
+	table.impact.connect(impact)
+	if sounds.is_empty():
+		for i in 4:sounds.append(sample(i))
+	for audio in sounds:
+		var player:=AudioStreamPlayer.new()
+		player.stream=audio
+		add_child(player)
+		players.append(player)
+
+func set_seat(player:int,read_only:bool,frame:Array) -> void:
+	seat=player
+	dialog=Dialog.NONE
+	watching=true
+	focus_mode=FOCUS_NONE
+	ready_state=false
+	if frame:accept_state(frame)
+	if read_only:return
+	# Always take the actual final coordinates, never an interpolated pose.
+	watching=false
+	if frame:
+		table.debt=0.
+		cancel()
+	else:restart(seat>=0)
+	enable_audio()
+	focus_mode=FOCUS_ALL
+	grab_focus()
 
 func _exit_tree() -> void:
 	for player in players:player.stop()
@@ -126,7 +149,7 @@ func aim(at:Vector2) -> void:
 	pointer=at
 	if watching:return
 	if table.phase==Rack.Phase.HAND:
-		preview=at
+		preview=at if Rack.FIELD.has_point(at) else Vector2.ZERO
 	elif table.phase==Rack.Phase.AIM and not charging:
 		if pulling:
 			var pull:=anchor-at
@@ -146,14 +169,14 @@ func press(at:Vector2) -> void:
 	if table.phase==Rack.Phase.ROLL:return
 	if RULES.has_point(at):
 		dialog=Dialog.HOW
-	elif MODE.has_point(at):
+	elif seat<0 and MODE.has_point(at):
 		if not table.shots or table.phase==Rack.Phase.OVER:restart(not table.duo)
 		else:dialog=Dialog.SWITCH
-	elif RESET.has_point(at):
+	elif seat<0 and RESET.has_point(at):
 		if not table.shots or table.phase==Rack.Phase.OVER:restart(table.duo)
 		else:dialog=Dialog.RESTART
 	elif table.phase==Rack.Phase.OVER:
-		if AGAIN.has_point(at):restart(table.duo)
+		if seat<0 and AGAIN.has_point(at):restart(table.duo)
 	elif table.phase==Rack.Phase.HAND:
 		if table.place(at):axis=(table.p[table.target]-at).normalized()
 	elif Rack.FIELD.has_point(at):
@@ -162,7 +185,7 @@ func press(at:Vector2) -> void:
 		pulling=true
 
 func _gui_input(event:InputEvent) -> void:
-	if watching:return
+	if watching or (seat>=0 and (table.turn!=seat or table.phase==Rack.Phase.OVER)):return
 	if event is InputEventMouseMotion:
 		aim(event.position)
 	elif event is InputEventMouseButton:
@@ -372,9 +395,11 @@ func status() -> void:
 		else:
 			if table.target==i:draw_arc(at,16.,0.,TAU,36,MINT,2.,true)
 			sphere(at,i,13.)
-	if watching:text_box(Rect2(1000,6,244,40),"Spectating",18,MINT,label,HORIZONTAL_ALIGNMENT_RIGHT)
+	if seat>=0:
+		if not watching and table.phase in [Rack.Phase.AIM,Rack.Phase.HAND]:button(RULES,"?")
+	elif watching:text_box(Rect2(1000,6,244,40),"Spectating",18,MINT,label,HORIZONTAL_ALIGNMENT_RIGHT)
 	elif table.phase!=Rack.Phase.ROLL:
-		button(MODE,"Solo" if table.duo else "Two players")
+		button(MODE,"Solo" if table.duo else "Pass & play")
 		button(RESET,"Re-rack")
 		button(RULES,"?")
 	var bar:=Rect2(914,690,324,10)
@@ -423,7 +448,7 @@ func card() -> void:
 	text_box(Rect2(395,270,490,57),headline() if again else top,34,GOLD,title)
 	text_box(Rect2(395,325,490,44),note() if again else "This ends the current rack.",20,CREAM,body)
 	if again:
-		if not watching:button(AGAIN,"New rack",true)
+		if seat<0 and not watching:button(AGAIN,"New rack",true)
 	else:
 		button(NO,"Keep playing")
 		button(YES,"New rack",true)

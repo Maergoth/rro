@@ -77,7 +77,10 @@ func run() -> void:
 	await create_timer(.4).timeout
 	var center:Vector2=floor_view.size*.5
 	await shot("restaurant-cabinet")
-	assert(guest.cabinet(center).get("id")=="game-dart",str([guest.games,guest.view.lens.position,center]))
+	if guest.cabinet(center).get("id")!="game-dart":
+		var lens=guest.view.lens
+		fail(str([guest.games,lens.position,center,lens.rotation,lens.get_viewport().size,lens.project_ray_normal(center),floor_view.visits_blocked]))
+		return
 	step="starting darts"
 	click(center)
 	while not is_instance_valid(player.parlor) or not is_instance_valid(player.parlor.machine):await process_frame

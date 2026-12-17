@@ -23,8 +23,12 @@ export function parlorFixture() {
     ({id:"new-game-"+i,definitionId,x:[0,5,7][i],y:0,rotation:0})));
   const saved=changeHousing(db,host.id,{action:"save",layout:lease.home.layout,regionId,version:lease.version});
   const visit=(who,action,params={},now)=>homeVisit(db,who.id,who.sessionId,{action,ownerId:host.id,...params},now);
-  visit(host,"grant",{code:visitDirectory(db,guest.id).code,access:"key"});
-  return {db,reg,host,guest,saved,visit};
+  function grant(who){
+    visit(host,"grant",{code:visitDirectory(db,who.id).code,access:"key"});
+    return who;
+  }
+  grant(guest);
+  return {db,reg,host,guest,saved,visit,addGuest:name=>grant(create(name))};
 }
 
 // Add a cabinet to a real NPC layout. Complete the greet only. The diner is

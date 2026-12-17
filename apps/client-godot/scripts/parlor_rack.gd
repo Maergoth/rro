@@ -46,6 +46,7 @@ func rack(two:bool) -> void:
 	duo=two
 	turn=0
 	shots=0
+	down=0
 	fouls=[0,0]
 	phase=Phase.AIM
 	result=Result.BREAK

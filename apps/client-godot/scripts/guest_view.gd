@@ -385,6 +385,7 @@ func key_input(code:int) -> bool:
 
 func cabinet(pixel:Vector2) -> Dictionary:
 	if not walking or room.visits_blocked or games.is_empty():return {}
+	pixel*=Vector2(view.viewport_3d.size)/view.size.max(Vector2.ONE)
 	var origin:Vector3=view.lens.project_ray_origin(pixel)
 	var ray:Vector3=view.lens.project_ray_normal(pixel)
 	var closest:=2.25

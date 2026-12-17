@@ -87,12 +87,138 @@ func escape(wrapper) -> void:
 	key.pressed=true
 	wrapper._input(key)
 
+func select(wrapper,caption:String) -> void:
+	wrapper.host.move_to_front()
+	await process_frame
+	for button in wrapper.choices:
+		if button.visible and button.text==caption:
+			assert(not button.disabled)
+			assert(button.get_minimum_size().x<=178 and button.get_minimum_size().y<=46)
+			var point:Vector2=button.get_global_rect().get_center()
+			var motion:=InputEventMouseMotion.new()
+			motion.position=point
+			motion.global_position=point
+			root.push_input(motion,true)
+			for down in [true,false]:
+				var e:=InputEventMouseButton.new()
+				e.position=point
+				e.global_position=point
+				e.pressed=down
+				e.button_index=MOUSE_BUTTON_LEFT
+				e.button_mask=MOUSE_BUTTON_MASK_LEFT if down else 0
+				root.push_input(e,true)
+				if down:await create_timer(.2).timeout
+			assert(wrapper.queued,caption+" was lost during a network update")
+			while wrapper.queued or wrapper.pending:await process_frame
+			assert(not wrapper.ended,wrapper.status.text)
+			return
+	assert(false,"Missing "+caption+" · "+wrapper.status.text)
+
+func join(live,screen) -> void:
+	await select(screen,"Ask to play")
+	while not live.status.text.contains("wants"):await process_frame
+	assert(live.status.text.contains("Cameron"))
+	await select(live,"Start match")
+	var previous:int=live.channel.seq
+	while not screen.contest or screen.channel.seq<=previous:await process_frame
+	assert(live.fans==0 and live.contest.seat==0 and screen.contest.seat==1)
+	assert(live.status.text.contains("Your turn") and screen.status.text.contains("Morgan"))
+	assert(not live.machine.watching and screen.machine.watching)
+
+func pool_turn(shooter,other,shot:int) -> void:
+	var game=shooter.machine
+	if shot>1:
+		assert(game.table.phase==game.Rack.Phase.HAND)
+		var click:=InputEventMouseButton.new()
+		click.button_index=MOUSE_BUTTON_LEFT
+		click.pressed=true
+		click.position=game.Rack.HEAD
+		game._gui_input(click)
+		assert(game.table.phase==game.Rack.Phase.AIM)
+	press(other.machine,true)
+	assert(not other.machine.charging)
+	# Short shot, no object contact. The other player gets ball in hand.
+	press(game,true)
+	await create_timer(.063).timeout
+	assert(game.charging and game.power>.035)
+	press(game,false)
+	assert(game.table.shots==shot)
+	while game.table.phase==game.Rack.Phase.ROLL:await process_frame
+	press(game,true)
+	assert(not game.charging)
+	while not game.watching or other.contest.serial<shot:await process_frame
+	assert(other.machine.table.shots==shot and other.machine.table.turn==other.contest.seat)
+	assert(other.machine.table.fouls==game.table.fouls)
+	if shot==5:
+		assert(other.contest.finished and other.machine.watching and other.status.text.contains("You won"))
+	else:assert(not other.machine.watching)
+
+func darts_turn(shooter,other) -> void:
+	var game=shooter.machine
+	press(other.machine,true)
+	assert(other.machine.phase==game.AIM)
+	for i in 3:
+		press(game,true)
+		await create_timer(.19).timeout
+		assert(game.phase==game.WINDUP)
+		press(game,false)
+		while game.phase==game.FLIGHT:await process_frame
+		assert(game.darts[game.seat]==i+1)
+	assert(game.phase==game.TURN)
+	press(game,true)
+	press(game,true)
+	assert(game.phase==game.AIM,"Shooter retained control after handing off")
+	while not game.watching or other.machine.watching:await process_frame
+	assert(game.darts==other.machine.darts and game.scores==other.machine.scores)
+	assert(game.turn==other.machine.seat and other.machine.hits.is_empty())
+
+func online_match(owner,friend,sku:String) -> void:
+	print("Network ",sku)
+	look(owner,sku,-.42)
+	look(friend,sku,.42)
+	await create_timer(.65).timeout
+	var live=await open(owner,false)
+	var screen=await open(friend,true)
+	await join(live,screen)
+	if sku=="pool-table":
+		for shot in range(1,6):
+			if shot%2:await pool_turn(live,screen,shot)
+			else:await pool_turn(screen,live,shot)
+		await select(screen,"Rematch")
+		while live.contest.get("again")!="received":await process_frame
+		await select(live,"Accept rematch")
+		while screen.contest.finished:await process_frame
+		assert(not live.machine.watching and live.machine.table.shots==0)
+		await select(live,"End match")
+		while screen.contest:await process_frame
+		assert(not live.machine.table.duo and screen.machine.watching)
+	else:
+		await darts_turn(live,screen)
+		await darts_turn(screen,live)
+		assert(live.machine.darts==[3,3] and live.machine.round_no==2)
+		escape(screen)
+		while live.contest:await process_frame
+		assert(not live.machine.duo and live.machine.darts==[0,0])
+		look(friend,sku,.42)
+		screen=await open(friend,true)
+		await join(live,screen)
+		assert(live.machine.darts==[0,0] and live.machine.duo)
+	live.close()
+	while not screen.ended:await process_frame
+	screen.close()
+	await process_frame
+
 func run() -> void:
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 	var owner=await enter("RRO_TEST_OWNER")
 	var friend=await enter("RRO_TEST_FRIEND",owner.game.bootstrap.character.id)
 	assert(friend.guest and not friend.can_move)
+	if OS.get_environment("RRO_TEST_ONLINE")=="1":
+		for sku in ["pool-table","dart-board"]:await online_match(owner,friend,sku)
+		print("Two-client network matches verified")
+		await finish(owner,friend)
+		return
 	for sku in ["pool-table","dart-board","pinball"]:
 		print("Testing ",sku)
 		look(owner,sku,-.42)
@@ -162,6 +288,9 @@ func run() -> void:
 		assert(friend.dialog==freed and not friend.hud.visible)
 	friend.back()
 	assert(friend.dialog==null and (friend.hud.visible or friend.looking))
+	await finish(owner,friend)
+
+func finish(owner,friend) -> void:
 	owner.session.leave()
 	friend.session.leave()
 	await create_timer(.35).timeout

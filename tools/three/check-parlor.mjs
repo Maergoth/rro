@@ -15,6 +15,7 @@ const root=resolve("run/diagnostics/dec17/parlor");
 mkdirSync(root,{recursive:true});
 const {db,reg,host,guest,saved}=parlorFixture();
 const dining=process.argv.includes("--restaurant");
+const online=process.argv.includes("--online");
 const live=dining?LiveService.career(db,reg):new LiveService(db,reg,10,5),server=createHttpServer(db,reg,live);
 const exercise=dining?restaurantGame({db,reg,guest},live):null;
 const realtime=dining?attachRealtime(server,db,live):null;
@@ -39,6 +40,7 @@ try {
   const child=spawn(process.env.GODOT??"godot",[...mode,...(process.argv.includes("--verbose")?["--verbose"]:[]),"--audio-driver","Dummy","--path","apps/client-godot",
     "--script",dining?"../../tools/three/check-parlor-visit.gd":"../../tools/three/check-parlor.gd"],{env:{...process.env,APPDATA:root,LOCALAPPDATA:root,XDG_DATA_HOME:root,
       RRO_TEST_SHIFT:exercise?.shiftId??"",
+      RRO_TEST_ONLINE:online?"1":"",
       RRO_TEST_URL:"http://127.0.0.1:"+server.address().port,RRO_TEST_OWNER:host.sessionToken,RRO_TEST_FRIEND:guest.sessionToken,
       RRO_TEST_OUT:root},timeout:45000,windowsHide:true});
   let log="";
@@ -46,6 +48,7 @@ try {
   const [code]=await once(child,"close");
   assert.equal(code,0);
   assert.match(log,dining?/Restaurant games verified/:/Two-client home games verified/);
+  if(online)assert.match(log,/Two-client network matches verified/);
   assert.doesNotMatch(log,/SCRIPT ERROR|ERROR: (?!Failed to read the root certificate store)/i);
   assert.equal(currentPresence(db,host.id),null);
   assert.equal(currentPresence(db,guest.id),null);

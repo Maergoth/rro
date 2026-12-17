@@ -3,9 +3,10 @@ import test from "node:test";
 import {parlorFixture,restaurantGame} from "../tools/three/parlor-fixture.mjs";
 import {Parlor} from "../dist/server/parlor.js";
 import {LiveService} from "../dist/server/live-service.js";
+import {authenticateSession} from "../dist/server/auth.js";
 
 function fixture(t){
-  const {db,host,guest,visit,saved}=parlorFixture();
+  const {db,host,guest,visit,saved,addGuest}=parlorFixture();
   t.after(()=>db.close());
   const now=Date.now(), game=new Parlor(db);
   const [pool,darts,pin]=saved.home.layout.objects;
@@ -19,8 +20,156 @@ function fixture(t){
     }
     return {near,send,visitId};
   }
-  return {owner:player(host),visitor:player(guest),host,guest,visit,saved,pool,darts,pin};
+  return {owner:player(host),visitor:player(guest),host,guest,visit,saved,pool,darts,pin,third:()=>player(addGuest("Alex")),db};
 }
+
+function online(t,kind="pool"){
+  const f=fixture(t),piece=f[kind];
+  let tick=0;
+  function open(user){
+    if(kind==="pool")user.near();
+    else user.near(piece.x+1,3);
+    // Hold room presence while advancing the cabinet clock in isolation.
+    f.db.prepare("UPDATE home_visitors SET expires_at=expires_at+160000 WHERE visit_id=?").run(user.visitId);
+    const {lease,epoch}=user.send("open",{},tick,piece);
+    assert.ok(lease);
+    let live={lease,epoch};
+    return (action="sync",args={},delta=150)=>{
+      tick+=delta;
+      const response=user.send(action,{...live,...args},tick,piece);
+      if(!response.ended)live={lease,epoch:response.epoch,serial:response.match?.serial};
+      return response;
+    };
+  }
+  const a=open(f.owner),b=open(f.visitor);
+  const accept=()=>a("accept",{request:b("ask").request});
+  return {...f,open,a,b,accept};
+}
+
+test("a named request needs current consent from both players, never the third spectator or pinball",t=>{
+  const {a,b,third,open,owner,visitor,pin}=online(t);
+  const c=open(third());
+  assert.equal(a("ask").request,undefined);
+  const {request}=b("ask");
+  assert.ok(request);
+  assert.equal(a().applicant,"Cameron");
+  assert.equal(c("ask").busy,true);
+  assert.equal(c("accept",{request}).match,undefined);
+  assert.equal(b("accept",{request}).match,undefined);
+  assert.equal(c("cancel",{request}).busy,true);
+  b("cancel",{request});
+  const next=b("ask").request;
+  assert.notEqual(next,request);
+  assert.equal(a("accept",{request}).match,undefined);
+  a("decline",{request:next});
+  assert.equal(b().notice,"Host declined");
+  assert.equal(b("ask").request,undefined);
+  owner.near(8,3);visitor.near(8,3);
+  owner.send("open",{},3500,pin);
+  const w=visitor.send("open",{},3600,pin);
+  assert.equal(w.watching,true);
+  assert.equal(visitor.send("ask",{lease:w.lease},3700,pin).request,undefined);
+});
+
+const poolFrame=(turn,shots,phase=0,result=1)=>[1,1,turn,shots,phase,result,1,0,0,10000,0,0,0,0,0,0,...Array(40).fill(0)];
+test("only the current shooter can hand off a settled rack, even across ABA, and rematch needs two votes",t=>{
+  const {a,b,third,open,accept}=online(t),c=open(third());
+  const start=accept();
+  assert.equal(start.viewers,1);
+  assert.equal(start.match.seat,0);
+  assert.equal(b().match.seat,1);
+  assert.equal(c().match.seat,-1);
+  assert.deepEqual(start.match.names,["Morgan","Cameron"]);
+  const roll=poolFrame(0,1,1),miss=poolFrame(1,1,2,4);
+  const first=a("sync",{frame:roll});
+  assert.equal(b("sync",{frame:miss}).seq,first.seq);
+  assert.equal(c("sync",{frame:miss}).seq,first.seq);
+  assert.throws(()=>a("sync",{frame:poolFrame(1,1,1)}),/Invalid game frame/);
+  const moving=miss.slice();moving[18]=1;
+  assert.throws(()=>a("sync",{frame:moving}),/Invalid game frame/);
+  assert.equal(a("sync",{frame:miss}).watching,true);
+  const second=b();
+  assert.equal(second.watching,false);
+  assert.deepEqual(second.frame,miss);
+  assert.deepEqual(c().frame,miss);
+  assert.equal(a("sync",{frame:roll}).seq,second.seq);
+  const pass=b("sync",{frame:poolFrame(0,2)});
+  assert.equal(a("sync",{serial:0,frame:poolFrame(1,3)}).seq,pass.seq);
+  assert.equal(a().match.serial,2);
+  const out=a("sync",{frame:poolFrame(0,3,3,8)});
+  assert.ok(out.watching && out.match.finished);
+  assert.equal(b("sync",{frame:roll}).seq,out.seq);
+  assert.equal(c("rematch").match.again,undefined);
+  assert.equal(a("rematch").match.again,"sent");
+  assert.equal(a("rematch").match.finished,true);
+  assert.equal(b().match.again,"received");
+  assert.equal(b("rematch").match.finished,false);
+  const fresh=a("sync",{epoch:start.epoch,serial:0,frame:out.frame});
+  assert.ok(fresh.epoch>start.epoch);
+  assert.deepEqual(fresh.frame,[]);
+  assert.equal(fresh.match.turn,0);
+  assert.equal(b("solo").match.turn,0);
+  assert.equal(a("solo").match,undefined);
+  assert.equal(b().watching,true);
+  assert.equal(a().viewers,2);
+});
+
+test("darts transfer after a visit, never mid-throw, preserving the other player's score and throw count",t=>{
+  const {a,b,accept}=online(t,"darts");
+  accept();b();
+  const pass=[1,0,1,1,241,301,301,1,3,0,0,0,3300,3400,3300,3400,0];
+  const wrong=pass.slice();wrong[5]=99;
+  assert.throws(()=>a("sync",{frame:wrong}),/Invalid game frame/);
+  const flying=pass.slice();flying[1]=2;
+  assert.throws(()=>a("sync",{frame:flying}),/Invalid game frame/);
+  assert.throws(()=>a("sync",{frame:[...pass,0]}),/Invalid game frame/);
+  assert.throws(()=>a("sync",{frame:poolFrame(1,1)}),/Invalid game frame/);
+  assert.ok(a("sync",{frame:pass}).watching);
+  assert.deepEqual(b().frame,pass);
+  const back=[1,0,1,0,241,251,241,2,3,3,0,0,3300,3400,3300,3400,0];
+  assert.ok(b("sync",{frame:back}).watching);
+  assert.deepEqual(a().frame,back);
+});
+
+test("exits, stale leases, rejoin and revoked access require fresh consent",t=>{
+  const {a,b,accept,open,visitor,visit,host,guest}=online(t);
+  const first=accept();
+  b();
+  const next=open(visitor);
+  assert.equal(b("leave").ended,true);
+  assert.equal(next().watching,true);
+  assert.equal(a().match,undefined);
+  const playing=a("accept",{request:next("ask").request});
+  assert.ok(playing.epoch>first.epoch);
+  assert.equal(next().match.seat,1);
+  assert.equal(next("leave").ended,true);
+  assert.equal(a().match,undefined);
+  const again=open(visitor);
+  const invite=again("ask").request;
+  visit(host,"grant",{access:"none",friendId:guest.id});
+  assert.equal(a("accept",{request:invite}).match,undefined);
+  assert.equal(again().ended,true);
+});
+
+test("requests, disconnected peers and stalled turns expire on cabinet traffic alone",t=>{
+  const {a,b,accept,open,visitor}=online(t);
+  b("ask");
+  for(let i=0;i<5;i++){a("sync",{},4000);b()}
+  assert.equal(a().request,undefined);
+  accept();b();
+  a("sync",{},4000);
+  const freed=a("sync",{},2000);
+  assert.equal(freed.match,undefined);
+  assert.equal(freed.viewers,0);
+  assert.equal(b().ended,true);
+  const newPlayer=open(visitor);
+  a("accept",{request:newPlayer("ask").request});
+  for(let i=0;i<20;i++){newPlayer("sync",{},4000);a()}
+  assert.ok(a().match.seconds<15);
+  for(let i=0;i<2;i++){newPlayer("sync",{},4000);a()}
+  assert.equal(newPlayer().match,undefined);
+  assert.equal(a().watching,false);
+});
 
 test("only current, nearby visits on the same floor can play a placed cabinet",t=>{
   const {owner,visitor,pool,guest,pin,darts}=fixture(t);
@@ -115,8 +264,20 @@ test("restaurant games require a working fixture, a live shift and a walk from t
   assert.ok(call("open",{sku:"pinball"}).ended);
   const lease=call("open").lease;
   assert.ok(lease);
+  db.prepare(`INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at)
+    SELECT 'games-host',?,restaurant_id,region_id,'server',hired_at FROM employments WHERE id='games-job'`).run(host.id);
+  live.join(authenticateSession(db,host.sessionToken).account,shiftId,{kind:"employee",roleId:"server"});
+  db.prepare("UPDATE shift_presences SET position_x=10.5,position_y=3.5 WHERE character_id=?").run(host.id);
+  const staff=(action,args={})=>games.update(host.id,host.sessionId,{sku:"dart-board",objectId:"game-dart",shiftId,action,...args});
+  const watching=staff("open");
+  assert.ok(watching.watching);
+  const request=staff("ask",{lease:watching.lease}).request;
+  const duel=call("accept",{lease,request});
+  assert.equal(duel.match.seat,0);
+  assert.equal(staff("sync",{lease:watching.lease}).match.seat,1);
   db.prepare("UPDATE object_instances SET wear=100 WHERE id='game-dart'").run();
   assert.ok(call("sync",{lease}).ended);
+  assert.ok(staff("sync",{lease:watching.lease}).ended);
   assert.ok(call("open").ended);
   db.prepare("UPDATE object_instances SET wear=0,state='broken' WHERE id='game-dart'").run();
   assert.ok(call("open").ended);

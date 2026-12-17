@@ -17,6 +17,7 @@ const SUB:=Color("b3cbc9")
 const RED:=Color("ff977f")
 enum { AIM, WINDUP, FLIGHT, TURN, BUST, WON }
 var watching:=false
+var seat:=-1
 var sound
 var phase:=AIM
 var duo:=false
@@ -66,6 +67,27 @@ func _ready() -> void:
 func _notification(what:int) -> void:
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:cancel_throw()
 
+func set_seat(player:int,read_only:bool,frame:Array) -> void:
+	seat=player
+	focus_mode=FOCUS_NONE
+	watching=true
+	action=-1
+	sampled=false
+	flash=0.
+	held=0.
+	held_by_mouse=false
+	aim=Board.CENTER
+	reticle=aim
+	blend=1.
+	restart(seat>=0)
+	if frame:accept_state(frame)
+	watching=read_only
+	mouse_filter=MOUSE_FILTER_IGNORE if watching else MOUSE_FILTER_STOP
+	if not watching:
+		focus_mode=FOCUS_ALL
+		grab_focus()
+	queue_redraw()
+
 func cancel_throw() -> void:
 	if not watching and phase==WINDUP:
 		phase=AIM
@@ -109,6 +131,7 @@ static func checkout(left:int,count:int) -> String:
 	return ""
 
 func ask_reset(which:int) -> void:
+	if seat>=0:return
 	if which==action or phase==WON or darts[0]+darts[1]==0:
 		restart(duo if which==2 else which==1)
 	else:
@@ -116,7 +139,7 @@ func ask_reset(which:int) -> void:
 		confirm_time=3.
 
 func _gui_input(event:InputEvent) -> void:
-	if watching or phase==FLIGHT:return
+	if watching or phase==FLIGHT or (seat>=0 and (turn!=seat or phase==WON)):return
 	if event is InputEventMouseMotion or event is InputEventMouseButton:
 		hover=event.position
 		mouse_default_cursor_shape=CURSOR_CROSS if hover.x<716. else CURSOR_ARROW
@@ -364,11 +387,11 @@ func draw_panel(tint:Color) -> void:
 	for pair in [false,true]:
 		var active:bool=pair==duo
 		var bounds:=PAIR if pair else SOLO
-		if watching:
+		if watching or seat>=0:
 			if active:text(986,95,218,"2 players" if pair else "Solo",20,tint,heavy)
 			continue
 		box(bounds,Board.CREAM if active else Color("324953") if bounds.has_point(hover) else INK,Board.CREAM if active else Color("607880"))
-		text(bounds.position.x,95,bounds.size.x,("Switch?" if action==int(pair) else "2 players" if pair else "Solo"),18,INK if active else SUB,heavy)
+		text(bounds.position.x,95,bounds.size.x,("Switch?" if action==int(pair) else "Pass & play" if pair else "Solo"),17,INK if active else SUB,heavy)
 	draw_line(Vector2(769,130),Vector2(1202,130),Color("46616a"))
 	text(769,163,433,"ROUND %d"%round_no,18,SUB,heavy)
 	if duo:
@@ -403,7 +426,8 @@ func draw_panel(tint:Color) -> void:
 	elif phase==WON:
 		hint=("Player %d wins!"%(turn+1) if duo else "Checked out!")+"   ·   %d darts"%darts[turn]
 		label="Play again"
-	if phase>=TURN and watching:label="Game over" if phase==WON else "Collecting darts"
+	var can_pass:=phase>=TURN and not watching and (seat<0 or turn==seat and phase!=WON)
+	if phase>=TURN and not can_pass:label="Game over" if phase==WON else "Collecting darts"
 	text(752,447,465,hint,22,RED if phase==BUST else tint if phase==WON or route else UI.PAPER,heavy)
 	draw_line(Vector2(769,466),Vector2(1202,466),Color("46616a"))
 	box(Rect2(769,491,433,18),Color("051721"),Color("50707b"),8)
@@ -415,9 +439,10 @@ func draw_panel(tint:Color) -> void:
 	text(760,540,55,"Low",17,SUB)
 	text(772+427*LEVEL-45,540,90,"Level",17,MINT,heavy)
 	text(1153,540,55,"High",17,SUB)
-	if phase>=TURN:box(ADVANCE,tint.lightened(.12) if ADVANCE.has_point(hover) else tint)
-	text(769,598,433,label,22,INK if phase>=TURN else UI.PAPER,heavy)
+	if can_pass:box(ADVANCE,tint.lightened(.12) if ADVANCE.has_point(hover) else tint)
+	text(769,598,433,label,22,INK if can_pass else UI.PAPER,heavy)
 	if not watching:
 		text(757,655,295,"Mouse or arrows + Space" if action<0 else "Tap again to start over",17,SUB)
+		if seat>=0:return
 		box(RESET,Color("34525b") if RESET.has_point(hover) else INK,Color("4c6973"),9)
 		text(1082,655,120,"Restart?" if action==2 else "Restart",17,RED if action==2 else SUB,heavy)
