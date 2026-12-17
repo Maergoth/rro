@@ -27,7 +27,7 @@ function accountPayload(row: any): AuthenticatedAccount {
 function issueSession(db: Database, accountId: string): string {
   const token = randomBytes(32).toString("base64url");
   const now = Date.now();
-  const selected=db.prepare("SELECT id FROM characters WHERE account_id=? ORDER BY created_at,rowid LIMIT 1").get(accountId);
+  const selected=db.prepare("SELECT id FROM characters WHERE account_id=? AND retired_period IS NULL ORDER BY created_at,rowid LIMIT 1").get(accountId);
   if(!selected)throw new ApiError(404,"No characters found for this account.");
   db.prepare("INSERT INTO sessions (id, account_id, character_id, token_hash, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .run(newId("session"), accountId, selected.id!, sha256(token), now, now + SESSION_MS, now);
@@ -86,7 +86,7 @@ function createCharacter(db:Database, registry:ContentRegistry, account:Pick<Aut
 
 export function selectCharacter(db:Database,account:AuthenticatedAccount,token:string,id:string):AuthenticatedAccount {
   return transaction(db,()=>{
-    const character=db.prepare("SELECT name FROM characters WHERE id=? AND account_id=?").get(id,account.id);
+    const character=db.prepare("SELECT name FROM characters WHERE id=? AND account_id=? AND retired_period IS NULL").get(id,account.id);
     if(!character)throw new ApiError(404,"That character is unavailable.");
     if(id!==account.characterId && db.prepare("SELECT 1 FROM shift_presences WHERE left_at IS NULL AND character_id IN (?,?)")
       .get(id,account.characterId))throw new ApiError(409,"Clock out before switching characters.");
@@ -102,7 +102,7 @@ export function login(db: Database, body: Record<string, unknown>): { account: A
   const password = String(body.password ?? "");
   const row = db.prepare(`
     SELECT a.*, c.id AS character_id, c.name
-    FROM accounts a JOIN characters c ON c.account_id = a.id
+    FROM accounts a JOIN characters c ON c.account_id = a.id AND c.retired_period IS NULL
     WHERE a.username = ? OR a.email = ?
     ORDER BY c.created_at,c.rowid LIMIT 1
   `).get(loginValue, loginValue.toLowerCase()) as any;
@@ -118,7 +118,7 @@ export function authenticateSession(db:Database,token:string) {
   const row = db.prepare(`
     SELECT a.id AS account_id, a.username, c.id AS character_id, c.name, s.id AS session_id, s.last_seen_at
     FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN characters c ON c.account_id = a.id AND c.id=s.character_id
-    WHERE s.token_hash = ? AND s.expires_at > ?
+    WHERE s.token_hash = ? AND s.expires_at > ? AND c.retired_period IS NULL
   `).get(sha256(token), Date.now()) as any;
   if (!row) throw new ApiError(401, "The session is invalid or expired.");
   // Polls reauthenticate after the request body arrives. Keep the heartbeat

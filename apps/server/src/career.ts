@@ -100,8 +100,11 @@ export function settleWeeks(db:Database,now=Date.now()){
 export function closeMonths(db:Database,reg:ContentRegistry,now=Date.now()){
   const current=worldDate(now).period;
   return transaction(db,()=>{
-    const due=db.prepare(`SELECT a.* FROM careers a JOIN characters c ON c.id=a.character_id
-      WHERE a.period<? ORDER BY a.period,c.created_at,c.rowid`).all(current);
+    // A deleted character's last bill covers only the time they actually
+    // held their belongings. No statements or bills after that month.
+    const due=db.prepare(`SELECT a.*,c.retired_period FROM careers a JOIN characters c ON c.id=a.character_id
+      WHERE a.period<? AND (c.retired_period IS NULL OR a.period<=c.retired_period)
+      ORDER BY a.period,c.created_at,c.rowid`).all(current);
     if (!due.length) return;
     const billingStart=Number(db.prepare("SELECT value FROM application_meta WHERE key='personal_upkeep_since'").get()!.value);
     const accounts=due.map(row=>{
@@ -111,7 +114,8 @@ export function closeMonths(db:Database,reg:ContentRegistry,now=Date.now()){
     });
     const funds=db.prepare("SELECT cash_cents FROM characters WHERE id=?");
     for(let period=Number(due[0]!.period);period<current;period++){
-      const workers=accounts.filter(person=>Number(person.row.period)<=period);
+      const workers=accounts.filter(({row})=>Number(row.period)<=period &&
+        (row.retired_period==null || period<=Number(row.retired_period)));
       if(!workers.length)continue;
       // Read the shared balance again after each worker's bill.
       if(period>=billingStart)for(const {row,id} of workers) {

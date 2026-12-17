@@ -79,7 +79,7 @@ func run() -> void:
 		await shot("characters-"+str(count))
 		assert(roster.checks.filter(func(c):return c.visible)==[roster.checks.back()])
 		assert(roster.emblems.back().get_child_count()==1)
-		assert(roster.actor_name.text==names[count-1] and roster.notice.text.contains("$1,000"))
+		assert(roster.actor_name.text==names[count-1] and roster.notice.text=="Cost: $1000")
 		assert(roster.scroller.get_global_rect().encloses(roster.cards.back().get_global_rect()))
 		assert(roster.create.disabled==(count==6) and not roster.resume.disabled)
 		assert(roster.scroller.get_global_rect().end.y<roster.resume.get_global_rect().position.y)

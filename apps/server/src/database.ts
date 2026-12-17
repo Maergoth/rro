@@ -44,7 +44,8 @@ const CHARACTER_COLUMNS = `
   hair_style TEXT NOT NULL DEFAULT 'short',
   hair_color TEXT NOT NULL DEFAULT '#30231d',
   created_at INTEGER NOT NULL,
-  creator_json TEXT`;
+  creator_json TEXT,
+  retired_period INTEGER`;
 
 const LOOT_SCHEMA=`
 CREATE TABLE IF NOT EXISTS shift_loot (
@@ -1485,13 +1486,15 @@ function migrateRoster(db:Database) {
           DROP TABLE characters;
           ALTER TABLE roster_upgrade RENAME TO characters;`);
       }
+      if(!db.prepare("SELECT 1 FROM pragma_table_info('characters') WHERE name='retired_period'").get())
+        db.exec("ALTER TABLE characters ADD COLUMN retired_period INTEGER");
       if(!db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name='character_id'").get())
         db.exec("ALTER TABLE sessions ADD COLUMN character_id TEXT REFERENCES characters(id) ON DELETE CASCADE");
       // Pay and purchase paths can still target a character by id. Every
       // character mirrors exactly the same cash, including on the last cent.
       db.exec(`
         CREATE INDEX IF NOT EXISTS roster_account ON characters(account_id,created_at);
-        UPDATE sessions SET character_id=(SELECT id FROM characters WHERE account_id=sessions.account_id
+        UPDATE sessions SET character_id=(SELECT id FROM characters WHERE account_id=sessions.account_id AND retired_period IS NULL
           ORDER BY created_at,rowid LIMIT 1) WHERE character_id IS NULL;
         CREATE TRIGGER IF NOT EXISTS roster_cash_changed AFTER UPDATE OF cash_cents ON characters
           WHEN NEW.cash_cents<>OLD.cash_cents BEGIN
@@ -1544,7 +1547,7 @@ function migrateAttributes(db:Database) {
     merge.run(to,from);
     remove.run(from);
   }
-  const fill = db.prepare("INSERT OR IGNORE INTO character_attributes(character_id,attribute_id,value) SELECT id,?,5 FROM characters");
+  const fill = db.prepare("INSERT OR IGNORE INTO character_attributes(character_id,attribute_id,value) SELECT id,?,5 FROM characters WHERE retired_period IS NULL");
   // Stamina already has its final ID. Keep any existing allocation intact.
   for (const stat of new Set(["stamina",...Object.values(replacements)])) fill.run(stat);
 }
@@ -1886,7 +1889,7 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   transaction(db,()=>migrateStyles(db));
   transaction(db,()=>migrateOwnerRole(db));
   if(registry.roleById.has("bartender"))
-    db.exec("INSERT OR IGNORE INTO role_progress(character_id,role_id) SELECT id,'bartender' FROM characters");
+    db.exec("INSERT OR IGNORE INTO role_progress(character_id,role_id) SELECT id,'bartender' FROM characters WHERE retired_period IS NULL");
   transaction(db,()=>trackCharacterLevels(db));
   transaction(db,()=>{
     const now=Date.now(),today=worldDate(now).ordinal;

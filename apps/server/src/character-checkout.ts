@@ -61,7 +61,7 @@ export function checkout(db:Database,reg:ContentRegistry,source:AuthenticatedAcc
     const name=typeof body.name==="string" ? body.name.replace(/\s+/g," ").trim() : "";
     if(creating || body.name!==undefined){
       if(name.length<2 || name.length>40 || /[<>\x00-\x1f]/.test(name))throw new ApiError(400,"Choose a name of 2–40 characters.");
-      if(db.prepare("SELECT 1 FROM characters WHERE account_id=? AND name=? COLLATE NOCASE AND id<>?")
+      if(db.prepare("SELECT 1 FROM characters WHERE account_id=? AND retired_period IS NULL AND name=? COLLATE NOCASE AND id<>?")
           .get(source.id,name,creating?"":source.characterId))throw new ApiError(409,"Choose a different name from your other characters.");
       if(!body.training)throw new ApiError(409,"Choose a name during character creation.");
     }

@@ -22,6 +22,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { randomUUID } from "node:crypto";
 import type { ContentRegistry } from "./content.js";
 import { authenticateRequest, authenticateSession, login, logout, signup, selectCharacter } from "./auth.js";
+import {retireCharacter} from "./retirement.js";
 import {careerStatus,startOver} from "./career.js";
 import {wallet} from "./wallet.js";
 import {personalCosts,personalUpkeep} from "./personal-upkeep.js";
@@ -53,7 +54,7 @@ function send(res: ServerResponse, status: number, payload: unknown): void {
   res.end(encoded);
 }
 
-async function readBody(req: IncomingMessage,limit=MAX_BODY_BYTES): Promise<Record<string, unknown>> {
+async function parseBody(req: IncomingMessage,limit=MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
@@ -89,7 +90,7 @@ import {lastPay,setWages,wageSettings} from "./payroll.js";
 
 function roster(db:Database,registry:ContentRegistry,account:AuthenticatedAccount) {
   const {streak,balance,accountCents}=careerStatus(db,account.characterId);
-  const characters=db.prepare("SELECT * FROM characters WHERE account_id=? ORDER BY created_at,rowid").all(account.id)
+  const characters=db.prepare("SELECT * FROM characters WHERE account_id=? AND retired_period IS NULL ORDER BY created_at,rowid").all(account.id)
     .map(row=>{
       const id=String(row.id),roleId=String(row.active_role_id);
       return {id,name:row.name,level:row.level,xp:row.xp,roleId,activeRoleId:roleId,
@@ -186,8 +187,8 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         setImmediate(localControl.shutdown);
         return;
       }
-      if (method === "POST" && url.pathname === "/v1/auth/signup") return send(res, 201, signup(db, registry, await readBody(req)));
-      if (method === "POST" && url.pathname === "/v1/auth/login") return send(res, 200, login(db, await readBody(req)));
+      if (method === "POST" && url.pathname === "/v1/auth/signup") return send(res, 201, signup(db, registry, await parseBody(req)));
+      if (method === "POST" && url.pathname === "/v1/auth/login") return send(res, 200, login(db, await parseBody(req)));
       if (method === "POST" && url.pathname === "/v1/auth/logout") {
         const leaving=authenticateRequest(db,req);
         for (const p of db.prepare("SELECT service_shift_id FROM shift_presences WHERE character_id=? AND left_at IS NULL").all(leaving.characterId))
@@ -198,7 +199,20 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "GET" && url.pathname === "/v1/content/manifest") return send(res, 200, registry.manifest);
 
       const {account,sessionId}=authenticateSession(db,bearer(req));
+      // A character can be switched or deleted while a request is arriving.
+      // Never apply a queued action to a retired character or its replacement.
+      async function readBody(request:IncomingMessage,limit=MAX_BODY_BYTES){
+        const body=await parseBody(request,limit);
+        const current=authenticateSession(db,bearer(request));
+        if(current.sessionId!==sessionId||current.account.characterId!==account.characterId)
+          throw new ApiError(409,"Your character changed. Reopen this screen.");
+        return body;
+      }
       if(method==="GET" && url.pathname==="/v1/characters")return send(res,200,roster(db,registry,account));
+      if(method==="POST" && url.pathname==="/v1/characters/delete"){
+        const selected=retireCharacter(db,account,bearer(req),await readBody(req));
+        return send(res,200,roster(db,registry,selected));
+      }
       if(method==="POST" && url.pathname==="/v1/characters/select"){
         const {id}=await readBody(req);
         if(typeof id!=="string" || !id) throw new ApiError(400,"Choose a character.");
@@ -215,16 +229,12 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res,200,train(db,registry,account.characterId,await readBody(req)));
       if(method==="POST" && url.pathname==="/v1/character/checkout"){
         const draft=await readBody(req);
-        if(authenticateSession(db,bearer(req)).account.characterId!==account.characterId)
-          throw new ApiError(409,"Your character changed. Reopen the creator.");
         checkout(db,registry,account,bearer(req),draft,(target,creator)=>updateAppearance(db,registry,target,{creator}));
         return send(res,200,{ok:true});
       }
       if(method==="POST" && (url.pathname==="/v1/character/starting-car"||url.pathname==="/v1/character/starting-home")){
         const input=await readBody(req);
         const id=account.characterId;
-        if(authenticateSession(db,bearer(req)).account.characterId!==id)
-          throw new ApiError(409,"Your character changed. Reopen the district.");
         if(url.pathname.endsWith("/starting-home")){
           finishMove(db,id,input);
           return send(res,200,{ok:true});
@@ -246,12 +256,10 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res,200,exterior(db,account.characterId,url.searchParams.get("kind"),url.searchParams.get("id")));
       if(method==="POST" && url.pathname==="/v1/exterior"){
         const body=await readBody(req);
-        return send(res,200,exterior(db,authenticateSession(db,bearer(req)).account.characterId,body.kind,body.id,body));
+        return send(res,200,exterior(db,account.characterId,body.kind,body.id,body));
       }
       if(method==="POST" && url.pathname==="/v1/commute"){
         const body=await readBody(req);
-        if(authenticateSession(db,bearer(req)).account.characterId!==account.characterId)
-          throw new ApiError(409,"Your character changed. Reopen the district.");
         if(body.action==="ride")return send(res,200,sharedRide(db,account.characterId,sessionId,body));
         return send(res,200,commute(db,account.characterId,body));
       }
@@ -288,8 +296,6 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method==="POST" && url.pathname==="/v1/housing"){
         // A fully partitioned estate can submit two complete floor plans.
         const body=await readBody(req,2*MAX_BODY_BYTES);
-        if(authenticateSession(db,bearer(req)).account.characterId!==account.characterId)
-          throw new ApiError(409,"Your character changed. Reopen Homes.");
         return send(res,200,changeHousing(db,account.characterId,body));
       }
       if (method === "GET" && url.pathname === "/v1/bootstrap") {

@@ -24,6 +24,11 @@ function forget(index:Directory,r:Ride){
 function expired(r:Ride,now:number){
   return now-r.driver.last>=timeout||(!r.passenger?now>=r.expires:now-r.passenger.last>=timeout);
 }
+export function withdrawRide(db:Database,id:string) {
+  const index=directories.get(db);
+  const ride=index?.byCharacter.get(id);
+  if(index&&ride)forget(index,ride);
+}
 function profile(db:Database,id:string,session:string,last:number):Member{
   const p=db.prepare("SELECT * FROM characters WHERE id=?").get(id)!;
   const appearance=characterLook(p,styleShop(db,id,String(p.active_role_id),false).equipped);
